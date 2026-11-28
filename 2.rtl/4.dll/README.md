@@ -26,7 +26,7 @@ A transmit datapath, a receive datapath, and the control logic binding them.
 
 - **TLP handler**: sequence-number assignment and checking, LCRC generation/validation, and the ACK/NAK scheduling logic (`NEXT_RCV_SEQ`).
 - **DLLP handler**: builds and parses ACK/NAK and flow-control DLLPs; on ACK it retires TLPs from the retry buffer, on NAK it triggers a replay.
-- **Retry buffer**: holds unacknowledged TLPs (currently has size of one) for replay. Replay on NAK only; no replay timer or replay number yet ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)).
+- **Retry buffer**: holds unacknowledged TLPs (currently has size of one) for replay, on a NAK or when `REPLAY_TIMER` expires; after 3 replays without progress, the 4th waits for a retrain that `REPLAY_NUM` asks the LTSSM for ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)).
 - **DLL Init FSM**: gates the link through `DL_Inactive → DL_Init → DL_Active`, including flow-control initialization.
 
 ## The Interface
@@ -148,8 +148,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
   - LCRC match → the control data is removed and the TLP is forwarded to the TL: the DLL marks the start and end of the TLP, `NEXT_RCV_SEQ` is incremented, and an ACK is scheduled.
 - A NAK is scheduled for every bad TLP: there is no `NAK_SCHEDULED` flag holding back a second one.
 - An ACK is sent as soon as it is scheduled; there is no `AckNak_LATENCY_TIMER` yet. An ACK scheduled while another goes out is sent after it (2026-11-27: it was dropped, so under back-to-back TLPs the last one waited for the next TLP, `DL.ACK-LAT`).
-- The RX buffer is a ring: an STP is taken in the clock after the END before it, while the TLPs before it are forwarded, back to back, with no gap between them; a TLP with a bad LCRC is rewound ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), fixed). A nullified TLP (EDB) is Naked, not dropped ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)).
-- Nullification of a TLP with `EDB` is **not** supported in this first version.
+- The RX buffer is a ring: an STP is taken in the clock after the END before it, while the TLPs before it are forwarded, back to back, with no gap between them; a TLP with a bad LCRC is rewound ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), fixed). A nullified TLP (EDB, inverted LCRC) is dropped with no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), fixed: the MAC now passes EDB's K flag to the DLL). The EP never nullifies a TLP it sends.
 
 ## DLLP Handler
 
@@ -160,14 +159,17 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
   - CRC pass → forward the data to the TL with `tl.rx_dllp.valid` set.
 - For ACK / NAK:
   - **ACK** → release all unacknowledged TLPs in the retry buffer (one today; up to two once the ping-pong buffer lands) at and below the sequence number in the ACK, and update `ACKD_SEQ` to `Ack_Seq_Num`.
-  - **NAK** → retransmit all unacknowledged TLPs.
+  - **NAK** → release the TLPs up to its sequence number (as an ACK does), then retransmit the rest; a NAK of `ACKD_SEQ` retransmits all.
+  - An ACK or NAK naming a TLP never sent (past `NEXT_TRANSMIT_SEQ` − 1) is a Data Link Protocol Error and is ignored (3.5.2.1).
 
 ### TX
 - `tl.tx_dllp.valid` from the TL starts a DLLP transmission; the DLLP data comes from the TL, the CRC is appended.
 - Received TLP LCRC fails: send a **NAK** with the sequence number of the last TLP received intact; passes: an **ACK** with the error-free packet's sequence number.
 
 ## Retry Buffer
-- The retry buffer replays on NAK only. There is no replay timer and no replay number yet ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)).
+- The retry buffer replays on a NAK, or when `REPLAY_TIMER` expires (3.5.2.1): no Ack that releases the TLP for 2 × 711 Symbol Times, counted in L0 only, from the TLP entering the buffer; after its last Symbol that leaves 1050 to 1420, within Table 3-4's 711 −0% / +100% (x1, 128 B). At most one TLP is outstanding, so the timer runs while the buffer holds it.
+- `REPLAY_NUM` counts the replays, cleared by an Ack that releases the TLP. When it rolls over from 3 to 0, the DLL asks the LTSSM for Recovery (`mac.retrain`, L0 to Recovery as 4.2.6.5 allows) and replays once the link is back in L0. A replay asked while the partner retrains waits for L0 too.
+- A release or replay that comes while the buffer cannot take it (an Ack crossing a replay) waits in the buffer until it can; a lost release would replay an Acked TLP for ever (5.sim SVA `a_release`).
 - The first version offers a retry buffer of **size one**, in block RAM; a later version may move to **size two**, implemented as a ping-pong scheme.
 
 ## Where it departs from PCIe 2.1
@@ -175,9 +177,9 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 | What | Base 2.1 | Issue |
 |---|---|---|
 | The DLL frames its packets (STP, SDP, END); the spec puts framing in the Physical Layer | 4.2.2 | |
-| No `REPLAY_TIMER`, no `REPLAY_NUM`: a TLP lost on the line is never replayed | 3.5.2.1 | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
+| `REPLAY_TIMER` starts when the TLP enters the retry buffer, not at its last Symbol; its limit allows for that (still within -0% / +100%) | 3.5.2.1 | |
 | No Receiver Error input from the Physical Layer, so no Nak on that ground | 3.5.3.1 | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
-| A nullified TLP (EDB) is Naked, not dropped | 3.5.3.1 | [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29) |
+| A nullified TLP (EDB) is Naked, not dropped: the RX buffer drops it, but the full EP still Naks (5.sim `rtl-tester`, `DL.NAK`) | 3.5.3.1 | [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29) |
 | Sequence number checked before the LCRC: a duplicate with a bad LCRC is answered with an Ack, not a Nak | 3.5.3.1 | |
 | No `NAK_SCHEDULED`: a Nak for every bad TLP, not one until a good TLP arrives | 3.5.3.1 | |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |

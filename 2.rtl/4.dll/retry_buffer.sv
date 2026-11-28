@@ -57,6 +57,7 @@ module retry_buffer
     input  seq_num_t   current_seq_num,  // Sequence number of the TLP being sent
 
     output logic       empty,
+    output logic       sent,             // the TLP has been sent at least once
 
     input  logic       release_flag,
     input  logic       retransmit_flag,
@@ -100,6 +101,22 @@ module retry_buffer
 
   assign empty = (state == IDLE);
 
+  // A release or a retransmit is a one-clock pulse, but the FSM takes a
+  // release only in WRITE_START and TLP_SENT, a retransmit only in TLP_SENT:
+  // one that comes in another state (an Ack crossing a replay, a Nak during
+  // one) waits here until it can be taken. Both count only for a TLP sent at
+  // least once: an Ack cannot name one still being stored
+  logic  sent_once;      // sent: TLP_SENT reached since the TLP was stored
+  logic  release_pend;   // a release waiting for WRITE_START or TLP_SENT
+  logic  retrans_pend;   // a retransmit waiting for TLP_SENT
+  logic  sent_now;       // sent_once, or TLP_SENT reached this clock
+  logic  release_req;
+  logic  retrans_req;
+  assign sent_now    = sent_once | (state == TLP_SENT);
+  assign sent        = sent_now;
+  assign release_req = (release_flag | release_pend) & sent_now;
+  assign retrans_req = (retransmit_flag | retrans_pend) & sent_now;
+
   // Block RAM: one write port, one registered read port. The read address
   // is read_ptr's next value, so mem_rdata is buffer[read_ptr], as
   // the combinational read had it
@@ -141,7 +158,7 @@ module retry_buffer
         mem_raddr = 0;
       end
       WRITE_START:
-      if (!release_flag && tlp_sending) begin
+      if (!release_req && tlp_sending) begin
         mem_raddr = 1;
       end
       SEND_TLP:
@@ -149,7 +166,7 @@ module retry_buffer
         mem_raddr = read_ptr + 1'b1;
       end
       TLP_SENT:
-      if (!release_flag && retransmit_flag) begin
+      if (!release_req && retrans_req) begin
         mem_raddr = 0;
       end
       default: ;
@@ -322,6 +339,26 @@ module retry_buffer
     end
   endgenerate
 
+  // The held requests (see sent_once above). A release ends the TLP, its
+  // retransmit with it; each is taken in its state and dropped when empty
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      sent_once    <= 1'b0;
+      release_pend <= 1'b0;
+      retrans_pend <= 1'b0;
+    end
+    else begin
+      if (state == IDLE) begin
+        sent_once <= 1'b0;
+      end
+      else if (state == TLP_SENT) begin
+        sent_once <= 1'b1;
+      end
+      release_pend <= release_req & (state != WRITE_START) & (state != TLP_SENT);
+      retrans_pend <= retrans_req & ~release_req & (state != TLP_SENT);
+    end
+  end
+
   // FSM
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
@@ -378,7 +415,7 @@ module retry_buffer
           tlp_scheduled <= 1'b1;
 
           // Release the packet
-          if (release_flag) begin
+          if (release_req) begin
             tlp_scheduled <= 1'b0;
             write_ptr     <= 0;
             word_cnt      <= 0;
@@ -415,14 +452,13 @@ module retry_buffer
 
           // Release the packet
           // Buffer is then empty
-          if (release_flag) begin
+          if (release_req) begin
             write_ptr <= 0;
             word_cnt  <= 0;
             state     <= IDLE;
-            // Retransmit the packet
-            // TODO: Add a counter for the retransmission
           end
-          else if (retransmit_flag) begin
+          // Retransmit the packet (REPLAY_NUM is counted in virtual_channel)
+          else if (retrans_req) begin
             read_ptr <= 0;
             state    <= PRE_WRITE;
           end

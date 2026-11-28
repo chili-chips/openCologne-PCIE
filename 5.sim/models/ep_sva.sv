@@ -21,6 +21,9 @@
 //             replayed within the REPLAY_TIMER limit: 711 Symbol Times at
 //             2.5 GT/s x1 and 128 bytes, +100% (3.5.2.1, Table 3-4), plus
 //             the TLP itself; the timer counts in L0 only (#3)
+//     RELEASE an Ack that releases the TLP empties the retry buffer within
+//             RELEASE_MAX PCLK, even when it comes during a replay: a lost
+//             release replays an Acked TLP for ever (#3)
 //     FCINIT  when the DLL enters DL_Active, the TL holds the TX credit
 //             limits of P, NP and Cpl, taken in DL_Init: the DLL leaves
 //             FC_INIT1 only with an InitFC of each type (3.2.1, 3.3.1)
@@ -40,6 +43,7 @@ module ep_sva (
     input logic tx_other,   // data, OS or IDLE its output mux puts first
     input logic buf_empty,  // the DLL's retry buffer
     input logic replay,     // the DLL replays the buffer
+    input logic released,   // the DLL releases the buffer (an Ack of its TLP)
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
     input logic rx_stp_busy     // an STP tlp_rx_buffer has no room for
 );
@@ -71,6 +75,16 @@ module ep_sva (
   else $error("**** SVA #3: a TLP in the EP's retry buffer neither Acked nor replayed in %0d PCLK in L0",
               REPLAY_MAX);
 
+  // a release held through a replay of the largest TLP (128 B, 20 PCLK) and
+  // its start; double that
+  localparam int RELEASE_MAX = 64;  // PCLK
+
+  a_release :
+  assert property (@(posedge pclk) disable iff (!rst_n || !dl_active)
+      released |-> ##[1:RELEASE_MAX] buf_empty)
+  else $error("**** SVA #3: an Ack released the EP's retry buffer, but it is not empty after %0d PCLK",
+              RELEASE_MAX);
+
   a_fc_init :
   assert property (@(posedge pclk) disable iff (!rst_n) $rose(dl_active) |-> &fc_init)
   else $error("**** SVA FCINIT: DL_Active, but the TL has not taken the InitFC credit limits (Cpl, NP, P: %b)",
@@ -93,6 +107,7 @@ bind pcie_core ep_sva sva (
     .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.o_sending_os || u_mac.u_tx_mac.sending_idle),
     .buf_empty(u_dll.g_vc[0].u_vc.retry_buffer_empty),
     .replay   (u_dll.g_vc[0].u_vc.tlp_retransmit_flag),
+    .released (u_dll.g_vc[0].u_vc.tlp_released_flag),
     .fc_init  ({u_tl.u_fc_credit.tx_fc[2].init, u_tl.u_fc_credit.tx_fc[1].init,
                 u_tl.u_fc_credit.tx_fc[0].init}),
     // an STP the ring had no room for

@@ -24,18 +24,36 @@ fails=0
 
 # the runs that fail today, and why
 declare -A KNOWN=(
-    [rtl-tester]="#3 #13"  # #4 (back to back) and #29 (nullified TLP) fixed 2026-11-27
-    [dll-stp]="#3"
-    [dll-end]="#3"
+    [rtl-tester]="#9 #13"  # fixed: #4 (back to back) 2026-11-27, #3 (REPLAY_TIMER) and #29 (EDB) 2026-11-28
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
-    [rtl-tester]="no Completion for a read whose Completion is lost once"   # #3: the host's lost TLP never replayed; the 10 ms limit comes before Recovery (#9)
-    [dll-stp]="stp corrupted: EP did not replay"
-    [dll-end]="end corrupted: EP did not replay"
+    [rtl-tester]="a replay from TLP"   # #9: the EP stays in L0 through the host's Recovery, replays into it, then replays a TLP Acked meanwhile
     [fault-nocpl]="never completed"
 )
+
+# ... and the checks a known run must no longer show: a fixed bug coming back;
+# the run then fails even though it is known. Entries separated by ";;", each
+# an ERE on the log, or "A ==> B": B within 2 lines after A (a check that
+# counts only right after its fault)
+declare -A FIXED=(
+    # #3 (REPLAY_TIMER); #29 (EDB lost in the MAC): a Nak right after the nullified TLP
+    [rtl-tester]="CHECK DL\.REPLAY \(3\.5\.2\.1\) .*not sent again;;sends a nullified TLP ==> CHECK DL[.]NAK "
+)
+
+fixed_back() {  # name: the first line of a fixed bug in its log, if any
+    local e a b
+    while read -r e; do
+        [ -z "$e" ] && continue
+        if [[ $e == *" ==> "* ]]; then
+            a=${e%% ==> *}; b=${e##* ==> }
+            awk -v a="$a" -v b="$b" '$0 ~ a {n = 3} n > 0 && $0 ~ b {print; exit} n > 0 {n--}' $LOG/$1.log
+        else
+            grep -a -m1 -E "$e" $LOG/$1.log
+        fi
+    done < <(echo "${FIXED[$1]}" | sed 's/;;/\n/g') | head -1
+}
 
 other_assert() {  # name: the first design assertion that is not an SVA of its
     local re      # known issues (the bench's own ends are KNOWN_SIG's business)
@@ -51,6 +69,8 @@ report() {  # name, seconds, pass (0/1), what, result
             st="FAIL, not as known ${KNOWN[$n]}: no \"${KNOWN_SIG[$n]}\""; fails=$((fails + 1))
         elif other=$(other_assert $n) && [ -n "$other" ]; then
             st="FAIL, not as known ${KNOWN[$n]}: $other"; fails=$((fails + 1))
+        elif [ -n "${FIXED[$n]:-}" ] && back=$(fixed_back $n) && [ -n "$back" ]; then
+            st="FAIL, a fixed bug is back: ${back:0:90}"; fails=$((fails + 1))
         else st="known: ${KNOWN[$n]}"; fi
     elif [ $ok = 1 ]; then st="PASS"
     else st="FAIL"; fails=$((fails + 1)); fi

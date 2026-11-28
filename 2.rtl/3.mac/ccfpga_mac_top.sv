@@ -230,6 +230,7 @@ module ccfpga_mac_top
       .i_tx_poll_flag     (s_tx_poll_flag),      // Polling Active Tx Flag
       .i_rx_rec_cfg_flag  (s_rx_rec_cfg_flag),   // Recovery Rcvrcfg Rx Flag
       .i_rx_rec_idle_flag (s_rx_rec_idle_flag),  // Recovery Idle Rx Flag
+      .i_retrain          (mac.retrain),         // DLL: REPLAY_NUM rolled over
       .i_rx_elec_idle     (pipe.rx_elec_idle),   // Electrical Idle at Receiver
       .i_link_detected    (s_link_detected),     // Link Detected
       .i_lane_detected    (s_lane_detected),     // Lane Detected

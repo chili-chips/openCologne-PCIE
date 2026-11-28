@@ -65,7 +65,19 @@ module dll_top
     end
   end
 
+  // The LTSSM in L0, registered: REPLAY_TIMER holds while it retrains
+  logic phy_l0;
+  always_ff @(posedge phy_clk or posedge phy_reset) begin
+    if (phy_reset) begin
+      phy_l0 <= 1'b0;
+    end
+    else begin
+      phy_l0 <= (mac.ltssm_state == L0);
+    end
+  end
+
   dl_state_e vc_state[NUMBER_OF_VIRTUAL_CHANNELS];
+  logic      vc_retrain[NUMBER_OF_VIRTUAL_CHANNELS];
 
   generate
     genvar i;
@@ -76,6 +88,7 @@ module dll_top
           .clk                    (phy_clk),
           .reset                  (phy_reset),
           .linkup                 (phy_linkup),
+          .l0                     (phy_l0),
           .virtual_channel_number (i[2:0]),
 
           .tx_dllp (tl.tx_dllp),
@@ -90,12 +103,14 @@ module dll_top
           .rx_dllp (tl.rx_dllp),
 
           .rx_tlp      (tl.rx_tlp),
-          .o_fsm_state (vc_state[i])
+          .o_fsm_state (vc_state[i]),
+          .retrain     (vc_retrain[i])
       );
     end
   endgenerate
 
   assign tl.dl_state = vc_state[0];
+  assign mac.retrain = vc_retrain[0];
 
   // TODO: Add arbiter logic for multiple virtual channels
 

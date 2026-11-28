@@ -593,6 +593,68 @@ module tb_dll_phy
       end
    endtask
 
+   // EP -> RC, the RC's Acks replaced by one for a TLP the EP never sent (4
+   // ahead): a Data Link Protocol Error, ignored (3.5.2.1). The EP must keep
+   // the TLP, replay it on REPLAY_TIMER, and release it on the RC's real Ack
+   integer      bad_t;
+   logic [11:0] bad_seq;
+
+   task tlp_bad_ack(input integer n);
+      begin
+         stp_before = ep_stp_cnt;
+         bad_seq    = ep.dll.g_vc[0].u_vc.next_seq_num + 12'd4;
+         force rc.dll.g_vc[0].u_vc.u_vc_rx.ack_seq_num = bad_seq;
+         send_tlp(EP, n, 1'b0);
+         check_tlp_rx(RC, n, 1'b0, 8000);
+         bad_t = 0;
+         while (ep_stp_cnt - stp_before < 2 && bad_t < 2000) begin
+            tick(EP);
+            bad_t = bad_t + 1;
+         end
+         release rc.dll.g_vc[0].u_vc.u_vc_rx.ack_seq_num;
+         wait_tx_ready(EP);
+         repeat (40) tick(EP);
+         if (ep_stp_cnt - stp_before < 2) begin
+            errors = errors + 1;
+            $display("[%10.1f ns] ERROR: Ack of a TLP never sent: EP took it, the TLP was not replayed", $realtime / 1ns);
+         end
+         else
+            $display("[%10.1f ns]   Ack of a TLP never sent: EP ignored it, sent the TLP %0d times, then took the real Ack",
+                     $realtime / 1ns, ep_stp_cnt - stp_before);
+      end
+   endtask
+
+   // EP -> RC, the RC's Ack of the TLP sent as a Nak with the same sequence
+   // number: it acknowledges the TLP (3.5.2.1, a Nak purges up to its
+   // number), so the EP must release it, not replay it
+   task tlp_nak_acks(input integer n);
+      begin
+         stp_before = ep_stp_cnt;
+         force rc.dll.g_vc[0].u_vc.u_vc_rx.nak_trigger = rc.dll.g_vc[0].u_vc.u_vc_rx.ack_scheduled;
+         force rc.dll.g_vc[0].u_vc.u_vc_rx.nak_seq_num = rc.dll.g_vc[0].u_vc.u_vc_rx.ack_seq_number;
+         force rc.dll.g_vc[0].u_vc.u_vc_rx.ack_trigger = 1'b0;
+         send_tlp(EP, n, 1'b0);
+         check_tlp_rx(RC, n, 1'b0, 8000);
+         bad_t = 0;
+         while (!tx_ready[EP] && bad_t < 400) begin  // released, or 2 replay periods
+            tick(EP);
+            bad_t = bad_t + 1;
+         end
+         release rc.dll.g_vc[0].u_vc.u_vc_rx.nak_trigger;
+         release rc.dll.g_vc[0].u_vc.u_vc_rx.nak_seq_num;
+         release rc.dll.g_vc[0].u_vc.u_vc_rx.ack_trigger;
+         wait_tx_ready(EP);
+         repeat (40) tick(EP);
+         if (ep_stp_cnt - stp_before != 1) begin
+            errors = errors + 1;
+            $display("[%10.1f ns] ERROR: Nak that acknowledges the TLP: EP sent it %0d times, expected once",
+                     $realtime / 1ns, ep_stp_cnt - stp_before);
+         end
+         else
+            $display("[%10.1f ns]   Nak that acknowledges the TLP: EP released it, sent it once", $realtime / 1ns);
+      end
+   endtask
+
    // The DLLP must not arrive within 400 PCLK (12.8 us): the DLL sends the same
    // UpdateFC again, with a good CRC, every 30 us
    task check_dllp_none(input integer s, input [7:0] hdr, input [11:0] dcr,
@@ -712,7 +774,7 @@ module tb_dll_phy
       tlp_words[2] = 64'hFEDCBA0987654321;
       if (inject != "") begin
          // A TLP whose framing is hit: the RC drops it without a Nak, and the
-         // EP, with no REPLAY_TIMER, never replays it (#3)
+         // EP's REPLAY_TIMER replays it (#3)
          $display("=== Step 4: TLP with its %0s corrupted at the RC's receiver (#3) ===", inject);
          if (inject != "stp" && inject != "end") begin
             errors = errors + 1;
@@ -778,6 +840,18 @@ module tb_dll_phy
       tlp_words[1] = 64'h1234567890ABCDEF;
       tlp_words[2] = 64'h77777777_FEDCBA09;
       tlp_nak(3, 1'b1, 22, "last TLP byte");
+
+      $display("=== Step 8: the RC Acks a TLP the EP never sent, expect it ignored and a replay ===");
+      tlp_words[0] = 64'h0BADACC0_00000001;
+      tlp_words[1] = 64'h0BADACC0_00000002;
+      tlp_words[2] = 64'h0BADACC0_00000003;
+      tlp_bad_ack(3);
+
+      $display("=== Step 9: the RC Naks the TLP with its own sequence number, expect a release, no replay ===");
+      tlp_words[0] = 64'h0ACCAC00_00000001;
+      tlp_words[1] = 64'h0ACCAC00_00000002;
+      tlp_words[2] = 64'h0ACCAC00_00000003;
+      tlp_nak_acks(3);
       end
 
       $display("[%10.1f ns] LINE : %0d TLPs, LCRC checked, %0d wrong", $realtime / 1ns, line_tlps, line_lcrc_err);

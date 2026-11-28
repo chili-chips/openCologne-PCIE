@@ -26,7 +26,7 @@ module ccfpga_rx_MAC_data
 
 
   logic [DATA_BYTES - 1 : 0] char_is_start;  // STP or SDP detected in received data
-  logic [DATA_BYTES - 1 : 0] char_is_end;  // END detected in received data
+  logic [DATA_BYTES - 1 : 0] char_is_end;  // END or EDB detected in received data
   logic                      start_detected;  // STP or SDP detected flag
   logic                      end_detected;  // END detected flag
 
@@ -74,7 +74,11 @@ module ccfpga_rx_MAC_data
       assign char_is_start[j] = i_rx_sym.kcode[j]
                               & (  (i_rx_sym.data[8*j+:8] == K_STP)
                                  | (i_rx_sym.data[8*j+:8] == K_SDP));
-      assign char_is_end[j] = i_rx_sym.kcode[j] & (i_rx_sym.data[8*j+:8] == K_END);
+      // END, or EDB: the end of a nullified TLP (PCIe 2.1, Table 4-1). Its K
+      // flag must reach the DLL, which drops such a TLP quietly (3.5.3.1, #29)
+      assign char_is_end[j] = i_rx_sym.kcode[j]
+                            & (  (i_rx_sym.data[8*j+:8] == K_END)
+                               | (i_rx_sym.data[8*j+:8] == K_EDB));
     end
   endgenerate
 

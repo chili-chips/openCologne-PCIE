@@ -26,6 +26,7 @@ module ccfpga_LTSSM_fsm
     input logic       i_tx_poll_flag,     // Polling Active Tx flag
     input logic       i_rx_rec_cfg_flag,  // Recovery Rcvrcfg Rx flag
     input logic       i_rx_rec_idle_flag, // Recovery Idle Rx flag
+    input logic       i_retrain,          // DLL: retrain, L0 to Recovery (REPLAY_NUM rolled over)
 
     input logic i_rx_elec_idle,   // Electrical Idle at Receiver
     input logic i_link_detected,  // Link number Detected
@@ -204,7 +205,9 @@ module ccfpga_LTSSM_fsm
         s_next_state = L0;
       end
       L0: begin
-        if (i_rx_flag == 1'b1) begin
+        // A TS1 or TS2 from the partner, or the DLL directs us there (PCIe 2.1,
+        // 4.2.6.5: "Next state is Recovery if directed to this state")
+        if (i_rx_flag || i_retrain) begin
           s_next_state = PRE_RECOVERY_RCVRLOCK;
         end
       end

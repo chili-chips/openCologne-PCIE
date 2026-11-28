@@ -76,6 +76,8 @@ module virtual_channel_tx
     output logic             dllp_initfc2_sent,
 
     output logic             retry_buffer_empty,
+    output seq_num_t         next_seq_num,         // NEXT_TRANSMIT_SEQ
+    output logic             tlp_sent_once,        // the buffered TLP has been sent
     //output logic                          dllp_sent,
     //output logic                          tlp_sent,
     output pipe_sym_t        tx_sym
@@ -385,6 +387,7 @@ module virtual_channel_tx
       current_seq_num <= current_seq_num + 1'b1;
     end
   end
+  assign next_seq_num = current_seq_num;
 
   retry_buffer #(
       .BRAM_ADDR_WIDTH (RETRY_ADDR_WIDTH)
@@ -401,6 +404,7 @@ module virtual_channel_tx
       .current_seq_num (current_seq_num),
 
       .empty (empty),
+      .sent  (tlp_sent_once),
 
       .release_flag    (release_flag_d),
       .retransmit_flag (retransmit_flag_d),

@@ -42,8 +42,10 @@ The test first trains both LTSSMs from Detect.Quiet to L0, every state change is
 5. an UpdateFC-P DLLP EP to RC with a byte of its CRC corrupted: the RC drops it; then a clean one
 6. TLPs of 3, 5 and 7 DW in both directions, the last word marked with `tl_tx_tlp_last_half`: each is sent once, with 12, 20 or 28 TLP bytes on the line
 7. step 4 with a 5 DW TLP, its last TLP byte corrupted
+8. a TLP EP to RC whose Acks name a TLP the EP never sent: the EP ignores them (a Data Link Protocol Error, 3.5.2.1), replays on `REPLAY_TIMER`, and takes the RC's real Ack
+9. a TLP EP to RC answered with a Nak of its own sequence number: that acknowledges it (3.5.2.1), so the EP releases it and sends it once
 
-**Known gap:** [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3): the DLL has no REPLAY_TIMER, so a TLP whose STP or END is hit is never Naked or replayed, and the EP stops sending TLPs. `--inject=stp` and `--inject=end` show it: both fail until #3 is fixed (the regression lists them as known).
+**`--inject=stp` and `--inject=end`** ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)): a TLP whose STP or END is hit gets no Nak, so only the EP's `REPLAY_TIMER` brings it back. With END hit, the EP sends the TLP 3 times: the timer's replay ends the broken TLP at the RC, whose LCRC check then Naks it once more.
 
 Every TLP the two DLLs send has its LCRC checked on the way out against a CRC-32 the testbench computes over the sequence number and TLP bytes; in step 6 also its length.
 

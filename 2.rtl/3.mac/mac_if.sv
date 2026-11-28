@@ -56,8 +56,12 @@ interface mac_if
   logic         link_up;  // high in PRE_L0, L0 and the Recovery states
   ltssm_state_e ltssm_state;
 
-  modport mac(input tx, output rx, link_up, ltssm_state);
-  modport dll(output tx, input rx, link_up, ltssm_state);
+  // DLL -> MAC: go from L0 to Recovery (REPLAY_NUM rolled over), held until
+  // the LTSSM leaves L0
+  logic         retrain;
+
+  modport mac(input tx, retrain, output rx, link_up, ltssm_state);
+  modport dll(output tx, retrain, input rx, link_up, ltssm_state);
 endinterface
 
 // -----------------------------------------------------------------------------
