@@ -108,7 +108,7 @@ module tlp_rx_buffer
   logic       room_if_ok;  // room from write_ptr on
   logic       room_if_bad;  // room from the rewound start on
   logic       crc_ok;  // in W_CHECK: the stored TLP's LCRC is good, and it ended with END
-  logic       rx_null;  // the stored TLP ended with EDB
+  logic       rx_null;  // the stored TLP ended with EDB, or had a Receiver Error: never good
   logic       rx_rcv_err;  // the stored TLP had a Receiver Error (an 8b/10b error, 4.2.1.3)
   logic       null_ok;  // and its LCRC is the inverted one: nullified, dropped quietly
   logic       stp_take;  // an STP the writer looks at
@@ -189,8 +189,10 @@ module tlp_rx_buffer
   // A nullified TLP (EDB, PCIe 2.1, 3.5.3.1, #29) is never good: it is
   // rewound like a bad one. With the inverted LCRC it is dropped with no Nak
   // and no Ack; with any other LCRC it is a bad TLP, and Naked. A TLP with a
-  // Receiver Error is discarded and Naked whatever its LCRC and end (3.5.3.1)
-  assign crc_ok = (crc_computed == rx_lcrc) & ~rx_null & ~rx_rcv_err;
+  // Receiver Error is discarded and Naked whatever its LCRC and end (3.5.3.1):
+  // rx_null is set for it too, so crc_ok (on the path to the buffer's write
+  // enable) has no term of its own for it; only null_ok, for the Nak, does
+  assign crc_ok = (crc_computed == rx_lcrc) & ~rx_null;
   assign null_ok = rx_null & (crc_computed == ~rx_lcrc) & ~rx_rcv_err;
   assign base = ((w_state == W_CHECK) & ~crc_ok) ? tlp_start : write_ptr;
   assign stp_take = stp_detected & link_active & (w_state != W_STORE);
@@ -413,7 +415,7 @@ module tlp_rx_buffer
           end
           if (end_detected) begin
             rx_lcrc    <= lcrc;
-            rx_null    <= nullified;
+            rx_null    <= nullified | receiver_error;
             rx_rcv_err <= receiver_error;
             w_state    <= W_CHECK;
           end

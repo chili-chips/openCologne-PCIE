@@ -178,12 +178,9 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 |---|---|---|
 | The DLL frames its packets (STP, SDP, END); the spec puts framing in the Physical Layer | 4.2.2 | |
 | `REPLAY_TIMER` starts when the TLP enters the retry buffer, not at its last Symbol; its limit allows for that (still within -0% / +100%) | 3.5.2.1 | |
-| No Receiver Error input from the Physical Layer, so no Nak on that ground | 3.5.3.1 | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
-| A nullified TLP (EDB) is Naked, not dropped: the RX buffer drops it, but the full EP still Naks (5.sim `rtl-tester`, `DL.NAK`) | 3.5.3.1 | [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29) |
-| Sequence number checked before the LCRC: a duplicate with a bad LCRC is answered with an Ack, not a Nak | 3.5.3.1 | |
+| Sequence number checked at STP, before the LCRC and any Receiver Error: a duplicate with a bad LCRC or a Receiver Error is answered with an Ack, not a Nak | 3.5.3.1 | |
 | No `NAK_SCHEDULED`: a Nak for every bad TLP, not one until a good TLP arrives | 3.5.3.1 | |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |
-| Nullified TLPs (EDB) not recognised | 3.5.3.1 | |
 | InitFC1/InitFC2 repeated only every 34 µs, not back to back when idle | 3.3.1 | [#5](https://github.com/chili-chips/openCologne-PCIE/issues/5) |
 | FC_INIT2 waits for all three InitFC2 (or an UpdateFC or a TLP), not any one InitFC2 | 3.3.1 | |
 | Bad TLP and Bad DLLP not reported as Correctable errors | 6.2.5 | [#13](https://github.com/chili-chips/openCologne-PCIE/issues/13) |

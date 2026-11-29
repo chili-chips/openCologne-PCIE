@@ -107,7 +107,6 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 | A TS1 is cut short at every SKP in Polling.Active, a TS2 on the step to Configuration | 4.2.7.1 | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7) |
 | COM and SKP of a received SKP ordered set reach the DLL as data | 4.2.7.2 | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8) |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
-| No Receiver Error to the DLL: 8b/10b and disparity errors are not acted on | 4.2.4.6 | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | L0 goes to Recovery only on two received TS1; a TS2 or electrical idle does not take it there | 4.2.6.5 | |
 | Configuration.Idle and Recovery.Idle count any PCLK without a COM as Idle data; the symbols are not checked | 4.2.6.3.6 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
