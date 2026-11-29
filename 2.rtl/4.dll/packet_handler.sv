@@ -46,12 +46,16 @@ module packet_handler
     input logic      clk,      // Clock
     input logic      reset,    // Asynchronous reset
     input pipe_sym_t rx_sym,   // Received symbols and their K flags
+    input logic      rx_err,   // a Receiver Error in the rx_sym word (the MAC: RxStatus)
     input logic      end_lost, // Receive buffer is full but no END is detected
 
     output logic sdp_detected,  // SDP detected flag
     output logic stp_detected,  // STP detected flag
     output logic end_detected,  // END or EDB detected flag
     output logic nullified,  // with end_detected: the TLP ended with EDB (#29)
+    // with end_detected or sdp_detected: a Receiver Error in a word of that
+    // TLP or DLLP, from its STP or SDP to its END (PCIe 2.1 3.5.3.1)
+    output logic receiver_error,
     output logic [PATTERN_WIDTH-1:0] data_dllp,  // Extracted DLLP
     output pipe_data_t data_tl,  // Data forwarded to Transaction Layer
     output tlp_seq_t sequence_number,  // Sequence number
@@ -91,6 +95,19 @@ module packet_handler
     rx_data_k_shift[0] <= rx_sym.kcode;
     for (j = 1; j < WIN_WORDS; j = j + 1) begin
       rx_data_k_shift[j] <= rx_data_k_shift[j-1];
+    end
+  end
+
+  // The Receiver Error flag of each word, as the words: bit a is the word a
+  // PCLK old, so the oldest word of the window is bit WIN_WORDS-1
+  logic [WIN_WORDS-1:0] rx_err_shift;
+
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      rx_err_shift <= '0;
+    end
+    else begin
+      rx_err_shift <= {rx_err_shift[WIN_WORDS-2:0], rx_err};
     end
   end
 
@@ -194,6 +211,30 @@ module packet_handler
   assign       lcrc_full  = lcrc_wire(32'(pick(win_pad, stp_pos, Q0 + DATA_BYTES)));
   assign       lcrc_half  = lcrc_wire(32'(pick(win_pad, stp_pos, Q0 + 4)));
 
+  // A Receiver Error in the window from the oldest word through the one that
+  // holds a TLP's END (full or half last word) or a DLLP's END: with the
+  // words that were oldest before (tlp_err), every word of the packet. A word
+  // shared with the next packet marks both: PIPE has one RxStatus per word
+  logic tlp_err;  // in a TLP: a Receiver Error in a word that was oldest
+  logic err_to_end_full, err_to_end_half, err_to_dllp_end;
+
+  always_comb begin
+    err_to_end_full = 1'b0;
+    err_to_end_half = 1'b0;
+    err_to_dllp_end = 1'b0;
+    for (int a = 0; a < WIN_WORDS; a++) begin  // a: the word's place in the window, 0 the oldest
+      if (a <= (int'(stp_pos) + Q0 + DATA_BYTES + 4) / DATA_BYTES) begin
+        err_to_end_full = err_to_end_full | rx_err_shift[WIN_WORDS-1-a];
+      end
+      if (a <= (int'(stp_pos) + Q0 + 8) / DATA_BYTES) begin
+        err_to_end_half = err_to_end_half | rx_err_shift[WIN_WORDS-1-a];
+      end
+      if (a <= (int'(start_pos) + 7) / DATA_BYTES) begin
+        err_to_dllp_end = err_to_dllp_end | rx_err_shift[WIN_WORDS-1-a];
+      end
+    end
+  end
+
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       sdp_detected    <= 1'b0;
@@ -210,6 +251,8 @@ module packet_handler
       stp_pos         <= '0;
       ptr             <= {POS_WIDTH{1'b0}};
       word_cnt        <= 13'd0;
+      receiver_error  <= 1'b0;
+      tlp_err         <= 1'b0;
     end
     else begin
       sdp_detected    <= 1'b0;
@@ -222,6 +265,7 @@ module packet_handler
       tlp_half        <= 1'b0;
       sequence_number <= '0;
       lcrc            <= 32'b0;
+      receiver_error  <= 1'b0;
 
       if (in_tlp) begin
         word_cnt <= word_cnt + 1'b1;
@@ -229,25 +273,27 @@ module packet_handler
         // (PCIe 2.1, 3.5.3.1, #29); EDB is one symbol too, in END's place.
         // Half word TLP:
         if (HALF_WORDS && end_half_k && (end_half == K_END || end_half == K_EDB)) begin
-          end_detected <= 1'b1;
-          nullified    <= (end_half == K_EDB);
-          data_tl      <= {{(DATA_WIDTH / 2) {1'b0}}, tlp_data[DATA_WIDTH/2-1:0]};
-          tlp_valid    <= 1'b1;
-          tlp_half     <= 1'b1;
-          lcrc         <= lcrc_half;
-          in_tlp       <= 1'b0;
+          end_detected   <= 1'b1;
+          nullified      <= (end_half == K_EDB);
+          receiver_error <= tlp_err | err_to_end_half;
+          data_tl        <= {{(DATA_WIDTH / 2) {1'b0}}, tlp_data[DATA_WIDTH/2-1:0]};
+          tlp_valid      <= 1'b1;
+          tlp_half       <= 1'b1;
+          lcrc           <= lcrc_half;
+          in_tlp         <= 1'b0;
           // = 4 byte LCRC + 1 byte END + 4 bytes of the last half word - DATA_BYTES
-          ptr          <= POS_WIDTH'(stp_pos) + POS_WIDTH'(Q0 + 9 - DATA_BYTES);
+          ptr            <= POS_WIDTH'(stp_pos) + POS_WIDTH'(Q0 + 9 - DATA_BYTES);
         end
         else if (end_full_k && (end_full == K_END || end_full == K_EDB)) begin  // Full word TLP
-          end_detected <= 1'b1;
-          nullified    <= (end_full == K_EDB);
-          data_tl      <= tlp_data;
-          tlp_valid    <= 1'b1;
-          lcrc         <= lcrc_full;
-          in_tlp       <= 1'b0;
+          end_detected   <= 1'b1;
+          nullified      <= (end_full == K_EDB);
+          receiver_error <= tlp_err | err_to_end_full;
+          data_tl        <= tlp_data;
+          tlp_valid      <= 1'b1;
+          lcrc           <= lcrc_full;
+          in_tlp         <= 1'b0;
           // = 4 byte LCRC + 1 byte END + last word - DATA_BYTES
-          ptr          <= POS_WIDTH'(stp_pos) + POS_WIDTH'(Q0 + 5);
+          ptr            <= POS_WIDTH'(stp_pos) + POS_WIDTH'(Q0 + 5);
         end
         else if (end_lost || word_cnt == 13'(MAX_TLP_WORDS)) begin
           // TLP is too long or END is lost
@@ -257,6 +303,7 @@ module packet_handler
         else begin  // Extract normal payload
           data_tl   <= tlp_data;
           tlp_valid <= 1'b1;
+          tlp_err   <= tlp_err | rx_err_shift[WIN_WORDS-1];  // the oldest word, a word of the TLP
         end
       end
       else if (start_found && start_is_stp) begin  // TLP
@@ -267,10 +314,12 @@ module packet_handler
         in_tlp          <= 1'b1;
         stp_pos         <= start_pos;
         word_cnt        <= 13'd1;
+        tlp_err         <= rx_err_shift[WIN_WORDS-1];  // the STP's word
       end
       else if (start_found) begin  // DLLP
         sdp_detected <= 1'b1;
         data_dllp <= start_bytes[PATTERN_WIDTH-1:0];
+        receiver_error <= err_to_dllp_end;
         ptr <= POS_WIDTH'(start_pos) + POS_WIDTH'(8 - DATA_BYTES);  // DLLP is always 8 bytes
       end
       else begin

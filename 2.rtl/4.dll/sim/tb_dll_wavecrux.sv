@@ -104,6 +104,7 @@ dll_if tl ();
     assign mac.ltssm_state = phy_linkup ? mac_pkg::L0 : mac_pkg::DETECT_QUIET;
     assign mac.rx.data = phy_rx_data;
     assign mac.rx.kcode = phy_rx_data_k;
+    assign mac.rx_err = 1'b0;  // the symbols as sent: no PHY, no Receiver Error
     assign tl.tx_tlp.data = tl_tx_data;
     assign tl.tx_tlp.valid = tl_tx_tlp_valid;
     assign tl.tx_tlp.first = tl_tx_tlp_first;

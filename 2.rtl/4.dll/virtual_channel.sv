@@ -53,6 +53,7 @@ module virtual_channel
     input  fc_dllp_t        tx_dllp,
     // Received data from Physical Layer
     input  pipe_sym_t       rx_sym,
+    input  logic            rx_err,                  // ... a Receiver Error in the word (the MAC)
     // TLP data from Transaction Layer
     input  tlp_beat_t       tx_tlp,
     output logic            tx_tlp_ready,            // Ready if retry buffer is empty
@@ -121,18 +122,18 @@ module virtual_channel
   logic       [             11:0] ackd_seq;
   logic                           tlp_released_flag;
   logic                           tlp_retransmit_flag;
-  seq_num_t                       next_seq_num;    // NEXT_TRANSMIT_SEQ, from the TX side
-  seq_num_t                       ack_ahead;       // the Ack's distance from ACKD_SEQ
-  seq_num_t                       unacked;         // TLPs sent and not Acked
-  logic                           acknak_valid;    // the Ack/Nak names a TLP sent
-  logic                           acks_tlp;        // it acknowledges the TLP: release
-  logic                           nak_replay;      // a Nak that asks for a replay
-  logic                           tx_sent_once;    // the buffered TLP has been sent
-  logic       [             10:0] replay_timer;    // REPLAY_TIMER, in PCLKs
+  seq_num_t                       next_seq_num;  // NEXT_TRANSMIT_SEQ, from the TX side
+  seq_num_t                       ack_ahead;  // the Ack's distance from ACKD_SEQ
+  seq_num_t                       unacked;  // TLPs sent and not Acked
+  logic                           acknak_valid;  // the Ack/Nak names a TLP sent
+  logic                           acks_tlp;  // it acknowledges the TLP: release
+  logic                           nak_replay;  // a Nak that asks for a replay
+  logic                           tx_sent_once;  // the buffered TLP has been sent
+  logic       [             10:0] replay_timer;  // REPLAY_TIMER, in PCLKs
   logic                           replay_timeout;  // it expired: replay
-  logic       [              1:0] replay_num;      // REPLAY_NUM
-  logic                           retrain_wait;    // a replay waits for the retraining
-  logic                           replay_go;       // start the replay now
+  logic       [              1:0] replay_num;  // REPLAY_NUM
+  logic                           retrain_wait;  // a replay waits for the retraining
+  logic                           replay_go;  // start the replay now
 
   // Parameters
   // Define cycle time based on data width
@@ -142,7 +143,7 @@ module virtual_channel
   // whole PCLKs of DATA_BYTES Symbols, from the TLP entering the retry buffer:
   // after its last Symbol (at most 163 later) that leaves about 1050 to 1420,
   // within the tolerance, and a slow Ack does not cause a replay
-  localparam int          REPLAY_SYMBOLS   = 2 * 711;
+  localparam int REPLAY_SYMBOLS = 2 * 711;
   localparam logic [10:0] REPLAY_CYCLE_CNT = 11'(REPLAY_SYMBOLS / DATA_BYTES - 1);
   // 34 us and 30 us in PCLK cycles
   localparam logic [13:0] INIT_CYCLE_CNT = 14'(34000 / CYCLE_TIME - 1);
@@ -156,6 +157,7 @@ module virtual_channel
   assign fsm_state_changed = (fsm_state != fsm_state_d);
 
   logic  nullified;  // the TLP that ends now ended with EDB
+  logic  receiver_error;  // the TLP that ends now, or the DLLP, had a Receiver Error
   logic  end_lost;
   assign end_lost = 1'b0;  // no source yet; packet_handler also ends a TLP at MAX_TLP_WORDS
 
@@ -163,12 +165,14 @@ module virtual_channel
       .clk      (clk),
       .reset    (reset),
       .rx_sym   (rx_sym),
+      .rx_err   (rx_err),
       .end_lost (end_lost), // tlp_rx_buffer for one TLP is full but no END is detected
 
       .sdp_detected    (sdp_detected),
       .stp_detected    (stp_detected),
       .end_detected    (end_detected),
       .nullified       (nullified),
+      .receiver_error  (receiver_error),
       .data_dllp       (data_dllp),
       .data_tl         (data_tl),
       .sequence_number (sequence_number),
@@ -190,6 +194,7 @@ module virtual_channel
       .stp_detected    (stp_detected),
       .end_detected    (end_detected),
       .nullified       (nullified),
+      .receiver_error  (receiver_error),
       .sequence_number (sequence_number),
       .lcrc            (lcrc),
       .tlp_valid       (tlp_valid),
@@ -340,16 +345,14 @@ module virtual_channel
   // The Ack/Nak against the TLPs sent: AckNak_Seq_Num from ACKD_SEQ (the last
   // Acked) to NEXT_TRANSMIT_SEQ - 1 (the last sent) names a TLP sent. A TLP
   // still being stored is not sent yet (tx_sent_once)
-  assign ack_ahead    = acknak_seq_num - ackd_seq;
-  assign unacked      = tx_sent_once ? (next_seq_num - ackd_seq - 1'b1) : 12'b0;
+  assign ack_ahead = acknak_seq_num - ackd_seq;
+  assign unacked = tx_sent_once ? (next_seq_num - ackd_seq - 1'b1) : 12'b0;
   assign acknak_valid = (ack_ahead <= unacked);
   // An Ack or a Nak that names a TLP after ACKD_SEQ acknowledges it (3.5.2.1:
   // a Nak does too, for the TLPs up to its number): release it
-  assign acks_tlp     = (ack_received_flag | nak_received_flag)
-                      & (ack_ahead != 12'b0)
-                      & acknak_valid;
+  assign acks_tlp = (ack_received_flag | nak_received_flag) & (ack_ahead != 12'b0) & acknak_valid;
   // A Nak of ACKD_SEQ itself: replay what is after it
-  assign nak_replay   = nak_received_flag & (ack_ahead == 12'b0) & (unacked != 12'b0);
+  assign nak_replay = nak_received_flag & (ack_ahead == 12'b0) & (unacked != 12'b0);
 
   // Release and retransmit handling. An Ack for a TLP never sent is a Data
   // Link Protocol Error (3.5.2.1) and changes nothing; a replay asked in the

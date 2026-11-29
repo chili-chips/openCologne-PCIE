@@ -20,8 +20,10 @@ module ccfpga_rx_MAC_data
     input  logic      i_reset,       // Asynchronous reset
     input  logic      i_l0_enabled,  // L0 state enable signal
     input  pipe_sym_t i_rx_sym,      // Rx data and K flags
+    input  logic      i_rx_err,      // a Receiver Error in the word
 
-    output pipe_sym_t o_rx_sym_dll   // Data and K flags forwarded to DLL
+    output pipe_sym_t o_rx_sym_dll,  // Data and K flags forwarded to DLL
+    output logic      o_rx_err_dll   // ... and the Receiver Error, with them
 );
 
 
@@ -35,34 +37,42 @@ module ccfpga_rx_MAC_data
   // Forwarding data to DLL when STP or SDP detected
   // Stop when END detected
   // No alignment support for now - the whole datapath is forwarded
+  // A Receiver Error goes with the words forwarded: in a packet it is the
+  // DLL's to act on (PCIe 2.1 3.5.3.1); between packets there is none to drop
   always_ff @(posedge i_clk or posedge i_reset) begin
     if (i_reset) begin
       receiving_data <= 1'b0;
       o_rx_sym_dll   <= '0;
+      o_rx_err_dll   <= 1'b0;
     end
     else if (i_l0_enabled == 1'b0) begin
       receiving_data <= 1'b0;
       o_rx_sym_dll   <= '0;
+      o_rx_err_dll   <= 1'b0;
     end
     else begin
       if (start_detected) begin
         receiving_data     <= 1'b1;
         o_rx_sym_dll.data  <= i_rx_sym.data;
         o_rx_sym_dll.kcode <= char_is_start | char_is_end;
+        o_rx_err_dll       <= i_rx_err;
       end
       else if (end_detected) begin
         receiving_data     <= 1'b0;
         o_rx_sym_dll.data  <= i_rx_sym.data;
         o_rx_sym_dll.kcode <= char_is_end;
+        o_rx_err_dll       <= i_rx_err;
       end
       else if (receiving_data == 1'b1) begin
         receiving_data     <= 1'b1;
         o_rx_sym_dll.data  <= i_rx_sym.data;
         o_rx_sym_dll.kcode <= {DATA_BYTES{1'b0}};
+        o_rx_err_dll       <= i_rx_err;
       end
       else begin
         receiving_data <= 1'b0;
         o_rx_sym_dll   <= '0;
+        o_rx_err_dll   <= 1'b0;
       end
     end
   end
@@ -77,8 +87,7 @@ module ccfpga_rx_MAC_data
       // END, or EDB: the end of a nullified TLP (PCIe 2.1, Table 4-1). Its K
       // flag must reach the DLL, which drops such a TLP quietly (3.5.3.1, #29)
       assign char_is_end[j] = i_rx_sym.kcode[j]
-                            & (  (i_rx_sym.data[8*j+:8] == K_END)
-                               | (i_rx_sym.data[8*j+:8] == K_EDB));
+                            & ((i_rx_sym.data[8*j+:8] == K_END) | (i_rx_sym.data[8*j+:8] == K_EDB));
     end
   endgenerate
 

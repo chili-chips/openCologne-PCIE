@@ -51,10 +51,10 @@ module phy_vproc_rc #(
     input  logic                    rst_n,
            pipe_if.phy              pipe,
     output logic                    phy_rdy,
-    input  logic [DATA_BYTES*8-1:0] host_txdata,
-    input  logic [  DATA_BYTES-1:0] host_txdatak,
-    output logic [DATA_BYTES*8-1:0] host_rxdata,
-    output logic [  DATA_BYTES-1:0] host_rxdatak
+    // the host, one symbol per element (openPCIE_BFM_pkg): host_rx with the
+    // Receiver Errors this PHY reports (none: pipe_phy_core)
+    input  openPCIE_BFM_pkg::vh_sym_t    [DATA_BYTES-1:0] host_tx,
+    output openPCIE_BFM_pkg::vh_rx_sym_t [DATA_BYTES-1:0] host_rx
 );
   assign pipe.pclk = pclk;
 
@@ -84,10 +84,8 @@ module phy_vproc_rc #(
       .rx_datak     (pipe.rx.kcode),
 
       .rcvr_present (1'b1),
-      .host_rxdata  (host_rxdata),
-      .host_rxdatak (host_rxdatak),
-      .host_txdata  (host_txdata),
-      .host_txdatak (host_txdatak)
+      .host_rx      (host_rx),
+      .host_tx      (host_tx)
   );
 endmodule: phy_vproc_rc
 

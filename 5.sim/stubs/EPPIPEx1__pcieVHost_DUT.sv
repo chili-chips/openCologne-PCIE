@@ -51,12 +51,18 @@ module EPPIPEx1__pcieVHost_DUT
    input                     rst_n,
    input                     pclk,
 
-   // PCIE PIPE data: electrical idle is NOSIG (K flag, 0xFF) per symbol
-   output [DataWidth-1:0]    txdata,
-   output [DataWidth/8-1:0]  txdatak,
-   input  [DataWidth-1:0]    rxdata,
-   input  [DataWidth/8-1:0]  rxdatak
+   // PCIE PIPE data, one symbol per element (openPCIE_BFM_pkg): electrical
+   // idle is NOSIG (K flag, 0xFF) per symbol
+   output openPCIE_BFM_pkg::vh_sym_t [DataWidth/8-1:0] tx,
+   input  openPCIE_BFM_pkg::vh_sym_t [DataWidth/8-1:0] rx
 );
+
+  // the plain link: no PHY reports a Receiver Error to the model (err 0)
+  openPCIE_BFM_pkg::vh_rx_sym_t [DataWidth/8-1:0] ep_rx;
+
+  for (genvar s = 0; s < DataWidth / 8; s++) begin : g_sym
+    assign ep_rx[s] = {1'b0, rx[s]};
+  end
 
 //--------------------------------------------------------------
 // The EP model: a pcieVHost in EP mode at VProc node 1. Its other ports,
@@ -75,10 +81,8 @@ module EPPIPEx1__pcieVHost_DUT
     .pclk                              (pclk),
     .nreset                            (rst_n),
 
-    .TxData                            (txdata),
-    .TxDataK                           (txdatak),
-    .RxData                            (rxdata),
-    .RxDataK                           (rxdatak),
+    .Tx                                (tx),
+    .Rx                                (ep_rx),
 
     .pipe_dn_pclk                      (),
     .pipe_dn_data                      (),

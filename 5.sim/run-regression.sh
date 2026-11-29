@@ -26,11 +26,19 @@ fails=0
 declare -A KNOWN=(
     [rtl-tester]="#9 #13"  # fixed: #4 (back to back) 2026-11-27, #3 (REPLAY_TIMER) and #29 (EDB) 2026-11-28
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
+    [rtl-serial-tester]="#9 #13 #7"            # fixed: #3 (Receiver Error) 2026-11-29
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
-    [rtl-tester]="a replay from TLP"   # #9: the EP stays in L0 through the host's Recovery, replays into it, then replays a TLP Acked meanwhile
+    [rtl-tester]="a replay from TLP"   # #9: the EP stays in L0 through the host's Recovery, replays into it, then replays a TLP Acked meanwhile; after it, DL.REPLAY-NUM too
     [fault-nocpl]="never completed"
+    [rtl-serial-tester]="CHECK DL.REPLAY-NUM"   # #9: the EP does not follow the host into Recovery
+)
+# ... and design assertions a known issue explains, tagged with another
+# issue's SVA (an ERE on the message)
+declare -A KNOWN_SVA=(
+    # #7: in #9's Recovery stage the TX MAC drops an SKP for an ordered set (SVA #6's mux check)
+    [rtl-serial-tester]="SVA #6: the MAC dropped an SKP Ordered Set"
 )
 
 # ... and the checks a known run must no longer show: a fixed bug coming back;
@@ -38,8 +46,12 @@ declare -A KNOWN_SIG=(
 # an ERE on the log, or "A ==> B": B within 2 lines after A (a check that
 # counts only right after its fault)
 declare -A FIXED=(
-    # #3 (REPLAY_TIMER); #29 (EDB lost in the MAC): a Nak right after the nullified TLP
-    [rtl-tester]="CHECK DL\.REPLAY \(3\.5\.2\.1\) .*not sent again;;sends a nullified TLP ==> CHECK DL[.]NAK "
+    # #3 (REPLAY_TIMER); #29 (EDB lost in the MAC): a Nak right after the nullified TLP;
+    # #3 (a Nak of the TLP sent acknowledges it): a replay right after that Nak
+    # (DL.REPLAY, or DL.REPLAY-ORDER if late: "DL[.]REPLAY" takes both)
+    [rtl-tester]="CHECK DL\.REPLAY \(3\.5\.2\.1\) .*not sent again;;sends a nullified TLP ==> CHECK DL[.]NAK ;;with its own number ==> CHECK DL[.]REPLAY"
+    # #3 (a Receiver Error, the disparity error of the tester's TLP): its Nak
+    [rtl-serial-tester]="CHECK DL\.BAD-TLP"
 )
 
 fixed_back() {  # name: the first line of a fixed bug in its log, if any
@@ -58,6 +70,7 @@ fixed_back() {  # name: the first line of a fixed bug in its log, if any
 other_assert() {  # name: the first design assertion that is not an SVA of its
     local re      # known issues (the bench's own ends are KNOWN_SIG's business)
     re=$(echo "${KNOWN[$1]}" | sed 's/#\([0-9]*\)/SVA #\1:/g; s/ /|/g')
+    [ -n "${KNOWN_SVA[$1]:-}" ] && re="$re|${KNOWN_SVA[$1]}"
     grep -a 'Assertion failed in tb\.g_ep' $LOG/$1.log | grep -a -v -E "\*\*\*\* ($re)" | head -1 | sed -E 's/^\[[0-9]+\] //' | cut -c1-100
 }
 
@@ -118,6 +131,9 @@ fi
 # for the #3 message
 run rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 "$@"
 run rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
+# The tester's faults on the serial line, through our PHY: a symbol from the
+# wrong disparity column (a Receiver Error, #3); the Recovery stage (#9)
+run rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its

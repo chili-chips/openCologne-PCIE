@@ -527,12 +527,15 @@ module tb_dll_phy
    // One byte corrupted at the RC's receiver, at its DLL's input, for one
    // PCLK: the byte OFF bytes after the start of the next TLP (STP) or UpdateFC-P
    // (SDP, then 8'h80) the RC receives. A K symbol becomes a data byte, a data
-   // byte gets bit 0 flipped: to the DLL, a symbol that decoded wrong.
+   // byte gets bit 0 flipped: to the DLL, a symbol that decoded wrong. With
+   // RCV_ERR the byte stays good and the word carries a Receiver Error (the
+   // MAC's rx_err: RxStatus 100 or 111, PCIe 2.1 4.2.1.3): the LCRC holds, so
+   // only the Receiver Error can make the DLL drop it (3.5.3.1)
    localparam [7:0] SDP = 8'h5C;
    pipe_data_t  inj_d;
    pipe_flags_t inj_k;
 
-   task inject_rc(input logic dllp, input integer off);
+   task inject_rc(input logic dllp, input integer off, input logic rcv_err);
       integer pos, b, n;
       logic   hit;
       begin
@@ -553,14 +556,21 @@ module tb_dll_phy
                   pos = -1;                     // not an UpdateFC-P
                if (pos == off && !hit) begin
                   hit         = 1'b1;
-                  inj_d[8*b]  = !inj_d[8*b];
-                  inj_k[b]    = 1'b0;
+                  if (!rcv_err) begin
+                     inj_d[8*b]  = !inj_d[8*b];
+                     inj_k[b]    = 1'b0;
+                  end
                end
             end
          end
          if (!hit) begin
             errors = errors + 1;
             $display("[%10.1f ns] ERROR: no %s for the RC's receiver to corrupt", $realtime / 1ns, dllp ? "UpdateFC-P" : "TLP");
+         end
+         else if (rcv_err) begin
+            force rc.dll.g_vc[0].u_vc.rx_err = 1'b1;
+            @(posedge pclk[RC]); #1ns;
+            release rc.dll.g_vc[0].u_vc.rx_err;
          end
          else begin
             force rc.dll.g_vc[0].u_vc.rx_sym = {inj_d, inj_k};  // pipe_sym_t {data, kcode}
@@ -573,12 +583,12 @@ module tb_dll_phy
    integer stp_before;
 
    // EP -> RC, the byte OFF of the frame corrupted: the RC must Nak, the EP replay
-   task tlp_nak(input integer n, input logic half, input integer off, input string what);
+   task tlp_nak(input integer n, input logic half, input integer off, input logic rcv_err, input string what);
       begin
          stp_before = ep_stp_cnt;
          fork
             send_tlp(EP, n, half);
-            inject_rc(1'b0, off);
+            inject_rc(1'b0, off, rcv_err);
          join
          check_tlp_rx(RC, n, half, 8000);
          wait_tx_ready(EP);
@@ -781,21 +791,21 @@ module tb_dll_phy
             $display("ERROR: +inject=%0s, expected stp or end", inject);
          end
          else
-            tlp_nak(3, 1'b0, (inject == "stp") ? 0 : 31, inject);
+            tlp_nak(3, 1'b0, (inject == "stp") ? 0 : 31, 1'b0, inject);
       end
       else begin
 
       // Byte offsets from STP: STP 0, sequence number 1-2, TLP 3-26, LCRC 27-30, END 31
       $display("=== Step 4: TLP with one field corrupted at the RC's receiver, expect NAK and replay ===");
-      tlp_nak(3, 1'b0,  1, "sequence number");
-      tlp_nak(3, 1'b0, 15, "TLP byte");
-      tlp_nak(3, 1'b0, 28, "LCRC");
+      tlp_nak(3, 1'b0,  1, 1'b0, "sequence number");
+      tlp_nak(3, 1'b0, 15, 1'b0, "TLP byte");
+      tlp_nak(3, 1'b0, 28, 1'b0, "LCRC");
 
       $display("=== Step 5: UpdateFC-P DLLPs, EP -> RC: its CRC corrupted, dropped; then clean ===");
       // Byte offsets from SDP: SDP 0, DLLP 1-4, CRC 5-6, END 7
       fork
          send_dllp(EP, 8'd11, 12'd201, 2'b00, 2'b10);
-         inject_rc(1'b1, 5);
+         inject_rc(1'b1, 5, 1'b0);
       join
       check_dllp_none(RC, 8'd11, 12'd201, 2'b00, 2'b10);
       send_dllp(EP, 8'd10, 12'd200, 2'b00, 2'b10);
@@ -839,7 +849,7 @@ module tb_dll_phy
       tlp_words[0] = 64'h5555AAAA5555AAAA;
       tlp_words[1] = 64'h1234567890ABCDEF;
       tlp_words[2] = 64'h77777777_FEDCBA09;
-      tlp_nak(3, 1'b1, 22, "last TLP byte");
+      tlp_nak(3, 1'b1, 22, 1'b0, "last TLP byte");
 
       $display("=== Step 8: the RC Acks a TLP the EP never sent, expect it ignored and a replay ===");
       tlp_words[0] = 64'h0BADACC0_00000001;
@@ -852,6 +862,25 @@ module tb_dll_phy
       tlp_words[1] = 64'h0ACCAC00_00000002;
       tlp_words[2] = 64'h0ACCAC00_00000003;
       tlp_nak_acks(3);
+
+      $display("=== Step 10: Receiver Errors at the RC's receiver, the data good (#3), expect a TLP Naked and replayed, a DLLP dropped ===");
+      tlp_words[0] = 64'h5555AAAA5555AAAA;
+      tlp_words[1] = 64'h1234567890ABCDEF;
+      tlp_words[2] = 64'hFEDCBA0987654321;
+      tlp_nak(3, 1'b0, 15, 1'b1, "TLP byte with a Receiver Error");
+      tlp_nak(3, 1'b0, 31, 1'b1, "END with a Receiver Error");
+      // The EP sends its last UpdateFC again on its timer (6 us here), so the
+      // next one goes out at once: the resends carry it, and only the copy
+      // with the Receiver Error could bring 13/203 to the RC
+      fork
+         send_dllp(EP, 8'd13, 12'd203, 2'b00, 2'b10);
+         inject_rc(1'b1, 3, 1'b1);
+      join
+      fork
+         check_dllp_none(RC, 8'd13, 12'd203, 2'b00, 2'b10);
+         send_dllp(EP, 8'd12, 12'd202, 2'b00, 2'b10);
+      join
+      check_dllp_rx(RC, 8'd12, 12'd202, 2'b00, 2'b10);
       end
 
       $display("[%10.1f ns] LINE : %0d TLPs, LCRC checked, %0d wrong", $realtime / 1ns, line_tlps, line_lcrc_err);

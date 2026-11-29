@@ -135,9 +135,10 @@ module ep_model_phy
   assign pipe_mac.tx.data       = tx_data;
   assign pipe_mac.tx.kcode      = tx_datak;
 
-  // the EP model's side: symbols, NOSIG for electrical idle
-  logic [DATA_WIDTH-1:0] vh_txdata, vh_rxdata;
-  logic [DATA_BYTES-1:0] vh_txdatak, vh_rxdatak;
+  // the EP model's side: symbols, NOSIG for electrical idle; what it
+  // receives carries our PHY's Receiver Errors (RxStatus 100, 111)
+  openPCIE_BFM_pkg::vh_sym_t    [DATA_BYTES-1:0] vh_tx;
+  openPCIE_BFM_pkg::vh_rx_sym_t [DATA_BYTES-1:0] vh_rx;
 
   pipe_mac_adapter #(
       .LANES        (1),
@@ -148,10 +149,8 @@ module ep_model_phy
       .link_up      (link_up),
 
       .vh_gen2      (1'b0),                 // Gen1 only
-      .vh_txdata    (vh_txdata),
-      .vh_txdatak   (vh_txdatak),
-      .vh_rxdata    (vh_rxdata),
-      .vh_rxdatak   (vh_rxdatak),
+      .vh_tx        (vh_tx),
+      .vh_rx        (vh_rx),
 
       .mac_reset    (  /*LINT:OK*/),        // PIPE Reset# is rst_pipe_n, above
       .powerdown    (powerdown),
@@ -162,7 +161,7 @@ module ep_model_phy
       .tx_datak     (tx_datak),
 
       .phy_status   (pipe_mac.phy_status),
-      .rx_status    (pipe_mac.rx_status),
+      .rx_status    (3'(pipe_mac.rx_status)),   // x1: lane 0's
       .rx_valid     (pipe_mac.rx_valid),
       .rx_elec_idle (pipe_mac.rx_elec_idle),
       .rx_data      (pipe_mac.rx.data),
@@ -182,10 +181,8 @@ module ep_model_phy
       .pclk               (pclk),
       .nreset             (mac_rst_n),
 
-      .TxData             (vh_txdata),
-      .TxDataK            (vh_txdatak),
-      .RxData             (vh_rxdata),
-      .RxDataK            (vh_rxdatak),
+      .Tx                 (vh_tx),
+      .Rx                 (vh_rx),
 
       .pipe_dn_pclk       (),
       .pipe_dn_data       (),

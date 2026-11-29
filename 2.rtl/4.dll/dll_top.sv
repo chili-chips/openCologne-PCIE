@@ -76,7 +76,7 @@ module dll_top
     end
   end
 
-  dl_state_e vc_state[NUMBER_OF_VIRTUAL_CHANNELS];
+  dl_state_e vc_state  [NUMBER_OF_VIRTUAL_CHANNELS];
   logic      vc_retrain[NUMBER_OF_VIRTUAL_CHANNELS];
 
   generate
@@ -94,6 +94,7 @@ module dll_top
           .tx_dllp (tl.tx_dllp),
 
           .rx_sym (mac.rx),
+          .rx_err (mac.rx_err),
 
           .tx_tlp       (tl.tx_tlp),
           .tx_tlp_ready (tl.tx_tlp_ready),

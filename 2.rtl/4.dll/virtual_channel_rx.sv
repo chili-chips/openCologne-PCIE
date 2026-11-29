@@ -53,6 +53,9 @@ module virtual_channel_rx
     input  logic              stp_detected,
     input  logic              end_detected,
     input  logic              nullified,
+    // with end_detected or sdp_detected: a Receiver Error in that TLP or
+    // DLLP (PCIe 2.1 3.5.3.1)
+    input  logic              receiver_error,
     input  tlp_seq_t          sequence_number,
     input  logic       [31:0] lcrc,
     input  logic              tlp_valid,
@@ -111,7 +114,8 @@ module virtual_channel_rx
       .calc_crc (calc_crc)
   );
 
-  assign dllp_valid = calc_crc == dllp_data.crc;
+  // A DLLP with a Receiver Error is discarded, as one with a bad CRC (3.5.3.1)
+  assign dllp_valid = (calc_crc == dllp_data.crc) & ~receiver_error;
 
 
   // TLP RX Handler
@@ -160,6 +164,7 @@ module virtual_channel_rx
       .stp_detected    (stp_detected),
       .end_detected    (end_detected),
       .nullified       (nullified),
+      .receiver_error  (receiver_error),
       .data_tl_in      (tlp_data),
       .sequence_number (sequence_number),
       .lcrc            (lcrc),

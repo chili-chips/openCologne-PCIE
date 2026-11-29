@@ -147,10 +147,21 @@ module tb #(
 // DUT
 //--------------------------------------------------------------
 
-  logic [PIPE_DATAWIDTH-1:0]           downdata;
-  logic [PIPE_DATAWIDTH/8-1:0]         downdatak;
-  logic [PIPE_DATAWIDTH-1:0]           updata;
-  logic [PIPE_DATAWIDTH/8-1:0]         updatak;
+  // one symbol per element (openPCIE_BFM_pkg); up, the host's Rx, with the
+  // Receiver Errors a PHY reported (none here: pipe_phy_core, the plain link)
+  openPCIE_BFM_pkg::vh_sym_t    [PIPE_DATAWIDTH/8-1:0] down;
+  openPCIE_BFM_pkg::vh_rx_sym_t [PIPE_DATAWIDTH/8-1:0] up;
+
+  // ... as words and K flags, by the names tb.DLL-PIPE.wavecrux binds
+  logic [PIPE_DATAWIDTH-1:0]           downdata,  updata;
+  logic [PIPE_DATAWIDTH/8-1:0]         downdatak, updatak;
+
+  for (genvar s = 0; s < PIPE_DATAWIDTH / 8; s++) begin : g_link_view
+    assign downdata [8*s +: 8] = down[s].data;
+    assign downdatak[s]        = down[s].k;
+    assign updata   [8*s +: 8] = up[s].sym.data;
+    assign updatak  [s]        = up[s].sym.k;
+  end
 
   // down = RC -> EP, up = EP -> RC. Electrical idle is NOSIG (K flag, 0xFF) per
   // symbol on the data, on Verilator and Icarus alike: no side-band
@@ -292,10 +303,8 @@ module tb #(
       .rst_n                             (rst_n),
       .pipe                              (pipe_mac),
       .phy_rdy                           (phy_rdy),
-      .host_txdata                       (downdata),
-      .host_txdatak                      (downdatak),
-      .host_rxdata                       (updata),
-      .host_rxdatak                      (updatak)
+      .host_tx                           (down),
+      .host_rx                           (up)
     );
 
     pcie_top dut
@@ -389,6 +398,13 @@ module tb #(
   end : g_ep_serial
 
   else begin : g_ep_model
+    // the EP model's symbols to the host: the plain link, no Receiver Error
+    openPCIE_BFM_pkg::vh_sym_t [PIPE_DATAWIDTH/8-1:0] ep_up;
+
+    for (genvar s = 0; s < PIPE_DATAWIDTH / 8; s++) begin : g_up
+      assign up[s] = {1'b0, ep_up[s]};
+    end
+
     EPPIPEx1__pcieVHost_DUT #(
       .DataWidth                         (PIPE_DATAWIDTH)
     ) dut
@@ -397,10 +413,8 @@ module tb #(
       .pclk                              (pclk),
 
       // PCIE PIPE data
-      .txdata                            (updata),
-      .txdatak                           (updatak),
-      .rxdata                            (downdata),
-      .rxdatak                           (downdatak)
+      .tx                                (ep_up),
+      .rx                                (down)
     );
 
     if (DUMP) begin : g_dump
@@ -495,10 +509,8 @@ module tb #(
       .nreset                            (rst_n),
 
       // PIPE: the link, and its copies by direction for the decoders
-      .TxData                            (downdata),
-      .TxDataK                           (downdatak),
-      .RxData                            (updata),
-      .RxDataK                           (updatak),
+      .Tx                                (down),
+      .Rx                                (up),
       .pipe_dn_pclk                      (),
       .pipe_dn_data                      (),
       .pipe_dn_datak                     (),

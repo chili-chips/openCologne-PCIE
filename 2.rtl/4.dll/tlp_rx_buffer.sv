@@ -51,7 +51,8 @@ module tlp_rx_buffer
 
     input  logic              stp_detected,
     input  logic              end_detected,
-    input  logic              nullified,  // with end_detected: it ended with EDB
+    input  logic              nullified,         // with end_detected: it ended with EDB
+    input  logic              receiver_error,    // with end_detected: it had a Receiver Error
     input  pipe_data_t        data_tl_in,
     input  tlp_seq_t          sequence_number,
     input  logic       [31:0] lcrc,
@@ -108,6 +109,7 @@ module tlp_rx_buffer
   logic       room_if_bad;  // room from the rewound start on
   logic       crc_ok;  // in W_CHECK: the stored TLP's LCRC is good, and it ended with END
   logic       rx_null;  // the stored TLP ended with EDB
+  logic       rx_rcv_err;  // the stored TLP had a Receiver Error (an 8b/10b error, 4.2.1.3)
   logic       null_ok;  // and its LCRC is the inverted one: nullified, dropped quietly
   logic       stp_take;  // an STP the writer looks at
   logic       seq_next;  // its sequence number is the next one expected
@@ -186,25 +188,26 @@ module tlp_rx_buffer
 
   // A nullified TLP (EDB, PCIe 2.1, 3.5.3.1, #29) is never good: it is
   // rewound like a bad one. With the inverted LCRC it is dropped with no Nak
-  // and no Ack; with any other LCRC it is a bad TLP, and Naked
-  assign crc_ok  = (crc_computed == rx_lcrc) & ~rx_null;
-  assign null_ok = rx_null & (crc_computed == ~rx_lcrc);
+  // and no Ack; with any other LCRC it is a bad TLP, and Naked. A TLP with a
+  // Receiver Error is discarded and Naked whatever its LCRC and end (3.5.3.1)
+  assign crc_ok = (crc_computed == rx_lcrc) & ~rx_null & ~rx_rcv_err;
+  assign null_ok = rx_null & (crc_computed == ~rx_lcrc) & ~rx_rcv_err;
   assign base = ((w_state == W_CHECK) & ~crc_ok) ? tlp_start : write_ptr;
   assign stp_take = stp_detected & link_active & (w_state != W_STORE);
   // Both outcomes of the LCRC check side by side, so that crc_ok only picks
   // one, last: the compare and the adds are not behind the LCRC (the
   // critical path to the RAM's write enable, 18 MHz, 2026-11-27)
-  assign check_ok    = (w_state == W_CHECK) & crc_ok;
-  assign exp_bad     = next_rcv_seq + seq_num_t'(new_tlp_accepted);
-  assign seq_if_bad  = (sequence_number.num == exp_bad);
-  assign seq_if_ok   = (sequence_number.num == exp_bad + 1'b1);
-  assign seq_next    = check_ok ? seq_if_ok : seq_if_bad;
+  assign check_ok = (w_state == W_CHECK) & crc_ok;
+  assign exp_bad = next_rcv_seq + seq_num_t'(new_tlp_accepted);
+  assign seq_if_bad = (sequence_number.num == exp_bad);
+  assign seq_if_ok = (sequence_number.num == exp_bad + 1'b1);
+  assign seq_next = check_ok ? seq_if_ok : seq_if_bad;
   // (NEXT_RCV_SEQ - sequence number) mod 4096 <= 2048, both ways too
-  assign dup_if_bad  = (exp_bad - sequence_number.num <= SEQ_HALF);
-  assign dup_if_ok   = (exp_bad + 1'b1 - sequence_number.num <= SEQ_HALF);
-  assign dup         = check_ok ? dup_if_ok : dup_if_bad;
-  assign last_seq    = check_ok ? exp_bad : exp_bad - 1'b1;
-  assign room_if_ok  = (rd_ptr - write_ptr - 1'b1 >= bram_addr_t'(ROOM));
+  assign dup_if_bad = (exp_bad - sequence_number.num <= SEQ_HALF);
+  assign dup_if_ok = (exp_bad + 1'b1 - sequence_number.num <= SEQ_HALF);
+  assign dup = check_ok ? dup_if_ok : dup_if_bad;
+  assign last_seq = check_ok ? exp_bad : exp_bad - 1'b1;
+  assign room_if_ok = (rd_ptr - write_ptr - 1'b1 >= bram_addr_t'(ROOM));
   assign room_if_bad = (rd_ptr - tlp_start - 1'b1 >= bram_addr_t'(ROOM));
   assign room_ok     = (((w_state == W_CHECK) & ~crc_ok) ? room_if_bad : room_if_ok)
                      & (desc_cnt < 3'(DESC_N - 1));
@@ -350,6 +353,7 @@ module tlp_rx_buffer
       word_cnt         <= '0;
       rx_lcrc          <= {LFSR_WIDTH{1'b0}};
       rx_null          <= 1'b0;
+      rx_rcv_err       <= 1'b0;
       rx_seq_num       <= 12'b0;
       nak_scheduled    <= 1'b0;
       nak_seq_num      <= 12'b0;
@@ -408,9 +412,10 @@ module tlp_rx_buffer
             word_cnt  <= word_cnt + 1'b1;
           end
           if (end_detected) begin
-            rx_lcrc <= lcrc;
-            rx_null <= nullified;
-            w_state <= W_CHECK;
+            rx_lcrc    <= lcrc;
+            rx_null    <= nullified;
+            rx_rcv_err <= receiver_error;
+            w_state    <= W_CHECK;
           end
           // TODO: What if END has not been detected and buffer is full
         end

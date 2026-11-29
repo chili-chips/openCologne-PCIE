@@ -44,6 +44,7 @@ module tb_rx_ring;
       .stp_detected    (stp),
       .end_detected    (endd),
       .nullified       (nul),
+      .receiver_error  (1'b0),  // the ring only: TLPs with no Receiver Error
       .data_tl_in      (din),
       .sequence_number (seqn),
       .lcrc            (lcrc),

@@ -398,7 +398,7 @@ A passing run is believed only when independent checkers agree. Details: [5.sim]
 
 | Checker | How | Catches |
 |---|---|---|
-| A7RC driver + checker | openPCIE's Artix-7 RC model drives the EP and checks every TLP, DLLP and ordered set: 59 rules, each with its PCIe 2.1 section. `make mutants` (openPCIE) breaks the EP 5 ways, and each must fail its rule | protocol errors of the EP |
+| A7RC driver + checker | openPCIE's Artix-7 RC model drives the EP and checks every TLP, DLLP and ordered set: 60 rules, each with its PCIe 2.1 section. `make mutants` breaks the EP 12 ways (8 apply here), and each must fail its rule | protocol errors of the EP |
 | Random regression | `make regress SEEDS=100 REGRESS_JOBS=8`: 100 random seeds or more, side by side (100 in about 19 s). Each seed varies the requests, their order and timing, the faults and Recoveries, and the TS counts; `make run SEED=N` reproduces one. It ends with the rules no seed checked | corner cases one fixed test never reaches |
 | WaveCrux Pro decoders | the run's FST through Ferrite's PCIe TLP, Data Link and PIPE decoders; `make wavecrux SEED=N` opens it at the checker's first violation | a second opinion, from code we did not write |
 | Artix-7 hard macro | openPCIE's `PCIE_2_1` simulation model under the same faults and Recoveries (`HM_PROBE=1`); the RC model is calibrated to it | the answer where the spec leaves room |

@@ -51,6 +51,10 @@ interface mac_if
 
   pipe_sym_t    tx;  // DLL -> MAC
   pipe_sym_t    rx;  // MAC -> DLL
+  // MAC -> DLL, with rx: a Receiver Error in the word (the PHY's RxStatus
+  // 8b/10b decode or disparity error, PCIe 2.1 4.2.1.3); the DLL drops the
+  // packet it is in and Naks a TLP (3.5.3.1)
+  logic         rx_err;
 
   // MAC -> parent: the link state
   logic         link_up;  // high in PRE_L0, L0 and the Recovery states
@@ -60,8 +64,8 @@ interface mac_if
   // the LTSSM leaves L0
   logic         retrain;
 
-  modport mac(input tx, retrain, output rx, link_up, ltssm_state);
-  modport dll(output tx, retrain, input rx, link_up, ltssm_state);
+  modport mac(input tx, retrain, output rx, rx_err, link_up, ltssm_state);
+  modport dll(output tx, retrain, input rx, rx_err, link_up, ltssm_state);
 endinterface
 
 // -----------------------------------------------------------------------------
