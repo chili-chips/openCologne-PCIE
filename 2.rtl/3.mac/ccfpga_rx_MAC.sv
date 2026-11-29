@@ -28,6 +28,7 @@ module ccfpga_rx_MAC
     input ltssm_state_e i_fsm_state,
 
     input pipe_sym_t i_rx_sym,
+    input pipe_sym_t i_rx_raw,  // ... the same, not descrambled: for the Ordered Sets
     input logic      i_rx_err,  // a Receiver Error in the word
 
     input logic                       i_rx_os_flag_rst,
@@ -88,6 +89,7 @@ module ccfpga_rx_MAC
       .i_clk            (i_clk),
       .i_reset          (i_reset),
       .i_rx_sym         (i_rx_sym),
+      .i_rx_raw         (i_rx_raw),
       .o_com_detected   (com_detected),
       .o_data_os        (data_os),
       .o_rx_sym_aligned (assembled_sym)

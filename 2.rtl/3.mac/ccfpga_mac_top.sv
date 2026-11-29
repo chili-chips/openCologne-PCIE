@@ -105,6 +105,7 @@ module ccfpga_mac_top
   // -----------------------------------------------------------------------------------------------
   // Descrambler signals
   pipe_sym_t rx_plain;
+  pipe_sym_t rx_raw;  // not descrambled, delayed as the descrambler: for the OS (#9)
   // A Receiver Error in the word: the PHY's RxStatus for it (PCIe 2.1
   // 4.2.1.3), with the word through the capture and the descrambler
   logic rx_err_scrambled, rx_err_plain;
@@ -265,6 +266,7 @@ module ccfpga_mac_top
       .i_fsm_state (s_fsm_state),
 
       .i_rx_sym (rx_plain),
+      .i_rx_raw (rx_raw),
       .i_rx_err (rx_err_plain),
 
       .i_rx_os_flag_rst       (s_rx_os_flag_rst),
@@ -377,11 +379,13 @@ module ccfpga_mac_top
   always_ff @(posedge pipe.pclk or posedge reset) begin
     if (reset) begin
       rx_scrambled     <= '0;
+      rx_raw           <= '0;
       rx_err_scrambled <= 1'b0;
       rx_err_plain     <= 1'b0;
     end
     else begin
       rx_scrambled     <= pipe.rx;
+      rx_raw           <= rx_scrambled;  // the descrambler's one PCLK
       rx_err_scrambled <= (pipe.rx_status == DECODE_ERR) | (pipe.rx_status == DISP_ERR);
       rx_err_plain     <= rx_err_scrambled;  // the descrambler's one PCLK
     end

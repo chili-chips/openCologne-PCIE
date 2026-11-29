@@ -47,6 +47,7 @@ module virtual_channel_tx
     input  logic             clk,
     input  logic             reset,
     input  logic             link_inactive,
+    input  logic             l0,                   // the LTSSM in L0: packets go out
 
     input  logic       [2:0] virtual_channel,
     input  fc_dllp_t         tl_dllp,              // from the TL; valid is a pulse
@@ -135,7 +136,10 @@ module virtual_channel_tx
     end
   end
 
-  // Sorted after priority: NAK > ACK > UpdateFC > DLLP > TLP
+  // Sorted after priority: NAK > ACK > UpdateFC > DLLP > TLP. A packet starts
+  // only in L0 (l0 is a PCLK late): in Recovery the MAC sends ordered sets and
+  // would drop it, so it stays scheduled until L0 (an UpdateFC lost so:
+  // FC.UPDATE-PERIOD, #9). InitFC1/InitFC2 go out apart from this
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       ack_sending  <= 1'b0;
@@ -158,7 +162,7 @@ module virtual_channel_tx
         tlp_sending <= 1'b0;
       end
 
-      if (!(dllp_sending || tlp_sending)) begin
+      if (l0 && !(dllp_sending || tlp_sending)) begin
         if (nak_scheduled) begin
           nak_sending  <= 1'b1;
           dllp_sending <= 1'b1;
@@ -190,6 +194,9 @@ module virtual_channel_tx
       update_type    <= FC_P;
       packet_type    <= DLLP_OTHER;
       dllp_scheduled <= 0;
+    end
+    else if (link_inactive) begin  // the link went down: nothing left to send
+      dllp_scheduled <= 1'b0;
     end
     else begin
       if (tl_dllp.valid && !tl_fc_update) begin  // packet available but not update type
@@ -250,6 +257,10 @@ module virtual_channel_tx
       ack_scheduled        <= 1'b0;
       nak_scheduled        <= 1'b0;
       nack_sequence_number <= '0;
+    end
+    else if (link_inactive) begin  // ... no Ack or Nak for the TLPs before it
+      ack_scheduled <= 1'b0;
+      nak_scheduled <= 1'b0;
     end
     else if (ack_trigger) begin
       ack_scheduled        <= 1'b1;

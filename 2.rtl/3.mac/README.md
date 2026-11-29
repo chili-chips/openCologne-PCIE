@@ -95,14 +95,13 @@ Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration,
 Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x⁵ + x⁴ + x³ + 1**, seeded FFFFh by COM and advanced once per symbol but SKP (Base 2.1, 4.2.3). Not scrambled: K symbols, and on TX the TS1/TS2 data symbols. RX descrambles with the identical LFSR.
 
 - **Disable Scrambling:** Training Control bit 3 turns both off. In Configuration.Complete the MAC copies the Training Control of the TS received in each PCLK, and 0 in a PCLK without one; the value of the last PCLK there stays. Detect and a new Configuration clear it. The EP's own TS echo the received Training Control.
-- **RX, TS1/TS2:** the RX mask is per LTSSM state, not per symbol: in L0, Configuration.Idle and PRE_L0 (the cycle before L0) it descrambles every data symbol, a received TS1/TS2 too (the spec leaves those unscrambled), so the EP never follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)).
+- **RX, TS1/TS2:** the ordered-set detector reads the symbols as received, before the descrambler, so it sees a TS1/TS2 in L0 too and the EP follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)). The DLL gets the descrambled symbols; the descrambler works on all data symbols in L0, Configuration.Idle and PRE_L0 (the cycle before L0), and on none in the other states.
 
 ## Where it departs from PCIe 2.1
 
 | What | Base 2.1 | Issue |
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
-| RX descrambles a TS1/TS2 received in L0 | 4.2.3 | [#9](https://github.com/chili-chips/openCologne-PCIE/issues/9) |
 | Disable Scrambling taken from the last PCLK of Configuration.Complete | 4.2.6.3.5 | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10) |
 | A TS1 is cut short at every SKP in Polling.Active, a TS2 on the step to Configuration | 4.2.7.1 | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7) |
 | COM and SKP of a received SKP ordered set reach the DLL as data | 4.2.7.2 | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8) |

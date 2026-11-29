@@ -488,6 +488,7 @@ module virtual_channel
       .clk           (clk),
       .reset         (reset),
       .link_inactive (link_inactive),
+      .l0            (l0),
 
       .virtual_channel (virtual_channel_number),
       .tl_dllp         (tx_dllp),

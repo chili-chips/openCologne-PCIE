@@ -137,7 +137,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - The DLL stores the TLP payload in a buffer.
 - Each TLP is assigned a **12-bit sequence number**.
 - The TLP is protected by a **32-bit LCRC** (polynomial above); the result is complemented and the bits of each byte are stored in reversed order.
-- **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed).
+- **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed). A packet starts only in L0, InitFC1/InitFC2 aside: in Recovery the MAC sends ordered sets, so what is due waits for L0. One in progress as the LTSSM leaves L0 is cut (4.2.6.5 permits completing it, does not require it): a TLP is replayed, the next Ack stands in for an Ack, and a cut UpdateFC leaves a gap of up to two 30 µs periods. A link down clears the Acks, Naks and DLLPs scheduled.
 
 ### RX
 - `NEXT_RCV_SEQ` holds the expected sequence number of the next TLP. The sequence number is checked at STP, before the LCRC:
@@ -180,6 +180,8 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 | `REPLAY_TIMER` starts when the TLP enters the retry buffer, not at its last Symbol; its limit allows for that (still within -0% / +100%) | 3.5.2.1 | |
 | Sequence number checked at STP, before the LCRC and any Receiver Error: a duplicate with a bad LCRC or a Receiver Error is answered with an Ack, not a Nak | 3.5.3.1 | |
 | No `NAK_SCHEDULED`: a Nak for every bad TLP, not one until a good TLP arrives | 3.5.3.1 | |
+| An UpdateFC cut as the LTSSM leaves L0 is not sent again: up to 60 µs to the next | 2.6.1.2 | |
+| The retry buffer is not flushed when the link goes down: its TLPs, with sequence numbers from before, can go out on the new link | 3.5.2.1 | |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |
 | InitFC1/InitFC2 repeated only every 34 µs, not back to back when idle | 3.3.1 | [#5](https://github.com/chili-chips/openCologne-PCIE/issues/5) |
 | FC_INIT2 waits for all three InitFC2 (or an UpdateFC or a TLP), not any one InitFC2 | 3.3.1 | |
