@@ -30,6 +30,10 @@
 //     RXBUSY  no STP that the DLL's RX ring (tlp_rx_buffer) has no room for:
 //             it would be Naked. The ring takes an STP right after an END
 //             (#4), and its reader forwards as fast as TLPs come in
+//     IDLE    Configuration.Idle and Recovery.Idle go on to L0 only after
+//             eight D0.0 data symbols in a row received since the state
+//             began, across PCLK words (4.2.6.3.6, 4.2.6.4.5): not the body
+//             of a TS2
 //==========================================================================
 
 module ep_sva (
@@ -45,7 +49,11 @@ module ep_sva (
     input logic replay,     // the DLL replays the buffer
     input logic released,   // the DLL releases the buffer (an Ack of its TLP)
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
-    input logic rx_stp_busy     // an STP tlp_rx_buffer has no room for
+    input logic rx_stp_busy,    // an STP tlp_rx_buffer has no room for
+    input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
+    input logic pre_l0,         // ... in PRE_L0, on its way to L0
+    input logic [63:0] rx_data,   // the MAC's received word, aligned and descrambled
+    input logic [ 7:0] rx_datak
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
@@ -94,6 +102,31 @@ module ep_sva (
   assert property (@(posedge pclk) disable iff (!rst_n) !rx_stp_busy)
   else $error("**** SVA #4: an STP while the DLL's RX buffer still handles the TLP before: this TLP is lost");
 
+  // Idle data symbol by symbol, symbol 0 first: the run in a row, and
+  // whether it reached eight since the Idle state began
+  int   idle_run;
+  logic idle_seen;
+  always_ff @(posedge pclk or negedge rst_n) begin
+    if (!rst_n) begin
+      idle_run  <= 0;
+      idle_seen <= 1'b0;
+    end
+    else begin
+      automatic int   n    = idle_state ? idle_run : 0;
+      automatic logic seen = idle_state && idle_seen;
+      for (int b = 0; b < 8; b++) begin
+        n    = (rx_data[8*b+:8] == 8'h00 && !rx_datak[b]) ? n + 1 : 0;
+        seen = seen || n >= 8;
+      end
+      idle_run  <= n;
+      idle_seen <= seen;
+    end
+  end
+
+  a_idle :
+  assert property (@(posedge pclk) disable iff (!rst_n) (pre_l0 && $past(idle_state)) |-> $past(idle_seen))
+  else $error("**** SVA IDLE: the LTSSM left an Idle state for L0 without eight Idle data symbols in a row");
+
 endmodule: ep_sva
 
 bind pcie_core ep_sva sva (
@@ -111,5 +144,9 @@ bind pcie_core ep_sva sva (
     .fc_init  ({u_tl.u_fc_credit.tx_fc[2].init, u_tl.u_fc_credit.tx_fc[1].init,
                 u_tl.u_fc_credit.tx_fc[0].init}),
     // an STP the ring had no room for
-    .rx_stp_busy(u_dll.g_vc[0].u_vc.u_vc_rx.u_tlp_rx_buffer.stp_no_room)
+    .rx_stp_busy(u_dll.g_vc[0].u_vc.u_vc_rx.u_tlp_rx_buffer.stp_no_room),
+    .idle_state (mac.ltssm_state == mac_pkg::CONFIG_IDLE || mac.ltssm_state == mac_pkg::RECOVERY_IDLE),
+    .pre_l0     (mac.ltssm_state == mac_pkg::PRE_L0),
+    .rx_data    (u_mac.u_rx_mac.assembled_sym.data),
+    .rx_datak   (u_mac.u_rx_mac.assembled_sym.kcode)
 );

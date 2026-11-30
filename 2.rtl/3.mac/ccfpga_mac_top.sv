@@ -410,9 +410,14 @@ module ccfpga_mac_top
   // ~ts_ctrl.disable_scrambling;
   // Descrambler enabled when not directed in control bits
   assign descrambler_en = ~ts_ctrl.disable_scrambling;
-  // Training sequence indication for scrambler/descrambler
+  // Training sequence indication for scrambler/descrambler. Received data is
+  // descrambled in L0 and in the Idle states, whose Idle data is scrambled
+  // (Configuration.Idle, Recovery.Idle: ccfpga_rx_MAC_IDLE counts it)
   assign tx_sym_is_ts = sending_os ? {DATA_BYTES{1'b1}} : {DATA_BYTES{1'b0}};
-  assign rx_sym_is_ts = (s_fsm_state == L0 | s_fsm_state == CONFIG_IDLE | s_fsm_state == PRE_L0)
+  assign rx_sym_is_ts = (s_fsm_state == L0
+                       | s_fsm_state == CONFIG_IDLE
+                       | s_fsm_state == RECOVERY_IDLE
+                       | s_fsm_state == PRE_L0)
                       ? {DATA_BYTES{1'b0}}
                       : {DATA_BYTES{1'b1}};
   // -----------------------------------------------------------------------------------------------

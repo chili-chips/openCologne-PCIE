@@ -17,57 +17,48 @@ module ccfpga_rx_MAC_IDLE
 (
     input  logic i_clk,               // Clock
     input  logic i_rx_idle_flag_rst,  // IDLE count reset flag
-    input  logic i_com_detected,      // COM detected signal
+    input  pipe_sym_t i_rx_sym,       // the received word, aligned and descrambled
 
     output logic o_idle_detected,     // IDLE detected signal
     output logic o_rx_idle_flag       // IDLE count maxed signal
 );
 
-  logic [3:0] rx_count_idle;  // IDLE count
+  // Idle data: D0.0 data symbols, descrambled 00h with no K (PCIe 2.1,
+  // 4.2.6.3.6, 4.2.6.4.5). Eight in a row, across PCLK words (a word may
+  // start anywhere in the symbol stream), set the flag, held until the Idle
+  // state ends (i_rx_idle_flag_rst). A word is eight symbols (DATA_BYTES),
+  // symbol 0 first: eight in a row are the whole word, or the last t of the
+  // word before and the first 8 - t of this one; AND/OR only, no adders
+  logic [DATA_BYTES-1:0] idle_sym;   // per symbol: Idle data
+  logic [DATA_BYTES-1:0] idle_prev;  // ... in the word before
+  logic                  eight;      // eight in a row end in this word
 
-  logic       inc_count_idle;  // IDLE count increment signal
-  logic       clear_count_idle;  // IDLE count clear signal
+  always_comb begin
+    for (int b = 0; b < DATA_BYTES; b++) begin
+      idle_sym[b] = (i_rx_sym.data[8*b+:8] == 8'h00) & ~i_rx_sym.kcode[b];
+    end
+    eight = &idle_sym;
+    for (int t = 1; t < DATA_BYTES; t++) begin
+      eight = eight
+            | ((&(idle_prev | ~(DATA_BYTES'({DATA_BYTES{1'b1}}) << (DATA_BYTES - t))))
+            & (&(idle_sym | ~(DATA_BYTES'({DATA_BYTES{1'b1}}) >> t))));
+    end
+  end
 
-  // IDLE detection signal
   always_ff @(posedge i_clk or posedge i_rx_idle_flag_rst) begin
     if (i_rx_idle_flag_rst) begin
+      idle_prev       <= '0;
       o_idle_detected <= 1'b0;
-    end
-    else if ( inc_count_idle ) // Idle pattern detected
-            begin
-      o_idle_detected <= 1'b1;
+      o_rx_idle_flag  <= 1'b0;
     end
     else begin
-      o_idle_detected <= 1'b0;
-    end
-  end
-
-  // IDLE counting/ count_maxed is hold until reset or clear_count
-  always_ff @(posedge i_clk or posedge i_rx_idle_flag_rst) begin
-    if (i_rx_idle_flag_rst) begin
-      rx_count_idle  <= 4'b0;
-      o_rx_idle_flag <= 1'b0;
-    end
-    else if (clear_count_idle) begin
-      rx_count_idle  <= 4'b0;
-      o_rx_idle_flag <= 1'b0;
-    end
-    else if (inc_count_idle) begin
-      if (rx_count_idle == 4'(IDL_MAX_COUNT)) begin
-        rx_count_idle  <= rx_count_idle;
-        o_rx_idle_flag <= 1'b1;
-      end
-      else begin
-        rx_count_idle  <= rx_count_idle + 4'(DATA_BYTES);
-        o_rx_idle_flag <= 1'b0;
+      idle_prev <= idle_sym;
+      if (eight) begin
+        o_idle_detected <= 1'b1;
+        o_rx_idle_flag  <= 1'b1;
       end
     end
   end
-
-  // IDLE counting signals
-  //assign inc_count_idle = ( rx_data_shift[NUMBER_OF_STEPS] == { DATA_WIDTH{1'b0} } );
-  assign inc_count_idle   = i_com_detected == 1'b0;
-  assign clear_count_idle = ~inc_count_idle;
 
 endmodule
 

@@ -221,6 +221,7 @@ ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_
 
 | What | Base 2.1 | Issue |
 |---|---|---|
+| Error Messages coalesce: while one of a kind waits to be sent, more errors of that kind send no more (Figure 6-2: one per error) | 6.2.5 | |
 | Link Capabilities advertise L0s; the MAC has none | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | PM_Enter_L1 is never sent: D3hot does not take the link to L1 | 5.3.2.1 | |
 

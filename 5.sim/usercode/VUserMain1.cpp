@@ -56,6 +56,7 @@
 extern "C" {
 #include "ltssm.h"
 #include "ep_dma.h"
+#include "ep_err_msg.h"                // the error Messages (TL.ERR-MSG)
 }
 
 
@@ -403,6 +404,7 @@ extern "C" void VUserMain1(int node)
     while (true)
     {
         LinkIdle(100, node);
+        EpErrMsg(pcie, node);
         EpDma(pcie, node, LinkIdle);
     }
 }

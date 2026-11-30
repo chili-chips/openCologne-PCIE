@@ -4,22 +4,28 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # Regression, before a push (README.md, Sanity and regression): about 8
-# minutes. 100 random seeds, 20 with the EP model behind our PHY, Verilator
-# against Icarus on the serial line, our EP against the tester and with the
-# real PHY, and the block benches of the PHY, the DLL and the TL. The EP DMA
+# minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds, 20
+# with the EP model behind our PHY, Verilator against Icarus on the serial
+# line, our EP against the tester and with the real PHY, and the block benches of the PHY, the DLL and the TL. The EP DMA
 # stage runs on the EP model at the PIPE only (DMA=1 in the seeds); our EP has
 # no DMA (#14).
 # A run that fails on open issues is reported as "known" with them; update
 # KNOWN as they close. Prints one line per run, logs in obj/regression/;
 # exits 1 if a run fails that should pass, or a known one passes.
+# The runs go side by side, JOBS at a time (default: half the cores, at most
+# one per RUN_MB of free memory), each in its own directory, with its share of
+# the cores; runs that share a build run one after the other. The lines come in
+# the order below. One regression at a time per checkout.
 #
-# Usage: bash run-regression.sh [make variables, e.g. SIM=icarus]
+# Usage: bash run-regression.sh [JOBS=N] [make variables, e.g. SIM=icarus]
 
 set -u
 cd "$(dirname "$0")"
 HERE=$PWD
 LOG=$HERE/obj/regression
 mkdir -p $LOG
+exec 9> $LOG/.lock  # one regression at a time in this checkout
+flock -n 9 || { echo "regression: already running here"; exit 2; }
 fails=0
 
 # the runs that fail today, and why
@@ -35,6 +41,9 @@ declare -A KNOWN_SIG=(
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
 declare -A KNOWN_SVA=()
+# ... and the SVAs of open issues, which may fire in a passing run: SVA #6,
+# the SKP the TX MAC drops in Recovery (#7)
+OPEN_SVA='SVA #6:'
 
 # ... and the checks a known run must no longer show: a fixed bug coming back;
 # the run then fails even though it is known. Entries separated by ";;", each
@@ -73,66 +82,134 @@ report() {  # name, seconds, pass (0/1), what, result
         elif [ -n "${FIXED[$n]:-}" ] && back=$(fixed_back $n) && [ -n "$back" ]; then
             st="FAIL, a fixed bug is back: ${back:0:90}"; fails=$((fails + 1))
         else st="known: ${KNOWN[$n]}"; fi
-    elif [ $ok = 1 ] && [ -f $LOG/$n.log ] && sva=$(grep -a -m1 'Assertion failed in tb\.g_ep_rtl' $LOG/$n.log) && [ -n "$sva" ]; then
+    elif [ $ok = 1 ] && [ -f $LOG/$n.log ] &&
+         sva=$(grep -a 'Assertion failed in tb\.g_ep_rtl' $LOG/$n.log | grep -a -v -E "\*\*\*\* ($OPEN_SVA)" | head -1) &&
+         [ -n "$sva" ]; then
         st="FAIL: ${sva:0:90}"; fails=$((fails + 1))
     elif [ $ok = 1 ]; then st="PASS"
     else st="FAIL"; fails=$((fails + 1)); fi
     printf '%-14s %4d s  %-44s %s  (%s)\n' "$n" "$t" "$what" "$st" "$r"
 }
 
-run() {  # name, make variables
+# ---- the jobs: each prints its report() call, run later in list order -----
+result() {  # report()'s arguments
+    printf 'report'; printf ' %q' "$@"; echo
+}
+
+do_run() {  # name, make variables: make run in obj/regression/<name>/
     local n=$1 t0=$SECONDS r ok=0
     shift
-    make run DMA=0 "$@" > $LOG/$n.log 2>&1
+    rm -rf $LOG/$n
+    make run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
     case "$r" in *"RESULT: PASS"*) ok=1;; esac
-    report $n $((SECONDS - t0)) $ok "make $*" "${r:-no result}"
+    result $n $((SECONDS - t0)) $ok "make $*" "${r:-no result}"
 }
 
-bench() {  # name, directory, command, pass pattern
+do_regress() {  # name, 1: also the rules no seed checked, make variables: seeds in obj/<name>/
+    local n=$1 rules=$2 t0=$SECONDS r ok=0
+    shift 2
+    make regress REGRESS_DIR=$HERE/obj/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a 'seeds failed' $LOG/$n.log | tail -1)
+    case "$r" in "0 of "*) ok=1;; esac
+    [ $rules = 1 ] && r="$r; $(grep -a 'rules checked in no seed' $LOG/$n.log | tail -1)"
+    result $n $((SECONDS - t0)) $ok "make regress $*" "$r"
+}
+
+# the benches' builds, of this checkout's own (they empty them), in ~/.cache:
+# not on a network share, where a Verilator that links with mold fails
+BENCH=$HOME/.cache/opencologne-pcie/bench-$(echo "$HERE" | sha1sum | cut -c1-8)
+do_bench() {  # name, directory, command, pass pattern
     local n=$1 d=$2 c=$3 p=$4 t0=$SECONDS ok=0
-    (cd "$d" && bash $c) > $LOG/$n.log 2>&1 && grep -a -q -E "$p" $LOG/$n.log && ok=1
-    report $n $((SECONDS - t0)) $ok "$c" "log: $LOG/$n.log"
+    (cd "$d" && SERDES_BUILD_DIR=${SERDES_BUILD_DIR:-$BENCH} SOC_BUILD=${SOC_BUILD:-$BENCH/soc} bash $c) \
+        > $LOG/$n.log 2>&1 && grep -a -q -E "$p" $LOG/$n.log && ok=1
+    result $n $((SECONDS - t0)) $ok "$c" "log: $LOG/$n.log"
 }
 
-t0=$SECONDS
-make regress SEEDS=100 REGRESS_JOBS=8 DMA=1 "$@" > $LOG/regress.log 2>&1
-r=$(grep -a 'seeds failed' $LOG/regress.log | tail -1)
-case "$r" in "0 of "*) ok=1;; *) ok=0;; esac
-report regress $((SECONDS - t0)) $ok "make regress SEEDS=100 REGRESS_JOBS=8 DMA=1" "$r; $(grep -a 'rules checked in no seed' $LOG/regress.log | tail -1)"
+do_mutants() {  # MUTANT_JOBS builds side by side: the job's cores shared among them
+    local t0=$SECONDS ok=0 m=$((CORES < 6 ? CORES : 6))
+    VLT_J=$((CORES / m)) make mutants MUTANT_JOBS=$m > $LOG/mutants.log 2>&1 && ok=1
+    result mutants $((SECONDS - t0)) $ok "make mutants" "$(grep -a 'mutants missed' $LOG/mutants.log)"
+}
 
-# the EP model behind our PHY, the host on the serial line (obj/regress/ again)
-t0=$SECONDS
-make regress SEEDS=20 REGRESS_JOBS=8 IFACE=phy "$@" > $LOG/phy-regress.log 2>&1
-r=$(grep -a 'seeds failed' $LOG/phy-regress.log | tail -1)
-case "$r" in "0 of "*) ok=1;; *) ok=0;; esac
-report phy-regress $((SECONDS - t0)) $ok "make regress SEEDS=20 REGRESS_JOBS=8 IFACE=phy" "$r"
+# ---- the list: jobs, and checks of their logs ------------------------------
+N=0
+declare -a BG KEY NAME CMD
+job() {    # key (its build: jobs with one key run one after the other), name, command...
+    BG[N]=1; KEY[N]=$1; NAME[N]=$2; shift 2; CMD[N]=$(printf '%q ' "$@"); N=$((N + 1))
+}
+check() {  # command...: in list order, once the jobs above it have ended
+    BG[N]=0; KEY[N]=; NAME[N]=; CMD[N]=$(printf '%q ' "$@"); N=$((N + 1))
+}
+objdir() { make -s --no-print-directory objdir "$@"; }
+run()     { job "$(objdir DMA=0 "${@:2}")" $1 do_run "$@"; }
+regress() { job "$(objdir "${@:3}")" $1 do_regress "$@"; }
+bench()   { job "$2/${3%% *}" $1 do_bench "$@"; }  # a script in a directory: one build
+
+# JOBS=N, an argument or in the environment; the other arguments are make variables
+args=()
+for a in "$@"; do
+    case $a in JOBS=*) JOBS=${a#JOBS=};; *) args+=("$a");; esac
+done
+set -- "${args[@]}"
+# RUN_MB: the largest job's peak memory on 2 cores, measured 2026-11-29, all
+# builds cold (make clean, no ccache): 0.9 GB
+RUN_MB=1500
+if [ -z "${JOBS:-}" ]; then
+    JOBS=$(($(nproc) / 2))
+    mem=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
+    [ $((mem / RUN_MB)) -lt $JOBS ] && JOBS=$((mem / RUN_MB)) MEM_BOUND=1
+fi
+case $JOBS in ''|*[!0-9]*) echo "JOBS must be a number (got \"$JOBS\")"; exit 2;; esac
+[ $JOBS -ge 1 ] || JOBS=1
+# each job's share of the cores: its Verilator builds (VLT_J; the default, 0,
+# is every core) and the mutants' builds side by side. 2 when memory set JOBS:
+# the cores RUN_MB is for
+CORES=$(($(nproc) / JOBS))
+[ -n "${MEM_BOUND:-}" ] && [ $CORES -gt 2 ] && CORES=2
+[ $CORES -ge 1 ] || CORES=1
+export VLT_J=$CORES
+
+# the VIP, built once here, not by jobs side by side
+VIP_DIR=$(make -s --no-print-directory vip "$@")
+[ -d "$VIP_DIR/lib" ] || { echo "regression: no VIP (make vip)"; exit 1; }
+export VIP_DIR
+
+regress regress 1  SEEDS=100 REGRESS_JOBS=8 DMA=1 "$@"
+# the EP model behind our PHY, the host on the serial line
+regress phy-regress 0  SEEDS=20 REGRESS_JOBS=8 IFACE=phy "$@"
 
 run serial         IFACE=serial "$@"
 run serial-icarus  SIM=icarus IFACE=serial "$@"
-if diff -q <(grep -a '===>' $LOG/serial.log) <(grep -a '===>' $LOG/serial-icarus.log) > /dev/null; then
-    report sim-match 0 1 "Verilator = Icarus, serial" "the same ===> lines"
-else
-    report sim-match 0 0 "Verilator = Icarus, serial" "diff the ===> lines of serial.log and serial-icarus.log"
-fi
+sim_match() {
+    if diff -q <(grep -a '===>' $LOG/serial.log) <(grep -a '===>' $LOG/serial-icarus.log) > /dev/null; then
+        report sim-match 0 1 "Verilator = Icarus, serial" "the same ===> lines"
+    else
+        report sim-match 0 0 "Verilator = Icarus, serial" "diff the ===> lines of serial.log and serial-icarus.log"
+    fi
+}
+check sim_match
 # Our EP against the tester: its faults, the Recovery stage, Device Status
-# (#13). 20 ms: the tester's later stages need it
-run rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 "$@"
+# (#13). 20 ms: the tester's later stages need it (a build of its own)
+run rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
 run rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
 # The tester's faults on the serial line, through our PHY: a symbol from the
 # wrong disparity column and a code error (Receiver Errors, #3); the Recovery
 # stage (#9)
-run rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 "$@"
+run rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its
 # completions against the EP model's
 run tl-shadow      TL=1 "$@"
-if grep -a -q 'TL SHADOW: PASS' $LOG/tl-shadow.log; then
-    report tl-check 0 1 "TL=1" "$(grep -a 'completions compared' $LOG/tl-shadow.log)"
-else
-    report tl-check 0 0 "TL=1" "$(grep -a -m1 'TL SHADOW\|TL shadow: .*differ\|%Error' $LOG/tl-shadow.log)"
-fi
+tl_check() {
+    if grep -a -q 'TL SHADOW: PASS' $LOG/tl-shadow.log; then
+        report tl-check 0 1 "TL=1" "$(grep -a 'completions compared' $LOG/tl-shadow.log)"
+    else
+        report tl-check 0 0 "TL=1" "$(grep -a -m1 'TL SHADOW\|TL shadow: .*differ\|%Error' $LOG/tl-shadow.log)"
+    fi
+}
+check tl_check
 # The EP model misbehaves (SIM_FAULT): the host's error paths
 run fault-crs      SIM_FAULT=crs "$@"
 run fault-late     SIM_FAULT=late "$@"
@@ -140,11 +217,9 @@ run fault-nocpl    SIM_FAULT=nocpl "$@"
 
 # The checker against broken EP models (openPCIE_BFM 4.build/mutants.py)
 if [ -f vip/openPCIE_BFM/4.build/mutants.py ]; then
-    t0=$SECONDS
-    make mutants MUTANT_JOBS=6 > $LOG/mutants.log 2>&1 && ok=1 || ok=0
-    report mutants $((SECONDS - t0)) $ok "make mutants" "$(grep -a 'mutants missed' $LOG/mutants.log)"
+    job mutants mutants do_mutants
 else
-    echo "mutants: skipped, the openPCIE_BFM submodule has no 4.build/mutants.py yet"
+    check echo "mutants: skipped, the openPCIE_BFM submodule has no 4.build/mutants.py yet"
 fi
 
 bench pipe64  ../2.rtl/1.phy/3.sim "run-phy.sh pipe64" '^ ####    ###    ####  ####  #####  ####'  # the PASSED banner
@@ -157,6 +232,58 @@ bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'
 bench soc-tx  ../2.rtl/7.soc/sim   "run-soc.sh tx"     'TEST PASSED'  # TX batch
 bench soc-rx  ../2.rtl/7.soc/sim   "run-soc.sh rx"     'TEST PASSED'  # RX ring, burst loopback
 bench soc-cpl ../2.rtl/7.soc/sim   "run-soc.sh cpl"    'TEST PASSED'  # EP: split CplDs, UR
+
+# ---- run the list: JOBS at a time, each when its build is free -------------
+RES=$LOG/.jobs  # job i's report() call
+rm -rf $RES
+mkdir -p $RES
+declare -a STATE  # job i: "" waiting, r running, d ended (a check: d)
+declare -A ENTRY  # pid: its job
+running=0
+for ((i = 0; i < N; i++)); do STATE[i]=$([ ${BG[i]} = 1 ] || echo d); done
+
+free_build() {  # job: no job above it with its key still to end
+    local j
+    for ((j = 0; j < $1; j++)); do
+        [ ${BG[j]} = 1 ] && [ "${KEY[j]}" = "${KEY[$1]}" ] && [ "${STATE[j]}" != d ] && return 1
+    done
+    return 0
+}
+
+# Ctrl-C: every process of the jobs, found by a variable in its environment
+# (some leave the process tree: mutants.py's makes, in sessions of their own)
+TAG=OCP_REGRESSION=$$.$(date +%s%N)
+tagged() { grep -l -s -z -x -F "$TAG" /proc/[0-9]*/environ | cut -d/ -f3; }
+stop() {
+    trap - INT TERM
+    kill -TERM $(tagged) 2> /dev/null
+    sleep 2
+    kill -KILL $(tagged) 2> /dev/null
+    wait
+    echo "regression: interrupted"
+    exit 130
+}
+trap stop INT TERM
+
+out=0
+while :; do
+    while [ $out -lt $N ] && [ "${STATE[out]}" = d ]; do  # the ended ones, in list order
+        if [ ${BG[out]} = 0 ]; then eval "${CMD[out]}"
+        elif [ -s $RES/$out ]; then . $RES/$out
+        else report ${NAME[out]} 0 0 "" "the job ended without a result"; fi
+        out=$((out + 1))
+    done
+    [ $out -lt $N ] || break
+    for ((i = out; i < N && running < JOBS; i++)); do
+        [ -z "${STATE[i]}" ] && free_build $i || continue
+        ( export "$TAG"; eval "${CMD[i]}" ) > $RES/$i 2> $RES/$i.err &  # stderr: the shell's own notes
+        ENTRY[$!]=$i; STATE[i]=r; running=$((running + 1))
+    done
+    pid=
+    wait -n -p pid
+    [ -n "$pid" ] && [ -n "${ENTRY[$pid]:-}" ] || continue
+    STATE[${ENTRY[$pid]}]=d; unset "ENTRY[$pid]"; running=$((running - 1))
+done
 
 echo "regression: $fails unexpected"
 [ $fails = 0 ]

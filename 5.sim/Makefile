@@ -115,7 +115,8 @@ LTSSM_DIR      = $(BFM)/3.sw/ltssm
 # wall-clock limit of REGRESS_S seconds, again (up to REGRESS_TRIES times) after
 # that limit or a crash, not after the test bench's own time limit;
 # REGRESS_JOBS at a time, each in
-# obj/regress/<seed>/, the packet display off (REGRESS_QUIET=0: kept)
+# REGRESS_DIR/<seed>/ (default obj/regress), the packet display off
+# (REGRESS_QUIET=0: kept)
 # MIX: the tester's random mix, N writes and reads (default 64), read at run
 # time (A7RC_MIX): sustained load, as the hardware BAR0 test. About 0.4 us a
 # request with the EP model
@@ -160,10 +161,19 @@ REGRESS_TRIES ?= 3
 REGRESS_JOBS  ?= 1
 REGRESS_QUIET ?= 1
 REGRESS_DUMP  ?= none
-# make wavecrux SEED=N: that seed again with DUMP=1, in obj/wavecrux/<N>/, then
+REGRESS_DIR   ?= $(CURDIR)/obj/regress
+# regress.sh empties REGRESS_DIR: never this folder or one above it
+ifneq ($(filter regress,$(MAKECMDGOALS)),)
+  ifneq ($(filter $(patsubst %/,%,$(abspath $(REGRESS_DIR)))/%,$(CURDIR)/),)
+    $(error REGRESS_DIR must not be empty, this folder or one above it (got "$(REGRESS_DIR)"))
+  endif
+endif
+# make wavecrux SEED=N: that seed again with DUMP=1, in WCX_DIR/<N>/ (default
+# obj/wavecrux), then
 # its FST in WaveCrux at the checker's first violation (openPCIE_BFM 4.build/wavecrux.py; WaveCrux
 # runs with --wcp-port 54321). WCX_OPEN=0: the dump only. REGRESS_DUMP=fail: after
-# make regress, every failing seed dumped that way
+# make regress, every failing seed dumped that way, in REGRESS_DIR-wavecrux/<N>/
+WCX_DIR       ?= $(CURDIR)/obj/wavecrux
 WCX_OPEN      ?= 1
 WCX_FST        = $(if $(filter rtl,$(EP)),tb_rtl,tb)$(if $(filter pipe,$(IFACE)),,_$(IFACE)).fst
 WCX_SIGNALS    = $(if $(filter serial phy,$(IFACE)),tb.ser_dn_line tb.ser_up_line,tb.downdata tb.updata \
@@ -266,8 +276,12 @@ OPTFLAG       ?= -O2 -g
 USRSIMFLAGS   ?=
 
 # ---- models -------------------------------------------------------------------
-# VIP_DIR: lib/, include/, hdl/ of the VIP; built once, then reused
-VIP_DIR       ?= $(shell $(VIP_ENV) bash $(BFM)/4.build/build-vip.sh)
+# VIP_DIR: lib/, include/, hdl/ of the VIP; built once, then reused. Found
+# once here; exported, so sub-makes and mutants.py's makes take it as it is
+ifndef VIP_DIR
+  VIP_DIR     := $(shell $(VIP_ENV) bash $(BFM)/4.build/build-vip.sh)
+endif
+$(if $(VIP_DIR),,$(error build-vip.sh failed))
 export VIP_DIR
 
 # ---- tools --------------------------------------------------------------------
@@ -281,7 +295,12 @@ JHDL          ?= jhdl
 
 CPPSTD         = -std=c++20
 INCLPATHS      = -I$(USRCODEDIR) -I$(A7RC_DIR) -I$(VIP_DIR)/include
-OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)
+# OBJ_TAG: a build of its own, in OBJDIR_<tag> (e.g. for other USRSIMFLAGS).
+# RUN_DIR: the simulator's working directory for make run (default here),
+# with copies of the files it reads there; its FST goes there too
+OBJ_TAG       ?=
+RUN_DIR       ?= $(CURDIR)
+OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(OBJ_TAG),_$(OBJ_TAG))
 USERLIB        = $(OBJDIR)/libuser.a
 
 USER_ALL       = $(USER_C) VUserMain2.cpp a7rc_check.cpp ltssm.c
@@ -355,8 +374,10 @@ TB_PARAMS      = PPM=$(PPM) RX_RETIME=$(RETIME) POL_DN=$(POL) \
 # --timing: the test bench and the models use delays and event controls
 # CFG_LDFLAGS_VERILATED cleared: a Verilator built with mold links through it
 # (-fuse-ld=mold), and mold fails on network shares (fchmod); the default
-# linker works everywhere
-VLTFLAGS       = --binary -sv --timing --timescale 1ns/10ps --top-module tb -Mdir $(OBJDIR) $(VLTDUMP) \
+# linker works everywhere. -j 0: verilate and compile on every core (the
+# default is one job); VLT_J=N: N jobs (run-regression.sh, runs side by side)
+VLT_J         ?= 0
+VLTFLAGS       = --binary -j $(VLT_J) -sv --timing --timescale 1ns/10ps --top-module tb -Mdir $(OBJDIR) $(VLTDUMP) \
                  -Wno-fatal -Wno-WIDTH -Wno-lint -Wno-style                     \
                  +define+VPROC_SV +define+VPROC_BYTE_ENABLE                      \
                  $(addprefix -G,$(TB_PARAMS))                                    \
@@ -376,7 +397,7 @@ ICAFLAGS       = -g2012 -DVPROC_BYTE_ENABLE $(addprefix -Ptb.,$(TB_PARAMS)) $(IC
 # TARGETS
 # =============================================================================
 
-.PHONY: all run regress mutants wavecrux wavecrux_run clean help FORCE
+.PHONY: all run regress mutants wavecrux wavecrux_run vip objdir clean help FORCE
 .DEFAULT_GOAL := all
 
 all: $(SIMEXE)
@@ -436,6 +457,12 @@ $(USERLIB): $(VOBJS)
 	@rm -f $@
 	@$(HOST_AR) cr $@ $(VOBJS)
 
+# Another VIP (another VIP_DIR, also back to an older one): the user objects
+# again. vip.ref holds the VIP_DIR they were built with, rewritten on a change
+$(OBJDIR)/vip.ref: FORCE | $(OBJDIR)
+	@[ "$$(cat $@ 2>/dev/null)" = "$(VIP_DIR)" ] || echo "$(VIP_DIR)" > $@
+$(VOBJS): $(OBJDIR)/vip.ref
+
 ifeq ($(SIM),verilator)
 # Verilator decides itself what to rebuild; always ask it
 $(SIMEXE): $(USERLIB) $(RV32LIB) FORCE
@@ -477,25 +504,35 @@ SIM_CMD        = $(JHDL) --top tb +define+VPROC_BYTE_ENABLE $(addprefix -g,$(TB_
                  --sv-lib $(VPROC_SO) $(if $(filter 1,$(DUMP)),--fst $(WCX_FST)) $(USRSIMFLAGS)
 endif
 
-run: all
-	@cd $(CURDIR) && $(FW_IN) A7RC_SEED=$(SEED) $(SIM_CMD); s=$$?; $(FW_OUT) exit $$s
+# vusermain.cfg into another directory (>): its ISS ELF path (-t) made absolute
+CFG_TO         = sed -E 's|( -t +)([^/ ][^ ]*)|\1$(CURDIR)/\2|' $(CURDIR)/vusermain.cfg >
 
-# The tester over seeds 1 to SEEDS, each in obj/regress/<seed>/, so seeds can
+# RUN_DIR other than here: made, with its inputs, and entered
+RUN_D          = $(abspath $(RUN_DIR))
+RUN_IN         = $(if $(filter-out $(CURDIR),$(RUN_D)),mkdir -p $(RUN_D)/hex && \
+                 cp hex/ContDisps.hex $(RUN_D)/hex/ && $(CFG_TO) $(RUN_D)/vusermain.cfg && cd $(RUN_D) &&)
+
+run: all
+	@cd $(CURDIR) && $(RUN_IN) $(FW_IN) A7RC_SEED=$(SEED) $(SIM_CMD); s=$$?; $(FW_OUT) exit $$s
+
+# The tester over seeds 1 to SEEDS, each in REGRESS_DIR/<seed>/, so seeds can
 # run side by side (openPCIE_BFM 4.build/regress.sh). PL.SPEED and PL.EIOS are listed apart:
-# our EP and the EP model are Gen1, so no seed changes the speed
+# our EP and the EP model are Gen1, so no seed changes the speed. regress.sh
+# copies its inputs from the directory it starts in: REGRESS_DIR.in, made here
 regress: all
-	@cd $(CURDIR) && $(FW_IN) REGRESS_NA="PL.SPEED PL.EIOS" bash $(BFM)/4.build/regress.sh $(SEEDS) $(REGRESS_JOBS) $(REGRESS_S) $(REGRESS_TRIES) \
-	    $(REGRESS_QUIET) $(CURDIR)/obj/regress "vusermain.cfg firmware.hex" -- $(SIM_CMD); s=$$?; $(FW_OUT) \
-	$(if $(filter fail,$(REGRESS_DUMP)),for d in obj/regress/*/; do [ ! -e $$d/failed ] || \
-	    $(MAKE) --no-print-directory wavecrux SEED=$$(basename $$d) WCX_OPEN=0; done;) exit $$s
+	@i=$(abspath $(REGRESS_DIR)).in; rm -rf $$i && mkdir -p $$i/hex && cp hex/ContDisps.hex $$i/hex/ && $(CFG_TO) $$i/vusermain.cfg && \
+	cd $$i && $(FW_IN) REGRESS_NA="PL.SPEED PL.EIOS" bash $(BFM)/4.build/regress.sh $(SEEDS) $(REGRESS_JOBS) $(REGRESS_S) $(REGRESS_TRIES) \
+	    $(REGRESS_QUIET) $(abspath $(REGRESS_DIR)) "vusermain.cfg firmware.hex" -- $(SIM_CMD); s=$$?; $(FW_OUT) \
+	$(if $(filter fail,$(REGRESS_DUMP)),for d in $(abspath $(REGRESS_DIR))/*/; do [ ! -e $$d/failed ] || \
+	    $(MAKE) -C $(CURDIR) --no-print-directory wavecrux SEED=$$(basename $$d) WCX_OPEN=0 WCX_DIR=$(abspath $(REGRESS_DIR))-wavecrux; done;) exit $$s
 
 # One seed with its waveform, opened in WaveCrux at the first violation
 wavecrux:
 	@$(MAKE) --no-print-directory DUMP=1 wavecrux_run
 
 wavecrux_run: all
-	@d=$(CURDIR)/obj/wavecrux/$(SEED); rm -rf $$d; mkdir -p $$d/hex; cp hex/ContDisps.hex $$d/hex/; \
-	for f in vusermain.cfg; do if [ -f $$f ]; then cp $$f $$d/; fi; done; \
+	@d=$(abspath $(WCX_DIR))/$(SEED); rm -rf $$d; mkdir -p $$d/hex; cp hex/ContDisps.hex $$d/hex/; \
+	$(CFG_TO) $$d/vusermain.cfg; \
 	cd $$d && $(FW_IN) A7RC_SEED=$(SEED) $(SIM_CMD) > run.log 2>&1; \
 	echo "seed $(SEED): $$(grep -a -m1 'RC MODEL RESULT' $$d/run.log), $$d/$(WCX_FST)"; \
 	$(if $(filter 1,$(WCX_OPEN)),python3 $(BFM)/4.build/wavecrux.py $$d/$(WCX_FST) $$d/run.log $(WCX_SIGNALS),echo "  open it: make wavecrux SEED=$(SEED)")
@@ -507,22 +544,30 @@ MUTANT_JOBS   ?= 3
 mutants:
 	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants -- run EP=model IFACE=pipe SIM=$(SIM)
 
+# For run-regression.sh: the VIP built, and its directory; the build directory
+vip:
+	@echo $(VIP_DIR)
+
+objdir:
+	@echo $(OBJDIR)
+
 help:
 	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: Verilator, JanusHDL once #24 is fixed; IFACE=phy: Verilator only)"
 	@echo "make IFACE=phy run                 the EP model behind our PHY (phy_top, PIPE logic, SerDes BFM), the host on the serial line"
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
-	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in obj/regress/<seed>/"
+	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in REGRESS_DIR/<seed>/ (default obj/regress)"
 	@echo "make mutants                       the checker against broken EP models: each must fail its rule"
 	@echo "    REGRESS_JOBS=J                 J seeds side by side (default 1); REGRESS_QUIET=0 keeps the packet display"
-	@echo "    REGRESS_DUMP=fail              dump every failing seed (obj/wavecrux/<seed>/)"
-	@echo "make wavecrux SEED=N               seed N with its waveform, in WaveCrux at the first violation (--wcp-port 54321)"
+	@echo "    REGRESS_DUMP=fail              dump every failing seed (REGRESS_DIR-wavecrux/<seed>/)"
+	@echo "make wavecrux SEED=N               seed N with its waveform (WCX_DIR/N/, default obj/wavecrux), in WaveCrux at the first violation (--wcp-port 54321)"
 	@echo "make EP=rtl CPU=vproc|iss run      the SOC CPU: native firmware or the rv32 ISS (default CPU=rtl, eduBOS5)"
 	@echo "make [SIM=verilator|icarus|janushdl] run   build and run"
 	@echo "make DUMP=1 run                    also write tb.fst (WaveCrux: tb.DLL-PIPE.wavecrux)"
 	@echo "make EP=rtl DUMP=1 run             also write tb_rtl.fst, the EP's layers (WaveCrux: tb_rtl.*.wavecrux)"
 	@echo "make clean                         remove obj/"
+	@echo "make OBJ_TAG=T RUN_DIR=D run       a build of its own (OBJDIR_T), run in D: runs side by side (run-regression.sh)"
 	@echo "USER_C, USRCODEDIR, OPTFLAG, USRSIMFLAGS (extra simulator flags) can be overridden"
 
 clean:

@@ -135,7 +135,7 @@ module ccfpga_rx_MAC
   ccfpga_rx_MAC_IDLE u_rx_mac_idle (
       .i_clk              (i_clk),
       .i_rx_idle_flag_rst (i_rx_idle_flag_rst),
-      .i_com_detected     (com_detected),
+      .i_rx_sym           (assembled_sym),
 
       .o_idle_detected (o_idle_detected),
       .o_rx_idle_flag  (o_rx_idle_flag)

@@ -145,7 +145,7 @@ It replaced our own host: upstream's pcieVHost 1.9.3 in RC mode, unmodified, wit
 - **Against our EP** (2026-11-29) the tester run passes, on the PIPE and on the serial line. Fixed: Device Status after the host's faults: Correctable and Fatal Error Detected, and no UR Detected for a poisoned write (`CFG.ERR-STATUS`, [#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)); the host's Recovery: the EP follows it, retrains when REPLAY_NUM rolls over, and starts no packet until it is back in L0 ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)); Receiver Errors, a disparity or code error on the serial line, Naked ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)); the Nak after a nullified TLP ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)), no replay after held Acks or a lost TLP ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)), an Ack of a TLP never sent taken as one, and the SKP interval (`PL.SKP`, [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)). Back-to-back TLPs and the host's posted burst pass since the DLL's RX ring (2026-11-27, [#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)). The InitFC after every Recovery (`FC.INIT-ORDER`), Unsupported Request for reads longer than 1 DW (`TL.UR`) and reads that return data older than an earlier write (`TL.ORDER`) are fixed.
 - **The host faults** (openPCIE_BFM `Faults()`: a lost TLP, a nullified one, a skipped sequence number, a bad ECRC, an Ack for a TLP never sent, a Nak that acknowledges, Acks held until REPLAY_NUM rolls over, and on the serial line a disparity and a code error). Our EP and the EP model pass all of them, and the Device Status after them.
 
-**Spec checker.** Every TLP and DLLP is checked against 60 PCIe Base 2.1 rules; any violation fails the run. The tester's random mix is seeded (`make SEED=N`, `make regress`). The EP model passes all 60, at the PIPE and on the serial line, over 100 seeds; our EP passes with `A7RC=1` and fails the tester, above.
+**Spec checker.** Every TLP and DLLP is checked against 61 PCIe Base 2.1 rules; any violation fails the run. The tester's random mix is seeded (`make SEED=N`, `make regress`). The EP model passes all 60, at the PIPE and on the serial line, over 100 seeds; our EP passes with `A7RC=1` and fails the tester, above.
 
 **Endpoint probe.** Each run ends with `===> Probe:` lines: the EP's Data Link timing as the host sees it (Ack latency, Nak and Ack after the host's faults, replay timer, UpdateFC period), against the limits ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check)). Our EP, `A7RC=1` (2026-11-23): Ack latency 720-752 ns (limit 1688 ns with the link), UpdateFC at most 31.0 µs apart (limit 45 µs). Its tester run, with the faults and 8 Recoveries (2026-11-29): Ack latency 720-828 ns, UpdateFC at most 31.2 µs apart.
 
@@ -176,16 +176,17 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 | `BURST` | `64` (default), any | the tester's posted burst: N 1-DW writes back to back, then read back; `0` skips it; read at run time. Its throughput is a `===> Probe:` line | |
 | `MIX` | `64` (default), any | the tester's random mix: N writes and reads, read at run time (no rebuild); sustained load, as the hardware BAR0 test | `MIX=1000` passes with the EP model |
 | `SEEDS` | `10` (default) | `make regress`: seeds 1 to `SEEDS` | 100 seeds pass with `EP=model`; at about 1 s a seed, 1000 seeds per regression are practical (about 3 minutes with `REGRESS_JOBS=8`) |
-| `REGRESS_JOBS` | `1` (default), any | seeds run side by side, each in `obj/regress/<seed>/` (openPCIE_BFM's `4.build/regress.sh`) | a seed takes about 1 s with the EP model (coroutine VProc, below) |
+| `REGRESS_JOBS` | `1` (default), any | seeds run side by side, each in `<REGRESS_DIR>/<seed>/` (default `obj/regress`; not `5.sim` or above it: it is emptied first; openPCIE_BFM's `4.build/regress.sh`) | a seed takes about 1 s with the EP model (coroutine VProc, below) |
 | `REGRESS_QUIET` | `1` (default), `0` | the packet display off in `regress` (`0`: as `hex/ContDisps.hex`) | |
 | `REGRESS_S`, `REGRESS_TRIES` | `900`, `3` (default) | the wall-clock limit of a seed in seconds, and how often a seed runs again after hitting it or a crash (not after the test bench's own time limit) | |
-| `REGRESS_DUMP` | `none` (default), `fail` | after `make regress`: every failing seed run again with its waveform, in `obj/wavecrux/<seed>/` | |
+| `REGRESS_DUMP` | `none` (default), `fail` | after `make regress`: every failing seed run again with its waveform, in `<REGRESS_DIR>-wavecrux/<seed>/` (`make wavecrux`: `WCX_DIR`, default `obj/wavecrux`) | |
 | `MUTANT_JOBS` | `3` (default), any | `make mutants`: the checker against broken EP models (`EP=model`, at the PIPE), side by side, each in `obj/mutants/<name>/`; each must fail the rule it breaks ([openPCIE_BFM `4.build/mutants.py`](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md)) | 8 of 8 fail their rule; the 4 `PL.EIOS` ones are n/a (Gen1) |
 | `SIM_ARGS` | e.g. `+verilator+error+limit+100` | run-time arguments for the simulation: with that one, our EP's assertions report and the run goes on | |
 | `WCX_OPEN` | `1` (default), `0` | `make wavecrux SEED=N`: that seed with its waveform, opened in WaveCrux at the checker's first violation (openPCIE_BFM's `4.build/wavecrux.py`; WaveCrux started with `--wcp-port 54321`); `0`: the waveform only | cursor and view set over WCP |
 | `OPTFLAG` | `-O2 -g` (default) | the C/C++ of the models and our user code; the VIP libraries are built `-O2 -g` too | `-O0` and `-O2` give the same result |
 | `DUMP` | `0` (default), `1` | write the FST: `tb.fst`, `tb_serial.fst`, `tb_phy.fst`, `tb_rtl.fst` or `tb_rtl_serial.fst`, by `EP` and `IFACE` | |
 | `USRSIMFLAGS` | none (default) | extra simulator flags, such as defines | |
+| `OBJ_TAG`, `RUN_DIR`, `VLT_J` | none, `5.sim`, `0` (default) | a build of its own, in `obj/<build>_<tag>/`; the working directory of `make run`, with copies of the files the simulation reads there (its FST goes there too); Verilator's jobs (`0`: every core). With them runs go side by side (`run-regression.sh`) | |
 
 ### Sanity and regression
 
@@ -203,7 +204,7 @@ make EP=rtl CPU=vproc A7RC=1 SIM_ARGS=+verilator+error+limit+100 run  # the same
 make EP=rtl IFACE=serial A7RC=1 SIM_ARGS=+verilator+error+limit+100 run # our EP with the real PHY, through top
 ```
 
-**Regression**, before a push: `bash run-regression.sh`, about 8 minutes. A run that fails on open issues is reported as known, with them (`KNOWN` in the script); the script fails only on an unexpected result. A known run still fails if a check of a bug already fixed comes back (`FIXED`: for the tester, `DL.NAK` after a nullified TLP, #29, and a TLP never replayed, #3). What it runs:
+**Regression**, before a push: `bash run-regression.sh`, about 8 minutes, the Icarus serial run's own time. The runs go side by side, `JOBS` at a time (`JOBS=N`, an argument or in the environment; default: half the cores, at most one per 1.5 GB free: 8 on a 16-core, 48 GB WSL), each in its own directory and build, with its share of the cores (`VLT_J`); runs that share a build wait for each other. The block benches build in `~/.cache/opencologne-pcie/bench-<checkout hash>/`. One regression at a time per checkout. `JOBS=1`: one by one, about 12 minutes. A run that fails on open issues is reported as known, with them (`KNOWN` in the script); the script fails only on an unexpected result. A known run still fails if a check of a bug already fixed comes back (`FIXED`: for the tester, `DL.NAK` after a nullified TLP, #29, and a TLP never replayed, #3). What it runs:
 
 ```sh
 make regress SEEDS=100 REGRESS_JOBS=8                 # 100 random seeds, EP model
@@ -249,6 +250,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `a_replay` | a TLP in the retry buffer is neither Acked nor replayed within the REPLAY_TIMER limit, 2 × 711 Symbol Times (3.5.2.1), in L0 | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | `a_fc_init` | the DLL enters DL_Active, but the TL does not hold the InitFC credit limits of P, NP and Cpl (3.2.1) | none: fixed, the TL runs on `mac_rst_n` |
 | `a_rx_stp_busy` | an STP the DLL's RX ring (`tlp_rx_buffer`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |
+| `a_idle` | Configuration.Idle or Recovery.Idle goes on to L0 without eight D0.0 data symbols in a row received since it began (4.2.6.3.6, 4.2.6.4.5) | [#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed: the MAC took a TS2's body as Idle data |
 
 ### WaveCrux decoders
 

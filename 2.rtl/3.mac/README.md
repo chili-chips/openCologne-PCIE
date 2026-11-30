@@ -102,12 +102,12 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 | What | Base 2.1 | Issue |
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
+| A Configuration.Idle or Recovery.Idle timeout (2 ms) goes to Detect at once, not first to Recovery.RcvrLock (idle_to_rlock_transitioned) | 4.2.6.3.6, 4.2.6.4.5 | [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34) |
 | Disable Scrambling taken from the last PCLK of Configuration.Complete | 4.2.6.3.5 | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10) |
 | A TS1 is cut short at every SKP in Polling.Active, a TS2 on the step to Configuration | 4.2.7.1 | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7) |
 | COM and SKP of a received SKP ordered set reach the DLL as data | 4.2.7.2 | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8) |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
 | L0 goes to Recovery only on two received TS1; a TS2 or electrical idle does not take it there | 4.2.6.5 | |
-| Configuration.Idle and Recovery.Idle count any PCLK without a COM as Idle data; the symbols are not checked | 4.2.6.3.6 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | Gen1 only: TS advertise 2.5 GT/s, no Recovery.Speed | 4.2.6.4 | |
 | x1 only: Configuration.Lanenum.Wait is never entered | 4.2.6.3 | |
