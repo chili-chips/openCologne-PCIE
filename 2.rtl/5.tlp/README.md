@@ -158,7 +158,8 @@ Posted requests and completions go to one queue, non-posted requests to the othe
 | MRd that hits BAR0                          | To the SOC                                                  |
 | MRd that misses BAR0                        | Cpl with Unsupported Request                                |
 | MWr that hits BAR0                          | To the SOC                                                  |
-| MWr that misses BAR0, or is poisoned        | Discarded, Unsupported Request                              |
+| MWr that hits BAR0, poisoned                | Discarded, Poisoned TLP Received (Non-Fatal)                |
+| MWr that misses BAR0                        | Discarded, Unsupported Request                              |
 | PME_Turn_Off                                | PME_TO_Ack sent                                             |
 | Set_Slot_Power_Limit                        | Value and scale copied to Device Capabilities               |
 | Unlock, PM_Active_State_Nak, Vendor_Defined Type 1, Ignored Messages | Discarded                          |
@@ -194,7 +195,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 | PCI Express Capabilities | Version 2, PCI Express Endpoint                                                         |
 | Device Capabilities      | Max_Payload_Size 128 bytes, Role-Based Error Reporting, Captured Slot Power Limit       |
 | Device Control           | Error reporting enables, Relaxed Ordering, Max_Payload_Size, No Snoop, Max_Read_Request_Size |
-| Device Status            | Non-Fatal, Fatal and Unsupported Request Detected are RW1C                              |
+| Device Status            | Correctable, Non-Fatal, Fatal and Unsupported Request Detected are RW1C                 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
 
@@ -207,17 +208,19 @@ The function has no Advanced Error Reporting, so errors are handled as in Figure
 |:---------------------------------------- |:------------------- |:------------------------ |:------------------- |
 | Malformed TLP                            | Fatal               | Fatal Error Detected     | ERR_FATAL           |
 | Receiver Overflow                        | Fatal               | Fatal Error Detected     | ERR_FATAL           |
+| Data Link Protocol Error (the DLL)       | Fatal               | Fatal Error Detected     | ERR_FATAL           |
 | Unsupported Request, posted              | Non-Fatal           | Non-Fatal, UR Detected   | ERR_NONFATAL        |
 | Unsupported Request, completion sent     | Advisory Non-Fatal  | not logged               | none                |
-| Poisoned TLP received                    | —                   | Status: Detected Parity Error | —              |
+| Poisoned MWr to BAR0, discarded          | Non-Fatal           | Non-Fatal; Status: Detected Parity Error | ERR_NONFATAL |
+| Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Status: Detected Parity Error | none |
+| Receiver Error, Bad TLP, Bad DLLP, REPLAY_NUM Rollover, Replay Timer Timeout (the DLL) | Correctable | Correctable Error Detected | ERR_COR |
 
-ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_NONFATAL for an Unsupported Request is sent when (Unsupported Request Reporting Enable or SERR# Enable) and (Non-Fatal Error Reporting Enable or SERR# Enable) are set. Sending either message with SERR# Enable set sets Signaled System Error.
+ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_NONFATAL for an Unsupported Request is sent when (Unsupported Request Reporting Enable or SERR# Enable) and (Non-Fatal Error Reporting Enable or SERR# Enable) are set; for a poisoned MWr when Non-Fatal Error Reporting Enable or SERR# Enable is set. Sending either message with SERR# Enable set sets Signaled System Error. ERR_COR is sent when Correctable Error Reporting Enable is set; SERR# Enable does not apply. With several pending, one of each kind goes, the most severe first. The DLL reports its errors on `dll_if.dl_err` ([4.dll](../4.dll/README.md)).
 
 ## Where it departs from PCIe 2.1
 
 | What | Base 2.1 | Issue |
 |---|---|---|
-| No correctable errors: Correctable Error Detected is never set, ERR_COR never sent | 6.2.5, 2.7.2.2 | [#13](https://github.com/chili-chips/openCologne-PCIE/issues/13) |
 | Link Capabilities advertise L0s; the MAC has none | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | PM_Enter_L1 is never sent: D3hot does not take the link to L1 | 5.3.2.1 | |
 

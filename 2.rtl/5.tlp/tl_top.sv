@@ -137,6 +137,7 @@ module tl_top
   tl_id_t             id;
   tl_sspl_t           sspl;
   tl_cfg_t            tl_cfg;
+  logic               msg_cor;
   logic               msg_nonfatal;
   logic               msg_fatal;
 
@@ -306,6 +307,7 @@ module tl_top
       .cpl           (cpl),
       .rel           (dp_rel),
       .ev_ur         (err.ur),
+      .ev_poison_mwr (err.poison_mwr),
       .ev_poisoned   (err.poisoned)
   );
 
@@ -331,6 +333,8 @@ module tl_top
       .id           (id),
       .sspl         (sspl),
       .err          (err),
+      .dl_err       (dll.dl_err),
+      .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),
       .msg_fatal    (msg_fatal),
       .cfg          (tl_cfg)
@@ -344,6 +348,7 @@ module tl_top
       .cpl          (cpl),
       .cpl_hold     (cpl_hold),
       .cpl_ready    (cpl_ready),
+      .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),
       .msg_fatal    (msg_fatal),
       .src          (int_src),

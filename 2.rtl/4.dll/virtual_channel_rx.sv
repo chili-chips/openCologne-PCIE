@@ -75,7 +75,10 @@ module virtual_channel_rx
     output logic              nak_trigger,
     output seq_num_t          nak_seq_num,
     output logic              ack_trigger,
-    output seq_num_t          ack_seq_num
+    output seq_num_t          ack_seq_num,
+
+    output logic              bad_tlp,          // a Bad TLP, with its Nak
+    output logic              bad_dllp          // a Bad DLLP: its CRC (3.5.2.1)
 );
 
   pipe_data_t        tlp_data_w;
@@ -94,15 +97,18 @@ module virtual_channel_rx
       hdrfc       <= 8'b0;
       datafc      <= 12'b0;
       crc_valid   <= 1'b0;
+      bad_dllp    <= 1'b0;
     end
     else begin
       crc_valid <= 1'b0;
+      bad_dllp  <= 1'b0;
       if (sdp_detected) begin
         update_type <= dllp_data.dtype.update_type;
         packet_type <= dllp_data.dtype.packet_type;
         hdrfc       <= {dllp_data.body.fc.hdrfc_hi, dllp_data.body.fc.hdrfc_lo};
         datafc      <= {dllp_data.body.fc.datafc_hi, dllp_data.body.fc.datafc_lo};
         crc_valid   <= dllp_valid;
+        bad_dllp    <= ~dllp_valid & ~receiver_error;  // a Receiver Error is logged as one
       end
     end
   end
@@ -121,6 +127,7 @@ module virtual_channel_rx
   // TLP RX Handler
   logic     nak_scheduled;
   seq_num_t nak_seq_number;
+  logic     nak_bad;  // the Nak is for a Bad TLP
   logic     ack_scheduled;
   seq_num_t ack_seq_number;
   logic     new_tlp_accepted;
@@ -131,12 +138,14 @@ module virtual_channel_rx
     if (reset) begin
       nak_trigger <= 1'b0;
       nak_seq_num <= 12'b0;
+      bad_tlp     <= 1'b0;
       ack_trigger <= 1'b0;
       ack_seq_num <= 12'b0;
     end
     else begin
       nak_trigger <= nak_scheduled;
       nak_seq_num <= nak_seq_number;
+      bad_tlp     <= nak_bad;
       ack_trigger <= ack_scheduled;
       ack_seq_num <= ack_seq_number;
     end
@@ -175,6 +184,7 @@ module virtual_channel_rx
 
       .nak_scheduled    (nak_scheduled),
       .nak_seq_num      (nak_seq_number),
+      .bad_tlp          (nak_bad),
       .ack_scheduled    (ack_scheduled),
       .ack_seq_num      (ack_seq_number),
       .new_tlp_accepted (new_tlp_accepted),

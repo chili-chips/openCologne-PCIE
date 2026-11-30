@@ -32,7 +32,7 @@ module tb_rx_ring;
   seq_num_t   next_rcv_seq;
 
   // DUT outputs
-  logic       nak, ack, accepted;
+  logic       nak, ack, accepted, bad;
   seq_num_t   nak_seq, ack_seq;
   pipe_data_t dout;
   logic       ovalid, ofirst, olast;
@@ -53,6 +53,7 @@ module tb_rx_ring;
       .next_rcv_seq    (next_rcv_seq),
       .nak_scheduled   (nak),
       .nak_seq_num     (nak_seq),
+      .bad_tlp         (bad),
       .ack_scheduled   (ack),
       .ack_seq_num     (ack_seq),
       .new_tlp_accepted(accepted),
@@ -127,13 +128,14 @@ module tb_rx_ring;
 
   // ---- checks --------------------------------------------------------------
   int errors = 0;
-  int naks = 0, acks = 0;
+  int naks = 0, acks = 0, bads = 0;  // bads: Bad TLPs (#13)
   int got = 0;  // TLPs out
   int expect_tlp[$];  // test TLP index, in the order they must come out
   int ow = 0;
 
   always @(posedge clk) begin
     if (!reset && nak) naks++;
+    if (!reset && bad) bads++;
     if (!reset && ack) acks++;
     if (!reset && ovalid) begin
       int t;
@@ -182,9 +184,10 @@ module tb_rx_ring;
     if (naks != 0) begin errors++; $display("ERROR: %0d Naks", naks); end
     if (acks != 8) begin errors++; $display("ERROR: %0d Acks, expected 8", acks); end
     if (next_rcv_seq != 8) begin errors++; $display("ERROR: next_rcv_seq %0d, expected 8", next_rcv_seq); end
+    if (bads != 0) begin errors++; $display("ERROR: %0d Bad TLPs, expected 0", bads); end
 
     $display("=== 2: a bad LCRC, then its replay at once ===");
-    got = 0; naks = 0; acks = 0;
+    got = 0; naks = 0; acks = 0; bads = 0;
     expect_tlp.push_back(9);
     drive(8, 9, 1'b1);
     repeat (40) @(negedge clk);
@@ -192,9 +195,10 @@ module tb_rx_ring;
     if (naks != 1) begin errors++; $display("ERROR: %0d Naks, expected 1", naks); end
     if (acks != 1) begin errors++; $display("ERROR: %0d Acks, expected 1", acks); end
     if (next_rcv_seq != 9) begin errors++; $display("ERROR: next_rcv_seq %0d, expected 9", next_rcv_seq); end
+    if (bads != 1) begin errors++; $display("ERROR: %0d Bad TLPs, expected 1", bads); end
 
     $display("=== 3: a nullified TLP (EDB, inverted LCRC), then the TLP: no Nak (#29) ===");
-    got = 0; naks = 0; acks = 0;
+    got = 0; naks = 0; acks = 0; bads = 0;
     expect_tlp.push_back(11);
     drive(10, 11, 1'b1, 1'b1);
     repeat (40) @(negedge clk);
@@ -202,9 +206,10 @@ module tb_rx_ring;
     if (naks != 0) begin errors++; $display("ERROR: %0d Naks, expected none", naks); end
     if (acks != 1) begin errors++; $display("ERROR: %0d Acks, expected 1", acks); end
     if (next_rcv_seq != 10) begin errors++; $display("ERROR: next_rcv_seq %0d, expected 10", next_rcv_seq); end
+    if (bads != 0) begin errors++; $display("ERROR: %0d Bad TLPs, expected 0", bads); end
 
     $display("=== 4: EDB with a good LCRC is a bad TLP: Nak, then the TLP ===");
-    got = 0; naks = 0; acks = 0;
+    got = 0; naks = 0; acks = 0; bads = 0;
     expect_tlp.push_back(13);
     drive(12, 13, 1'b0, 1'b1);
     repeat (40) @(negedge clk);
@@ -212,6 +217,7 @@ module tb_rx_ring;
     if (naks != 1) begin errors++; $display("ERROR: %0d Naks, expected 1", naks); end
     if (acks != 1) begin errors++; $display("ERROR: %0d Acks, expected 1", acks); end
     if (next_rcv_seq != 11) begin errors++; $display("ERROR: next_rcv_seq %0d, expected 11", next_rcv_seq); end
+    if (bads != 1) begin errors++; $display("ERROR: %0d Bad TLPs, expected 1", bads); end
 
     $display("  SUMMARY: %0d errors", errors);
     if (errors == 0) $display("  TEST PASSED");

@@ -50,7 +50,8 @@
 //     A TLP may only be sent when the receiver has advertised room for it.
 //
 //   dl_state is the DLL's state for VC0: DL_Inactive, DL_Init (FC1, FC2),
-//   DL_Active. TLPs flow only in DL_Active.
+//   DL_Active. TLPs flow only in DL_Active. dl_err: the errors the DLL
+//   detects, for the TL's Device Status and error Messages.
 //==========================================================================
 
 interface dll_if
@@ -71,19 +72,23 @@ interface dll_if
 
   dl_state_e dl_state;  // DLL -> TL
 
+  dl_err_t   dl_err;  // DLL -> TL: an error detected, a one-PCLK pulse
+
   modport dll(
       input tx_tlp,
       input tx_dllp,
       output tx_tlp_ready, rx_tlp,
       output rx_dllp,
-      output dl_state
+      output dl_state,
+      output dl_err
   );
   modport tl(
       output tx_tlp,
       output tx_dllp,
       input tx_tlp_ready, rx_tlp,
       input rx_dllp,
-      input dl_state
+      input dl_state,
+      input dl_err
   );
 endinterface
 

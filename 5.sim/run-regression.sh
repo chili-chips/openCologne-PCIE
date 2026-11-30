@@ -23,16 +23,14 @@ mkdir -p $LOG
 fails=0
 
 # the runs that fail today, and why
+#   rtl-tester, rtl-serial-tester pass since #13 (2026-11-29); fixed before:
+#   #4 (back to back), #3 (REPLAY_TIMER, Receiver Error), #29 (EDB), #9
 declare -A KNOWN=(
-    [rtl-tester]="#13"  # fixed: #4 (back to back) 2026-11-27, #3 (REPLAY_TIMER) and #29 (EDB) 2026-11-28, #9 2026-11-29
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
-    [rtl-serial-tester]="#13"                  # fixed: #3 (Receiver Error), #9 2026-11-29
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
-    [rtl-tester]="CHECK CFG.ERR-STATUS"   # #13: Device Status after the tester's errors
     [fault-nocpl]="never completed"
-    [rtl-serial-tester]="CHECK CFG.ERR-STATUS"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -42,20 +40,7 @@ declare -A KNOWN_SVA=()
 # the run then fails even though it is known. Entries separated by ";;", each
 # an ERE on the log, or "A ==> B": B within 2 lines after A (a check that
 # counts only right after its fault)
-declare -A FIXED=(
-    # #3 (REPLAY_TIMER); #29 (EDB lost in the MAC): a Nak right after the nullified TLP;
-    # #3 (a Nak of the TLP sent acknowledges it): a replay right after that Nak
-    # (DL.REPLAY, or DL.REPLAY-ORDER if late: "DL[.]REPLAY" takes both)
-    # #9 (the EP stays in L0 through the host's Recovery: it replays into it, a
-    # TLP Acked meanwhile too; no retrain at REPLAY_NUM's rollover; packets
-    # sent in its Recovery, an UpdateFC lost)
-    # (DL.REPLAY* also takes DL.REPLAY-ORDER and DL.REPLAY-NUM)
-    [rtl-tester]="sends a nullified TLP ==> CHECK DL[.]NAK ;;CHECK DL[.]REPLAY;;CHECK PL[.]L0-ONLY;;CHECK FC[.]UPDATE-PERIOD"
-    # #3 (a Receiver Error, the disparity error of the tester's TLP): its Nak;
-    # #9 as above. #7's SKP drop in that Recovery (SVA #6) fails as an
-    # assertion of an issue not known here
-    [rtl-serial-tester]="CHECK DL\.BAD-TLP;;CHECK DL[.]REPLAY;;CHECK PL[.]L0-ONLY;;CHECK FC[.]UPDATE-PERIOD"
-)
+declare -A FIXED=()
 
 fixed_back() {  # name: the first line of a fixed bug in its log, if any
     local e a b
@@ -88,6 +73,8 @@ report() {  # name, seconds, pass (0/1), what, result
         elif [ -n "${FIXED[$n]:-}" ] && back=$(fixed_back $n) && [ -n "$back" ]; then
             st="FAIL, a fixed bug is back: ${back:0:90}"; fails=$((fails + 1))
         else st="known: ${KNOWN[$n]}"; fi
+    elif [ $ok = 1 ] && [ -f $LOG/$n.log ] && sva=$(grep -a -m1 'Assertion failed in tb\.g_ep_rtl' $LOG/$n.log) && [ -n "$sva" ]; then
+        st="FAIL: ${sva:0:90}"; fails=$((fails + 1))
     elif [ $ok = 1 ]; then st="PASS"
     else st="FAIL"; fails=$((fails + 1)); fi
     printf '%-14s %4d s  %-44s %s  (%s)\n' "$n" "$t" "$what" "$st" "$r"

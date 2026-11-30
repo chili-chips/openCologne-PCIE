@@ -97,6 +97,7 @@ module tl_shadow
   end
 
   assign dll.dl_state     = dl_state;
+  assign dll.dl_err       = '0;  // no DLL here: the host's own checks judge its errors
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       dll.tx_tlp_ready <= 1'b0;

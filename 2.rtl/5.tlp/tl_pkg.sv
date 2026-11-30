@@ -94,6 +94,7 @@ package tl_pkg;
     MSG_PM_ASPM_NAK    = 8'd20,
     MSG_PME_TURN_OFF   = 8'd25,
     MSG_PME_TO_ACK     = 8'd27,
+    MSG_ERR_COR        = 8'd48,
     MSG_ERR_NONFATAL   = 8'd49,
     MSG_ERR_FATAL      = 8'd51,
     MSG_IGNORED_FIRST  = 8'd64,  // the Ignored Messages, up to MSG_IGNORED_LAST
@@ -518,10 +519,11 @@ package tl_pkg;
   } tl_sspl_t;
 
   typedef struct packed {
-    logic ur;         // [3]
-    logic malformed;  // [2]
-    logic overflow;   // [1]
-    logic poisoned;   // [0]
+    logic ur;          // [4]
+    logic poison_mwr;  // [3]   a poisoned MWr to BAR0 dropped: Non-Fatal Poisoned TLP Received
+    logic malformed;   // [2]
+    logic overflow;    // [1]
+    logic poisoned;    // [0]
   } tl_err_t;
 
   typedef struct packed {

@@ -160,7 +160,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - For ACK / NAK:
   - **ACK** → release all unacknowledged TLPs in the retry buffer (one today; up to two once the ping-pong buffer lands) at and below the sequence number in the ACK, and update `ACKD_SEQ` to `Ack_Seq_Num`.
   - **NAK** → release the TLPs up to its sequence number (as an ACK does), then retransmit the rest; a NAK of `ACKD_SEQ` retransmits all.
-  - An ACK or NAK naming a TLP never sent (past `NEXT_TRANSMIT_SEQ` − 1) is a Data Link Protocol Error and is ignored (3.5.2.1).
+  - An ACK or NAK naming a TLP never sent (past `NEXT_TRANSMIT_SEQ` − 1) is a Data Link Protocol Error: reported and ignored (3.5.2.1). One older than `ACKD_SEQ` is ignored, no error (Figure 3-16).
 
 ### TX
 - `tl.tx_dllp.valid` from the TL starts a DLLP transmission; the DLLP data comes from the TL, the CRC is appended.
@@ -172,6 +172,11 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - A release or replay that comes while the buffer cannot take it (an Ack crossing a replay) waits in the buffer until it can; a lost release would replay an Acked TLP for ever (5.sim SVA `a_release`).
 - The first version offers a retry buffer of **size one**, in block RAM; a later version may move to **size two**, implemented as a ping-pong scheme.
 
+## Errors to the TL
+`tl.dl_err` (`dl_err_t`) gives the TL a one-PCLK pulse per error; the TL logs and signals them (6.2.5, [5.tlp](../5.tlp/README.md#error-handling)):
+- **Correctable**: Receiver Error (an 8b/10b error in a TLP or DLLP); Bad TLP (its Nak: a bad LCRC, a sequence number out of order, an STP before END; not a full ring, not a nullified TLP); Bad DLLP (a bad CRC); `REPLAY_NUM` Rollover; Replay Timer Timeout.
+- **Fatal**: Data Link Protocol Error.
+
 ## Where it departs from PCIe 2.1
 
 | What | Base 2.1 | Issue |
@@ -179,13 +184,13 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 | The DLL frames its packets (STP, SDP, END); the spec puts framing in the Physical Layer | 4.2.2 | |
 | `REPLAY_TIMER` starts when the TLP enters the retry buffer, not at its last Symbol; its limit allows for that (still within -0% / +100%) | 3.5.2.1 | |
 | Sequence number checked at STP, before the LCRC and any Receiver Error: a duplicate with a bad LCRC or a Receiver Error is answered with an Ack, not a Nak | 3.5.3.1 | |
-| No `NAK_SCHEDULED`: a Nak for every bad TLP, not one until a good TLP arrives | 3.5.3.1 | |
-| An UpdateFC cut as the LTSSM leaves L0 is not sent again: up to 60 µs to the next | 2.6.1.2 | |
-| The retry buffer is not flushed when the link goes down: its TLPs, with sequence numbers from before, can go out on the new link | 3.5.2.1 | |
+| No `NAK_SCHEDULED`: a Nak and a Bad TLP for every bad TLP, also those in flight after the first, not one until a good TLP arrives | 3.5.3.1 | |
+| An UpdateFC cut as the LTSSM leaves L0 is not sent again: up to 60 µs to the next | 2.6.1.2 | [#32](https://github.com/chili-chips/openCologne-PCIE/issues/32) |
+| The retry buffer is not flushed when the link goes down: its TLPs, with sequence numbers from before, can go out on the new link | 3.5.2.1 | [#32](https://github.com/chili-chips/openCologne-PCIE/issues/32) |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |
 | InitFC1/InitFC2 repeated only every 34 µs, not back to back when idle | 3.3.1 | [#5](https://github.com/chili-chips/openCologne-PCIE/issues/5) |
 | FC_INIT2 waits for all three InitFC2 (or an UpdateFC or a TLP), not any one InitFC2 | 3.3.1 | |
-| Bad TLP and Bad DLLP not reported as Correctable errors | 6.2.5 | [#13](https://github.com/chili-chips/openCologne-PCIE/issues/13) |
+| A Receiver Error is reported only in a TLP or DLLP, not for an 8b/10b error between packets; a TLP cut at its maximum length, with no END, is dropped with no error | 4.2.4.6 | |
 | No PM DLLPs: D3hot does not take the link to L1 | 3.4, 5.3.2.1 | |
 
 <!--## Prerequisites

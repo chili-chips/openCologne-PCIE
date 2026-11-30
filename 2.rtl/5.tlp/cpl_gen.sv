@@ -48,6 +48,7 @@ module cpl_gen
     input  tl_cpl_t  cpl,
     input  logic     cpl_hold,
     output logic     cpl_ready,
+    input  logic     msg_cor,
     input  logic     msg_nonfatal,
     input  logic     msg_fatal,
     output tl_src_t  src,
@@ -66,8 +67,10 @@ module cpl_gen
   logic      half;
   fc_class_e src_class;
   fc_data_t  src_credits;
+  logic      pending_cor;
   logic      pending_nonfatal;
   logic      pending_fatal;
+  msg_code_e err_code;  // the error Message to send: the most severe pending
 
   logic      pending;
   logic      start_cpl;
@@ -79,44 +82,48 @@ module cpl_gen
   dw0_t      msg_dw0;
   dw1_msg_t  msg_dw1;
 
-  assign pending          = pending_nonfatal | pending_fatal;
-  assign start_cpl        = (state == IDLE) & cpl_req;
-  assign start_msg        = (state == IDLE) & ~cpl_req & ~cpl_hold & pending;
+  assign pending = pending_cor | pending_nonfatal | pending_fatal;
+  assign start_cpl = (state == IDLE) & cpl_req;
+  assign start_msg = (state == IDLE) & ~cpl_req & ~cpl_hold & pending;
 
-  assign cpl_ready        = (state == IDLE) & ~cpl_req;
-  assign src.valid        = (state == WORD0) | (state == WORD1);
-  assign src.first        = (state == WORD0);
-  assign src.last         = (state == WORD1);
-  assign src.half         = half;
-  assign src.fc_class     = src_class;
+  assign cpl_ready = (state == IDLE) & ~cpl_req;
+  assign src.valid = (state == WORD0) | (state == WORD1);
+  assign src.first = (state == WORD0);
+  assign src.last = (state == WORD1);
+  assign src.half = half;
+  assign src.fc_class = src_class;
   assign src.data_credits = src_credits;
-  assign src.data         = (state == WORD1) ? word1_hdr_dw23 : word0_hdr_dw01;
+  assign src.data = (state == WORD1) ? word1_hdr_dw23 : word0_hdr_dw01;
+
+  assign err_code = pending_fatal    ? MSG_ERR_FATAL
+                  : pending_nonfatal ? MSG_ERR_NONFATAL
+                  : MSG_ERR_COR;
 
   always_comb begin
-    cpl_dw0 = '0;
-    cpl_dw0.fmt = cpl.with_data ? TLP_FMT_3DW_DATA : TLP_FMT_3DW;
-    cpl_dw0.tlp_type = cpl.locked ? TLP_TYPE_CPL_LK : TLP_TYPE_CPL;
-    cpl_dw0.tc = cpl.tc;
-    cpl_dw0.attr = cpl.attr;
-    cpl_dw0.length = cpl.with_data ? 10'd1 : 10'd0;
+    cpl_dw0              = '0;
+    cpl_dw0.fmt          = cpl.with_data ? TLP_FMT_3DW_DATA : TLP_FMT_3DW;
+    cpl_dw0.tlp_type     = cpl.locked ? TLP_TYPE_CPL_LK : TLP_TYPE_CPL;
+    cpl_dw0.tc           = cpl.tc;
+    cpl_dw0.attr         = cpl.attr;
+    cpl_dw0.length       = cpl.with_data ? 10'd1 : 10'd0;
 
-    cpl_dw1 = '0;
+    cpl_dw1              = '0;
     cpl_dw1.completer_id = own_id;
-    cpl_dw1.cpl_status = cpl.status;
-    cpl_dw1.byte_count = cpl.byte_count;
+    cpl_dw1.cpl_status   = cpl.status;
+    cpl_dw1.byte_count   = cpl.byte_count;
 
-    cpl_dw2 = '0;
+    cpl_dw2              = '0;
     cpl_dw2.requester_id = cpl.requester_id;
-    cpl_dw2.tag = cpl.tag;
-    cpl_dw2.lower_addr = cpl.lower_addr;
+    cpl_dw2.tag          = cpl.tag;
+    cpl_dw2.lower_addr   = cpl.lower_addr;
 
-    msg_dw0 = '0;
-    msg_dw0.fmt = TLP_FMT_4DW;
-    msg_dw0.tlp_type = tlp_type_e'({TLP_TYPE_MSG, cpl_req ? cpl.msg_route : MSG_ROUTE_TO_RC});
+    msg_dw0              = '0;
+    msg_dw0.fmt          = TLP_FMT_4DW;
+    msg_dw0.tlp_type     = tlp_type_e'({TLP_TYPE_MSG, cpl_req ? cpl.msg_route : MSG_ROUTE_TO_RC});
 
-    msg_dw1 = '0;
+    msg_dw1              = '0;
     msg_dw1.requester_id = own_id;
-    msg_dw1.msg_code = cpl_req ? cpl.msg_code : (pending_fatal ? MSG_ERR_FATAL : MSG_ERR_NONFATAL);
+    msg_dw1.msg_code     = cpl_req ? cpl.msg_code : err_code;
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -166,12 +173,20 @@ module cpl_gen
     end
   end
 
+  // One Message per pending kind, the most severe first (err_code)
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
+      pending_cor      <= 1'b0;
       pending_nonfatal <= 1'b0;
       pending_fatal    <= 1'b0;
     end
     else begin
+      if (msg_cor) begin
+        pending_cor <= 1'b1;
+      end
+      else if (start_msg && !pending_fatal && !pending_nonfatal) begin
+        pending_cor <= 1'b0;
+      end
       if (msg_nonfatal) begin
         pending_nonfatal <= 1'b1;
       end

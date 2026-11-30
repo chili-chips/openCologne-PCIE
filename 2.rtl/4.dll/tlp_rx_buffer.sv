@@ -63,6 +63,7 @@ module tlp_rx_buffer
 
     output logic              nak_scheduled,
     output seq_num_t          nak_seq_num,
+    output logic              bad_tlp,           // with a Nak: a Bad TLP (3.5.3.1)
     output logic              ack_scheduled,
     output seq_num_t          ack_seq_num,
     output logic              new_tlp_accepted,
@@ -111,6 +112,7 @@ module tlp_rx_buffer
   logic       rx_null;  // the stored TLP ended with EDB, or had a Receiver Error: never good
   logic       rx_rcv_err;  // the stored TLP had a Receiver Error (an 8b/10b error, 4.2.1.3)
   logic       null_ok;  // and its LCRC is the inverted one: nullified, dropped quietly
+  logic       check_bad;  // in W_CHECK: a Bad TLP
   logic       stp_take;  // an STP the writer looks at
   logic       seq_next;  // its sequence number is the next one expected
   logic       room_ok;  // and the ring has room for it
@@ -194,6 +196,9 @@ module tlp_rx_buffer
   // enable) has no term of its own for it; only null_ok, for the Nak, does
   assign crc_ok = (crc_computed == rx_lcrc) & ~rx_null;
   assign null_ok = rx_null & (crc_computed == ~rx_lcrc) & ~rx_rcv_err;
+  // The TLP that ended is a Bad TLP: its Nak, but for a Receiver Error,
+  // logged as one. An STP in the same clock keeps it (no room, a Nak too)
+  assign check_bad = (w_state == W_CHECK) & ~crc_ok & ~null_ok & ~rx_rcv_err;
   assign base = ((w_state == W_CHECK) & ~crc_ok) ? tlp_start : write_ptr;
   assign stp_take = stp_detected & link_active & (w_state != W_STORE);
   // Both outcomes of the LCRC check side by side, so that crc_ok only picks
@@ -359,12 +364,14 @@ module tlp_rx_buffer
       rx_seq_num       <= 12'b0;
       nak_scheduled    <= 1'b0;
       nak_seq_num      <= 12'b0;
+      bad_tlp          <= 1'b0;
       ack_scheduled    <= 1'b0;
       ack_seq_num      <= 12'b0;
       new_tlp_accepted <= 1'b0;
     end
     else begin
       nak_scheduled    <= 1'b0;
+      bad_tlp          <= 1'b0;
       ack_scheduled    <= 1'b0;
       new_tlp_accepted <= 1'b0;
 
@@ -378,6 +385,7 @@ module tlp_rx_buffer
         end
         else begin  // crc wrong, or nullified: rewind
           nak_scheduled <= ~null_ok;
+          bad_tlp       <= check_bad;
           nak_seq_num   <= last_seq;
           write_ptr     <= tlp_start;
         end
@@ -398,12 +406,14 @@ module tlp_rx_buffer
         end
         else begin  // out of sequence, or no room
           nak_scheduled <= 1'b1;
+          bad_tlp       <= ~seq_next | check_bad;  // no room is no error of the TLP
           nak_seq_num   <= last_seq;
         end
       end
       else if (w_state == W_STORE) begin
         if (stp_detected) begin  // detect STP before END: rewind
           nak_scheduled <= 1'b1;
+          bad_tlp       <= 1'b1;
           nak_seq_num   <= last_seq;
           write_ptr     <= tlp_start;
           w_state       <= W_IDLE;

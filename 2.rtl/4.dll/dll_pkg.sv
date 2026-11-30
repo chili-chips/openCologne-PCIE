@@ -59,6 +59,18 @@ package dll_pkg;
     DL_ACTIVE   = 3'd3
   } dl_state_e;
 
+  // The errors the DLL detects (PCIe 2.1, Table 6-2 and 6-3), each a one-PCLK
+  // pulse to the TL, which logs and signals them (6.2.5). All Correctable but
+  // the Data Link Protocol Error, Fatal without AER
+  typedef struct packed {
+    logic receiver;         // [5]   Receiver Error: an 8b/10b error in a TLP or DLLP
+    logic bad_tlp;          // [4]   Bad TLP: a bad LCRC, out of sequence, or cut short
+    logic bad_dllp;         // [3]   Bad DLLP: a bad CRC
+    logic replay_rollover;  // [2]   REPLAY_NUM Rollover
+    logic replay_timeout;   // [1]   Replay Timer Timeout
+    logic protocol;         // [0]   Data Link Protocol Error: an Ack/Nak for a TLP never sent
+  } dl_err_t;
+
   // DLLP Type[7:6]: the flow-control DLLPs, and the rest
   typedef enum logic [1:0] {
     DLLP_OTHER    = 2'd0,  // Ack, Nak, PM, vendor: Type[5:4] tells them apart

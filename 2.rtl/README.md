@@ -212,7 +212,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | TLP | RX | TX | Notes |
 |---|---|---|---|
 | Memory Read, 32- and 64-bit address | ✅ to the SOC on a BAR0 hit | partial: from the SOC | a BAR0 miss gets an Unsupported Request completion; SOC requests wait for Bus Master Enable and pass through: no tags, Completion Timeout or Unexpected Completion check ([DMA](#future-development)); 64-bit address: hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR) |
-| Memory Write, 32- and 64-bit address | ✅ to the SOC on a BAR0 hit | ✅ from the SOC | a BAR0 miss or poisoned MWr is discarded, Unsupported Request; 64-bit address: hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR) |
+| Memory Write, 32- and 64-bit address | ✅ to the SOC on a BAR0 hit | ✅ from the SOC | a BAR0 miss is discarded, Unsupported Request; a poisoned MWr to BAR0 is discarded, Non-Fatal (Poisoned TLP Received); 64-bit address: hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR) |
 | Memory Read Locked | Unsupported Request | ❌ | completed as CplLk |
 | I/O Read, I/O Write | Unsupported Request | ❌ | legacy |
 | Configuration Type 0 | ✅ answered by the TL | — | function 0; another function gets Unsupported Request |
@@ -231,7 +231,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
 | ECRC | ❌ | a digest is accounted for in the length, not checked |
 | Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| Error handling | ✅ | without AER: Malformed TLP and Receiver Overflow are Fatal, Unsupported Request Non-Fatal; no correctable errors, and a poisoned TLP sets only Detected Parity Error ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
+| Error handling | ✅ | without AER (Figure 6-2): Malformed TLP, Receiver Overflow and Data Link Protocol Error are Fatal, a posted Unsupported Request and a discarded poisoned MWr Non-Fatal; the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors Correctable (ERR_COR); other poisoned TLPs Advisory, Detected Parity Error only ([5.tlp](5.tlp/README.md#error-handling)) |
 
 ## 5) Type 0 Configuration Space
 

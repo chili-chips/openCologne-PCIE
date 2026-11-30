@@ -78,6 +78,7 @@ module dll_top
 
   dl_state_e vc_state  [NUMBER_OF_VIRTUAL_CHANNELS];
   logic      vc_retrain[NUMBER_OF_VIRTUAL_CHANNELS];
+  dl_err_t   vc_err    [NUMBER_OF_VIRTUAL_CHANNELS];
 
   generate
     genvar i;
@@ -105,12 +106,14 @@ module dll_top
 
           .rx_tlp      (tl.rx_tlp),
           .o_fsm_state (vc_state[i]),
-          .retrain     (vc_retrain[i])
+          .retrain     (vc_retrain[i]),
+          .dl_err      (vc_err[i])
       );
     end
   endgenerate
 
   assign tl.dl_state = vc_state[0];
+  assign tl.dl_err   = vc_err[0];
   assign mac.retrain = vc_retrain[0];
 
   // TODO: Add arbiter logic for multiple virtual channels

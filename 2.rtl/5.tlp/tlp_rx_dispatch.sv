@@ -65,6 +65,7 @@ module tlp_rx_dispatch
     output tl_cpl_t            cpl,
     output fc_rel_t            rel,
     output logic               ev_ur,
+    output logic               ev_poison_mwr,  // a poisoned MWr to BAR0, dropped
     output logic               ev_poisoned
 );
 
@@ -132,7 +133,10 @@ module tlp_rx_dispatch
     act = A_UR_CPL;
     unique0 case (kind)
       K_MRD:    act = bar_hit ? A_APP : A_UR_CPL;
-      K_MWR:    act = (bar_hit & ~poisoned) ? A_APP : A_UR_DROP;
+      // A poisoned MWr to BAR0 (memory, no control registers): dropped, a
+      // Poisoned TLP Received (2.7.2.2); Non-Fatal, not Advisory, as the data
+      // is lost (6.2.3.2.4.3); not an Unsupported Request
+      K_MWR:    act = !bar_hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
       K_CFGRD0: act = func0 ? A_CFG_RD : A_UR_CPL;
       K_CFGWR0: act = (func0 & ~poisoned) ? A_CFG_WR : A_UR_CPL;
       K_MSG:    act = msg_action(code, 1'b0, poisoned);
@@ -409,22 +413,25 @@ module tlp_rx_dispatch
       cpl_data       <= 32'd0;
       rel            <= '0;
       ev_ur          <= 1'b0;
+      ev_poison_mwr  <= 1'b0;
       ev_poisoned    <= 1'b0;
     end
     else begin
-      cfg_write    <= 1'b0;
-      id_capture   <= np_go & (np_kind == K_CFGWR0) & (np_hdr_dw23.dw2.cfg.id.func == 3'd0);
-      sspl.capture <= 1'b0;
-      cpl_req      <= 1'b0;
-      rel.valid    <= 1'b0;
-      ev_ur        <= 1'b0;
-      ev_poisoned  <= 1'b0;
+      cfg_write     <= 1'b0;
+      id_capture    <= np_go & (np_kind == K_CFGWR0) & (np_hdr_dw23.dw2.cfg.id.func == 3'd0);
+      sspl.capture  <= 1'b0;
+      cpl_req       <= 1'b0;
+      rel.valid     <= 1'b0;
+      ev_ur         <= 1'b0;
+      ev_poison_mwr <= 1'b0;
+      ev_poisoned   <= 1'b0;
       if (finish) begin
-        rel.valid    <= (class_r != FC_CPL);
-        rel.fc_class <= class_r;
-        rel.data     <= credits_r;
-        ev_poisoned  <= poisoned_r;
-        ev_ur        <= (act == A_UR_DROP);
+        rel.valid     <= (class_r != FC_CPL);
+        rel.fc_class  <= class_r;
+        rel.data      <= credits_r;
+        ev_poisoned   <= poisoned_r;
+        ev_poison_mwr <= poisoned_r & (kind_r == K_MWR) & (act == A_DROP);
+        ev_ur         <= (act == A_UR_DROP);
         unique0 case (act)
           A_CFG_RD: begin
             cpl_req        <= 1'b1;

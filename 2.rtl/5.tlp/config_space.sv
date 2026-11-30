@@ -39,6 +39,7 @@
 
 module config_space
   import tl_pkg::*;
+  import dll_pkg::*;
 #(
     parameter logic  [15:0] VENDOR_ID        = PCIE_VENDOR_ID,
     parameter logic  [15:0] DEVICE_ID        = PCIE_DEVICE_ID,
@@ -62,6 +63,8 @@ module config_space
     input  tl_id_t             id,
     input  tl_sspl_t           sspl,
     input  tl_err_t            err,
+    input  dl_err_t            dl_err,        // the DLL's errors
+    output logic               msg_cor,
     output logic               msg_nonfatal,
     output logic               msg_fatal,
     output tl_cfg_t            cfg
@@ -77,7 +80,7 @@ module config_space
   localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
   localparam logic [31:0] BAR0_WMASK  = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
   localparam logic [31:0] DEV_WMASK   = 32'h0000_78FF;
-  localparam logic [31:0] DEV_W1C     = 32'h000E_0000;
+  localparam logic [31:0] DEV_W1C     = 32'h000F_0000;
   localparam logic [31:0] PM_WMASK    = 32'h0000_0003;
   localparam logic [31:0] LNK_WMASK   = 32'h0000_00CB;
   localparam logic [31:0] LNK2_WMASK  = 32'h0000_1FBF;
@@ -110,6 +113,9 @@ module config_space
   logic                wr_lnk2;
   cfg_pm_dw_t          pm_next;
 
+  logic                dl_cor;  // a Correctable error in the DLL
+  logic                send_cor;
+  logic                ur_report;  // a posted UR, its reporting enabled
   logic                send_nonfatal;
   logic                send_fatal;
 
@@ -177,10 +183,21 @@ module config_space
   assign wr_lnk2 = acc.write & (acc.regnum == R_LNK_CTL2);
   assign pm_next = cfg_write_merge(pm, acc.wdata, acc.be, PM_WMASK);
 
-  assign send_nonfatal = err.ur
-                       & (dev.control.ur_report_en | cmd.command.serr_en)
+  // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR
+  // and a poisoned TLP whose data goes on (Detected Parity Error) are
+  // Advisory Non-Fatal (6.2.3.2.4, Role-Based Error Reporting): no Device
+  // Status bit, no Message. A poisoned MWr dropped is Non-Fatal. A
+  // Correctable error: ERR_COR only by its enable, not SERR#
+  assign dl_cor = dl_err.receiver
+                | dl_err.bad_tlp
+                | dl_err.bad_dllp
+                | dl_err.replay_rollover
+                | dl_err.replay_timeout;
+  assign send_cor = dl_cor & dev.control.corr_report_en;
+  assign ur_report = err.ur & (dev.control.ur_report_en | cmd.command.serr_en);
+  assign send_nonfatal = (err.poison_mwr | ur_report)
                        & (dev.control.nonfatal_report_en | cmd.command.serr_en);
-  assign send_fatal = (err.malformed | err.overflow)
+  assign send_fatal = (err.malformed | err.overflow | dl_err.protocol)
                     & (dev.control.fatal_report_en | cmd.command.serr_en);
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -218,8 +235,14 @@ module config_space
         dev.status.nonfatal_detected <= 1'b1;
         dev.status.ur_detected       <= 1'b1;
       end
-      if (err.malformed || err.overflow) begin
+      if (err.poison_mwr) begin
+        dev.status.nonfatal_detected <= 1'b1;
+      end
+      if (err.malformed || err.overflow || dl_err.protocol) begin
         dev.status.fatal_detected <= 1'b1;
+      end
+      if (dl_cor) begin
+        dev.status.corr_detected <= 1'b1;
       end
     end
   end
@@ -261,10 +284,12 @@ module config_space
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
+      msg_cor      <= 1'b0;
       msg_nonfatal <= 1'b0;
       msg_fatal    <= 1'b0;
     end
     else begin
+      msg_cor      <= send_cor;
       msg_nonfatal <= send_nonfatal;
       msg_fatal    <= send_fatal;
     end

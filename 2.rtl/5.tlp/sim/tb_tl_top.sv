@@ -86,6 +86,7 @@ module tb_tl_top
     reg             [1:0] tl_rx_update_type;
     reg             [1:0] tl_rx_packet_type;
     reg                   tl_rx_dllp_valid;
+    dl_err_t              tl_dl_err;  // the DLL's errors
 
     pipe_data_t  app_rx_data;
     wire                  app_rx_valid;
@@ -226,6 +227,7 @@ module tb_tl_top
     assign dll.rx_dllp = {tl_rx_dllp_valid, dllp_type_e'(tl_rx_packet_type), fc_class_e'(tl_rx_update_type),
                           tl_rx_hdr_credit, tl_rx_data_credit};
     assign dll.dl_state         = dl_state_e'(dl_state);
+    assign dll.dl_err           = tl_dl_err;
 
     assign app_rx_data          = wire_byte_swap(m_axis_rx.tdata);
     assign app_rx_valid         = m_axis_rx.tvalid;
@@ -378,6 +380,16 @@ module tb_tl_top
             tl_rx_tlp_valid = 1'b0;
             tl_rx_tlp_first = 1'b0;
             tl_rx_tlp_last  = 1'b0;
+        end
+    endtask
+
+    // The DLL reports errors: a one-PCLK pulse of dl_err_t bits
+    task dl_error(input dl_err_t bits);
+        begin
+            @(posedge clk); #1ns;
+            tl_dl_err = bits;
+            @(posedge clk); #1ns;
+            tl_dl_err = '0;
         end
     endtask
 
@@ -1018,6 +1030,7 @@ module tb_tl_top
         tl_rx_tlp_last    = 1'b0;
         tl_rx_hdr_credit  = 8'd0;
         tl_rx_data_credit = 12'd0;
+        tl_dl_err         = '0;
         tl_rx_update_type = 2'd0;
         tl_rx_packet_type = 2'd0;
         tl_rx_dllp_valid  = 1'b0;
@@ -1465,6 +1478,68 @@ module tb_tl_top
         check("SOC TLPs: the cut one gone, the next one", app_wr - base_app, 1);
         check("next TLP whole", app_len[base_app % 64], 3);
         check("next TLP data", word_dw(base_app % 64, 3), 32'h1111_2222);
+
+        // #13: Figure 6-2 (PCIe 2.1, 6.2.5) without AER
+        $display("=== Step 22: poisoned MWr, DLL errors, ERR_COR and ERR_FATAL ===");
+        base_app  = app_wr;
+        cfg_write(10'h016, 4'b0001, 32'h0000_0008);  // UR Reporting Enable only
+        // a poisoned MWr to BAR0, built after the configuration writes (they use tlp_dw)
+        tlp_dw[0] = dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b1, 2'b00, 10'd1);
+        tlp_dw[1] = dw_req(RC_ID, 8'h00, 4'b0000, 4'b1111);
+        tlp_dw[2] = dw_addr(BAR0 + 32'h40);
+        tlp_dw[3] = 32'h2222_3333;
+        tlp_ndw   = 4;
+        rx_send;
+        expect_no_tx(100);
+        check("poisoned MWr dropped", app_wr, base_app);
+        cfg_read(10'h016, rd_val);
+        check("DevSta poisoned MWr: Non-Fatal", rd_val[19:16], 4'b0010);
+        cfg_read(10'h001, rd_val);
+        check("Status.DPE after poisoned MWr", rd_val[31], 1'b1);
+        cfg_write(10'h001, 4'b1000, 32'h8000_0000);
+        cfg_write(10'h016, 4'b0001, 32'h0000_0002);  // Non-Fatal Reporting Enable only
+        tlp_dw[0] = dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b1, 2'b00, 10'd1);
+        tlp_dw[1] = dw_req(RC_ID, 8'h00, 4'b0000, 4'b1111);
+        tlp_dw[2] = dw_addr(BAR0 + 32'h40);
+        tlp_dw[3] = 32'h2222_3333;
+        tlp_ndw   = 4;
+        rx_send;
+        expect_msg(8'h31, 3'b000, 16'h0300);
+        cfg_write(10'h016, 4'b0101, 32'h000F_0000);  // all reporting off, status cleared
+        cfg_write(10'h001, 4'b1000, 32'h8000_0000);
+        dl_error(6'b100000);                        // Receiver Error, ERR_COR off
+        expect_no_tx(100);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Correctable", rd_val[19:16], 4'b0001);
+        cfg_write(10'h016, 4'b0100, 32'h0001_0000);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Correctable cleared", rd_val[19:16], 4'b0000);
+        cfg_write(10'h016, 4'b0001, 32'h0000_0001);  // Correctable Error Reporting Enable
+        for (int b = 0; b < 5; b++) begin           // Receiver Error .. Replay Timer Timeout
+            dl_error(6'b100000 >> b);
+            expect_msg(8'h30, 3'b000, 16'h0300);
+        end
+        cfg_write(10'h016, 4'b0101, 32'h000F_0004);  // Fatal Error Reporting Enable only
+        dl_error(6'b000001);                        // Data Link Protocol Error
+        expect_msg(8'h33, 3'b000, 16'h0300);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Fatal: DL Protocol Error", rd_val[19:16], 4'b0100);
+        dl_error(6'b010000);                        // Bad TLP, ERR_COR off
+        expect_no_tx(100);
+        cfg_write(10'h016, 4'b0101, 32'h000F_0005);  // ERR_COR and ERR_FATAL
+        dl_error(6'b010001);                        // both at once: the Fatal first
+        expect_msg(8'h33, 3'b000, 16'h0300);
+        expect_msg(8'h30, 3'b000, 16'h0300);
+        cfg_write(10'h016, 4'b0101, 32'h000F_0000);
+        cfg_write(10'h001, 4'b0010, 32'h0000_0106);  // SERR# Enable alone
+        dl_error(6'b010000);                        // Bad TLP: SERR# sends no ERR_COR
+        expect_no_tx(100);
+        dl_error(6'b000001);                        // Data Link Protocol Error: ERR_FATAL
+        expect_msg(8'h33, 3'b000, 16'h0300);
+        cfg_read(10'h001, rd_val);
+        check("Status.SignaledSystemError", rd_val[30], 1'b1);
+        cfg_write(10'h001, 4'b1110, 32'h4000_0006);  // SERR# off, Signaled System Error cleared
+        cfg_write(10'h016, 4'b0100, 32'h000F_0000);
 
         wait_cycles(20);
         $display("=== SUMMARY: %0d errors ===", errors);

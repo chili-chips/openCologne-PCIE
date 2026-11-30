@@ -64,7 +64,8 @@ module virtual_channel
     // Received TLP data to Transaction Layer
     output tlp_beat_t       rx_tlp,
     output dl_state_e       o_fsm_state,
-    output logic            retrain                  // to the LTSSM: REPLAY_NUM rolled over
+    output logic            retrain,                 // to the LTSSM: REPLAY_NUM rolled over
+    output dl_err_t         dl_err                   // to the TL: the errors detected
 );
   // FSM
   logic      initfc1_en;
@@ -134,6 +135,11 @@ module virtual_channel
   logic       [              1:0] replay_num;  // REPLAY_NUM
   logic                           retrain_wait;  // a replay waits for the retraining
   logic                           replay_go;  // start the replay now
+  logic                           replay_rollover;  // REPLAY_NUM rolls over from 3 to 0
+  seq_num_t                       sent_ahead;  // the Ack/Nak's distance from the last TLP sent
+  logic                           protocol_err;  // it names a TLP never sent
+  logic                           bad_tlp;
+  logic                           bad_dllp;
 
   // Parameters
   // Define cycle time based on data width
@@ -214,7 +220,10 @@ module virtual_channel
       .nak_trigger (nak_trigger),
       .nak_seq_num (nak_seq_num),
       .ack_trigger (ack_trigger),
-      .ack_seq_num (ack_seq_num)
+      .ack_seq_num (ack_seq_num),
+
+      .bad_tlp  (bad_tlp),
+      .bad_dllp (bad_dllp)
   );
 
   always_ff @(posedge clk or posedge reset) begin
@@ -353,6 +362,14 @@ module virtual_channel
   assign acks_tlp = (ack_received_flag | nak_received_flag) & (ack_ahead != 12'b0) & acknak_valid;
   // A Nak of ACKD_SEQ itself: replay what is after it
   assign nak_replay = nak_received_flag & (ack_ahead == 12'b0) & (unacked != 12'b0);
+  // An Ack or a Nak ahead of the last TLP sent, ((NEXT_TRANSMIT_SEQ - 1) -
+  // AckNak_Seq_Num) mod 4096 > 2048: a Data Link Protocol Error (3.5.2.1,
+  // Figure 3-16). One before ACKD_SEQ is an old one: discarded, no error
+  assign sent_ahead = ack_ahead - unacked;
+  assign protocol_err = (ack_received_flag | nak_received_flag)
+                      & link_active
+                      & (sent_ahead != 12'b0)
+                      & (sent_ahead < SEQ_HALF);
 
   // Release and retransmit handling. An Ack for a TLP never sent is a Data
   // Link Protocol Error (3.5.2.1) and changes nothing; a replay asked in the
@@ -414,19 +431,22 @@ module virtual_channel
   // the same way, with no retrain of our own
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
-      replay_num   <= '0;
-      retrain      <= 1'b0;
-      retrain_wait <= 1'b0;
-      replay_go    <= 1'b0;
+      replay_num      <= '0;
+      retrain         <= 1'b0;
+      retrain_wait    <= 1'b0;
+      replay_go       <= 1'b0;
+      replay_rollover <= 1'b0;
     end
     else if (link_inactive) begin
-      replay_num   <= '0;
-      retrain      <= 1'b0;
-      retrain_wait <= 1'b0;
-      replay_go    <= 1'b0;
+      replay_num      <= '0;
+      retrain         <= 1'b0;
+      retrain_wait    <= 1'b0;
+      replay_go       <= 1'b0;
+      replay_rollover <= 1'b0;
     end
     else begin
-      replay_go <= 1'b0;
+      replay_go       <= 1'b0;
+      replay_rollover <= 1'b0;
       if (!l0) begin
         retrain <= 1'b0;  // the LTSSM has left L0
       end
@@ -442,7 +462,8 @@ module virtual_channel
         end
       end
       else if (nak_replay || replay_timeout) begin
-        replay_num <= replay_num + 1'b1;
+        replay_num      <= replay_num + 1'b1;
+        replay_rollover <= (replay_num == 2'd3);
         if (!l0) begin  // the partner retrains: replay once back in L0
           retrain_wait <= 1'b1;
         end
@@ -454,6 +475,22 @@ module virtual_channel
           replay_go <= 1'b1;
         end
       end
+    end
+  end
+
+  // The errors to the TL (PCIe 2.1, 6.2.5): Receiver Error, Bad TLP and Bad
+  // DLLP as the packet ends, the replay ones as they happen
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      dl_err <= '0;
+    end
+    else begin
+      dl_err.receiver        <= receiver_error;
+      dl_err.bad_tlp         <= bad_tlp;
+      dl_err.bad_dllp        <= bad_dllp;
+      dl_err.replay_rollover <= replay_rollover;
+      dl_err.replay_timeout  <= replay_timeout;
+      dl_err.protocol        <= protocol_err;
     end
   end
 
