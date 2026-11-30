@@ -136,7 +136,7 @@ module tlp_rx_dispatch
       // A poisoned MWr to BAR0 (memory, no control registers): dropped, a
       // Poisoned TLP Received (2.7.2.2); Non-Fatal, not Advisory, as the data
       // is lost (6.2.3.2.4.3); not an Unsupported Request
-      K_MWR:    act = !bar_hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
+      K_MWR:    act = ~bar_hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
       K_CFGRD0: act = func0 ? A_CFG_RD : A_UR_CPL;
       K_CFGWR0: act = (func0 & ~poisoned) ? A_CFG_WR : A_UR_CPL;
       K_MSG:    act = msg_action(code, 1'b0, poisoned);

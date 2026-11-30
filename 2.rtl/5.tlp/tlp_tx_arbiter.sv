@@ -76,38 +76,38 @@ module tlp_tx_arbiter
          & ((need_data == 12'd0) | fc.inf_data | (data_left <= FC_DATA_HALF));
   endfunction
 
-  hdr_dw01_t app_hdr_dw01;
-  tlp_kind_e app_kind;
-  fc_class_e app_class;
-  fc_data_t  app_credits;
+  hdr_dw01_t       app_hdr_dw01;
+  tlp_kind_e       app_kind;
+  fc_class_e       app_class;
+  fc_data_t        app_credits;
 
-  logic      app_is_req;
-  logic      app_allowed;
-  logic      app_head;
-  logic      app_ok;
-  logic [3:0] app_fc_ok;  // the app head fits each class's credits (FC_RSVD: never)
-  logic      int_head;
-  logic      int_blocked;
-  logic      int_ok;
+  logic            app_is_req;
+  logic            app_allowed;
+  logic            app_head;
+  logic            app_ok;
+  logic      [3:0] app_fc_ok;  // the app head fits each class's credits (FC_RSVD: never)
+  logic            int_head;
+  logic            int_blocked;
+  logic            int_ok;
 
-  state_e    state;
-  src_e      sel;
-  src_e      last_sel;
-  logic      app_half_r;
+  state_e          state;
+  src_e            sel;
+  src_e            last_sel;
+  logic            app_half_r;
 
   // last clock's verdicts (see below)
-  logic      app_ok_q;
-  logic      int_ok_q;
-  fc_class_e app_class_q;
-  fc_data_t  app_credits_q;
-  logic      app_half_q;
+  logic            app_ok_q;
+  logic            int_ok_q;
+  fc_class_e       app_class_q;
+  fc_data_t        app_credits_q;
+  logic            app_half_q;
 
-  logic      can_start;
-  logic      pick_app;
-  logic      pick_int;
-  logic      src_valid;
-  logic      src_last;
-  logic      src_take;
+  logic            can_start;
+  logic            pick_app;
+  logic            pick_int;
+  logic            src_valid;
+  logic            src_last;
+  logic            src_take;
 
   assign app_hdr_dw01 = app_tx.data;
   assign app_kind = tlp_kind(app_hdr_dw01.dw0);
@@ -160,15 +160,15 @@ module tlp_tx_arbiter
     end
   end
 
-  assign can_start = (state == IDLE) & tx_ready;
-  assign pick_app = app_ok_q & app_head & (~(int_ok_q & int_head) | last_sel == SRC_INT);
-  assign pick_int = int_ok_q & int_head & ~pick_app;
+  assign can_start    = (state == IDLE) & tx_ready;
+  assign pick_app     = app_ok_q & app_head & (~(int_ok_q & int_head) | last_sel == SRC_INT);
+  assign pick_int     = int_ok_q & int_head & ~pick_app;
 
-  assign src_valid = (sel == SRC_APP) ? app_tx.valid : int_src.valid;
-  assign src_last = (sel == SRC_APP) ? app_tx.last : int_src.last;
-  assign src_take = (state == SEND) & src_valid;
+  assign src_valid    = (sel == SRC_APP) ? app_tx.valid : int_src.valid;
+  assign src_last     = (sel == SRC_APP) ? app_tx.last  : int_src.last;
+  assign src_take     = (state == SEND) & src_valid;
 
-  assign int_ready = src_take & (sel == SRC_INT);
+  assign int_ready    = src_take & (sel == SRC_INT);
   assign app_tx_ready = src_take & (sel == SRC_APP);
 
   always_ff @(posedge clk or negedge rst_n) begin

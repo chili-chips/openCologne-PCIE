@@ -60,10 +60,15 @@ module tlp_queue
   // no read-first logic, and simulation matches the hardware (4.build/
   // README.md, "Block RAM without read-first"). They never meet: a fetch
   // reads a committed word, a write goes past commit_ptr (a_mem_rw below).
-  tl_qword_t              mem         [DEPTH];
+  // The RAM is written a clock later, from flops (write_q): its write enable
+  // is a decision (credit, full), and the BRAM ports sit far from that logic
+  // (Goran Mahovlic's P6). The fetch sees commit_ptr a clock later too
+  // (commit_ptr_q), so a committed word is in the RAM before it is read.
+  tl_qword_t              mem          [DEPTH];
 
   logic      [ADDR_W-1:0] wr_ptr;
   logic      [ADDR_W-1:0] commit_ptr;
+  logic      [ADDR_W-1:0] commit_ptr_q;
   logic      [ADDR_W-1:0] fetch_ptr;
   logic      [ADDR_W-1:0] tlp_cnt;
 
@@ -76,6 +81,9 @@ module tlp_queue
 
   logic      [ADDR_W-1:0] wr_ptr_next;
   logic                   write;
+  logic                   write_q;
+  logic      [ADDR_W-1:0] wr_ptr_q;
+  tl_qword_t              word_q;
   logic                   take;
   logic      [       1:0] held;
   logic                   fetch;
@@ -87,7 +95,7 @@ module tlp_queue
   assign done        = take & out0.last;
 
   assign held        = {1'b0, out0_valid} + {1'b0, out1_valid} + {1'b0, ram_q_valid} - {1'b0, take};
-  assign fetch       = (fetch_ptr != commit_ptr) & (held < 2'd2);
+  assign fetch       = (fetch_ptr != commit_ptr_q) & (held < 2'd2);
 
   assign wr_full     = (wr_ptr_next == fetch_ptr);
   assign free        = fetch_ptr - wr_ptr - 1'b1;
@@ -98,21 +106,38 @@ module tlp_queue
 
 `ifndef SYNTHESIS
   always @(posedge clk) begin : a_mem_rw
-    if (write && fetch && (wr_ptr == fetch_ptr)) begin
-      $error("tlp_queue: write and fetch of word %0d meet", wr_ptr);
+    if (write_q && fetch && (wr_ptr_q == fetch_ptr)) begin
+      $error("tlp_queue: write and fetch of word %0d meet", wr_ptr_q);
     end
   end
 `endif
 
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      write_q      <= 1'b0;
+      wr_ptr_q     <= '0;
+      commit_ptr_q <= '0;
+    end
+    else begin
+      write_q      <= write;
+      wr_ptr_q     <= wr_ptr;
+      commit_ptr_q <= commit_ptr;
+    end
+  end
+
   always_ff @(posedge clk) begin
-    if (write) begin
-      mem[wr_ptr] <= wr.word;
+    word_q <= wr.word;
+  end
+
+  always_ff @(posedge clk) begin
+    if (write_q) begin
+      mem[wr_ptr_q] <= word_q;
     end
   end
 
   always_ff @(posedge clk) begin
     if (fetch) begin
-      ram_q <= (write & (wr_ptr == fetch_ptr)) ? 'x : mem[fetch_ptr];
+      ram_q <= (write_q & (wr_ptr_q == fetch_ptr)) ? 'x : mem[fetch_ptr];
     end
   end
 

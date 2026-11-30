@@ -47,11 +47,12 @@ module ccfpga_data_assembly
     end
   end
 
-  // Note: this design is a bit overkilled as the current SerDes setup aligns the COM
-  // to the first or the fifth byte for 64 bit data width and always to the first byte for 32 bit or
-  // narrower.
-  // However, this design can handle any COM position and is more robust to potential future changes
-  // in SerDes alignment.
+  // This design handles COM in any byte lane: phy_top sets ALIGN_COMMA_WORD
+  // 0 (Goran Mahovlic's recipe), so the SerDes may put it in any of the 8.
+  // TODO: with ALIGN_COMMA_WORD 3 the SerDes puts COM in lane 0 or 4 only
+  //       (it drops a symbol until it does); an assembly for those two
+  //       positions would be smaller and shallower. Try it if this block
+  //       shows on the critical path, and check it on the board.
 
   localparam int WIN_BYTES = (NUMBER_OF_STEPS + 1) * DATA_BYTES;
 

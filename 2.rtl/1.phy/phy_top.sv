@@ -50,6 +50,13 @@
 //
 //   On the chip CC_SERDES has its own serial pins and reference clock, so
 //   clk_ref and ser_* go unused there; in simulation they are the model's.
+//
+//   TX_NEG: nextpnr does not time the CC_SERDES ports (#35), so the TX
+//   inputs come from falling-edge flops: they change half a clock before the
+//   SerDes samples them, wherever the placer puts them. The SerDes still
+//   samples what the PIPE logic drove: no added latency. The analog
+//   settings are Goran Mahovlic's hardware-proven recipe (pci_eerie
+//   eerie_ccs_phy, 2.5 GT/s from the 100 MHz REFCLK); TX_NEG is his find too.
 //==========================================================================
 
 module phy_top
@@ -68,8 +75,10 @@ module phy_top
 );
 
   // SerDes settings, shared by both SerDes: as in Cologne Chip's
-  // ccfpga_pipe_wrapper.sv (gatemate-pipe), a 64-bit datapath, the PLL clock at the word rate
-  // (31.25 MHz at 2.5 Gb/s) and the comma aligned on a 32-bit word
+  // ccfpga_pipe_wrapper.sv (gatemate-pipe), a 64-bit datapath and the PLL
+  // clock at the word rate (31.25 MHz at 2.5 Gb/s). The comma may land in
+  // any byte lane (ALIGN_COMMA_WORD 0), as in Goran Mahovlic's recipe; the
+  // MAC's data assembly takes COM in any lane
   localparam logic [5:0] PLL_FCNTRL         = 6'h3A;
   localparam logic [5:0] PLL_MAIN_DIVSEL    = {1'b0, 2'd3, 1'b0, 2'd3};
   localparam logic [1:0] PLL_OUT_DIVSEL     = 2'd1;
@@ -78,7 +87,7 @@ module phy_top
   localparam logic [9:0] ALIGN_MCOMMA_VALUE = 10'b1010000011;
   localparam logic [9:0] ALIGN_PCOMMA_VALUE = 10'b0101111100;
   localparam logic [9:0] ALIGN_COMMA_ENABLE = 10'b1111111111;
-  localparam logic [1:0] ALIGN_COMMA_WORD   = 2'd3;
+  localparam logic [1:0] ALIGN_COMMA_WORD   = 2'd0;
 
   logic clk_core_pll, clk_core_rx_rec;
   logic pll_reset;
@@ -105,36 +114,81 @@ module phy_top
 
   // The SerDes TX and RX core clock, from the PIPE logic: the PLL clock,
   // the word rate, also PCLK
-  logic tx_clk;
+  logic       tx_clk;
+
+  // TX_NEG: the SerDes TX inputs from falling-edge flops (see the header, #35)
+  serdes_tx_t serdes_tx_n;
+  logic tx_elec_idle_n, tx_detect_rx_n;
+
+  always_ff @(negedge tx_clk or negedge rst_pipe_n) begin
+    if (!rst_pipe_n) begin
+      serdes_tx_n    <= '0;
+      tx_elec_idle_n <= 1'b1;
+      tx_detect_rx_n <= 1'b0;
+    end
+    else begin
+      serdes_tx_n    <= serdes_tx;
+      tx_elec_idle_n <= tx_elec_idle;
+      tx_detect_rx_n <= tx_detect_rx;
+    end
+  end
 
   // The SerDes. Its TX and RX core clocks are the PIPE logic's tx_clk.
-  // TODO: validate PLL_REF_SEL(1'b1) (LVDS reference, as in the board-tested
-  //       SerDes loopback) and the clocking in general when the board
-  //       schematics are published.
-  // TODO: add TX de-emphasis (PCIe 2.5 GT/s: -3.5 dB, spec 4.3.3), e.g.
-  //       TX_BRANCH_EN_POST = TX_SEL_POST = 13 for about -3.6 dB (DS1001
-  //       eq. 2.10-2.12); validate on the board. Today: none, full swing.
+  // PLL, RX and TX analog: Goran Mahovlic's recipe (see the header); the
+  // rest stays at the vendor defaults. TX de-emphasis: POST 5 on 12 branches.
   logic reset_core_pll_n;  // the model's PLL-locked reset for its cores
 
   ccfpga_serdes #(
-      .PLL_FCNTRL         (PLL_FCNTRL),
-      .PLL_MAIN_DIVSEL    (PLL_MAIN_DIVSEL),
-      .PLL_OUT_DIVSEL     (PLL_OUT_DIVSEL),
-      .RX_DATAPATH_SEL    (RX_DATAPATH_SEL),
-      .TX_DATAPATH_SEL    (TX_DATAPATH_SEL),
-      .ALIGN_MCOMMA_VALUE (ALIGN_MCOMMA_VALUE),
-      .ALIGN_PCOMMA_VALUE (ALIGN_PCOMMA_VALUE),
-      .ALIGN_COMMA_ENABLE (ALIGN_COMMA_ENABLE),
-      .ALIGN_COMMA_WORD   (ALIGN_COMMA_WORD),
-      .PLL_SET_OP_LOCK    (1'b0),
-      .PLL_EN_ADPLL_CTRL  (1'b1),
-      .PLL_CONFIG_SEL     (1'b1),
-      .RX_EI_BIAS         (4'h4),                // RX electrical-idle detector on (RxElecIdle), as
-                                                 // DS1001 and the BFM; CC_SERDES defaults to 0
-      .SERDES_ENABLE      (1'b1)
+      .PLL_FCNTRL           (PLL_FCNTRL),
+      .PLL_MAIN_DIVSEL      (PLL_MAIN_DIVSEL),
+      .PLL_OUT_DIVSEL       (PLL_OUT_DIVSEL),
+      .RX_DATAPATH_SEL      (RX_DATAPATH_SEL),
+      .TX_DATAPATH_SEL      (TX_DATAPATH_SEL),
+      .ALIGN_MCOMMA_VALUE   (ALIGN_MCOMMA_VALUE),
+      .ALIGN_PCOMMA_VALUE   (ALIGN_PCOMMA_VALUE),
+      .ALIGN_COMMA_ENABLE   (ALIGN_COMMA_ENABLE),
+      .ALIGN_COMMA_WORD     (ALIGN_COMMA_WORD),
+      .PLL_SET_OP_LOCK      (1'b0),
+      .PLL_EN_ADPLL_CTRL    (1'b1),
+      .PLL_CONFIG_SEL       (1'b1),
+      .PLL_REF_SEL          (1'b1),                // PLL: Goran's recipe
+      .PLL_CI               (5'h1),
+      .PLL_CP               (10'h50),
+      .PLL_BISC_MODE        (3'h5),
+      .PLL_BISC_CP_MIN      (5'h4),
+      .PLL_BISC_CP_START    (5'h4),
+      .PLL_BISC_TIMER_MAX   (4'hC),
+      .PLL_BISC_CAL_SIGN    (1'b1),
+      .PLL_BISC_CAL_AUTO    (1'b1),
+      .PLL_BISC_CP_MAX      (5'h1E),
+      .RX_EI_BIAS           (4'h4),                // RX electrical-idle detector on (RxElecIdle),
+                                                   // as DS1001 and the BFM; CC_SERDES defaults to 0
+      .RX_WAIT_CDR_LOCK     (1'b0),                // RX: Goran's recipe
+      .RX_RESET_TIMER_PRESC (5'h4),
+      .RX_RTERM_VCMSEL      (3'h3),
+      .RX_EN_EQA            (1'b1),
+      .RX_EQA_LOCK_CFG      (4'hC),
+      .RX_AFE_PEAK          (5'h18),
+      .RX_AFE_GAIN          (4'h0),
+      .RX_AFE_VCMSEL        (3'h3),
+      .RX_CDR_CKP           (8'h3E),
+      .RX_CDR_CKI           (8'h00),
+      .RX_CALIB_OVR         (1'b1),
+      .RX_CALIB_VAL         (4'h0),
+      .TX_CALIB_OVR         (1'b1),                // TX: Goran's recipe
+      .TX_CALIB_VAL         (4'h0),
+      .TX_SEL_PRE           (5'h0),
+      .TX_SEL_POST          (5'h5),
+      .TX_AMP               (5'd12),
+      .TX_BRANCH_EN_PRE     (5'hC),
+      .TX_BRANCH_EN_MAIN    (6'h3F),
+      .TX_BRANCH_EN_POST    (5'hC),
+      .TX_DC_ENABLE         (7'h2B),
+      .TX_DC_OFFSET         (5'h8),
+      .SERDES_ENABLE        (1'b1)
   ) u_serdes (
       .clk_ref_i            (clk_ref),
-      .clk_reg_i            (1'b0),                // no regfile access: the parameters set them
+      .clk_reg_i            (1'b0),                  // no regfile access: the parameters set them
       .clk_cfg_i            (1'b0),
       .clk_core_tx_i        (tx_clk),
       .clk_core_rx_i        (tx_clk),
@@ -172,17 +226,17 @@ module phy_top
       .tx_reset_i           (tx_reset),
       .tx_pcs_reset_i       (tx_pcs_reset),
       .tx_pma_reset_i       (tx_pma_reset),
-      .tx_elec_idle_i       (tx_elec_idle),
-      .tx_detect_rx_i       (tx_detect_rx),
+      .tx_elec_idle_i       (tx_elec_idle_n),        // TX_NEG (#35)
+      .tx_detect_rx_i       (tx_detect_rx_n),        // TX_NEG (#35)
       .tx_prbs_sel_i        (tx_prbs_sel),
       .tx_prbs_force_err_i  (tx_prbs_force_err),
       .tx_powerdown_n_i     (tx_powerdown_n),
-      .tx_data_i            (serdes_tx.data),
-      .tx_char_is_k_i       (serdes_tx.kcode),
+      .tx_data_i            (serdes_tx_n.data),      // TX_NEG (#35)
+      .tx_char_is_k_i       (serdes_tx_n.kcode),     // TX_NEG (#35)
       .tx_polarity_i        (tx_polarity),
       .tx_8b10b_en_i        (tx_8b10b_en),
       .tx_8b10b_bypass_i    (tx_8b10b_bypass),
-      .tx_char_dispmode_i   (serdes_tx.dispmode),
+      .tx_char_dispmode_i   (serdes_tx_n.dispmode),  // TX_NEG (#35)
       .tx_char_dispval_i    (tx_char_dispval),
       .tx_buf_err_o         (tx_buf_err),
       .tx_resetdone_o       (tx_reset_done),

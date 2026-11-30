@@ -16,17 +16,17 @@ module ccfpga_LTSSM_fsm
   import pipe_pkg::*;
   import mac_pkg::*;
 (
-    input logic       i_reset_n,          // Asynchronous Reset
-    input logic       i_pclk,             // Parallel Interface Clock
-    input rx_status_e i_rx_status,        // Receiver Status
-    input logic       i_timeout,          // Timeout Flag
-    input logic       i_rx_flag,          // Rx Flag
-    input logic       i_tx_flag,          // Tx Flag
+    input logic       i_reset_n,           // Asynchronous Reset
+    input logic       i_pclk,              // Parallel Interface Clock
+    input rx_status_e i_rx_status,         // Receiver Status
+    input logic       i_timeout,           // Timeout Flag
+    input logic       i_rx_flag,           // Rx Flag
+    input logic       i_tx_flag,           // Tx Flag
     // Separate tx/rx flags due to different handling in these states
-    input logic       i_tx_poll_flag,     // Polling Active Tx flag
-    input logic       i_rx_rec_cfg_flag,  // Recovery Rcvrcfg Rx flag
-    input logic       i_rx_rec_idle_flag, // Recovery Idle Rx flag
-    input logic       i_retrain,          // DLL: retrain, L0 to Recovery (REPLAY_NUM rolled over)
+    input logic       i_tx_poll_flag,      // Polling Active Tx flag
+    input logic       i_rx_rec_cfg_flag,   // Recovery Rcvrcfg Rx flag
+    input logic       i_rx_rec_idle_flag,  // Recovery Idle Rx flag
+    input logic       i_retrain,           // DLL: retrain, L0 to Recovery (REPLAY_NUM rolled over)
 
     input logic i_rx_elec_idle,   // Electrical Idle at Receiver
     input logic i_link_detected,  // Link number Detected

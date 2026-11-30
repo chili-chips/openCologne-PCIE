@@ -80,7 +80,6 @@ package mac_pkg;
   localparam int SKP_INTERVAL = 1180;  // symbol times between SKP ordered sets (4.2.7)
 
   // Consecutive ordered sets the receiver waits for
-  localparam int IDL_MAX_COUNT = 8;
   localparam int TIMEOUT_MAX_COUNT = 2;
   localparam int REC_CFG_MAX_COUNT = 8;
   localparam int REC_IDLE_MAX_COUNT = 2;

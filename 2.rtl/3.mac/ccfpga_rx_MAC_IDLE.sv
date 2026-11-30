@@ -15,12 +15,12 @@ module ccfpga_rx_MAC_IDLE
   import pipe_pkg::*;
   import mac_pkg::*;
 (
-    input  logic i_clk,               // Clock
-    input  logic i_rx_idle_flag_rst,  // IDLE count reset flag
-    input  pipe_sym_t i_rx_sym,       // the received word, aligned and descrambled
+    input  logic      i_clk,               // Clock
+    input  logic      i_rx_idle_flag_rst,  // IDLE count reset flag
+    input  pipe_sym_t i_rx_sym,            // the received word, aligned and descrambled
 
-    output logic o_idle_detected,     // IDLE detected signal
-    output logic o_rx_idle_flag       // IDLE count maxed signal
+    output logic      o_idle_detected,     // IDLE detected signal
+    output logic      o_rx_idle_flag       // IDLE count maxed signal
 );
 
   // Idle data: D0.0 data symbols, descrambled 00h with no K (PCIe 2.1,
@@ -29,19 +29,25 @@ module ccfpga_rx_MAC_IDLE
   // state ends (i_rx_idle_flag_rst). A word is eight symbols (DATA_BYTES),
   // symbol 0 first: eight in a row are the whole word, or the last t of the
   // word before and the first 8 - t of this one; AND/OR only, no adders
-  logic [DATA_BYTES-1:0] idle_sym;   // per symbol: Idle data
-  logic [DATA_BYTES-1:0] idle_prev;  // ... in the word before
-  logic                  eight;      // eight in a row end in this word
+  localparam pipe_flags_t ALL = '1;
+
+  // the word's data and K flags as plain vectors to index (Icarus: iverilog#1895)
+  pipe_data_t  rx_data;
+  pipe_flags_t rx_k;
+  pipe_flags_t idle_sym;  // per symbol: Idle data
+  pipe_flags_t idle_prev;  // ... in the word before
+  logic        eight;  // eight in a row end in this word
+
+  assign rx_data = i_rx_sym.data;
+  assign rx_k    = i_rx_sym.kcode;
 
   always_comb begin
     for (int b = 0; b < DATA_BYTES; b++) begin
-      idle_sym[b] = (i_rx_sym.data[8*b+:8] == 8'h00) & ~i_rx_sym.kcode[b];
+      idle_sym[b] = (rx_data[8*b+:8] == 8'h00) & ~rx_k[b];
     end
     eight = &idle_sym;
     for (int t = 1; t < DATA_BYTES; t++) begin
-      eight = eight
-            | ((&(idle_prev | ~(DATA_BYTES'({DATA_BYTES{1'b1}}) << (DATA_BYTES - t))))
-            & (&(idle_sym | ~(DATA_BYTES'({DATA_BYTES{1'b1}}) >> t))));
+      eight = eight | ((&(idle_prev | ~(ALL << (DATA_BYTES - t)))) & (&(idle_sym | ~(ALL >> t))));
     end
   end
 

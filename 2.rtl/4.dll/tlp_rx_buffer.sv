@@ -228,24 +228,48 @@ module tlp_rx_buffer
   assign r_go = ((r_state == R_IDLE) | r_last) & (desc_cnt != '0);
   assign pop = r_go;  // its length is in r_len from now on
 
+  // The RAM is written a clock later, from flops: the write enable and the
+  // address are decisions (LCRC, sequence number, room), and the BRAM ports
+  // sit far from that logic (Goran Mahovlic's P5). A TLP is pushed for the
+  // reader in W_CHECK and read from the clock after, so its last word is in
+  // the RAM by then.
+  logic       we_q;
+  bram_addr_t waddr_q;
+  pipe_data_t wdata_q;
+
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      we_q    <= 1'b0;
+      waddr_q <= '0;
+    end
+    else begin
+      we_q    <= we;
+      waddr_q <= waddr;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    wdata_q <= data_tl_in;
+  end
+
   // GateMate block RAM has no read-first mode, so a read that meets a write
   // of the same word reads X here, as it does in the RAM: Yosys then needs
   // no read-first logic, and simulation matches the hardware (4.build/
   // README.md, "Block RAM without read-first"). The reader reads checked
   // TLPs only, which the writer never writes (a_ring_rw below).
   always_ff @(posedge clk) begin
-    if (we) begin
-      rx_buffer[waddr] <= data_tl_in;
+    if (we_q) begin
+      rx_buffer[waddr_q] <= wdata_q;
     end
   end
 
   always_ff @(posedge clk) begin
-    buffer_data <= (we & (waddr == rd_ptr)) ? 'x : rx_buffer[rd_ptr];
+    buffer_data <= (we_q & (waddr_q == rd_ptr)) ? 'x : rx_buffer[rd_ptr];
   end
 
 `ifndef SYNTHESIS
   always @(posedge clk) begin : a_ring_rw
-    if (we && (waddr == rd_ptr) && (r_go || ((r_state == R_SEND) && !r_last))) begin
+    if (we_q && (waddr_q == rd_ptr) && (r_go || ((r_state == R_SEND) && !r_last))) begin
       $error("tlp_rx_buffer: a write meets the read of word %0d", rd_ptr);
     end
   end

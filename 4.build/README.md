@@ -121,7 +121,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 ### What helps
 
-1. **An up-to-date nextpnr and the static placer**, with `--tmg-ripup`: +2.26 MHz on the same netlist, and 40 min faster. `run-pnr.sh` uses them; `PNR_OPTS="--router router2"` gives 23.08 MHz in 7 min, for a quick look.
+1. **An up-to-date nextpnr, the static placer and router2** (`--placer static --router router2`, Goran Mahovlic's flow, `run-pnr.sh`'s default): about 5 min a seed, so 6 seeds take the time of one `--tmg-ripup` run (44 to 84 min). The static placer with `--tmg-ripup` gave +2.26 MHz over HeAP on the 2026-11-25 netlist.
 2. **No asynchronous-read memories.** GateMate has no LUT RAM, so such a memory becomes flip-flops and wide muxes, all of which must be routed. Moving eduBOS5's register file to block RAM cut DFF from 1,490 to 466 and MX from 1,101 to 405.
 3. **Fewer logic levels and lower fan-out.** Goran duplicates high-fan-out registers, decodes K symbols a clock early, and uses prefix ANDs, popcount trees, flat matrices and a CRC precomputed from the RAM output. He measures each change on its own, in a shift-register harness.
 4. **Register cuts on the worst paths.** The `packet_handler` rewrite took the DLL off the worst path. On 2026-11-27, four more cuts ([logic depth](#logic-depth-2026-11-27)).

@@ -106,10 +106,10 @@ module retry_buffer
   // one that comes in another state (an Ack crossing a replay, a Nak during
   // one) waits here until it can be taken. Both count only for a TLP sent at
   // least once: an Ack cannot name one still being stored
-  logic  sent_once;      // sent: TLP_SENT reached since the TLP was stored
-  logic  release_pend;   // a release waiting for WRITE_START or TLP_SENT
-  logic  retrans_pend;   // a retransmit waiting for TLP_SENT
-  logic  sent_now;       // sent_once, or TLP_SENT reached this clock
+  logic  sent_once;  // sent: TLP_SENT reached since the TLP was stored
+  logic  release_pend;  // a release waiting for WRITE_START or TLP_SENT
+  logic  retrans_pend;  // a retransmit waiting for TLP_SENT
+  logic  sent_now;  // sent_once, or TLP_SENT reached this clock
   logic  release_req;
   logic  retrans_req;
   assign sent_now    = sent_once | (state == TLP_SENT);
