@@ -45,7 +45,9 @@ module ccfpga_tx_MAC
 
     output logic o_sending_os,  // Sending Ordered Set indication
 
-    output pipe_sym_t o_tx_sym  // Data and K flags to be transmitted
+    output pipe_sym_t   o_tx_sym,  // Data and K flags to be transmitted
+    output pipe_flags_t o_tx_com,  // ... per symbol: COM, decoded a clock early (scrambler)
+    output pipe_flags_t o_tx_skp   // ... per symbol: SKP
 );
 
   logic os_sent;  // Ordered Set sent indication
@@ -144,25 +146,46 @@ module ccfpga_tx_MAC
       .o_sending_skp  (sending_skp)
   );
 
-  // Transmitted data multiplexer: the first source sending wins
+  // Transmitted data multiplexer: the first source sending wins. Its COM and
+  // SKP symbols are decoded here, a clock before the scrambler needs them:
+  // the 8-bit compares leave the scrambler's LFSR chain (the critical path,
+  // 2026-11-30)
+  pipe_sym_t   tx_sym_next;
+  pipe_flags_t tx_com_next;
+  pipe_flags_t tx_skp_next;
+
+  always_comb begin
+    if (sending_data) begin
+      tx_sym_next = tx_sym_data;
+    end
+    else if (o_sending_os) begin
+      tx_sym_next = tx_sym_os;
+    end
+    else if (sending_idle) begin
+      tx_sym_next = tx_sym_idle;
+    end
+    else if (sending_skp) begin
+      tx_sym_next = tx_sym_skp;
+    end
+    else begin
+      tx_sym_next = '0;
+    end
+    for (int b = 0; b < DATA_BYTES; b++) begin
+      tx_com_next[b] = tx_sym_next.kcode[b] & (tx_sym_next.data[8*b+:8] == K_COM);
+      tx_skp_next[b] = tx_sym_next.kcode[b] & (tx_sym_next.data[8*b+:8] == K_SKP);
+    end
+  end
+
   always_ff @(posedge i_clk or posedge i_reset) begin
     if (i_reset) begin
       o_tx_sym <= '0;
-    end
-    else if (sending_data) begin
-      o_tx_sym <= tx_sym_data;
-    end
-    else if (o_sending_os) begin
-      o_tx_sym <= tx_sym_os;
-    end
-    else if (sending_idle) begin
-      o_tx_sym <= tx_sym_idle;
-    end
-    else if (sending_skp) begin
-      o_tx_sym <= tx_sym_skp;
+      o_tx_com <= '0;
+      o_tx_skp <= '0;
     end
     else begin
-      o_tx_sym <= '0;
+      o_tx_sym <= tx_sym_next;
+      o_tx_com <= tx_com_next;
+      o_tx_skp <= tx_skp_next;
     end
   end
 

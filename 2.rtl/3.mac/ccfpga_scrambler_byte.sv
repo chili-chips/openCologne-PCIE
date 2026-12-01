@@ -13,8 +13,8 @@ module ccfpga_scrambler_byte
   import pipe_pkg::*;
   import mac_pkg::*;
 (
-    input  logic [ 7:0] i_data_in,
-    input  logic        i_data_in_kcode,
+    input  logic        i_com,           // the symbol is COM: the LFSR restarts
+    input  logic        i_skp,           // the symbol is SKP: the LFSR holds
     input  logic        i_scrambler_en,
     input  logic [15:0] i_lfsr_in,
     output logic [15:0] o_lfsr_out,
@@ -26,11 +26,11 @@ module ccfpga_scrambler_byte
 
   always_comb begin
     data_c = 8'h00;  // used only where the LFSR advances: no latch
-    if (i_data_in == K_COM && i_data_in_kcode) begin  // Initialize LFSR on COM
+    if (i_com) begin  // Initialize LFSR on COM
       o_lfsr_out = SCRAMBLER_SEED;
     end
     // no advancement of LFSR for SKP
-    else if ((i_data_in == K_SKP && i_data_in_kcode) || !i_scrambler_en) begin
+    else if (i_skp || !i_scrambler_en) begin
       o_lfsr_out = i_lfsr_in;
     end
     else begin  // Advance the LFSR one step per data bit, bit 0 first
