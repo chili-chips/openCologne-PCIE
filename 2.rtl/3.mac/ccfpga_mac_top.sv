@@ -95,7 +95,7 @@ module ccfpga_mac_top
   logic s_send_idle_trigger;  // Trigger to send IDLE
   logic s_send_os_trigger;  // Trigger to send OS
   logic s_send_data_trigger;  // Trigger to send data
-  logic sending_os;  // Sending OS flag
+  logic tx_is_ts;  // tx_plain is an ordered set's word (#7)
   // -----------------------------------------------------------------------------------------------
   // Transmitted data signals
   pipe_sym_t tx_plain;
@@ -203,8 +203,10 @@ module ccfpga_mac_top
   // Type of Ordered Set to be sent at each state/ 0:TS1, 1:TS2
   always_comb begin
     unique case (s_fsm_state)
-      POLLING_CONFIG, CONFIG_COMPLETE, RECOVERY_RCVRCFG: os_type = OS_TS2;
-      default:                                           os_type = OS_TS1;
+      // ... and in the step before such a state: its first OS starts there (#7)
+      POLLING_CONFIG, CONFIG_COMPLETE, RECOVERY_RCVRCFG, PRE_CONFIG_COMPLETE, PRE_RECOVERY_RCVRCFG:
+      os_type = OS_TS2;
+      default: os_type = OS_TS1;
     endcase
   end
   // Max count for timeout at each state
@@ -330,11 +332,11 @@ module ccfpga_mac_top
       .o_tx_os_flag   (s_tx_os_flag),
       .o_tx_idle_flag (s_tx_idle_flag),
       .o_tx_poll_flag (s_tx_poll_flag),
-      .o_sending_os   (sending_os),
 
-      .o_tx_sym (tx_plain),
-      .o_tx_com (tx_plain_com),
-      .o_tx_skp (tx_plain_skp)
+      .o_tx_sym   (tx_plain),
+      .o_tx_com   (tx_plain_com),
+      .o_tx_skp   (tx_plain_skp),
+      .o_tx_is_ts (tx_is_ts)
   );
   // -----------------------------------------------------------------------------------------------
   // ----- Clock count (Timeout) -----
@@ -435,7 +437,8 @@ module ccfpga_mac_top
   // Training sequence indication for scrambler/descrambler. Received data is
   // descrambled in L0 and in the Idle states, whose Idle data is scrambled
   // (Configuration.Idle, Recovery.Idle: ccfpga_rx_MAC_IDLE counts it)
-  assign tx_sym_is_ts = sending_os ? {DATA_BYTES{1'b1}} : {DATA_BYTES{1'b0}};
+  // TX: the flag that came with tx_plain (the OS flag is a PCLK ahead of it, #7)
+  assign tx_sym_is_ts = tx_is_ts ? {DATA_BYTES{1'b1}} : {DATA_BYTES{1'b0}};
   assign rx_sym_is_ts = (s_fsm_state == L0
                        | s_fsm_state == CONFIG_IDLE
                        | s_fsm_state == RECOVERY_IDLE

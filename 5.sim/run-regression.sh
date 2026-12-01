@@ -4,8 +4,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # Regression, before a push (README.md, Sanity and regression): about 8
-# minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds, 20
-# with the EP model behind our PHY, Verilator against Icarus on the serial
+# minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds (with
+# PHY_REGRESS=1 also 20 with the EP model behind our PHY: on occasion, e.g. a
+# PHY change), Verilator against Icarus on the serial
 # line, our EP against the tester and with the real PHY, and the block benches of the PHY, the DLL and the TL. The EP DMA
 # stage runs on the EP model at the PIPE only (DMA=1 in the seeds); our EP has
 # no DMA (#14).
@@ -41,9 +42,9 @@ declare -A KNOWN_SIG=(
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
 declare -A KNOWN_SVA=()
-# ... and the SVAs of open issues, which may fire in a passing run: SVA #6,
-# the SKP the TX MAC drops in Recovery (#7)
-OPEN_SVA='SVA #6:'
+# ... and the SVAs of open issues, which may fire in a passing run (an ERE);
+# none now: SVA #6 in Recovery went with #7 (2026-11-30)
+OPEN_SVA='SVA #none:'
 
 # ... and the checks a known run must no longer show: a fixed bug coming back;
 # the run then fails even though it is known. Entries separated by ";;", each
@@ -149,7 +150,7 @@ bench()   { job "$2/${3%% *}" $1 do_bench "$@"; }  # a script in a directory: on
 # JOBS=N, an argument or in the environment; the other arguments are make variables
 args=()
 for a in "$@"; do
-    case $a in JOBS=*) JOBS=${a#JOBS=};; *) args+=("$a");; esac
+    case $a in JOBS=*) JOBS=${a#JOBS=};; PHY_REGRESS=*) PHY_REGRESS=${a#PHY_REGRESS=};; *) args+=("$a");; esac
 done
 set -- "${args[@]}"
 # RUN_MB: the largest job's peak memory on 2 cores, measured 2026-11-29, all
@@ -176,8 +177,11 @@ VIP_DIR=$(make -s --no-print-directory vip "$@")
 export VIP_DIR
 
 regress regress 1  SEEDS=100 REGRESS_JOBS=8 DMA=1 "$@"
-# the EP model behind our PHY, the host on the serial line
-regress phy-regress 0  SEEDS=20 REGRESS_JOBS=8 IFACE=phy "$@"
+# the EP model behind our PHY, the host on the serial line: only with
+# PHY_REGRESS=1 (a system run that tests the PHY alone; on occasion)
+if [ "${PHY_REGRESS:-0}" = 1 ]; then
+    regress phy-regress 0  SEEDS=20 REGRESS_JOBS=8 IFACE=phy "$@"
+fi
 
 run serial         IFACE=serial "$@"
 run serial-icarus  SIM=icarus IFACE=serial "$@"

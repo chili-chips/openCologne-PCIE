@@ -23,11 +23,12 @@ module ccfpga_send_OS
     input  logic      [7:0] i_lane_num,
     input  ts_ctrl_t        i_ts_ctrl,
     input  os_type_e        i_os_type,
-    input  logic            i_skp_in_queue,
+    input  logic            i_skp_go,           // an SKP word goes next: no OS starts (#7)
 
     output pipe_sym_t       o_tx_sym,
     output logic            o_os_sent,
-    output logic            o_sending_os
+    output logic            o_sending_os,
+    output logic            o_os_busy           // the next word is this OS's
 );
 
   localparam int PATTERN_WIDTH   = OS_W;
@@ -40,9 +41,6 @@ module ccfpga_send_OS
   logic                           pad_link;
   logic                           pad_lane;
 
-  // A SKP is queued: set at the end of an OS, cleared when the queue drains;
-  // no new OS starts while it is set
-  logic                           skp_yield;
   localparam int                STEP_W    = $clog2(NUMBER_OF_STEPS) + 1;
   localparam logic [STEP_W-1:0] LAST_STEP = STEP_W'(NUMBER_OF_STEPS);
   logic   [           STEP_W-1:0] step;
@@ -60,50 +58,30 @@ module ccfpga_send_OS
       o_os_sent      <= 1'b0;
       step           <= 0;
       o_sending_os   <= 1'b0;
-      skp_yield      <= 1'b0;
       held_pattern   <= '0;
       held_pattern_k <= {PATTERN_BYTES{1'b0}};
     end
-    else if ((i_send_os_trigger == 1'b1 && skp_yield == 1'b0) || step != 0) begin
+    else if ((i_send_os_trigger == 1'b1 && i_skp_go == 1'b0) || step != 0) begin
       if (step == 0) begin
         held_pattern   <= pattern;
         held_pattern_k <= pattern_k;
       end
-      if (step != LAST_STEP) begin
-        o_tx_sym.data  <= cur_pattern[DATA_WIDTH*step+:DATA_WIDTH];
-        o_tx_sym.kcode <= cur_pattern_k[DATA_BYTES*step+:DATA_BYTES];
-        o_os_sent      <= 1'b0;
-        o_sending_os   <= 1'b1;
-        step           <= step + 1;
-        skp_yield      <= skp_yield;
-      end
-      else begin
-        o_tx_sym.data  <= cur_pattern[DATA_WIDTH*step+:DATA_WIDTH];
-        o_tx_sym.kcode <= cur_pattern_k[DATA_BYTES*step+:DATA_BYTES];
-        o_os_sent      <= 1'b1;
-        o_sending_os   <= 1'b1;
-        step           <= 0;
-        if (i_skp_in_queue == 1'b1) begin
-          skp_yield <= 1'b1;
-        end
-        else begin
-          skp_yield <= skp_yield;
-        end
-      end
+      o_tx_sym.data  <= cur_pattern[DATA_WIDTH*step+:DATA_WIDTH];
+      o_tx_sym.kcode <= cur_pattern_k[DATA_BYTES*step+:DATA_BYTES];
+      o_os_sent      <= (step == LAST_STEP);
+      o_sending_os   <= 1'b1;
+      step           <= (step == LAST_STEP) ? '0 : step + 1'b1;
     end
     else begin
       o_tx_sym     <= '0;
       o_os_sent    <= 1'b0;
       o_sending_os <= 1'b0;
       step         <= 0;
-      if (i_skp_in_queue == 1'b0) begin
-        skp_yield <= 1'b0;
-      end
-      else begin
-        skp_yield <= skp_yield;
-      end
     end
   end
+
+  // The next word is this ordered set's: no SKP word in it (#7)
+  assign o_os_busy = (step != 0);
 
   always_comb begin
     pattern.id = {10{TS1_ID}};

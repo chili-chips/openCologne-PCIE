@@ -40,6 +40,9 @@
 //     #10     Disable Scrambling, once set by the partner's TS2, stays set
 //             until Detect or a new Configuration (4.2.6.3.5); run with
 //             make SCRAMBLE=0, where the RC sets it
+//     #7      in Polling, Configuration and Recovery the MAC sends ordered
+//             sets only, word by word: no TS cut short, no data or empty
+//             word next to an SKP (4.2.7.1)
 //==========================================================================
 
 module ep_sva (
@@ -63,7 +66,8 @@ module ep_sva (
     input logic [63:0] dll_rx_data,   // the MAC's word to the DLL
     input logic [ 7:0] dll_rx_datak,
     input logic dis_scr,        // the MAC's Disable Scrambling (Training Control bit 3)
-    input logic dis_scr_clear   // the LTSSM in Detect.Quiet or a new Configuration
+    input logic dis_scr_clear,  // the LTSSM in Detect.Quiet or a new Configuration
+    input logic os_state        // the LTSSM in Polling, Configuration or Recovery, not an Idle state
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
@@ -171,6 +175,46 @@ module ep_sva (
   assert property (@(posedge pclk) disable iff (!rst_n) $fell(dis_scr) |-> $past(dis_scr_clear))
   else $error("**** SVA #10: the MAC turned Disable Scrambling off outside Detect and a new Configuration");
 
+  // Ordered sets only, word by word on the PIPE, in Polling, Configuration
+  // and Recovery (not their Idle states), from the EP's first TS there and
+  // 4 PCLK into the state (the TX pipeline): a TS's first half (COM in symbol
+  // 0), its second half (ten TS1 or TS2 identifiers, symbols 8 to 15), or a
+  // K word of two 4-symbol ordered sets (COM and three SKP, IDL or FTS)
+  logic [4:0] os_state_d;  // os_state in this PCLK and the four before
+  logic       os_check;
+  logic       ts_half;  // the last word was a TS's first half
+  logic       ts_synced;  // a TS seen since the check began
+  logic       w_first, w_second, w_k;
+
+  function automatic logic os4(input logic [31:0] d);
+    return d[7:0] == 8'hBC && d[15:8] == d[23:16] && d[15:8] == d[31:24]
+        && (d[15:8] == 8'h1C || d[15:8] == 8'h7C || d[15:8] == 8'h3C);
+  endfunction
+
+  assign os_check = &os_state_d;
+  assign w_first  = tx_datak[0] && tx_data[7:0] == 8'hBC && tx_datak != 8'hFF;
+  assign w_second = tx_datak == 8'h00 && (tx_data == {8{8'h4A}} || tx_data == {8{8'h45}});
+  assign w_k      = tx_datak == 8'hFF && os4(tx_data[31:0]) && os4(tx_data[63:32]);
+
+  always_ff @(posedge pclk or negedge rst_n) begin
+    if (!rst_n) begin
+      os_state_d <= '0;
+      ts_half    <= 1'b0;
+      ts_synced  <= 1'b0;
+    end
+    else begin
+      os_state_d <= {os_state_d[3:0], os_state};
+      ts_half    <= os_check && w_first;
+      ts_synced  <= os_check && (ts_synced || w_first);
+    end
+  end
+
+  a_tx_os :
+  assert property (@(posedge pclk) disable iff (!rst_n)
+      (os_check && ts_synced) |-> (ts_half ? w_second : (w_first || w_k)))
+  else $error("**** SVA #7: in Polling, Configuration or Recovery the MAC sent a word that is no part of an ordered set (word %h, K %b)",
+              tx_data, tx_datak);
+
 endmodule: ep_sva
 
 bind pcie_core ep_sva sva (
@@ -181,7 +225,7 @@ bind pcie_core ep_sva sva (
     .tx_data  (pipe.tx.data),
     .tx_datak (pipe.tx.kcode),
     .skp_gen  (u_mac.u_tx_mac.sending_skp),
-    .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.o_sending_os || u_mac.u_tx_mac.sending_idle),
+    .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.sending_os || u_mac.u_tx_mac.sending_idle),
     .buf_empty(u_dll.g_vc[0].u_vc.retry_buffer_empty),
     .replay   (u_dll.g_vc[0].u_vc.tlp_retransmit_flag),
     .released (u_dll.g_vc[0].u_vc.tlp_released_flag),
@@ -199,5 +243,9 @@ bind pcie_core ep_sva sva (
     .dis_scr_clear(mac.ltssm_state == mac_pkg::DETECT_QUIET
                 || mac.ltssm_state == mac_pkg::PRE_CONFIG_LINKWIDTH_START
                 || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START_LINKNUM
-                || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_ACCEPT_LANENUM)
+                || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_ACCEPT_LANENUM),
+    .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::PRE_DETECT_ACTIVE,
+                                           mac_pkg::PRE_DETECT_QUIET, mac_pkg::CONFIG_IDLE, mac_pkg::PRE_CONFIG_IDLE,
+                                           mac_pkg::L0, mac_pkg::PRE_L0, mac_pkg::RECOVERY_IDLE,
+                                           mac_pkg::PRE_RECOVERY_IDLE}))
 );

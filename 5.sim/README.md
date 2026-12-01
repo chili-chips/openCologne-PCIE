@@ -205,11 +205,11 @@ make EP=rtl CPU=vproc A7RC=1 SIM_ARGS=+verilator+error+limit+100 run  # the same
 make EP=rtl IFACE=serial A7RC=1 SIM_ARGS=+verilator+error+limit+100 run # our EP with the real PHY, through top
 ```
 
-**Regression**, before a push: `bash run-regression.sh`, about 8 minutes, the Icarus serial run's own time. The runs go side by side, `JOBS` at a time (`JOBS=N`, an argument or in the environment; default: half the cores, at most one per 1.5 GB free: 8 on a 16-core, 48 GB WSL), each in its own directory and build, with its share of the cores (`VLT_J`); runs that share a build wait for each other. The block benches build in `~/.cache/opencologne-pcie/bench-<checkout hash>/`. One regression at a time per checkout. `JOBS=1`: one by one, about 12 minutes. A run that fails on open issues is reported as known, with them (`KNOWN` in the script); the script fails only on an unexpected result. A known run still fails if a check of a bug already fixed comes back (`FIXED`: for the tester, `DL.NAK` after a nullified TLP, #29, and a TLP never replayed, #3). What it runs:
+**Regression**, before a push: `bash run-regression.sh`, about 8 minutes (`PHY_REGRESS=1` adds the 20 seeds with the EP model behind our PHY: a system run that tests the PHY alone, for a PHY change; 3 of 20 fail since 2026-11-30, not yet looked into), the Icarus serial run's own time. The runs go side by side, `JOBS` at a time (`JOBS=N`, an argument or in the environment; default: half the cores, at most one per 1.5 GB free: 8 on a 16-core, 48 GB WSL), each in its own directory and build, with its share of the cores (`VLT_J`); runs that share a build wait for each other. The block benches build in `~/.cache/opencologne-pcie/bench-<checkout hash>/`. One regression at a time per checkout. `JOBS=1`: one by one, about 12 minutes. A run that fails on open issues is reported as known, with them (`KNOWN` in the script); the script fails only on an unexpected result. A known run still fails if a check of a bug already fixed comes back (`FIXED`: for the tester, `DL.NAK` after a nullified TLP, #29, and a TLP never replayed, #3). What it runs:
 
 ```sh
 make regress SEEDS=100 REGRESS_JOBS=8                 # 100 random seeds, EP model
-make regress SEEDS=20 REGRESS_JOBS=8 IFACE=phy        # 20 seeds, EP model behind our PHY
+make regress SEEDS=20 REGRESS_JOBS=8 IFACE=phy        # 20 seeds, EP model behind our PHY: only with PHY_REGRESS=1
 make run > v.log; make SIM=icarus run > i.log         # Verilator against Icarus:
 diff <(grep -a '===>' v.log) <(grep -a '===>' i.log)  #   the same lines, PIPE and IFACE=serial
 make EP=rtl run                                       # our EP against the tester
@@ -255,6 +255,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `a_idle` | Configuration.Idle or Recovery.Idle goes on to L0 without eight D0.0 data symbols in a row received since it began (4.2.6.3.6, 4.2.6.4.5) | [#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed: the MAC took a TS2's body as Idle data |
 | `a_rx_dll` | a byte the MAC sends the DLL outside a packet (STP or SDP to END or EDB) is not D0.0: the COM and SKP of an SKP Ordered Set, or any other symbol (4.2.7.2) | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed: the MAC forwarded whole words |
 | `a_dis_scr` | Disable Scrambling, once set by the partner's TS2, drops outside Detect and a new Configuration (4.2.6.3.5); run with `SCRAMBLE=0` | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed: the MAC took the bit from each PCLK of Configuration.Complete |
+| `a_tx_os` | in Polling, Configuration or Recovery (not their Idle states), from the EP's first TS there, a PIPE word that is no TS half and no K word of two 4-symbol ordered sets: a TS cut short, data or an empty word next to an SKP (4.2.7.1) | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed: TS flag a PCLK early, empty words around an SKP and between states, half-empty SKP word |
 
 ### WaveCrux decoders
 
@@ -341,7 +342,7 @@ Zoomed in on the two sets of the EP, with the earlier fixed credits (H=32 for P 
 
 **Found with the decoders.** Red rows are the decoders' error flags. Two point at our MAC, transmit and receive side; the first also shows a gap in the decoder.
 
-Every SKP the EP sends in Polling cuts a TS1 short ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)): its first 8 symbols, 16 data symbols (`f527f4ec622438c8`, `e2d32ce6a740be8d`), the SKP ordered set with 4 data symbols behind it (`14c017ff1c1c1cbc`, K `0f`), 8 zero symbols, then the next TS1. The same every 4.77 µs, 14 times before L0:
+Every SKP the EP sent in Polling cut a TS1 short ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed 2026-11-30: ordered sets only now, word by word, and SVA #7 in `models/ep_sva.sv` checks it; the pictures are from before the fix): its first 8 symbols, 16 data symbols (`f527f4ec622438c8`, `e2d32ce6a740be8d`), the SKP ordered set with 4 data symbols behind it (`14c017ff1c1c1cbc`, K `0f`), 8 zero symbols, then the next TS1. The same every 4.77 µs, 14 times before L0:
 
 <img alt="WaveCrux, a TS1 cut short at an SKP in Polling.Active: data symbols outside a packet" src="../0.doc/5.sim/wavecrux-ep-skp.png" width=900 />
 

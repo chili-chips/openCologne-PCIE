@@ -158,7 +158,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 | Ordered set | RX | TX | Notes |
 |---|---|---|---|
 | TS1, TS2 | ✅ | ✅ | Link and Lane numbers as numbers or PAD |
-| SKP | ✅ | partial | sent every 1180-1538 symbol times; a SKP waits for a packet starting on the same edge ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed); cuts a TS1 short in Polling ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX: kept from the DLL, which gets D0.0 in their place ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed) |
+| SKP | ✅ | ✅ | sent every 1180-1538 symbol times; a SKP waits for a packet starting on the same edge ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed); outside L0 at an ordered-set boundary, two SKP ordered sets in the word, no empty word ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed); RX: kept from the DLL, which gets D0.0 in their place ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed) |
 | Logical idle | ✅ | ✅ | in Configuration.Idle and Recovery.Idle; RX counts 8 D0.0 data symbols in a row, descrambled, as Idle data ([#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed) |
 | Electrical Idle (EIOS) | ❌ | ❌ | no speed change, no low-power states |
 | FTS | ❌ | ❌ | no L0s |

@@ -18,12 +18,12 @@ module ccfpga_SKP_generator
 ) (
     input  logic      i_clk,
     input  logic      i_reset,
+    input  logic      i_l0,            // the LTSSM in L0: Idle data may fill an SKP word
     input  logic      i_sending_data,
-    input  logic      i_sending_os,
-    input  logic      i_sending_idle,
+    input  logic      i_os_busy,       // an ordered set goes on in the next word
 
     output pipe_sym_t o_tx_sym,
-    output logic      o_skp_in_queue,
+    output logic      o_skp_go,        // an SKP word goes out next: no OS or IDLE may start (#7)
     output logic      o_sending_skp
 );
 
@@ -78,8 +78,9 @@ module ccfpga_SKP_generator
             end
           end
           else if (number_of_queued_skp == 1) begin
-            // Send 2 SKP OSs at once if one SKP is queued and one is added
-            if (skp_count_inc) begin
+            // Send 2 SKP OSs at once if one SKP is queued and one is added,
+            // and outside L0, where only ordered sets may go (#7)
+            if (skp_count_inc || !i_l0) begin
               o_tx_sym.data  <= {skp_os, skp_os};
               o_tx_sym.kcode <= {DATA_BYTES{1'b1}};
             end
@@ -91,9 +92,15 @@ module ccfpga_SKP_generator
             number_of_queued_skp <= 4'b0;
           end
           else if (number_of_queued_skp == 0 && skp_count_inc) begin
-            // Send 1 SKP OS with IDLE data
-            o_tx_sym.data        <= {32'h00000000, skp_os};
-            o_tx_sym.kcode       <= 8'b00001111;
+            // Send 1 SKP OS with IDLE data in L0; outside L0, 2 SKP OSs (#7)
+            if (i_l0) begin
+              o_tx_sym.data  <= {32'h00000000, skp_os};
+              o_tx_sym.kcode <= 8'b00001111;
+            end
+            else begin
+              o_tx_sym.data  <= {skp_os, skp_os};
+              o_tx_sym.kcode <= {DATA_BYTES{1'b1}};
+            end
             o_sending_skp        <= 1'b1;
             number_of_queued_skp <= 4'b0;
           end
@@ -164,11 +171,14 @@ module ccfpga_SKP_generator
   endgenerate
 
   assign skp_count_inc = s_count == COUNT_MIN;
+  // A due SKP goes out at the next ordered-set boundary, in the word right
+  // after the ordered set, and the next one starts right after it (4.2.7.1,
+  // #7): send_OS and send_IDLE do not start while it goes. Data words wait
+  // for no SKP: the SKP waits for them (#6)
   assign skp_send_enable = ((number_of_queued_skp != 4'b0) | skp_count_inc)
                          & ~i_sending_data
-                         & ~i_sending_os
-                         & ~i_sending_idle;
-  assign o_skp_in_queue = (number_of_queued_skp != 4'b0);
+                         & ~i_os_busy;
+  assign o_skp_go = skp_send_enable;
 
 endmodule
 

@@ -373,6 +373,14 @@ module ccfpga_LTSSM_fsm
         o_rx_rec_idle_flag_rst = 1'b0;
         o_timeout_clk_rst      = 1'b0;  // Start counting 2ms
       end
+      // The one-PCLK steps between two states that send ordered sets: the
+      // next one starts here, so they go back to back, with no empty word
+      // between them (4.2.7.1, #7)
+      PRE_CONFIG_LINKWIDTH_START, PRE_CONFIG_LINKWIDTH_START_CNT, PRE_CONFIG_LINKWIDTH_ACCEPT,
+      PRE_CONFIG_LINKWIDTH_ACCEPT_CNT, PRE_CONFIG_LANENUM_WAIT, PRE_CONFIG_LANENUM_ACCEPT,
+      PRE_CONFIG_COMPLETE, PRE_RECOVERY_RCVRLOCK, PRE_RECOVERY_RCVRCFG: begin
+        o_send_os_trigger = 1'b1;
+      end
       default: ;
     endcase
   end

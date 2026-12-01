@@ -43,16 +43,17 @@ module ccfpga_tx_MAC
     output logic o_tx_idle_flag,  // Max count for transmitted IDLE reached
     output logic o_tx_poll_flag,  // Max count for transmitted polling active reached
 
-    output logic o_sending_os,  // Sending Ordered Set indication
-
-    output pipe_sym_t   o_tx_sym,  // Data and K flags to be transmitted
-    output pipe_flags_t o_tx_com,  // ... per symbol: COM, decoded a clock early (scrambler)
-    output pipe_flags_t o_tx_skp   // ... per symbol: SKP
+    output pipe_sym_t   o_tx_sym,   // Data and K flags to be transmitted
+    output pipe_flags_t o_tx_com,   // ... per symbol: COM, decoded a clock early (scrambler)
+    output pipe_flags_t o_tx_skp,   // ... per symbol: SKP
+    output logic        o_tx_is_ts  // ... an ordered set's word: not scrambled (#7)
 );
 
   logic os_sent;  // Ordered Set sent indication
   logic idle_sent;  // IDLE sent indication
-  logic skp_in_queue;  // SKP Ordered Set scheduled in queue
+  logic sending_os;  // the OS word goes out now
+  logic skp_go;  // an SKP word goes out next (#7)
+  logic os_busy;  // the next word belongs to the ordered set going out
   logic sending_idle;  // Sending IDLE indication
 
   // Transmitter counter
@@ -87,11 +88,12 @@ module ccfpga_tx_MAC
       .i_lane_num        (i_lane_num),
       .i_ts_ctrl         (i_ts_ctrl),
       .i_os_type         (i_os_type),
-      .i_skp_in_queue    (skp_in_queue),
+      .i_skp_go          (skp_go),
 
       .o_tx_sym     (tx_sym_os),
       .o_os_sent    (os_sent),
-      .o_sending_os (o_sending_os)
+      .o_sending_os (sending_os),
+      .o_os_busy    (os_busy)
   );
 
   logic sending_data;  // Sending Data indication
@@ -108,7 +110,7 @@ module ccfpga_tx_MAC
       .i_clk               (i_clk),
       .i_send_idle_trigger (i_send_idle_trigger),
       .i_reset             (i_reset),
-      .i_skp_in_queue      (skp_in_queue),
+      .i_skp_go            (skp_go),
 
       .o_tx_sym       (tx_sym_idle),
       .o_idle_sent    (idle_sent),
@@ -137,13 +139,13 @@ module ccfpga_tx_MAC
   ) u_skp_generator (
       .i_clk          (i_clk),
       .i_reset        (i_reset),
+      .i_l0           (i_l0_enabled),
       .i_sending_data (skp_hold),
-      .i_sending_os   (o_sending_os),
-      .i_sending_idle (sending_idle),
+      .i_os_busy      (os_busy),
 
-      .o_tx_sym       (tx_sym_skp),
-      .o_skp_in_queue (skp_in_queue),
-      .o_sending_skp  (sending_skp)
+      .o_tx_sym      (tx_sym_skp),
+      .o_skp_go      (skp_go),
+      .o_sending_skp (sending_skp)
   );
 
   // Transmitted data multiplexer: the first source sending wins. Its COM and
@@ -158,7 +160,7 @@ module ccfpga_tx_MAC
     if (sending_data) begin
       tx_sym_next = tx_sym_data;
     end
-    else if (o_sending_os) begin
+    else if (sending_os) begin
       tx_sym_next = tx_sym_os;
     end
     else if (sending_idle) begin
@@ -187,14 +189,18 @@ module ccfpga_tx_MAC
 
   always_ff @(posedge i_clk or posedge i_reset) begin
     if (i_reset) begin
-      o_tx_sym <= '0;
-      o_tx_com <= '0;
-      o_tx_skp <= '0;
+      o_tx_sym   <= '0;
+      o_tx_com   <= '0;
+      o_tx_skp   <= '0;
+      o_tx_is_ts <= 1'b0;
     end
     else begin
-      o_tx_sym <= tx_sym_next;
-      o_tx_com <= tx_com_next;
-      o_tx_skp <= tx_skp_next;
+      o_tx_sym   <= tx_sym_next;
+      o_tx_com   <= tx_com_next;
+      o_tx_skp   <= tx_skp_next;
+      // with its word, as the mux chose it: the scrambler leaves an ordered
+      // set's data symbols alone (4.2.3); sending_os is a PCLK ahead (#7)
+      o_tx_is_ts <= ~sending_data & sending_os;
     end
   end
 

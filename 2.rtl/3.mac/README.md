@@ -89,7 +89,7 @@ The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives 
 | END    | K29.7  | End           | Ends a TLP or DLLP |
 | EDB    | K30.7  | EnD Bad       | TX: a packet end to the MAC. RX: ignored by MAC and DLL; the PHY puts it in place of a symbol with an 8b/10b error. Nullified TLPs are not supported |
 
-Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration, Recovery), **SKP** (sent only; RX does not detect it, and the SerDes passes it on unchanged). The SerDes does no clock compensation: clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper), so its elastic buffer neither adds nor removes SKP symbols, and `RxStatus` never reports it. Both link partners must run from the same REFCLK.
+Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration, Recovery), **SKP** (sent only: in L0 one SKP ordered set and four Idle data symbols in the word; outside L0 two SKP ordered sets, right after an ordered set and right before the next, so Polling, Configuration and Recovery carry ordered sets only ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX does not detect it, and the SerDes passes it on unchanged). The SerDes does no clock compensation: clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper), so its elastic buffer neither adds nor removes SKP symbols, and `RxStatus` never reports it. Both link partners must run from the same REFCLK.
 
 ## Scrambling
 Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x⁵ + x⁴ + x³ + 1**, seeded FFFFh by COM and advanced once per symbol but SKP (Base 2.1, 4.2.3). Not scrambled: K symbols, and on TX the TS1/TS2 data symbols. RX descrambles with the identical LFSR.
@@ -103,7 +103,6 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
 | A Configuration.Idle or Recovery.Idle timeout (2 ms) goes to Detect at once, not first to Recovery.RcvrLock (idle_to_rlock_transitioned) | 4.2.6.3.6, 4.2.6.4.5 | [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34) |
-| A TS1 is cut short at every SKP in Polling.Active, a TS2 on the step to Configuration | 4.2.7.1 | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7) |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
 | L0 goes to Recovery only on two received TS1; a TS2 or electrical idle does not take it there | 4.2.6.5 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
