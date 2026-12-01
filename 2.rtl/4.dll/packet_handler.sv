@@ -131,49 +131,32 @@ module packet_handler
   assign                      win_pad   = {64'b0, win};
   assign                      win_k_pad = {8'b0, win_k};
 
-  // The 8 bytes from byte b + o of the window on, and the K flag of byte b + o.
-  // b is a constant, o a byte in the oldest word (#15): a DATA_BYTES-way mux,
-  // not a shifter over the whole window
-  // The window is an argument: an assign is sensitive to its arguments only
-  function automatic logic [63:0] pick(
-      input logic [(WIN_BYTES+8)*8-1:0] v,
-      input logic [OFF_W-1:0]           o,
-      input int                         b
-  );
-    return v[8*b+8*int'(o)+:64];
-  endfunction
-
-  function automatic pipe_data_t pick_word(
-      input logic [(WIN_BYTES+8)*8-1:0] v,
-      input logic [OFF_W-1:0]           o,
-      input int                         b
-  );
-    return v[8*b+8*int'(o)+:DATA_WIDTH];
-  endfunction
-
-  logic                   in_tlp;  // TLP detected, wait for END
+  logic                    in_tlp;  // TLP detected, wait for END
   // the TLP's STP in the oldest word: its data starts TLP_PREFIX_BYTES later
-  logic   [    OFF_W-1:0] stp_pos;
+  logic   [     OFF_W-1:0] stp_pos;
   // the first byte the last packet detection did not consume: where the search starts
-  logic   [POS_WIDTH-1:0] ptr;
-  logic   [         12:0] word_cnt;  // words of the current TLP
+  logic   [ POS_WIDTH-1:0] ptr;
+  logic   [          12:0] word_cnt;  // words of the current TLP
 
   // Lowest SDP/STP at or after ptr in the oldest word
-  logic                   start_found;
-  logic                   start_is_stp;
-  logic   [    OFF_W-1:0] start_pos;
-  integer                 p;
+  logic                    start_found;
+  logic                    start_is_stp;
+  logic   [     OFF_W-1:0] start_pos;
+  logic   [DATA_BYTES-1:0] start_oh;  // the same, one-hot: the picks below need no decode (#15)
+  integer                  p;
 
   always_comb begin
     start_found  = 1'b0;
     start_is_stp = 1'b0;
     start_pos    = '0;
+    start_oh     = '0;
     for (p = DATA_BYTES - 1; p >= 0; p = p - 1) begin
       // the lowest SDP/STP at or after ptr in the oldest word
       if (p >= ptr && win_k[p] && (win[8*p+:8] == K_SDP || win[8*p+:8] == K_STP)) begin
         start_found  = 1'b1;
         start_is_stp = (win[8*p+:8] == K_STP);
         start_pos    = OFF_W'(p);
+        start_oh     = DATA_BYTES'(1) << p;
       end
     end
   end
@@ -182,8 +165,8 @@ module packet_handler
   logic        [63:0] start_bytes;
   pipe_data_t         start_tlp;
   tlp_prefix_t        prefix;  // STP and the sequence number, when a TLP starts
-  assign start_bytes = pick(win_pad, start_pos, 0);
-  assign start_tlp   = pick_word(win_pad, start_pos, TLP_PREFIX_BYTES);
+  assign start_bytes = pick_oh(win_pad, start_oh, 0);
+  assign start_tlp   = pipe_data_t'(pick_oh(win_pad, start_oh, TLP_PREFIX_BYTES));
   assign prefix      = start_bytes[$bits(tlp_prefix_t)-1:0];
 
   // In a TLP, its data word starts at stp_pos + TLP_PREFIX_BYTES (Q0)
@@ -204,7 +187,9 @@ module packet_handler
   (* keep *) logic [DATA_BYTES-1:0] stp_oh_hi;
   (* keep *) logic [DATA_BYTES-1:0] stp_oh_end;
 
-  // the n bytes from byte b + o of the window on, o one-hot: an AND-OR mux
+  // The 8 bytes from byte b + o of the window on, b a constant, o a byte in
+  // the oldest word, one-hot: an AND-OR mux, no decode, no shifter (#15).
+  // The window is an argument: an assign is sensitive to its arguments only
   function automatic logic [63:0] pick_oh(
       input logic [(WIN_BYTES+8)*8-1:0] v,
       input logic [DATA_BYTES-1:0]      oh,
@@ -348,9 +333,9 @@ module packet_handler
         tlp_valid       <= 1'b1;
         in_tlp          <= 1'b1;
         stp_pos         <= start_pos;
-        stp_oh_lo       <= DATA_BYTES'(1) << start_pos;
-        stp_oh_hi       <= DATA_BYTES'(1) << start_pos;
-        stp_oh_end      <= DATA_BYTES'(1) << start_pos;
+        stp_oh_lo       <= start_oh;
+        stp_oh_hi       <= start_oh;
+        stp_oh_end      <= start_oh;
         word_cnt        <= 13'd1;
         tlp_err         <= rx_err_shift[WIN_WORDS-1];  // the STP's word
       end
