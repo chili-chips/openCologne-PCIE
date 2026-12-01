@@ -5,7 +5,7 @@
 #
 # Build the standalone PRBS loopback test for the GateMate evaluation board,
 # on its own, without the rest of the repo. The flow is the one UG1002
-# describes (0.doc/4.build/ug1002-GateMate-toolchain.May2026.pdf):
+# describes (0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf):
 #
 #   yosys (read_slang, synth_gatemate) -> nextpnr-himbaechel -> gmpack
 #
