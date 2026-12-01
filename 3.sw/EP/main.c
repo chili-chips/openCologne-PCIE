@@ -46,13 +46,13 @@
 //     - MemRd: the stored DWORDs go back in Completions with Data, split at
 //       the Read Completion Boundary
 //     - any other non-posted request: a Completion with Unsupported Request
-//   The PIO window is an array in the SOC RAM as large as BAR0, PIO_WORDS
-//   DWORDs; an access past the end of BAR0 wraps around to its start.
+//   The PIO window is an array in the SOC RAM, PIO_WORDS DWORDs (4 KB);
+//   BAR0 (64 KB) aliases it: an access past its end wraps around to its start.
 //==========================================================================
 
 #include "pcie.h"
 
-#define PIO_WORDS    1024         // 4 KB of the 8 KB RAM: all of BAR0 (config_space BAR0_SIZE_BITS)
+#define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 (64 KB, top_pkg BAR0_SIZE_BITS) aliases it
 #define PIO_INDEX(a) (((a) >> 2) & (PIO_WORDS - 1))
 #define RCB_BYTES    64           // Read Completion Boundary (Link Control RCB = 0)
 

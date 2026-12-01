@@ -38,12 +38,11 @@
 //==========================================================================
 
 module tlp_rx_dispatch
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import dll_pkg::*;
-#(
-    parameter int BAR0_SIZE_BITS = 12
-) (
+(
     input  logic               clk,
     input  logic               rst_n,
     input  tl_qrd_t            p_rd,

@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+//                   Copyright (C) 2026 Chili.CHIPS
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+//
+// 1. Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright
+// notice, this list of conditions and the following disclaimer in the
+// documentation and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived
+// from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+// IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+// TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+// PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+//              https://opensource.org/license/bsd-3-clause
+//--------------------------------------------------------------------------
+
+// The design's global settings, in one place. The blocks import this package
+// and read them here: no parameter passes down through the hierarchy. A
+// parameter stays only on a leaf a design instantiates at several sizes (a
+// counter width, a queue depth) or a bench overrides (DETECT_TIMEOUT_US).
+
+package top_pkg;
+
+  // ---- Configuration space: IDs, BARs ------------------------------------------
+
+  // IDs. Vendor: 0x1397, Cologne Chip Designs GmbH, approved by Cologne Chip;
+  // the others are ours. The RC model expects the same (5.sim/usercode/a7rc_ep.h)
+  localparam logic [15:0] PCIE_VENDOR_ID = 16'h1397;
+  localparam logic [15:0] PCIE_DEVICE_ID = 16'hCC00;
+  localparam logic [7:0] PCIE_REVISION_ID = 8'h00;
+  localparam logic [23:0] PCIE_CLASS_CODE = 24'hFF0000;  // unassigned class
+  localparam logic [15:0] PCIE_SUBSYS_VENDOR_ID = 16'h0000;
+  localparam logic [15:0] PCIE_SUBSYS_ID = 16'hCABA;
+
+  // BAR sizes, 2^N bytes; 32-bit, non-prefetchable memory BARs. BAR0: the
+  // firmware's PIO window (4 KB of SOC RAM, aliased over the BAR). At 64 KB
+  // a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
+  localparam int BAR0_SIZE_BITS = 16;
+
+  // ---- Buffers --------------------------------------------------------------------
+
+  localparam int DLL_VC_COUNT = 1;  // virtual channels: VC0 only
+  localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit
+  localparam int RX_BUF_ADDR_WIDTH = 9;  // DLL RX TLP buffer, 2^N x 64 bit
+  localparam int TL_P_ADDR_W = 7;  // TL posted/completion queue, 2^N x 64 bit
+  localparam int TL_NP_ADDR_W = 6;  // TL non-posted queue, 2^N x 64 bit
+
+  // ---- MAC --------------------------------------------------------------------------
+
+  localparam int MAC_DETECT_TIMEOUT_US = 12000;  // Detect.Quiet: 12 ms (4.2.6.1.1)
+
+endpackage
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 1, 2026
+// -----------------------------------------------------------------------------

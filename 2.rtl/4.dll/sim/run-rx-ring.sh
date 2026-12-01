@@ -15,6 +15,6 @@ IVL=${IVL:-iverilog}
 VVP=${VVP:-vvp}
 mkdir -p "${BUILD}"
 "${IVL}" -g2012 -o "${BUILD}/tb_rx_ring.vvp" \
-  "${RTL}/2.pipe/pipe_pkg.sv" "${RTL}/4.dll/dll_pkg.sv" "${RTL}/4.dll/lcrc_pipe.sv" \
+  "${RTL}/top_pkg.sv" "${RTL}/2.pipe/pipe_pkg.sv" "${RTL}/4.dll/dll_pkg.sv" "${RTL}/4.dll/lcrc_pipe.sv" \
   "${RTL}/4.dll/tlp_rx_buffer.sv" "${HERE}/tb_rx_ring.sv" 2>&1 | grep -v "sorry" || true
 "${VVP}" -n "${BUILD}/tb_rx_ring.vvp"

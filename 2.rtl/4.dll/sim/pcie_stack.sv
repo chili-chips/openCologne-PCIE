@@ -137,9 +137,7 @@ dll_if dll2tl ();
 assign pipe.reset_n = pipe_reset_n;
 
 
-   dll_top #(
-      .NUMBER_OF_VIRTUAL_CHANNELS ( 1          )
-   ) dll (
+   dll_top dll (
       .phy_clk           ( o_pclk            ),
       .phy_reset         ( !mac_reset_n      ),
       .mac (mac2dll),

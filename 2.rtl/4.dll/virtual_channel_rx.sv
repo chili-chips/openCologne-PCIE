@@ -38,6 +38,7 @@
 //==========================================================================
 
 module virtual_channel_rx
+  import top_pkg::*;
   import pipe_pkg::*;
   import dll_pkg::*;
 (
@@ -164,7 +165,7 @@ module virtual_channel_rx
   end
 
   tlp_rx_buffer #(
-      .BRAM_ADDR_WIDTH (9)
+      .BRAM_ADDR_WIDTH (RX_BUF_ADDR_WIDTH)
   ) u_tlp_rx_buffer (
       .clk         (clk),
       .reset       (reset),

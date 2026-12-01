@@ -5,6 +5,7 @@
 // make TL=1: the shadow TL (models/tl_shadow.sv, bound into tb) and the RTL
 // it needs, our Transaction Layer; paths from 5.sim, as in rtl.f
 
+../2.rtl/top_pkg.sv
 ../2.rtl/2.pipe/pipe_pkg.sv
 ../2.rtl/4.dll/dll_pkg.sv
 ../2.rtl/5.tlp/trn_pkg.sv

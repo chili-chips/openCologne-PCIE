@@ -24,7 +24,7 @@ own_rtl() {
 design_rtl() {
   local r=$1 g=$2 e=$1/7.soc/CPU.eduBOS5 p=$1/2.pipe m=$1/3.mac d=$1/4.dll
   # packages
-  echo "$r"/2.pipe/pipe_pkg.sv "$r"/3.mac/mac_pkg.sv "$r"/4.dll/dll_pkg.sv "$r"/5.tlp/trn_pkg.sv "$r"/5.tlp/tl_pkg.sv "$r"/6.trn_bridge/axis_pkg.sv "$g"/csr_pkg.sv "$e"/edubos5_pkg.sv
+  echo "$r"/top_pkg.sv "$r"/2.pipe/pipe_pkg.sv "$r"/3.mac/mac_pkg.sv "$r"/4.dll/dll_pkg.sv "$r"/5.tlp/trn_pkg.sv "$r"/5.tlp/tl_pkg.sv "$r"/6.trn_bridge/axis_pkg.sv "$g"/csr_pkg.sv "$e"/edubos5_pkg.sv
   # interfaces
   echo "$r"/6.trn_bridge/axis_if.sv "$r"/5.tlp/trn_tx_if.sv "$r"/5.tlp/trn_rx_if.sv "$r"/5.tlp/cfg_if.sv "$r"/7.soc/mem_if.sv "$r"/7.soc/rvfi_if.sv \
        "$p"/pipe_if.sv "$m"/mac_if.sv "$d"/dll_if.sv

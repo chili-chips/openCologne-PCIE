@@ -99,9 +99,7 @@ module pcie_core
   logic  dll_reset;  // the DLL resets active high
   assign dll_reset = ~mac_rst_n;
 
-  dll_top #(
-      .NUMBER_OF_VIRTUAL_CHANNELS (1)
-  ) u_dll (
+  dll_top u_dll (
       .phy_clk   (pipe.pclk),
       .phy_reset (dll_reset),
       .mac       (mac),

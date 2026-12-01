@@ -38,24 +38,10 @@
 //==========================================================================
 
 module config_space
+  import top_pkg::*;
   import tl_pkg::*;
   import dll_pkg::*;
-#(
-    parameter logic  [15:0] VENDOR_ID        = PCIE_VENDOR_ID,
-    parameter logic  [15:0] DEVICE_ID        = PCIE_DEVICE_ID,
-    parameter logic  [ 7:0] REVISION_ID      = 8'h00,
-    parameter logic  [23:0] CLASS_CODE       = 24'hFF0000,
-    parameter logic  [15:0] SUBSYS_VENDOR_ID = PCIE_SUBSYS_VENDOR_ID,
-    parameter logic  [15:0] SUBSYS_ID        = PCIE_SUBSYS_ID,
-    parameter int           BAR0_SIZE_BITS   = 12,
-    parameter aspm_e        ASPM_SUPPORT     = ASPM_L0S,
-    parameter logic  [ 2:0] L0S_EXIT_LATENCY = 3'd7,
-    parameter logic  [ 2:0] L1_EXIT_LATENCY  = 3'd7,
-    // 64 ns, below our L0s exit latency: hosts that check it keep ASPM L0s off (no L0s in the MAC)
-    parameter logic  [ 2:0] L0S_ACCEPT_LAT   = 3'd0,
-    parameter logic  [ 2:0] L1_ACCEPT_LAT    = 3'd7,
-    parameter logic         SLOT_CLOCK       = 1'b1
-) (
+(
     input  logic               clk,
     input  logic               rst_n,
     input  tl_cfg_acc_t        acc,
@@ -70,20 +56,37 @@ module config_space
     output tl_cfg_t            cfg
 );
 
-  localparam logic [ 7:0] CAP_PM      = 8'h40;
-  localparam logic [ 7:0] CAP_PCIE    = 8'h50;
-  localparam logic [15:0] PM_CAPS     = 16'h0003;
-  localparam logic [15:0] PCIE_CAPS   = 16'h0002;
+  // IDs and BAR0 from top_pkg
+  localparam logic  [15:0] VENDOR_ID        = PCIE_VENDOR_ID;
+  localparam logic  [15:0] DEVICE_ID        = PCIE_DEVICE_ID;
+  localparam logic  [ 7:0] REVISION_ID      = PCIE_REVISION_ID;
+  localparam logic  [23:0] CLASS_CODE       = PCIE_CLASS_CODE;
+  localparam logic  [15:0] SUBSYS_VENDOR_ID = PCIE_SUBSYS_VENDOR_ID;
+  localparam logic  [15:0] SUBSYS_ID        = PCIE_SUBSYS_ID;
 
-  localparam logic [31:0] CMD_WMASK   = 32'h0000_0147;
-  localparam logic [31:0] CMD_W1C     = 32'hC000_0000;
-  localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
-  localparam logic [31:0] BAR0_WMASK  = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
-  localparam logic [31:0] DEV_WMASK   = 32'h0000_78FF;
-  localparam logic [31:0] DEV_W1C     = 32'h000F_0000;
-  localparam logic [31:0] PM_WMASK    = 32'h0000_0003;
-  localparam logic [31:0] LNK_WMASK   = 32'h0000_00CB;
-  localparam logic [31:0] LNK2_WMASK  = 32'h0000_1FBF;
+  // Link Capabilities: ASPM and its latencies, and the slot clock
+  localparam aspm_e        ASPM_SUPPORT     = ASPM_L0S;
+  localparam logic  [ 2:0] L0S_EXIT_LATENCY = 3'd7;
+  localparam logic  [ 2:0] L1_EXIT_LATENCY  = 3'd7;
+  // 64 ns, below our L0s exit latency: hosts that check it keep ASPM L0s off (no L0s in the MAC)
+  localparam logic  [ 2:0] L0S_ACCEPT_LAT   = 3'd0;
+  localparam logic  [ 2:0] L1_ACCEPT_LAT    = 3'd7;
+  localparam logic         SLOT_CLOCK       = 1'b1;
+
+  localparam logic  [ 7:0] CAP_PM           = 8'h40;
+  localparam logic  [ 7:0] CAP_PCIE         = 8'h50;
+  localparam logic  [15:0] PM_CAPS          = 16'h0003;
+  localparam logic  [15:0] PCIE_CAPS        = 16'h0002;
+
+  localparam logic  [31:0] CMD_WMASK        = 32'h0000_0147;
+  localparam logic  [31:0] CMD_W1C          = 32'hC000_0000;
+  localparam logic  [31:0] BYTE0_WMASK      = 32'h0000_00FF;
+  localparam logic  [31:0] BAR0_WMASK       = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic  [31:0] DEV_WMASK        = 32'h0000_78FF;
+  localparam logic  [31:0] DEV_W1C          = 32'h000F_0000;
+  localparam logic  [31:0] PM_WMASK         = 32'h0000_0003;
+  localparam logic  [31:0] LNK_WMASK        = 32'h0000_00CB;
+  localparam logic  [31:0] LNK2_WMASK       = 32'h0000_1FBF;
 
 
   cfg_cmd_dw_t         cmd;

@@ -104,13 +104,13 @@ Requester and DMA features are not supported either: no tags, Completion Timeout
 ### Parameters
 | Parameter          | Default        | Description                                          |
 |:------------------ |:-------------- |:---------------------------------------------------- |
-| `VENDOR_ID`        | `PCIE_VENDOR_ID` | Vendor ID: CC00h, from `tl_pkg` (a placeholder) |
-| `DEVICE_ID`        | `PCIE_DEVICE_ID` | Device ID: CC00h, from `tl_pkg` (a placeholder) |
-| `REVISION_ID`      | `8'h00`        | Revision ID                                          |
-| `CLASS_CODE`       | `24'hFF0000`   | Class Code                                           |
-| `SUBSYS_VENDOR_ID` | `PCIE_SUBSYS_VENDOR_ID` | Subsystem Vendor ID: 0000h, from `tl_pkg` |
-| `SUBSYS_ID`        | `PCIE_SUBSYS_ID` | Subsystem ID: CABAh, from `tl_pkg` |
-| `BAR0_SIZE_BITS`   | `12`           | BAR0 size is `2^BAR0_SIZE_BITS` bytes                |
+| `PCIE_VENDOR_ID`   | `16'h1397`     | Vendor ID: Cologne Chip Designs GmbH, approved by Cologne Chip (`top_pkg`) |
+| `PCIE_DEVICE_ID`   | `16'hCC00`     | Device ID (`top_pkg`)                                |
+| `PCIE_REVISION_ID` | `8'h00`        | Revision ID (`top_pkg`)                              |
+| `PCIE_CLASS_CODE`  | `24'hFF0000`   | Class Code (`top_pkg`)                               |
+| `PCIE_SUBSYS_VENDOR_ID` | `16'h0000` | Subsystem Vendor ID (`top_pkg`)                    |
+| `PCIE_SUBSYS_ID`   | `16'hCABA`     | Subsystem ID (`top_pkg`)                             |
+| `BAR0_SIZE_BITS`   | `16`           | BAR0 size is `2^BAR0_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
 | `INIT_PH`          | `8'd8`         | Posted header credits advertised                     |
 | `INIT_PD`          | `12'd32`       | Posted data credits advertised                       |
 | `INIT_NPH`         | `8'd8`         | Non-posted header credits advertised                 |

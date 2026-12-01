@@ -204,6 +204,9 @@ run rtl-noscr      EP=rtl A7RC=1 SCRAMBLE=0 "$@"
 # wrong disparity column and a code error (Receiver Errors, #3); the Recovery
 # stage (#9)
 run rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+# Recovery.Idle without Idle data from the RC: our EP must time out to
+# Recovery.RcvrLock, not Detect (PL.IDLE-TO, #34)
+run rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_TAG=idle "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its

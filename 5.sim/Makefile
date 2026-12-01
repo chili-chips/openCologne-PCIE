@@ -143,6 +143,11 @@ export A7RC_BURST = $(BURST)
 # 5000, about 4 min
 SOAK          ?= 0
 export A7RC_SOAK = $(SOAK)
+# IDLE_TO: 1, a Recovery whose Recovery.Idle has no Idle data from the RC: our
+# EP must time out to Recovery.RcvrLock (PL.IDLE-TO, #34); 2-4 ms more, read at
+# run time (A7RC_IDLE_TO); 0 (default): off
+IDLE_TO       ?= 0
+export A7RC_IDLE_TO = $(IDLE_TO)
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit: the EP must replay
@@ -558,7 +563,7 @@ wavecrux_run: all
 # 4.build/mutants.py). Our EP model is Gen1: the PL.EIOS mutants are n/a
 MUTANT_JOBS   ?= 3
 mutants:
-	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants -- run EP=model IFACE=pipe SIM=$(SIM)
+	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 -- run EP=model IFACE=pipe SIM=$(SIM)
 
 # For run-regression.sh: the VIP built, and its directory; the build directory
 vip:
@@ -575,6 +580,7 @@ help:
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
 	@echo "make SOAK=N run                    the tester's read soak: N 1-DW reads at the highest rate (default 0, off), no rebuild"
+	@echo "make EP=rtl IDLE_TO=1 run          the RC withholds Idle data in Recovery.Idle: our EP must time out to RcvrLock (#34)"
 	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in REGRESS_DIR/<seed>/ (default obj/regress)"
 	@echo "make mutants                       the checker against broken EP models: each must fail its rule"
 	@echo "    REGRESS_JOBS=J                 J seeds side by side (default 1); REGRESS_QUIET=0 keeps the packet display"

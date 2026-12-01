@@ -18,7 +18,7 @@
 // Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
 // Usage: sudo ./ep-link-test [-d BDF] [-i IDLE_S] [-t TRAFFIC_S] [-n BURST]
 //                            [-m READS] [-g READ_GAP_US]
-//   -d  the EP (default: the first device CC00:CC00)
+//   -d  the EP (default: the first device 1397:CC00)
 //   -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
 //   -n  writes in a burst (default 20000) -m reads after a burst (default 500)
 //   -g  gap between those reads, us (default 20)
@@ -37,8 +37,8 @@
 #include <time.h>
 #include <unistd.h>
 
-static const uint16_t EP_VENDOR = 0xCC00, EP_DEVICE = 0xCC00;   // 2.rtl/5.tlp/tl_pkg.sv
-static const size_t   BAR0_SIZE = 4096;
+static const uint16_t EP_VENDOR = 0x1397, EP_DEVICE = 0xCC00;   // 2.rtl/top_pkg.sv
+static const size_t   BAR0_SIZE = 4096;   // the firmware's PIO window: BAR0 (64 KB) aliases it
 
 static char ep_bdf[NAME_MAX + 1], rp_bdf[NAME_MAX + 1];
 static int  rp_cfg = -1;

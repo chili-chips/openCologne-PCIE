@@ -381,6 +381,8 @@ A sampler of relevant posts:
 | prjpeppercorn-test-cases | [#12](https://github.com/YosysHQ/prjpeppercorn-test-cases/issues/12) | offer: this design as a test case for their regression and QA runs | open |
 | prjpeppercorn | [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42) | expose nextpnr's `timing_opt` pass on GateMate (`-o timing-opt`), as openXC7 does for Xilinx ([timing closure](4.build/README.md#timing-closure-difficulties)) | open |
 | nextpnr | [nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954) | a post-route critical-path pass for himbaechel, GateMate included | open |
+| nextpnr | [nextpnr#1968](https://github.com/YosysHQ/nextpnr/issues/1968) | placement-aware register and logic replication, to replace our hand-made copies ([#38](https://github.com/chili-chips/openCologne-PCIE/issues/38)) | open |
+| Yosys | [yosys#6587](https://github.com/YosysHQ/yosys/issues/6587) | register and logic replication by fanout, `max_fanout` ([#38](https://github.com/chili-chips/openCologne-PCIE/issues/38)) | open |
 | prjpeppercorn | [prjpeppercorn#43](https://github.com/YosysHQ/prjpeppercorn/issues/43) | no CC_SERDES port timing: nextpnr ignores the SerDes ports, a timing PASS does not cover them ([#35](https://github.com/chili-chips/openCologne-PCIE/issues/35), TX_NEG workaround) | open |
 | Yosys | [yosys#6500](https://github.com/YosysHQ/yosys/issues/6500) | `read_slang --best-effort-hierarchy`: a modport output the module never assigns (per-block build) | open |
 | Yosys | [yosys#6566](https://github.com/YosysHQ/yosys/issues/6566) | no warning when `memory_libmap` adds fabric logic to emulate read-first (72 DFF, 76 LUT for the eduBOS5 register file; [workaround](4.build/README.md#block-ram-without-read-first)) | open |

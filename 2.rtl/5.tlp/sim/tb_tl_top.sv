@@ -44,6 +44,7 @@ module tb_tl_top
   import pipe_pkg::*;
 ;
 
+    import top_pkg::*;
     import tl_pkg::*;
 
     import axis_pkg::*;
@@ -52,11 +53,11 @@ module tb_tl_top
     import dll_pkg::*;
 
     localparam CLK_PERIOD     = 10;
-    localparam BAR0_SIZE_BITS = 12;
-    localparam VENDOR_ID      = tl_pkg::PCIE_VENDOR_ID;
-    localparam DEVICE_ID      = tl_pkg::PCIE_DEVICE_ID;
+    localparam VENDOR_ID      = PCIE_VENDOR_ID;  // top_pkg
+    localparam DEVICE_ID      = PCIE_DEVICE_ID;
     localparam RC_ID          = 16'h0010;
     localparam BAR0           = 32'hF000_0000;
+    localparam BAR0_END       = BAR0 + (32'd1 << BAR0_SIZE_BITS);  // the first address past BAR0
 
     reg                   clk;
     reg                   reset;
@@ -116,11 +117,7 @@ module tb_tl_top
     trn_rx_if bridge_rx ();
     cfg_if cfg ();
 
-    tl_top #(
-        .VENDOR_ID(VENDOR_ID),
-        .DEVICE_ID(DEVICE_ID),
-        .BAR0_SIZE_BITS(BAR0_SIZE_BITS)
-    ) dut (
+    tl_top dut (
         .clk(clk),
         .rst_n(!reset),
         .dll(dll),
@@ -1064,7 +1061,7 @@ module tb_tl_top
         expect_cpl(8'h02, 3'b000, 1'b0, 32'h0, 12'd4, 7'd0, 16'h0300);
         check("cfg_bus_number", cfg_bus_number, 32'd3);
         cfg_read(10'h004, rd_val);
-        check("BAR0 size mask", rd_val, 32'hFFFF_F000);
+        check("BAR0 size mask", rd_val, ~((32'd1 << BAR0_SIZE_BITS) - 32'd1));
         cfg_write(10'h004, 4'b1111, BAR0);
         cfg_read(10'h004, rd_val);
         check("BAR0", rd_val, BAR0);
@@ -1132,7 +1129,7 @@ module tb_tl_top
         check("CplD for 64-bit MRd data", t1[63:32], 32'hDEAD_BEEF);
 
         $display("=== Step 6: unsupported requests that need a completion ===");
-        mem_rd(BAR0 + 32'h1004, 2, 8'h08, 4'b1110, 4'b0011);
+        mem_rd(BAR0_END + 32'h4, 2, 8'h08, 4'b1110, 4'b0011);
         expect_cpl(8'h08, 3'b001, 1'b0, 32'h0, 12'd5, 7'h05, 16'h0300);
         cfg_rd(8'd3, 3'd1, 10'h000, 8'h09);
         expect_cpl(8'h09, 3'b001, 1'b0, 32'h0, 12'd4, 7'd0, 16'h0300);
@@ -1168,13 +1165,13 @@ module tb_tl_top
 
         $display("=== Step 7: posted unsupported requests and ERR_NONFATAL ===");
         base_app = app_wr;
-        mem_wr(BAR0 + 32'h2000, 1, 32'h0BAD_0BAD);
+        mem_wr(BAR0_END, 1, 32'h0BAD_0BAD);
         expect_no_tx(100);
         check("app untouched by MWr miss", app_wr, base_app);
         cfg_read(10'h016, rd_val);
         check("DevSta UR+NonFatal", rd_val[19:16], 4'b1010);
         cfg_write(10'h016, 4'b0001, 32'h0000_000A);
-        mem_wr(BAR0 + 32'h2000, 1, 32'h0BAD_0BAD);
+        mem_wr(BAR0_END, 1, 32'h0BAD_0BAD);
         expect_msg(8'h31, 3'b000, 16'h0300);
         cfg_write(10'h016, 4'b0100, 32'h000F_0000);
         cfg_read(10'h016, rd_val);

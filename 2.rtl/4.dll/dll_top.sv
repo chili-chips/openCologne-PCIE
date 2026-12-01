@@ -38,13 +38,11 @@
 //==========================================================================
 
 module dll_top
+  import top_pkg::*;
   import pipe_pkg::*;
   import dll_pkg::*;
   import mac_pkg::*;
-#(
-    parameter int NUMBER_OF_VIRTUAL_CHANNELS = 1,
-    parameter int RETRY_ADDR_WIDTH           = 9
-) (
+(
     input  logic phy_clk,    // Clock from Physical layer
     input  logic phy_reset,  // Async reset from Physical layer
 
@@ -76,16 +74,14 @@ module dll_top
     end
   end
 
-  dl_state_e vc_state  [NUMBER_OF_VIRTUAL_CHANNELS];
-  logic      vc_retrain[NUMBER_OF_VIRTUAL_CHANNELS];
-  dl_err_t   vc_err    [NUMBER_OF_VIRTUAL_CHANNELS];
+  dl_state_e vc_state  [DLL_VC_COUNT];
+  logic      vc_retrain[DLL_VC_COUNT];
+  dl_err_t   vc_err    [DLL_VC_COUNT];
 
   generate
     genvar i;
-    for (i = 0; i < NUMBER_OF_VIRTUAL_CHANNELS; i = i + 1) begin : g_vc
-      virtual_channel #(
-          .RETRY_ADDR_WIDTH (RETRY_ADDR_WIDTH)
-      ) u_vc (
+    for (i = 0; i < DLL_VC_COUNT; i = i + 1) begin : g_vc
+      virtual_channel u_vc (
           .clk                    (phy_clk),
           .reset                  (phy_reset),
           .linkup                 (phy_linkup),

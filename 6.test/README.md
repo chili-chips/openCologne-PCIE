@@ -26,13 +26,13 @@ On the host, as root:
 ```sh
 gcc -O2 -o ep-link-test 1.sw/host/ep-link-test.c
 echo 1 > /sys/bus/pci/rescan            # if the EP is not on the bus yet
-sudo ./ep-link-test                     # the first device CC00:CC00, 10 + 10 min
+sudo ./ep-link-test                     # the first device 1397:CC00, 10 + 10 min
 sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-d BDF` | the first `CC00:CC00` | the EP; another ID needs it |
+| `-d BDF` | the first `1397:CC00` | the EP; another ID needs it |
 | `-i S`, `-t S` | 600, 600 | idle and traffic phase, seconds |
 | `-n N` | 20000 | posted writes in a burst |
 | `-m N`, `-g US` | 500, 20 | reads after a burst, and the gap between them |

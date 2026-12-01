@@ -12,13 +12,14 @@
 //==========================================================================
 
 module ccfpga_mac_top
+  import top_pkg::*;
   import pipe_pkg::*;
   import mac_pkg::*;
 #(
-    // Detect.Quiet and Detect.Active timeout, in us: 12 ms by the spec. A test
-    // bench of two of these MACs may shorten it: both start electrically idle,
-    // so neither leaves Detect.Quiet before the timeout.
-    parameter int DETECT_TIMEOUT_US = 12000
+    // Detect.Quiet and Detect.Active timeout, in us: top_pkg's, 12 ms by the
+    // spec. A test bench of two of these MACs may shorten it: both start
+    // electrically idle, so neither leaves Detect.Quiet before the timeout.
+    parameter int DETECT_TIMEOUT_US = MAC_DETECT_TIMEOUT_US
 ) (
     input  logic i_reset_n,  // Asynchronous Reset
 

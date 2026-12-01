@@ -60,27 +60,11 @@
 //==========================================================================
 
 module tl_top
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import dll_pkg::*;
-#(
-    parameter logic  [15:0] VENDOR_ID        = PCIE_VENDOR_ID,
-    parameter logic  [15:0] DEVICE_ID        = PCIE_DEVICE_ID,
-    parameter logic  [ 7:0] REVISION_ID      = 8'h00,
-    parameter logic  [23:0] CLASS_CODE       = 24'hFF0000,
-    parameter logic  [15:0] SUBSYS_VENDOR_ID = PCIE_SUBSYS_VENDOR_ID,
-    parameter logic  [15:0] SUBSYS_ID        = PCIE_SUBSYS_ID,
-    parameter int           BAR0_SIZE_BITS   = 12,
-    parameter int           P_ADDR_W         = 7,
-    parameter int           NP_ADDR_W        = 6,
-    parameter aspm_e        ASPM_SUPPORT     = ASPM_L0S,
-    parameter logic  [ 2:0] L0S_EXIT_LATENCY = 3'd7,
-    parameter logic  [ 2:0] L1_EXIT_LATENCY  = 3'd7,
-    // 64 ns, below our L0s exit latency: hosts that check it keep ASPM L0s off (no L0s in the MAC)
-    parameter logic  [ 2:0] L0S_ACCEPT_LAT   = 3'd0,
-    parameter logic  [ 2:0] L1_ACCEPT_LAT    = 3'd7,
-    parameter logic         SLOT_CLOCK       = 1'b1
-) (
+(
     input  logic  clk,     // PCLK
     input  logic  rst_n,   // mac_rst_n: the TL resets its parts on DL_Down
 
@@ -232,7 +216,7 @@ module tl_top
   );
 
   tlp_queue #(
-      .ADDR_W (P_ADDR_W)
+      .ADDR_W (TL_P_ADDR_W)
   ) u_p_queue (
       .clk     (clk),
       .rst_n   (dl_up),
@@ -246,7 +230,7 @@ module tl_top
   );
 
   tlp_queue #(
-      .ADDR_W (NP_ADDR_W)
+      .ADDR_W (TL_NP_ADDR_W)
   ) u_np_queue (
       .clk     (clk),
       .rst_n   (dl_up),
@@ -283,9 +267,7 @@ module tl_top
       .np_ready  (np_ready)
   );
 
-  tlp_rx_dispatch #(
-      .BAR0_SIZE_BITS (BAR0_SIZE_BITS)
-  ) u_rx_dispatch (
+  tlp_rx_dispatch u_rx_dispatch (
       .clk           (clk),
       .rst_n         (dl_up),
       .p_rd          (p_rd),
@@ -311,21 +293,7 @@ module tl_top
       .ev_poisoned   (err.poisoned)
   );
 
-  config_space #(
-      .VENDOR_ID        (VENDOR_ID),
-      .DEVICE_ID        (DEVICE_ID),
-      .REVISION_ID      (REVISION_ID),
-      .CLASS_CODE       (CLASS_CODE),
-      .SUBSYS_VENDOR_ID (SUBSYS_VENDOR_ID),
-      .SUBSYS_ID        (SUBSYS_ID),
-      .BAR0_SIZE_BITS   (BAR0_SIZE_BITS),
-      .ASPM_SUPPORT     (ASPM_SUPPORT),
-      .L0S_EXIT_LATENCY (L0S_EXIT_LATENCY),
-      .L1_EXIT_LATENCY  (L1_EXIT_LATENCY),
-      .L0S_ACCEPT_LAT   (L0S_ACCEPT_LAT),
-      .L1_ACCEPT_LAT    (L1_ACCEPT_LAT),
-      .SLOT_CLOCK       (SLOT_CLOCK)
-  ) u_cfg_space (
+  config_space u_cfg_space (
       .clk          (clk),
       .rst_n        (dl_up),
       .acc          (cfg_acc),

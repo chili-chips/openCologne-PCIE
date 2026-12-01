@@ -91,9 +91,7 @@ mac_if mac ();
 dll_if tl ();
 
 
-    dll_top #(
-        .NUMBER_OF_VIRTUAL_CHANNELS(1)
-    ) dut (
+    dll_top dut (
         .phy_clk(phy_clk),
         .phy_reset(phy_reset),
         .mac (mac),

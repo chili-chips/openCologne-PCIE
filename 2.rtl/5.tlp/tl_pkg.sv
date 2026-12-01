@@ -237,14 +237,6 @@ package tl_pkg;
     return swapped;
   endfunction
 
-  // Configuration space IDs, the defaults of tl_top and config_space; the RC
-  // model expects the same (5.sim/usercode/a7rc_ep.h). Placeholders, not
-  // assigned by PCI-SIG
-  localparam logic [15:0] PCIE_VENDOR_ID        = 16'hCC00;
-  localparam logic [15:0] PCIE_DEVICE_ID        = 16'hCC00;
-  localparam logic [15:0] PCIE_SUBSYS_VENDOR_ID = 16'h0000;
-  localparam logic [15:0] PCIE_SUBSYS_ID        = 16'hCABA;
-
   typedef enum logic [3:0] {
     K_MRD     = 4'd0,
     K_MRDLK   = 4'd1,

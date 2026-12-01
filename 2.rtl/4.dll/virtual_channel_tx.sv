@@ -39,11 +39,10 @@
 
 // Separate sending InitFC logic
 module virtual_channel_tx
+  import top_pkg::*;
   import pipe_pkg::*;
   import dll_pkg::*;
-#(
-    parameter int RETRY_ADDR_WIDTH = 9
-) (
+(
     input  logic             clk,
     input  logic             reset,
     input  logic             link_inactive,

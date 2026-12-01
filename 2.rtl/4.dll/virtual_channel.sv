@@ -41,8 +41,7 @@ module virtual_channel
   import pipe_pkg::*;
   import dll_pkg::*;
 #(
-    localparam int PATTERN_WIDTH    = DLLP_W,
-    parameter  int RETRY_ADDR_WIDTH = 9
+    localparam int PATTERN_WIDTH = DLLP_W
 ) (
     input  logic            clk,
     input  logic            reset,
@@ -519,9 +518,7 @@ module virtual_channel
       .o_flag    (updatefc_counter_flag)
   );
 
-  virtual_channel_tx #(
-      .RETRY_ADDR_WIDTH (RETRY_ADDR_WIDTH)
-  ) u_vc_tx (
+  virtual_channel_tx u_vc_tx (
       .clk           (clk),
       .reset         (reset),
       .link_inactive (link_inactive),
