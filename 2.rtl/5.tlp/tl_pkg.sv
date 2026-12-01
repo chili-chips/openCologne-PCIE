@@ -364,8 +364,9 @@ package tl_pkg;
   } tl_beat_t;
 
   typedef struct packed {
-    logic                  valid;  // [65]
-    logic                  last;   // [64]
+    logic                  valid;  // [66]
+    logic                  last;   // [65]
+    logic                  bar2;   // [64]   a MWr or MRd to BAR2, all its beats
     logic [TRN_DATA_W-1:0] data;   // [63:0]
   } tl_app_rx_t;
 
@@ -434,6 +435,7 @@ package tl_pkg;
     R_CLASS    = 10'h002,
     R_MISC     = 10'h003,
     R_BAR0     = 10'h004,
+    R_BAR2     = 10'h006,
     R_SUBSYS   = 10'h00B,
     R_CAP_PTR  = 10'h00D,
     R_INT      = 10'h00F,
@@ -519,11 +521,12 @@ package tl_pkg;
   } tl_err_t;
 
   typedef struct packed {
-    logic [7:0]  bus_number;         // [49:42]
-    logic [4:0]  device_number;      // [41:37]
-    logic        memory_enable;      // [36]
-    logic        bus_master_enable;  // [35]
-    logic [31:0] bar0_base;          // [34:3]
+    logic [7:0]  bus_number;         // [81:74]
+    logic [4:0]  device_number;      // [73:69]
+    logic        memory_enable;      // [68]
+    logic        bus_master_enable;  // [67]
+    logic [31:0] bar0_base;          // [66:35]
+    logic [31:0] bar2_base;          // [34:3] 0 without PLUS_BAR2_BURSTPIO
     pcie_size_e  max_payload_size;   // [2:0]
   } tl_cfg_t;
 

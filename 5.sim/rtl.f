@@ -34,6 +34,7 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 ../2.rtl/pcie_top.sv
 ../2.rtl/clk_rst_gen.sv
 ../2.rtl/pcie_core.sv
+../2.rtl/5.tlp/pio_bar2.sv
 ../2.rtl/5.tlp/tl_top.sv
 ../2.rtl/5.tlp/tlp_rx_handler.sv
 ../2.rtl/5.tlp/tlp_queue.sv

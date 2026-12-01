@@ -54,6 +54,7 @@ module tlp_rx_dispatch
     input  logic               app_rx_ready,
     input  logic               memory_enable,
     input  logic        [31:0] bar0_base,
+    input  logic        [31:0] bar2_base,      // 0 without PLUS_BAR2_BURSTPIO
     output tl_cfg_acc_t        cfg_acc,
     input  logic        [31:0] cfg_rdata,
     output tl_id_t             id,
@@ -85,18 +86,35 @@ module tlp_rx_dispatch
   } state_e;
 
   localparam logic [31:0] BAR0_MASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR2_MASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
 
-  function automatic logic bar0_hit(
+  // A memory request inside the BAR at base, mask its size
+  function automatic logic bar_hit(
       input hdr_dw23_t        addr_hdr_dw23,
       input logic             four_dw,
       input logic             mem_en,
-      input logic      [31:0] base
+      input logic      [31:0] base,
+      input logic      [31:0] mask
   );
     logic [31:0] addr_lo;
     addr_lo = four_dw ? addr_hdr_dw23.dw3.addr_lo : addr_hdr_dw23.dw2.addr_lo;
     return mem_en
          & (~four_dw | (addr_hdr_dw23.dw2.addr_hi == '0))
-         & (((addr_lo ^ base) & BAR0_MASK) == 32'h0000_0000);
+         & (((addr_lo ^ base) & mask) == 32'h0000_0000);
+  endfunction
+
+  // BAR2 hit: only with PLUS_BAR2_BURSTPIO, and only for MRd and MWr (a
+  // completion carries no address)
+  function automatic logic bar2_hit(
+      input tlp_kind_e        kind,
+      input hdr_dw23_t        addr_hdr_dw23,
+      input logic             four_dw,
+      input logic             mem_en,
+      input logic      [31:0] base
+  );
+    return PLUS_BAR2_BURSTPIO
+         & ((kind == K_MRD) | (kind == K_MWR))
+         & bar_hit(addr_hdr_dw23, four_dw, mem_en, base, BAR2_MASK);
   endfunction
 
   function automatic action_e msg_action(
@@ -124,18 +142,18 @@ module tlp_rx_dispatch
   function automatic action_e tlp_action(
       input tlp_kind_e       kind,
       input logic            poisoned,
-      input logic            bar_hit,
+      input logic            hit,
       input logic            func0,
       input logic      [7:0] code
   );
     action_e act;
     act = A_UR_CPL;
     unique0 case (kind)
-      K_MRD:    act = bar_hit ? A_APP : A_UR_CPL;
+      K_MRD:    act = hit ? A_APP : A_UR_CPL;
       // A poisoned MWr to BAR0 (memory, no control registers): dropped, a
       // Poisoned TLP Received (2.7.2.2); Non-Fatal, not Advisory, as the data
       // is lost (6.2.3.2.4.3); not an Unsupported Request
-      K_MWR:    act = ~bar_hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
+      K_MWR:    act = ~hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
       K_CFGRD0: act = func0 ? A_CFG_RD : A_UR_CPL;
       K_CFGWR0: act = (func0 & ~poisoned) ? A_CFG_WR : A_UR_CPL;
       K_MSG:    act = msg_action(code, 1'b0, poisoned);
@@ -199,9 +217,11 @@ module tlp_rx_dispatch
 
   tlp_kind_e p_kind;
   logic      p_poisoned;
+  logic      p_bar2;
   action_e   p_act;
   tlp_kind_e np_kind;
   logic      np_poisoned;
+  logic      np_bar2;
   action_e   np_act;
 
   state_e    state;
@@ -210,13 +230,14 @@ module tlp_rx_dispatch
 
   // One TLP's header and what it decides, held while its words go
   typedef struct packed {
-    hdr_dw01_t   dw01;      // [150:87]
-    hdr_dw23_t   dw23;      // [86:23]
-    tlp_kind_e   kind;      // [22:19]
-    fc_class_e   fc_class;  // [18:17]
-    logic [11:0] credits;   // [16:5]
-    logic        poisoned;  // [4]
-    logic        four_dw;   // [3]
+    hdr_dw01_t   dw01;      // [151:88]
+    hdr_dw23_t   dw23;      // [87:24]
+    tlp_kind_e   kind;      // [23:20]
+    fc_class_e   fc_class;  // [19:18]
+    logic [11:0] credits;   // [17:6]
+    logic        poisoned;  // [5]
+    logic        four_dw;   // [4]
+    logic        bar2;      // [3]
     action_e     act;       // [2:0]
   } hdr_bank_t;
 
@@ -273,24 +294,28 @@ module tlp_rx_dispatch
 
   assign p_kind = tlp_kind(p_hdr_dw01.dw0);
   assign p_poisoned = p_hdr_dw01.dw0.ep & tlp_has_data(p_hdr_dw01.dw0);
+  assign p_bar2 = bar2_hit(p_kind, p_hdr_dw23, tlp_4dw(p_hdr_dw01.dw0), memory_enable, bar2_base);
   assign p_act = tlp_action(
       p_kind,
       p_poisoned,
-      bar0_hit(
-          p_hdr_dw23, tlp_4dw(p_hdr_dw01.dw0), memory_enable, bar0_base
-      ),
+      bar_hit(
+          p_hdr_dw23, tlp_4dw(p_hdr_dw01.dw0), memory_enable, bar0_base, BAR0_MASK
+      ) | p_bar2,
       p_hdr_dw23.dw2.cfg.id.func == 3'd0,
       p_hdr_dw01.dw1.msg.msg_code
   );
 
   assign np_kind = tlp_kind(np_hdr_dw01.dw0);
   assign np_poisoned = np_hdr_dw01.dw0.ep & tlp_has_data(np_hdr_dw01.dw0);
+  assign np_bar2 = bar2_hit(
+      np_kind, np_hdr_dw23, tlp_4dw(np_hdr_dw01.dw0), memory_enable, bar2_base
+  );
   assign np_act = tlp_action(
       np_kind,
       np_poisoned,
-      bar0_hit(
-          np_hdr_dw23, tlp_4dw(np_hdr_dw01.dw0), memory_enable, bar0_base
-      ),
+      bar_hit(
+          np_hdr_dw23, tlp_4dw(np_hdr_dw01.dw0), memory_enable, bar0_base, BAR0_MASK
+      ) | np_bar2,
       np_hdr_dw23.dw2.cfg.id.func == 3'd0,
       8'h00
   );
@@ -316,6 +341,7 @@ module tlp_rx_dispatch
 
   assign app_rx.valid = to_app;
   assign app_rx.last = to_app & cur_last;
+  assign app_rx.bar2 = cur.bar2;
   assign app_rx.data = cur_data;
 
   assign cpl_hold = (state == XFER) & needs_cpl(act);
@@ -378,6 +404,7 @@ module tlp_rx_dispatch
           credits: tlp_data_credits(p_hdr_dw01.dw0),
           poisoned: p_poisoned,
           four_dw: tlp_4dw(p_hdr_dw01.dw0),
+          bar2: p_bar2,
           act: p_act
       };
       np_bank <= '{
@@ -388,6 +415,7 @@ module tlp_rx_dispatch
           credits: tlp_data_credits(np_hdr_dw01.dw0),
           poisoned: np_poisoned,
           four_dw: tlp_4dw(np_hdr_dw01.dw0),
+          bar2: np_bar2,
           act: np_act
       };
     end

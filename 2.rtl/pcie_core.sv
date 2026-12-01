@@ -50,6 +50,8 @@
 //   - TL (tl_top): flow control, the configuration space, and the TLPs to
 //     and from the SOC, on trn_tx_if / trn_rx_if (derived from the TRN bus
 //     of the PCIE_2_1 hard block).
+//   - pio_bar2 (PLUS_BAR2_BURSTPIO): BAR2 Burst PIO in block RAM, on TRN
+//     between the TL and trn_bridge; it serves BAR2 MemWr and MemRd itself.
 //   - trn_bridge (openPCIE): AXI-Stream to and from TRN, and the SOC's TX
 //     throttle.
 //
@@ -61,6 +63,7 @@
 //==========================================================================
 
 module pcie_core
+  import top_pkg::*;
   import pipe_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
@@ -84,8 +87,10 @@ module pcie_core
   mac_if mac ();
   dll_if dll ();
 
-  trn_tx_if trn_tx ();
+  trn_tx_if trn_tx ();  // TL side
   trn_rx_if trn_rx ();
+  trn_tx_if br_tx ();  // trn_bridge side
+  trn_rx_if br_rx ();
 
   // The MAC drives PIPE Reset#
   assign pipe.reset_n = rst_pipe_n;
@@ -127,11 +132,40 @@ module pcie_core
       .cfg    (cfg)
   );
 
+  if (PLUS_BAR2_BURSTPIO) begin : g_bar2
+    pio_bar2 u_pio_bar2 (
+        .clk          (pipe.pclk),
+        .rst_n        (core_rst_n),
+        .completer_id (cfg.id),
+        .rx_tl        (trn_rx),
+        .rx_br        (br_rx),
+        .tx_tl        (trn_tx),
+        .tx_br        (br_tx)
+    );
+  end
+  else begin : g_no_bar2
+    assign br_rx.dat        = trn_rx.dat;
+    assign br_rx.eof        = trn_rx.eof;
+    assign br_rx.vld        = trn_rx.vld;
+    assign br_rx.bar2       = trn_rx.bar2;
+    assign trn_rx.rdy       = br_rx.rdy;
+    assign trn_tx.dat       = br_tx.dat;
+    assign trn_tx.sof       = br_tx.sof;
+    assign trn_tx.eof       = br_tx.eof;
+    assign trn_tx.vld       = br_tx.vld;
+    assign br_tx.rdy        = trn_tx.rdy;
+    assign br_tx.free_words = trn_tx.free_words;
+  end
+
+  if (PLUS_DMA) begin : g_dma
+    $fatal(1, "PLUS_DMA: hardware DMA is not there yet (#39)");
+  end
+
   trn_top u_trn_bridge (
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
-      .trn_tx     (trn_tx),
-      .trn_rx     (trn_rx),
+      .trn_tx     (br_tx),
+      .trn_rx     (br_rx),
       .clk        (pipe.pclk),
       .core_rst_n (core_rst_n)
   );

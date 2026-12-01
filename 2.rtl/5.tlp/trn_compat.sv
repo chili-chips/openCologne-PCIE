@@ -59,8 +59,8 @@
 //     resets the user side with the TL's RX side); trn_rnp_ok, trn_rnp_req
 //     and trn_rfcp_ret (non-posted throttle) are not ports;
 //   - trn_fc_* (credit status) and trn_tdllp_* (user DLLPs) are not ports;
-//   - only BAR0 and memory space: trn_rbar_hit is BAR0 for a request, 0 for
-//     a completion.
+//   - memory space only: trn_rbar_hit is BAR2 for a request to BAR2
+//     (PLUS_BAR2_BURSTPIO), else BAR0; 0 for a completion.
 module trn_compat
   import trn_pkg::*;
   import tl_pkg::*;
@@ -130,23 +130,24 @@ module trn_compat
     end
   end
 
-  assign rx_beat_dw0      = dw0_t'(trn_rx.dat[63:32]);
-  assign rx_dw0           = rx_mid ? rx_hdr0 : rx_beat_dw0;
-  assign rx_kind          = tlp_kind(rx_dw0);
+  assign rx_beat_dw0 = dw0_t'(trn_rx.dat[63:32]);
+  assign rx_dw0 = rx_mid ? rx_hdr0 : rx_beat_dw0;
+  assign rx_kind = tlp_kind(rx_dw0);
 
-  assign trn_rd           = trn_rx.dat;
-  assign trn_rsof         = ~rx_mid;
-  assign trn_reof         = trn_rx.eof;
-  assign trn_rrem         = ~(trn_rx.eof & tlp_last_half(rx_dw0));
-  assign trn_rsrc_rdy     = trn_rx.vld;
-  assign trn_rx.rdy       = trn_rdst_rdy;
-  assign trn_rsrc_dsc     = 1'b0;
-  assign trn_rerrfwd      = 1'b0;
-  assign trn_recrc_err    = 1'b0;
+  assign trn_rd = trn_rx.dat;
+  assign trn_rsof = ~rx_mid;
+  assign trn_reof = trn_rx.eof;
+  assign trn_rrem = ~(trn_rx.eof & tlp_last_half(rx_dw0));
+  assign trn_rsrc_rdy = trn_rx.vld;
+  assign trn_rx.rdy = trn_rdst_rdy;
+  assign trn_rsrc_dsc = 1'b0;
+  assign trn_rerrfwd = 1'b0;
+  assign trn_recrc_err = 1'b0;
   assign trn_rbar_hit.rom = 1'b0;
-  assign trn_rbar_hit.bar = ((rx_kind == K_CPL) | (rx_kind == K_CPLD)) ? 6'b000000 : 6'b000001;
+  assign trn_rbar_hit.bar = ((rx_kind == K_CPL) | (rx_kind == K_CPLD)) ? 6'b000000
+                          : trn_rx.bar2 ? 6'b000100 : 6'b000001;
 
-  assign trn_lnk_up       = dll_up;
+  assign trn_lnk_up = dll_up;
 
 endmodule
 // -----------------------------------------------------------------------------

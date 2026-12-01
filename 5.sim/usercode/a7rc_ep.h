@@ -18,9 +18,10 @@
 #define EP_VENDOR_ID          0x1397  // = PCIE_VENDOR_ID in 2.rtl/top_pkg.sv
 #define EP_DEVICE_ID          0xCC00  // = PCIE_DEVICE_ID in 2.rtl/top_pkg.sv
 
-// BAR sizing reads: BAR0 64 KB (top_pkg BAR0_SIZE_BITS), 32-bit,
-// non-prefetchable; BAR1-5 not implemented
-static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0x00000000,
+// BAR sizing reads: BAR0 and BAR2 64 KB (top_pkg BAR0_SIZE_BITS,
+// BAR2_SIZE_BITS; BAR2 with PLUS_BAR2_BURSTPIO), 32-bit, non-prefetchable;
+// BAR1, BAR3-5 not implemented
+static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff0000,
                                                   0x00000000, 0x00000000, 0x00000000};
 
 #endif

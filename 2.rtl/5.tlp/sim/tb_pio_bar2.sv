@@ -1,0 +1,441 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   tb_pio_bar2: pio_bar2 (BAR2 Burst PIO) between a model of the TL and the
+//   real trn_bridge, with a reference memory:
+//
+//     TL model --rx_tl--> pio_bar2 --rx_br--> trn_bridge --m_axis_rx--> SOC model
+//     TL model <--tx_tl-- pio_bar2 <--tx_br-- trn_bridge <--s_axis_tx-- SOC model
+//
+//   - BAR2 MemWr and MemRd, 3DW and 4DW headers, random length, address and
+//     Byte Enables (inside one 4 KB page, as PCIe allows). Every CplD is
+//     checked: header (Length, Byte Count, Lower Address, IDs, tag, TC,
+//     Attr) and data, against the reference memory.
+//   - Other TLPs on rx_tl must reach m_axis_rx unchanged, and the SOC's TLPs
+//     on s_axis_tx must reach tx_tl unchanged and whole, between the CplDs.
+//   - Random back-pressure: m_axis_rx tready, gaps between TL beats, low
+//     free_words, and tx_tl.rdy low while pio_bar2 sends (trn_bridge never
+//     sees rdy low: it does not wait on it).
+//   - Prints TEST PASSED or TEST FAILED.
+//
+// No `timescale: 1ns/10ps from the simulator command line (run-pio.sh).
+//==========================================================================
+
+module tb_pio_bar2
+  import top_pkg::*;
+  import tl_pkg::*;
+  import trn_pkg::*;
+  import axis_pkg::*;
+;
+
+  localparam int CLK_PERIOD = 10;
+  localparam int MEM_DWS = 1 << (BAR2_SIZE_BITS - 2);
+  localparam logic [31:0] BAR2 = 32'hE000_0000;
+  localparam pcie_id_t CPL_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
+  localparam pcie_id_t RC_ID = '{bus: 8'h00, device: 5'd0, func: 3'd0};
+
+  int unsigned seed = 1;
+  int          n_ops = 3000;
+
+  logic        clk = 1'b0;
+  logic        rst_n = 1'b0;
+
+  always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
+
+  trn_rx_if rx_tl ();
+  trn_rx_if rx_br ();
+  trn_tx_if tx_tl ();
+  trn_tx_if tx_br ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(tx_tuser_t))) s_axis_tx ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(rx_tuser_t))) m_axis_rx ();
+
+  pio_bar2 dut (
+      .clk          (clk),
+      .rst_n        (rst_n),
+      .completer_id (CPL_ID),
+      .rx_tl        (rx_tl),
+      .rx_br        (rx_br),
+      .tx_tl        (tx_tl),
+      .tx_br        (tx_br)
+  );
+
+  trn_top u_trn_bridge (
+      .s_axis_tx  (s_axis_tx),
+      .m_axis_rx  (m_axis_rx),
+      .trn_tx     (tx_br),
+      .trn_rx     (rx_br),
+      .clk        (clk),
+      .core_rst_n (rst_n)
+  );
+
+  int errors = 0;
+
+  task automatic fail(input string msg);
+    errors++;
+    if (errors <= 20) $display("[%0t] ERROR: %s", $time, msg);
+  endtask
+
+  // ---- reference memory, in DWs; byte enable i: bits [31-8i -: 8] ------------
+
+  logic [31:0] mem[MEM_DWS];
+
+  function automatic logic [31:0] be_bits(input logic [3:0] be);
+    logic [31:0] m = '0;
+    for (int i = 0; i < 4; i++) if (be[i]) m[31-8*i-:8] = 8'hFF;
+    return m;
+  endfunction
+
+  // ---- header DWs (numeric, as on TRN) ---------------------------------------
+
+  function automatic logic [31:0] h_dw0(input logic [1:0] fmt, input logic [4:0] typ,
+                                        input logic [2:0] tc, input logic [1:0] attr,
+                                        input int len);
+    dw0_t d = '0;
+    d.fmt      = tlp_fmt_e'(fmt);
+    d.tlp_type = tlp_type_e'(typ);
+    d.tc       = tc;
+    d.attr     = attr;
+    d.length   = tlp_len_t'(len);
+    return d;
+  endfunction
+
+  function automatic logic [31:0] h_req(input logic [7:0] tag, input logic [3:0] lbe,
+                                        input logic [3:0] fbe);
+    dw1_req_t d;
+    d.requester_id = RC_ID;
+    d.tag          = tag;
+    d.last_be      = lbe;
+    d.first_be     = fbe;
+    return d;
+  endfunction
+
+  // ---- TL model, RX: TLPs into rx_tl -------------------------------------------
+
+  typedef logic [31:0] dws_t[$];
+
+  // a TLP as DWs, out as TRN beats (first DW in [63:32]); bar2 on all beats
+  task automatic rx_send(input dws_t d, input logic bar2);
+    int nb = (d.size() + 1) / 2;
+    for (int b = 0; b < nb; b++) begin
+      // a gap between beats now and then
+      while ($urandom % 8 == 0) begin
+        rx_tl.vld = 1'b0;
+        @(posedge clk);
+        #1ns;
+      end
+      rx_tl.dat  = {d[2*b], (2 * b + 1 < d.size()) ? d[2*b+1] : 32'h0};
+      rx_tl.eof  = (b == nb - 1);
+      rx_tl.bar2 = bar2;
+      rx_tl.vld  = 1'b1;
+      do begin
+        @(negedge clk);
+      end while (!rx_tl.rdy);
+      @(posedge clk);
+      #1ns;
+    end
+    rx_tl.vld  = 1'b0;
+    rx_tl.eof  = 1'b0;
+    rx_tl.bar2 = 1'b0;
+  endtask
+
+  // ---- expected streams ------------------------------------------------------
+
+  dws_t        exp_cpl[$];  // CplDs, in order
+  logic [63:0] exp_rx_beats[$];  // m_axis_rx beats, AXI order
+  logic        exp_rx_last[$];
+  dws_t        exp_tx[$];  // the SOC's TLPs on tx_tl, in order
+  int          n_cpl = 0, n_rx = 0, n_tx = 0, n_wr = 0, n_rd = 0;
+
+  // ---- BAR2 MemWr and MemRd ----------------------------------------------------
+
+  task automatic mem_wr(input int dwa, input int len, input logic [3:0] fbe, input logic [3:0] lbe,
+                        input logic four);
+    dws_t d;
+    logic [31:0] v;
+    d.push_back(h_dw0(four ? 2'b11 : 2'b10, 5'd0, 3'd0, 2'd0, len));
+    d.push_back(h_req(8'h00, lbe, fbe));
+    if (four) d.push_back(32'h0);
+    d.push_back(BAR2 + 32'(dwa * 4));
+    for (int i = 0; i < len; i++) begin
+      logic [31:0] m;
+      v = $urandom;
+      d.push_back(v);
+      m = be_bits((i == 0) ? fbe : (i == len - 1) ? lbe : 4'hF);
+      mem[(dwa+i)%MEM_DWS] = (mem[(dwa+i)%MEM_DWS] & ~m) | (v & m);
+    end
+    n_wr++;
+    rx_send(d, 1'b1);
+  endtask
+
+  function automatic int lo_byte(input logic [3:0] be);
+    for (int i = 0; i < 4; i++) if (be[i]) return i;
+    return 0;
+  endfunction
+
+  function automatic int hi_byte(input logic [3:0] be);
+    for (int i = 3; i >= 0; i--) if (be[i]) return i;
+    return 0;
+  endfunction
+
+  task automatic mem_rd(input int dwa, input int len, input logic [3:0] fbe, input logic [3:0] lbe,
+                        input logic four, input logic [7:0] tag, input logic [2:0] tc,
+                        input logic [1:0] attr);
+    dws_t d;
+    int lo = lo_byte(fbe);
+    int hi = (len == 1) ? hi_byte(fbe) : hi_byte(lbe);
+    int left = len * 4 - lo - (3 - hi);
+    int dw = 0;
+    d.push_back(h_dw0(four ? 2'b01 : 2'b00, 5'd0, tc, attr, len));
+    d.push_back(h_req(tag, lbe, fbe));
+    if (four) d.push_back(32'h0);
+    d.push_back(BAR2 + 32'(dwa * 4));
+    // the CplDs it must give: one per 64-byte block
+    while (dw < len) begin
+      int a = dwa + dw;
+      int n = 16 - (a % 16);
+      dws_t c;
+      dw1_cpl_t h1;
+      dw2_cpl_t h2;
+      if (n > len - dw) n = len - dw;
+      h1              = '0;
+      h1.completer_id = CPL_ID;
+      h1.cpl_status   = CPL_SC;
+      h1.byte_count   = 12'(left);
+      h2              = '0;
+      h2.requester_id = RC_ID;
+      h2.tag          = tag;
+      h2.lower_addr   = 7'(((a * 4) & 8'h7C) | ((dw == 0) ? lo : 0));
+      c.push_back(h_dw0(2'b10, 5'd10, tc, attr, n));
+      c.push_back(h1);
+      c.push_back(h2);
+      for (int i = 0; i < n; i++) c.push_back(mem[(a+i)%MEM_DWS]);
+      exp_cpl.push_back(c);
+      left -= n * 4 - ((dw == 0) ? lo : 0);
+      dw += n;
+    end
+    n_rd++;
+    rx_send(d, 1'b1);
+  endtask
+
+  // another TLP on rx_tl (BAR0, a completion: pio_bar2 does not look)
+  task automatic other_rx();
+    dws_t d;
+    int   n = 3 + $urandom % 12;
+    for (int i = 0; i < n; i++) d.push_back($urandom);
+    for (int b = 0; b < (n + 1) / 2; b++) begin
+      exp_rx_beats.push_back({(2 * b + 1 < n) ? d[2*b+1] : 32'h0, d[2*b]});
+      exp_rx_last.push_back(b == (n + 1) / 2 - 1);
+    end
+    rx_send(d, 1'b0);
+  endtask
+
+  // ---- random BAR2 request inside one 4 KB page --------------------------------
+
+  task automatic rand_req(input logic rd);
+    int          max_len = rd ? 128 : 32;
+    int          dwa = $urandom % MEM_DWS;
+    int          room = 1024 - (dwa % 1024);
+    int          len = 1 + $urandom % max_len;
+    logic  [3:0] fbe;
+    logic  [3:0] lbe;
+    if (len > room) len = room;
+    fbe = $urandom;
+    lbe = $urandom;
+    if (len == 1) lbe = 4'h0;
+    else begin
+      if (fbe == 4'h0) fbe = 4'h1;  // non-zero for Length > 1
+      if (lbe == 4'h0) lbe = 4'h8;
+    end
+    if (rd) mem_rd(dwa, len, fbe, lbe, $urandom % 4 == 0, 8'($urandom), 3'($urandom),
+                   2'($urandom));
+    else mem_wr(dwa, len, fbe, lbe, $urandom % 4 == 0);
+  endtask
+
+  // ---- SOC model, TX: TLPs into s_axis_tx (MWr headers, never a Cpl) -----------
+
+  logic tx_src_on = 1'b0;
+
+  initial begin
+    s_axis_tx.tvalid = 1'b0;
+    s_axis_tx.tlast  = 1'b0;
+    s_axis_tx.tdata  = '0;
+    s_axis_tx.tkeep  = '1;
+    s_axis_tx.tuser  = '0;
+    wait (tx_src_on);
+    while (tx_src_on) begin
+      automatic dws_t d;
+      automatic int len = 1 + $urandom % 32;
+      automatic int nb;
+      repeat ($urandom % 40) @(posedge clk);
+      #1ns;
+      d.push_back(h_dw0(2'b10, 5'd0, 3'd0, 2'd0, len));
+      d.push_back(h_req(8'($urandom), 4'hF, 4'hF));
+      d.push_back($urandom & 32'hFFFF_FFFC);
+      for (int i = 0; i < len; i++) d.push_back($urandom);
+      exp_tx.push_back(d);
+      nb = (d.size() + 1) / 2;
+      for (int b = 0; b < nb; b++) begin
+        // the SOC builds a whole TLP, but may pause inside one
+        while ($urandom % 10 == 0) begin
+          s_axis_tx.tvalid = 1'b0;
+          @(posedge clk);
+          #1ns;
+        end
+        s_axis_tx.tdata  = {(2 * b + 1 < d.size()) ? d[2*b+1] : 32'h0, d[2*b]};
+        s_axis_tx.tlast  = (b == nb - 1);
+        s_axis_tx.tvalid = 1'b1;
+        do begin
+          @(negedge clk);
+        end while (!s_axis_tx.tready);
+        @(posedge clk);
+        #1ns;
+      end
+      s_axis_tx.tvalid = 1'b0;
+      s_axis_tx.tlast  = 1'b0;
+    end
+  end
+
+  // ---- TL model, TX: rdy and free_words ----------------------------------------
+
+  always @(posedge clk) begin
+    #1ns;
+    // rdy low only while pio_bar2 sends: trn_bridge does not wait on it
+    tx_tl.rdy        <= rst_n & ~(dut.own & ($urandom % 4 == 0));
+    // now and then less room than a largest TLP
+    tx_tl.free_words <= ($urandom % 16 == 0) ? trn_words_t'($urandom % 20) : trn_words_t'(511);
+  end
+
+  // ---- monitors -------------------------------------------------------------
+
+  dws_t tx_cur;
+  logic tx_mid = 1'b0;
+
+  always @(negedge clk) begin
+    if (rst_n && tx_tl.vld && tx_tl.rdy) begin
+      if (tx_tl.sof == tx_mid) fail($sformatf("tx_tl: sof %0b inside a TLP %0b", tx_tl.sof, tx_mid));
+      tx_cur.push_back(tx_tl.dat[63:32]);
+      tx_cur.push_back(tx_tl.dat[31:0]);
+      tx_mid = ~tx_tl.eof;
+      if (tx_tl.eof) begin
+        automatic dw0_t h0 = tx_cur[0];
+        automatic int len = (h0.length == '0) ? 1024 : int'(h0.length);
+        automatic int ndw = 3 + len + int'(h0.fmt[0]);
+        automatic dws_t e;
+        if (h0.tlp_type == TLP_TYPE_CPL) begin
+          if (exp_cpl.size() == 0) fail("tx_tl: a CplD that no MemRd asked for");
+          else begin
+            e = exp_cpl.pop_front();
+            n_cpl++;
+          end
+        end
+        else begin
+          if (exp_tx.size() == 0) fail("tx_tl: a TLP the SOC did not send");
+          else begin
+            e = exp_tx.pop_front();
+            n_tx++;
+          end
+        end
+        if (e.size() != 0) begin
+          if (tx_cur.size() < ndw || ndw != e.size())
+            fail($sformatf("tx_tl: TLP of %0d DWs, expected %0d", ndw, e.size()));
+          else
+            for (int i = 0; i < ndw; i++)
+              if (tx_cur[i] !== e[i]) begin
+                fail($sformatf("tx_tl: %s DW%0d %h, expected %h",
+                               (h0.tlp_type == TLP_TYPE_CPL) ? "CplD" : "SOC TLP", i, tx_cur[i],
+                               e[i]));
+                break;
+              end
+        end
+        tx_cur.delete();
+      end
+    end
+  end
+
+  always @(negedge clk) begin
+    if (rst_n && m_axis_rx.tvalid && m_axis_rx.tready) begin
+      if (exp_rx_beats.size() == 0) fail("m_axis_rx: a beat no TLP had");
+      else begin
+        automatic logic [63:0] e = exp_rx_beats.pop_front();
+        automatic logic l = exp_rx_last.pop_front();
+        if (m_axis_rx.tdata !== e || m_axis_rx.tlast !== l)
+          fail($sformatf("m_axis_rx: %h/%0b, expected %h/%0b", m_axis_rx.tdata, m_axis_rx.tlast,
+                         e, l));
+        if (l) n_rx++;
+      end
+    end
+  end
+
+  always @(posedge clk) begin
+    #1ns;
+    m_axis_rx.tready <= ($urandom % 5 != 0);
+  end
+
+  // ---- the test ---------------------------------------------------------------
+
+  initial begin
+    void'($value$plusargs("seed=%d", seed));
+    void'($value$plusargs("ops=%d", n_ops));
+    process::self().srandom(seed);
+    rx_tl.vld        = 1'b0;
+    rx_tl.eof        = 1'b0;
+    rx_tl.bar2       = 1'b0;
+    rx_tl.dat        = '0;
+    tx_tl.rdy        = 1'b0;
+    tx_tl.free_words = '0;
+    m_axis_rx.tready = 1'b0;
+
+    repeat (5) @(posedge clk);
+    #1ns;
+    rst_n = 1'b1;
+    repeat (5) @(posedge clk);
+    #1ns;
+
+    $display("=== fill BAR2: %0d KB, 32-DW MemWr ===", MEM_DWS / 256);
+    for (int a = 0; a < MEM_DWS; a += 32) mem_wr(a, 32, 4'hF, 4'hF, 1'b0);
+
+    $display("=== %0d random requests, SOC TLPs alongside (seed %0d) ===", n_ops, seed);
+    tx_src_on = 1'b1;
+    for (int i = 0; i < n_ops; i++) begin
+      automatic int k = $urandom % 20;
+      if (k < 8) rand_req(1'b0);
+      else if (k < 15) rand_req(1'b1);
+      else other_rx();
+    end
+    tx_src_on = 1'b0;
+
+    // drain
+    fork
+      begin
+        wait (exp_cpl.size() == 0 && exp_rx_beats.size() == 0 && exp_tx.size() == 0
+              && !s_axis_tx.tvalid);
+        repeat (20) @(posedge clk);
+      end
+      begin
+        repeat (200000) @(posedge clk);
+        fail($sformatf("timeout: %0d CplDs, %0d RX beats, %0d SOC TLPs left", exp_cpl.size(),
+                       exp_rx_beats.size(), exp_tx.size()));
+      end
+    join_any
+    disable fork;
+
+    $display("MemWr %0d, MemRd %0d, CplD %0d, other RX TLPs %0d, SOC TLPs %0d", n_wr, n_rd, n_cpl,
+             n_rx, n_tx);
+    if (errors == 0 && n_cpl > 0 && n_tx > 0 && n_rx > 0) $display("TEST PASSED");
+    else $display("TEST FAILED: %0d errors", errors);
+    $finish;
+  end
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 1, 2026
+// -----------------------------------------------------------------------------

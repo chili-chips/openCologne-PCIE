@@ -82,6 +82,8 @@ module config_space
   localparam logic  [31:0] CMD_W1C          = 32'hC000_0000;
   localparam logic  [31:0] BYTE0_WMASK      = 32'h0000_00FF;
   localparam logic  [31:0] BAR0_WMASK       = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic  [31:0] BAR2_SZMASK      = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
+  localparam logic  [31:0] BAR2_WMASK       = PLUS_BAR2_BURSTPIO ? BAR2_SZMASK : '0;
   localparam logic  [31:0] DEV_WMASK        = 32'h0000_78FF;
   localparam logic  [31:0] DEV_W1C          = 32'h000F_0000;
   localparam logic  [31:0] PM_WMASK         = 32'h0000_0003;
@@ -92,6 +94,7 @@ module config_space
   cfg_cmd_dw_t         cmd;
   logic         [31:0] misc;
   logic         [31:0] bar0;
+  logic         [31:0] bar2;
   logic         [31:0] int_reg;
   cfg_pm_dw_t          pm;
   cfg_dev_dw_t         dev;
@@ -109,6 +112,7 @@ module config_space
   logic                wr_cmd;
   logic                wr_misc;
   logic                wr_bar0;
+  logic                wr_bar2;
   logic                wr_int;
   logic                wr_pm;
   logic                wr_dev;
@@ -127,6 +131,7 @@ module config_space
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
   assign cfg.bus_master_enable = cmd.command.bus_master;
   assign cfg.bar0_base         = bar0;
+  assign cfg.bar2_base         = bar2;
   assign cfg.max_payload_size  = dev.control.max_payload;
 
   always_comb begin
@@ -162,6 +167,7 @@ module config_space
       R_CLASS:    rdata = {CLASS_CODE, REVISION_ID};
       R_MISC:     rdata = misc;
       R_BAR0:     rdata = bar0;
+      R_BAR2:     rdata = bar2;
       R_SUBSYS:   rdata = {SUBSYS_ID, SUBSYS_VENDOR_ID};
       R_CAP_PTR:  rdata = {24'h00_0000, CAP_PM};
       R_INT:      rdata = int_reg;
@@ -179,6 +185,7 @@ module config_space
   assign wr_cmd = acc.write & (acc.regnum == R_CMD);
   assign wr_misc = acc.write & (acc.regnum == R_MISC);
   assign wr_bar0 = acc.write & (acc.regnum == R_BAR0);
+  assign wr_bar2 = acc.write & (acc.regnum == R_BAR2);
   assign wr_int = acc.write & (acc.regnum == R_INT);
   assign wr_pm = acc.write & (acc.regnum == R_PM_CSR);
   assign wr_dev = acc.write & (acc.regnum == R_DEV_CTL);
@@ -254,6 +261,7 @@ module config_space
     if (!rst_n) begin
       misc                      <= '0;
       bar0                      <= '0;
+      bar2                      <= '0;
       int_reg                   <= '0;
       pm                        <= '0;
       pm.csr.no_soft_reset      <= 1'b1;
@@ -269,6 +277,9 @@ module config_space
       end
       if (wr_bar0) begin
         bar0 <= cfg_write_merge(bar0, acc.wdata, acc.be, BAR0_WMASK);
+      end
+      if (wr_bar2) begin
+        bar2 <= cfg_write_merge(bar2, acc.wdata, acc.be, BAR2_WMASK);
       end
       if (wr_int) begin
         int_reg <= cfg_write_merge(int_reg, acc.wdata, acc.be, BYTE0_WMASK);

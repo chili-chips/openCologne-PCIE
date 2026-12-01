@@ -54,9 +54,12 @@ interface trn_rx_if
   logic     rdy;  // trn_bridge takes the beat. The TL holds a TLP at its
                   // first beat until rdy, so a TLP always starts whole
 
-  modport src(output dat, eof, vld, input rdy);  // the TL
-  modport dst(input dat, eof, vld, output rdy);  // trn_bridge
-  modport mon(input dat, eof, vld, rdy);  // a monitor
+  logic     bar2;  // the TLP is a MWr or MRd to BAR2, on all its beats (UG477
+                   // trn_rbar_hit[2]); 0 without PLUS_BAR2_BURSTPIO
+
+  modport src(output dat, eof, vld, bar2, input rdy);  // the TL
+  modport dst(input dat, eof, vld, bar2, output rdy);  // trn_bridge
+  modport mon(input dat, eof, vld, bar2, rdy);  // a monitor
 endinterface
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

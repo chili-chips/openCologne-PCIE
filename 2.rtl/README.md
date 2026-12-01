@@ -228,7 +228,9 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Feature | Support | Notes |
 |---|---|---|
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
-| Burst PIO | ✅ | MemWr and MemRd of 1 to 32 DW (Max_Payload_Size, 128 bytes) to BAR0, served by the firmware; a MemRd's CplDs split at the 64-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
+| Singular PIO (RISC-V) | ✅ | MemWr and MemRd of 1 to 32 DW (Max_Payload_Size, 128 bytes) to BAR0, served by the firmware; a MemRd's CplDs split at the 64-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
+| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs split at 64 bytes |
+| DMA | ❌ | `PLUS_DMA`, with LitePCIe ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | Bus and Device Number capture | ✅ | on every Type 0 configuration write to function 0; Completer ID and Requester ID |
 | Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse |
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
@@ -244,10 +246,10 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 
 | Capability | Implemented | Notes |
 |---|---|---|
-| Type 0 header | ✅ | BAR0 only: 32-bit, non-prefetchable, `2^BAR0_SIZE_BITS` bytes |
+| Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable, `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes |
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size 128 bytes; 2.5 GT/s, x1; advertises L0s, which the MAC lacks ([#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)); its 64 ns L0s Acceptable Latency keeps hosts that check it (e.g. Linux) from enabling it |
-| MSI | ❌ | no interrupts |
+| MSI | ❌ | no interrupts; next, LitePCIe's driver needs it ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | AER, other extended capabilities | ❌ | |
 
 To the rest of the logic, through `cfg_if`: Bus and Device Number, Memory Space Enable, Bus Master Enable, Max_Payload_Size. Register list: [5.tlp](5.tlp/README.md#configuration-space).
@@ -270,7 +272,7 @@ The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware m
 
 <div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the tx registers, and the tx.data write starts the Tx FSM"></div>
 
-> **Food for thought:** PIO bursts without the CPU, see [Future Development](#future-development).
+> PIO bursts without the CPU: BAR2, [`pio_bar2`](5.tlp/pio_bar2.sv) (`PLUS_BAR2_BURSTPIO`).
 
 The registers are written once, in SystemRDL ([`csr.rdl`](../4.build/csr_build/csr.rdl)). [PeakRDL](https://peakrdl.readthedocs.io) compiles that one file into the CSR RTL (`csr.sv`, `csr_pkg.sv`), the C header of the HAL (`csr.h`) and the register map docs ([`opencologne_pcie.md`](../4.build/csr_build/generated-files/opencologne_pcie.md)). RTL, firmware and docs cannot drift apart.
 
@@ -305,14 +307,13 @@ By design: Gen1 and x1 only; no L0s, L1, L2, Disabled, Loopback, Hot Reset or Co
 ---
 # Future Development
 
-1. **PIO bursts.**
-   - An FSM, instead of the CPU, services the TL's queues: MemWr and MemRd to BAR0 go straight to and from the SOC memory, with multi-DW Completions.
-   - The firmware only sets it up. We stay the Completer: no new TLP types, no tags.
-2. **DMA.**
+1. **PIO bursts: done** (2026-12-01), BAR2 in hardware ([`pio_bar2`](5.tlp/pio_bar2.sv), `PLUS_BAR2_BURSTPIO`).
+2. **MSI.** A capability in `config_space` and an interrupt port: LitePCIe's driver does not load without it.
+3. **DMA** (`PLUS_DMA`), with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
    - The EP becomes a Requester: a DMA engine issues MemWr and MemRd to host memory, once Bus Master Enable is set.
    - It needs tags and outstanding-request tracking, Completion reassembly and timeouts, and Tx arbitration with the PIO path.
-   - Descriptor CSRs for the firmware, and a host driver to hand out buffers.
-3. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
+   - Our core goes into LiteX as a LitePCIe PHY; LitePCIe brings the DMA, the driver and the user tools.
+4. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
    - First, the GateMate SerDes must run reliably at 5 Gbps: it has trouble there today ([1.pcb](../1.pcb/README.md)).
    - The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and CC's PIPE logic would also need.
    - A fabric FSM reprograms the SerDes through its regfile: PLL off, `PLL_CFG1` (`PLL_OUT_DIVSEL` 1 → 0), PLL on, wait for lock, then `PhyStatus`.
@@ -428,6 +429,7 @@ These test benches cover the EP, layer by layer, each checking its layer against
 | | `run-phy.sh equiv` | the opensource SerDes BFM | itself, looped back; the vendor model with `--ref` (NDA, not in the repo) | Icarus | no | passes: 400 words, 0 mismatches |
 | DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, end to end on the serial line | a second copy of the same stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a DLLP with a bad CRC dropped, UpdateFC | Icarus | no | passes; with `--inject=stp` or `end` fails: [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a test bench in the roles of the DLL, the host and a PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
+| BAR2 Burst PIO | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `pio_bar2` with `trn_bridge`, at TRN and AXI-Stream | a TL model and a reference memory: random BAR2 MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
 | MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, faults; 59 PCIe 2.1 rules) | Verilator or Icarus (`EP=rtl`: Verilator) | 1.9.3: RC (host), EP (model) | the EP model passes, 100 seeds; `EP=rtl` fails on the open issues: [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3), [#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), [#9](https://github.com/chili-chips/openCologne-PCIE/issues/9), [#13](https://github.com/chili-chips/openCologne-PCIE/issues/13) (with `A7RC=1`, the lab RC's requests: only [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)) |
 
 - A failure is pinned to the layer that shows it: every layer below has its own bench.

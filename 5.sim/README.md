@@ -222,7 +222,7 @@ make mutants                                          # the checker against brok
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
 (cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end)
-(cd ../2.rtl/5.tlp/sim && bash run-tl.sh)
+(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```
 
@@ -237,6 +237,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `run-dll-phy.sh` | 6 s | PASS: a corrupted sequence number, TLP byte or LCRC is Naked and replayed, a DLLP with a bad CRC dropped |
 | `run-dll-phy.sh --inject=stp`, `--inject=end` | 6 s each | PASS (2026-11-29), 0 errors: a TLP with its STP or END hit ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | `run-tl.sh` | 26 s | PASS (2026-11-29): 22 steps, the last the DLL's errors, ERR_COR and ERR_FATAL, a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
+| `run-pio.sh` | 3 s | PASS (2026-12-01): BAR2 Burst PIO, about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, SOC TLPs alongside |
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 59 rules, 0 violations; needs the openPCIE_BFM bump |
 | `make TL=1 run` | 45 s | PASS (2026-11-24): our TL's 156 Configuration completions match the EP model's; 115 UR for memory reads outside its 4 KB BAR0. Needs the openPCIE_BFM bump (receive taps after the DLL's checks) |
 | `make SIM_FAULT=crs`, `late`, `nocpl` run | 5 s each | `crs`, `late` PASS; `nocpl` FAIL on its request alone (`TL.CPL-ALL`), as designed (2026-11-23) |

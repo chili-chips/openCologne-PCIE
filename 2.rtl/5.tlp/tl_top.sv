@@ -194,6 +194,7 @@ module tl_top
   assign trn_rx.dat    = trn_dw_swap(app_rx.data);
   assign trn_rx.eof    = app_rx.last;
   assign trn_rx.vld    = app_rx.valid;
+  assign trn_rx.bar2   = app_rx.bar2;
 
   assign cfg.id.bus    = tl_cfg.bus_number;
   assign cfg.id.device = tl_cfg.device_number;
@@ -279,6 +280,7 @@ module tl_top
       .app_rx_ready  (trn_rx.rdy),
       .memory_enable (tl_cfg.memory_enable),
       .bar0_base     (tl_cfg.bar0_base),
+      .bar2_base     (tl_cfg.bar2_base),
       .cfg_acc       (cfg_acc),
       .cfg_rdata     (cfg_rdata),
       .id            (id),

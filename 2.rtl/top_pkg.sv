@@ -44,6 +44,15 @@
 
 package top_pkg;
 
+  // ---- Features -------------------------------------------------------------------
+
+  // BAR2: Burst PIO in hardware (pio_bar2): MemWr and MemRd served from block
+  // RAM, with no CPU. 0: BAR2 not implemented (reads 0, not writable)
+  localparam bit PLUS_BAR2_BURSTPIO = 1'b1;
+
+  // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0: no DMA
+  localparam bit PLUS_DMA = 1'b0;
+
   // ---- Configuration space: IDs, BARs ------------------------------------------
 
   // IDs. Vendor: 0x1397, Cologne Chip Designs GmbH, approved by Cologne Chip;
@@ -59,6 +68,7 @@ package top_pkg;
   // firmware's PIO window (4 KB of SOC RAM, aliased over the BAR). At 64 KB
   // a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
   localparam int BAR0_SIZE_BITS = 16;
+  localparam int BAR2_SIZE_BITS = 16;  // PLUS_BAR2_BURSTPIO: its block RAM as large
 
   // ---- Buffers --------------------------------------------------------------------
 

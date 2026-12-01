@@ -111,6 +111,9 @@ Requester and DMA features are not supported either: no tags, Completion Timeout
 | `PCIE_SUBSYS_VENDOR_ID` | `16'h0000` | Subsystem Vendor ID (`top_pkg`)                    |
 | `PCIE_SUBSYS_ID`   | `16'hCABA`     | Subsystem ID (`top_pkg`)                             |
 | `BAR0_SIZE_BITS`   | `16`           | BAR0 size is `2^BAR0_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
+| `PLUS_BAR2_BURSTPIO` | `1'b1`       | BAR2 Burst PIO in hardware, `pio_bar2`; 0: no BAR2 (`top_pkg`) |
+| `BAR2_SIZE_BITS`   | `16`           | BAR2 size, and its block RAM, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
+| `PLUS_DMA`         | `1'b0`         | DMA in hardware, not there yet: 1 stops elaboration (`top_pkg`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | `INIT_PH`          | `8'd8`         | Posted header credits advertised                     |
 | `INIT_PD`          | `12'd32`       | Posted data credits advertised                       |
 | `INIT_NPH`         | `8'd8`         | Non-posted header credits advertised                 |
@@ -191,6 +194,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 | Command                  | I/O Space, Memory Space, Bus Master, Parity Error Response, SERR# Enable are writable   |
 | Status                   | Capabilities List set; Signaled System Error and Detected Parity Error are RW1C        |
 | BAR0                     | 32-bit, non-prefetchable memory, `2^BAR0_SIZE_BITS` bytes                               |
+| BAR2                     | with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable memory, `2^BAR2_SIZE_BITS` bytes; else reads 0 |
 | PMCSR                    | D0 and D3hot; writes of D1/D2 are ignored; No_Soft_Reset set                            |
 | PCI Express Capabilities | Version 2, PCI Express Endpoint                                                         |
 | Device Capabilities      | Max_Payload_Size 128 bytes, Role-Based Error Reporting, Captured Slot Power Limit       |
@@ -244,6 +248,13 @@ bash run-tl.sh --dump       # with a waveform
 ```
 
 Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/opencologne-pcie`).
+
+[`sim/tb_pio_bar2.sv`](sim/tb_pio_bar2.sv) tests `pio_bar2` (BAR2 Burst PIO, `PLUS_BAR2_BURSTPIO`) between a model of the TL and the real `trn_bridge`. It fills BAR2, then sends random BAR2 MemWr and MemRd (3DW and 4DW headers, Byte Enables, up to 128 DWs) and checks every CplD's header and data against a reference memory. TLPs for the SOC pass both ways unchanged, under random back-pressure.
+
+```sh
+bash run-pio.sh             # 3000 requests, a few seconds
+bash run-pio.sh --seed 7 --ops 10000
+```
 
 | Step | What is checked                                                                          |
 |:---- |:---------------------------------------------------------------------------------------- |
