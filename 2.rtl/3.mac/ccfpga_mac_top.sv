@@ -172,18 +172,27 @@ module ccfpga_mac_top
   // Invert Rx polarity
   assign pipe.rx_polarity = inversion_detected;
   // -----------------------------------------------------------------------------------------------
-  // Count number of received Ordered Sets/IDLE data at each state
-  always_comb begin
-    unique case (s_fsm_state)
-      POLLING_ACTIVE, POLLING_CONFIG, CONFIG_COMPLETE, CONFIG_IDLE, RECOVERY_RCVRLOCK,
-      RECOVERY_RCVRCFG, RECOVERY_IDLE:
-      rx_max_count = 4'b1000;
-      CONFIG_LINKWIDTH_START, CONFIG_LINKWIDTH_ACCEPT, CONFIG_LANENUM_WAIT,
-      CONFIG_LANENUM_ACCEPT, L0:
-      rx_max_count = 4'b0010;
-      CONFIG_LINKWIDTH_START_LINKNUM, CONFIG_LINKWIDTH_ACCEPT_LANENUM: rx_max_count = 4'b0001;
-      default: rx_max_count = 4'b1111;
-    endcase
+  // Count number of received Ordered Sets/IDLE data at each state. The count
+  // limits are registered, as the timeout's: the TX flag compares its count
+  // with tx_max_count combinationally, and state -> limit -> flag -> next
+  // state was the worst path (#15). A clock late is harmless: every state
+  // change passes a PRE_* step that clears the counters, and no limit is 0
+  always_ff @(posedge pipe.pclk or posedge reset) begin
+    if (reset) begin
+      rx_max_count <= 4'b1111;
+    end
+    else begin
+      unique case (s_fsm_state)
+        POLLING_ACTIVE, POLLING_CONFIG, CONFIG_COMPLETE, CONFIG_IDLE, RECOVERY_RCVRLOCK,
+        RECOVERY_RCVRCFG, RECOVERY_IDLE:
+        rx_max_count <= 4'b1000;
+        CONFIG_LINKWIDTH_START, CONFIG_LINKWIDTH_ACCEPT, CONFIG_LANENUM_WAIT,
+        CONFIG_LANENUM_ACCEPT, L0:
+        rx_max_count <= 4'b0010;
+        CONFIG_LINKWIDTH_START_LINKNUM, CONFIG_LINKWIDTH_ACCEPT_LANENUM: rx_max_count <= 4'b0001;
+        default: rx_max_count <= 4'b1111;
+      endcase
+    end
   end
   // TS1 Ordered Set pattern enable
   always_comb begin
@@ -204,12 +213,17 @@ module ccfpga_mac_top
       default: ts2_pattern_en = 1'b0;
     endcase
   end
-  // Count number of transmitted Ordered Sets at each state
-  always_comb begin
-    unique case (s_fsm_state)
-      POLLING_CONFIG, CONFIG_COMPLETE, CONFIG_IDLE, RECOVERY_RCVRCFG: tx_max_count = 5'b10000;
-      default:                                                        tx_max_count = 5'b11111;
-    endcase
+  // Count number of transmitted Ordered Sets at each state (registered, as above)
+  always_ff @(posedge pipe.pclk or posedge reset) begin
+    if (reset) begin
+      tx_max_count <= 5'b11111;
+    end
+    else begin
+      unique case (s_fsm_state)
+        POLLING_CONFIG, CONFIG_COMPLETE, CONFIG_IDLE, RECOVERY_RCVRCFG: tx_max_count <= 5'b10000;
+        default:                                                        tx_max_count <= 5'b11111;
+      endcase
+    end
   end
   // Type of Ordered Set to be sent at each state/ 0:TS1, 1:TS2
   always_comb begin
