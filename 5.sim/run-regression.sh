@@ -193,6 +193,9 @@ check sim_match
 # (#13). 20 ms: the tester's later stages need it (a build of its own)
 run rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
 run rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
+# The RC sets Disable Scrambling at the PIPE: our EP must stop scrambling, and
+# hold it (SVA #10)
+run rtl-noscr      EP=rtl A7RC=1 SCRAMBLE=0 "$@"
 # The tester's faults on the serial line, through our PHY: a symbol from the
 # wrong disparity column and a code error (Receiver Errors, #3); the Recovery
 # stage (#9)

@@ -383,6 +383,12 @@ module ccfpga_mac_top
   pipe_flags_t rx_scrambled_com;  // its COM symbols, decoded on capture (descrambler)
   pipe_flags_t rx_scrambled_skp;  // ... its SKP symbols
 
+  // Plain vectors: Icarus takes no variable part-select of a struct member
+  logic [DATA_WIDTH-1:0] pipe_rx_data;
+  logic [DATA_BYTES-1:0] pipe_rx_k;
+  assign                 pipe_rx_data = pipe.rx.data;
+  assign                 pipe_rx_k    = pipe.rx.kcode;
+
   // Capture input data
   always_ff @(posedge pipe.pclk or posedge reset) begin
     if (reset) begin
@@ -396,8 +402,8 @@ module ccfpga_mac_top
     else begin
       rx_scrambled <= pipe.rx;
       for (int b = 0; b < DATA_BYTES; b++) begin
-        rx_scrambled_com[b] <= pipe.rx.kcode[b] & (pipe.rx.data[8*b+:8] == K_COM);
-        rx_scrambled_skp[b] <= pipe.rx.kcode[b] & (pipe.rx.data[8*b+:8] == K_SKP);
+        rx_scrambled_com[b] <= pipe_rx_k[b] & (pipe_rx_data[8*b+:8] == K_COM);
+        rx_scrambled_skp[b] <= pipe_rx_k[b] & (pipe_rx_data[8*b+:8] == K_SKP);
       end
       rx_raw           <= rx_scrambled;  // the descrambler's one PCLK
       rx_err_scrambled <= (pipe.rx_status == DECODE_ERR) | (pipe.rx_status == DISP_ERR);

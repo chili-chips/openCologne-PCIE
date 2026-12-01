@@ -170,9 +170,18 @@ module ccfpga_tx_MAC
     else begin
       tx_sym_next = '0;
     end
+  end
+
+  // Plain vectors: Icarus takes no variable part-select of a struct member
+  logic [DATA_WIDTH-1:0] tx_next_data;
+  logic [DATA_BYTES-1:0] tx_next_k;
+  assign                 tx_next_data = tx_sym_next.data;
+  assign                 tx_next_k    = tx_sym_next.kcode;
+
+  always_comb begin
     for (int b = 0; b < DATA_BYTES; b++) begin
-      tx_com_next[b] = tx_sym_next.kcode[b] & (tx_sym_next.data[8*b+:8] == K_COM);
-      tx_skp_next[b] = tx_sym_next.kcode[b] & (tx_sym_next.data[8*b+:8] == K_SKP);
+      tx_com_next[b] = tx_next_k[b] & (tx_next_data[8*b+:8] == K_COM);
+      tx_skp_next[b] = tx_next_k[b] & (tx_next_data[8*b+:8] == K_SKP);
     end
   end
 

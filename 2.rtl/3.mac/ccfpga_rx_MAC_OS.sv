@@ -53,20 +53,20 @@ module ccfpga_rx_MAC_OS
 );
 
 
-  logic     [7:0] rx_link;  // Detected Link number
-  logic     [7:0] rx_lane;  // Detected Lane number
-  ts_ctrl_t       rx_ctrl;  // Detected Ctrl field
+  logic [7:0] rx_link;  // Detected Link number
+  logic [7:0] rx_lane;  // Detected Lane number
+  logic       rx_dis_scr;  // Detected Disable Scrambling (Training Control bit 3)
 
-  logic           inc_count_os;  // Increment Ordered Set count
-  logic           clear_count_os;  // Clear Ordered Set count
-  logic           inc_count_timeout;  // Increment Timeout count
-  logic           clear_count_timeout;  // Clear Timeout count
+  logic       inc_count_os;  // Increment Ordered Set count
+  logic       clear_count_os;  // Clear Ordered Set count
+  logic       inc_count_timeout;  // Increment Timeout count
+  logic       clear_count_timeout;  // Clear Timeout count
   // Increment TS1 count with non-matched Link/Lane number in Recovery.RcvrCfg
-  logic           inc_count_rec_cfg;
+  logic       inc_count_rec_cfg;
   // Clear TS1 count with non-matched Link/Lane number in Recovery.RcvrCfg
-  logic           clear_count_rec_cfg;
-  logic           inc_count_rec_idle;  // Increment TS1 count with PAD-Lane in Recovery.Idle
-  logic           clear_count_rec_idle;  // Clear TS1 count with PAD-Lane in Recovery.Idle
+  logic       clear_count_rec_cfg;
+  logic       inc_count_rec_idle;  // Increment TS1 count with PAD-Lane in Recovery.Idle
+  logic       clear_count_rec_idle;  // Clear TS1 count with PAD-Lane in Recovery.Idle
 
   logic  detect_inversion_en;
   assign detect_inversion_en = i_fsm_state == POLLING_ACTIVE;  // Enable in POLLING_ACTIVE
@@ -97,9 +97,9 @@ module ccfpga_rx_MAC_OS
       .o_os_rec_cfg_detected (o_os_rec_cfg_detected),
       .o_inversion_detected  (o_inversion_detected),
 
-      .o_rx_link (rx_link),
-      .o_rx_lane (rx_lane),
-      .o_rx_ctrl (rx_ctrl),
+      .o_rx_link    (rx_link),
+      .o_rx_lane    (rx_lane),
+      .o_rx_dis_scr (rx_dis_scr),
 
       .o_inc_count_os         (inc_count_os),
       .o_clear_count_os       (clear_count_os),
@@ -197,6 +197,33 @@ module ccfpga_rx_MAC_OS
     end
   end
 
+  // Disable Scrambling: set by two consecutive TS2 with the bit set in
+  // Configuration.Complete, held until Detect or a new Configuration, from
+  // Polling or Recovery: both pass PRE_CONFIG_LINKWIDTH_START, which clears
+  // it (PCIe 2.1, 4.2.6.3.5; #10).
+  // Only TS2 are detected there (ts2_pattern_en), one in every other PCLK
+  logic     dis_scr_last;  // the last TS2 in Configuration.Complete had it set
+  ts_ctrl_t ctrl_next;  // the Training Control kept from a TS2 there
+
+  always_ff @(posedge i_clk or posedge i_reset) begin
+    if (i_reset) begin
+      dis_scr_last <= 1'b0;
+    end
+    else if (i_fsm_state != CONFIG_COMPLETE) begin
+      dis_scr_last <= 1'b0;
+    end
+    else if (os_detected) begin
+      dis_scr_last <= rx_dis_scr;
+    end
+  end
+
+  // Only Disable Scrambling is kept: the EP has no Hot Reset, Disable Link or
+  // Loopback, so its own TS do not echo those
+  always_comb begin
+    ctrl_next                    = '0;
+    ctrl_next.disable_scrambling = o_ts_ctrl.disable_scrambling | (dis_scr_last & rx_dis_scr);
+  end
+
   // Set detected Link/Lane number and control bits based on received Ordered Sets
   always_ff @(posedge i_clk or posedge i_reset) begin
     if (i_reset) begin
@@ -223,8 +250,13 @@ module ccfpga_rx_MAC_OS
         o_lane_detected <= 1'b1;
       end
     end
+    else if (i_fsm_state == PRE_CONFIG_LINKWIDTH_START) begin
+      o_ts_ctrl <= '0;
+    end
     else if (i_fsm_state == CONFIG_COMPLETE) begin
-      o_ts_ctrl <= rx_ctrl;
+      if (os_detected == 1'b1) begin
+        o_ts_ctrl <= ctrl_next;
+      end
     end
     else if (i_fsm_state == DETECT_QUIET) begin
       o_link_num      <= K_PAD;

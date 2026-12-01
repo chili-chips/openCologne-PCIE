@@ -64,7 +64,8 @@ else ifeq ($(EP),rtl)
   ifeq ($(filter verilator janushdl,$(SIM)),)
     $(error EP=rtl needs SIM=verilator or janushdl: Icarus 13 parsed neither our interface ports nor the generated csr_pkg.sv; not retried on 14)
   endif
-  A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' -DA7RC_PIPE_SCRAMBLE  # our EP scrambles at the PIPE too
+  # our EP scrambles at the PIPE too; SCRAMBLE=0: the RC sets Disable Scrambling (#10)
+  A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE)
   EP_FILES     = rtl.f
   EP_VLT       = -F rtl.f --assert models/ep_sva.sv
   # JanusHDL: ep_sva.sv in the list
@@ -120,7 +121,17 @@ LTSSM_DIR      = $(BFM)/3.sw/ltssm
 # MIX: the tester's random mix, N writes and reads (default 64), read at run
 # time (A7RC_MIX): sustained load, as the hardware BAR0 test. About 0.4 us a
 # request with the EP model
+# SCRAMBLE=0 (EP=rtl, at the PIPE): the RC sends Disable Scrambling in its TS
+# and does not scramble; our EP must stop too (4.2.6.3.5, #10). Default 1
 A7RC          ?= 0
+SCRAMBLE      ?= 1
+ifeq ($(SCRAMBLE),0)
+  ifneq ($(EP)/$(IFACE),rtl/pipe)
+    $(error SCRAMBLE=0 needs EP=rtl at the PIPE: the RC scrambles on the serial line, and the EP model never does at the PIPE)
+  endif
+else ifneq ($(SCRAMBLE),1)
+  $(error SCRAMBLE must be 0 or 1 (got "$(SCRAMBLE)"))
+endif
 DMA           ?= 0
 SEED          ?= 1
 MIX           ?= 64
@@ -300,7 +311,7 @@ INCLPATHS      = -I$(USRCODEDIR) -I$(A7RC_DIR) -I$(VIP_DIR)/include
 # with copies of the files it reads there; its FST goes there too
 OBJ_TAG       ?=
 RUN_DIR       ?= $(CURDIR)
-OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(OBJ_TAG),_$(OBJ_TAG))
+OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(OBJ_TAG),_$(OBJ_TAG))
 USERLIB        = $(OBJDIR)/libuser.a
 
 USER_ALL       = $(USER_C) VUserMain2.cpp a7rc_check.cpp ltssm.c
@@ -555,6 +566,7 @@ help:
 	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: Verilator, JanusHDL once #24 is fixed; IFACE=phy: Verilator only)"
 	@echo "make IFACE=phy run                 the EP model behind our PHY (phy_top, PIPE logic, SerDes BFM), the host on the serial line"
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
+	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
 	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in REGRESS_DIR/<seed>/ (default obj/regress)"

@@ -38,9 +38,9 @@ module ccfpga_OS_process
     output logic o_os_rec_cfg_detected,
     output logic o_inversion_detected,   // Polarity inversion detection flag
 
-    output logic     [7:0] o_rx_link,  // Detected Link number
-    output logic     [7:0] o_rx_lane,  // Detected Lane number
-    output ts_ctrl_t       o_rx_ctrl,  // Detected Ctrl field
+    output logic [7:0] o_rx_link,    // Detected Link number
+    output logic [7:0] o_rx_lane,    // Detected Lane number
+    output logic       o_rx_dis_scr, // its Training Control: Disable Scrambling (#10)
 
     output logic o_inc_count_os,         // Increment Ordered Set count
     output logic o_clear_count_os,       // Clear Ordered Set count
@@ -91,20 +91,20 @@ module ccfpga_OS_process
       o_os_detected <= 1'b0;
       o_rx_link     <= 8'h00;
       o_rx_lane     <= 8'h00;
-      o_rx_ctrl     <= '0;
+      o_rx_dis_scr  <= 1'b0;
     end
     else begin
       if ((i_com_detected == 1'b1) && rx_os) begin
         o_os_detected <= 1'b1;
         o_rx_link     <= i_data.link;
         o_rx_lane     <= i_data.lane;
-        o_rx_ctrl     <= i_data.ctrl;
+        o_rx_dis_scr  <= i_data.ctrl.disable_scrambling;
       end
       else begin
         o_os_detected <= 1'b0;
         o_rx_link     <= 8'h00;
         o_rx_lane     <= 8'h00;
-        o_rx_ctrl     <= '0;
+        o_rx_dis_scr  <= 1'b0;
       end
     end
   end

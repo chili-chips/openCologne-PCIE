@@ -158,7 +158,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 | Ordered set | RX | TX | Notes |
 |---|---|---|---|
 | TS1, TS2 | ✅ | ✅ | Link and Lane numbers as numbers or PAD |
-| SKP | ✅ | partial | sent every 1180-1538 symbol times; a SKP waits for a packet starting on the same edge ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed); cuts a TS1 short in Polling ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX: not detected, may reach the DLL as data ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)) |
+| SKP | ✅ | partial | sent every 1180-1538 symbol times; a SKP waits for a packet starting on the same edge ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed); cuts a TS1 short in Polling ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX: kept from the DLL, which gets D0.0 in their place ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed) |
 | Logical idle | ✅ | ✅ | in Configuration.Idle and Recovery.Idle; RX counts 8 D0.0 data symbols in a row, descrambled, as Idle data ([#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed) |
 | Electrical Idle (EIOS) | ❌ | ❌ | no speed change, no low-power states |
 | FTS | ❌ | ❌ | no L0s |
@@ -170,7 +170,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 |---|---|---|
 | LTSSM | partial | Detect, Polling (Active, Configuration), Configuration (all but Lanenum.Wait, unused at x1), L0, Recovery (RcvrLock, RcvrCfg, Idle). No Polling.Compliance, L0s, L1, L2, Disabled, Loopback or Hot Reset |
 | Speed | Gen1 | no Recovery.Speed |
-| Scrambling | ✅ | data symbols only, reset by COM; Disable Scrambling (TS Training Control bit 3) taken in Configuration.Complete, both ways ([3.mac](3.mac/README.md#scrambling)) |
+| Scrambling | ✅ | data symbols only, reset by COM; Disable Scrambling (TS Training Control bit 3) from two consecutive TS2 in Configuration.Complete, held until Detect, both ways ([#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed) ([3.mac](3.mac/README.md#scrambling)) |
 | Lane polarity inversion | ✅ | detected in Polling, `RxPolarity` to the PHY |
 | Lane reversal | — | x1 |
 | Clock tolerance compensation | ❌ | common REFCLK only. The CC_SERDES built-in clock correction is inadequate for PCIe: it adds or drops whole datapath words, not single SKP symbols ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)). Separate reference clocks would need a soft FIFO in the fabric |

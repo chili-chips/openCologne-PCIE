@@ -32,7 +32,7 @@ A transmit datapath, a receive datapath, and the control plane binding them.
 | ----------------- |:---:|:----------- |
 | `mac.tx.data`     | in  | Byte stream of the packet to transmit. |
 | `mac.tx.kcode`    | in  | Control flags of the byte stream to transmit. |
-| `mac.rx.data`     | out | Descrambled byte stream from PHY, in L0 only: whole words, from the one holding STP or SDP to the one holding END; zero otherwise. |
+| `mac.rx.data`     | out | Descrambled byte stream from PHY, in L0 only: the bytes of each packet, from its STP or SDP to its END or EDB, in their places in the word; every other byte D0.0 (data 00, K 0), also the COM and SKP of an SKP Ordered Set ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)). |
 | `mac.rx.kcode`    | out | Control flags of the received byte stream. |
 | `mac.link_up`     | out | LTSSM in L0 or Recovery. `pcie_core` raises the DLL's link up in L0 and holds it through Recovery, until `mac.link_up` drops. |
 | `mac.ltssm_state` | out | LTSSM state (`ccfpga_LTSSM_fsm` encoding); `pcie_core` raises the DLL's link up when it reaches L0. |
@@ -94,7 +94,7 @@ Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration,
 ## Scrambling
 Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x⁵ + x⁴ + x³ + 1**, seeded FFFFh by COM and advanced once per symbol but SKP (Base 2.1, 4.2.3). Not scrambled: K symbols, and on TX the TS1/TS2 data symbols. RX descrambles with the identical LFSR.
 
-- **Disable Scrambling:** Training Control bit 3 turns both off. In Configuration.Complete the MAC copies the Training Control of the TS received in each PCLK, and 0 in a PCLK without one; the value of the last PCLK there stays. Detect and a new Configuration clear it. The EP's own TS echo the received Training Control.
+- **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit and no other Training Control bit: it has no Hot Reset, Disable Link or Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
 - **RX, TS1/TS2:** the ordered-set detector reads the symbols as received, before the descrambler, so it sees a TS1/TS2 in L0 too and the EP follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)). The DLL gets the descrambled symbols; the descrambler works on all data symbols in L0, Configuration.Idle and PRE_L0 (the cycle before L0), and on none in the other states.
 
 ## Where it departs from PCIe 2.1
@@ -103,9 +103,7 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
 | A Configuration.Idle or Recovery.Idle timeout (2 ms) goes to Detect at once, not first to Recovery.RcvrLock (idle_to_rlock_transitioned) | 4.2.6.3.6, 4.2.6.4.5 | [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34) |
-| Disable Scrambling taken from the last PCLK of Configuration.Complete | 4.2.6.3.5 | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10) |
 | A TS1 is cut short at every SKP in Polling.Active, a TS2 on the step to Configuration | 4.2.7.1 | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7) |
-| COM and SKP of a received SKP ordered set reach the DLL as data | 4.2.7.2 | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8) |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
 | L0 goes to Recovery only on two received TS1; a TS2 or electrical idle does not take it there | 4.2.6.5 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |

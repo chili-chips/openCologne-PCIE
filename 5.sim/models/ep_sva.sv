@@ -34,6 +34,12 @@
 //             eight D0.0 data symbols in a row received since the state
 //             began, across PCLK words (4.2.6.3.6, 4.2.6.4.5): not the body
 //             of a TS2
+//     #8      every byte the MAC sends the DLL outside a packet (STP or SDP
+//             to END or EDB) is D0.0: no COM or SKP of an SKP Ordered Set,
+//             no other symbol (4.2.7.2)
+//     #10     Disable Scrambling, once set by the partner's TS2, stays set
+//             until Detect or a new Configuration (4.2.6.3.5); run with
+//             make SCRAMBLE=0, where the RC sets it
 //==========================================================================
 
 module ep_sva (
@@ -53,7 +59,11 @@ module ep_sva (
     input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
     input logic pre_l0,         // ... in PRE_L0, on its way to L0
     input logic [63:0] rx_data,   // the MAC's received word, aligned and descrambled
-    input logic [ 7:0] rx_datak
+    input logic [ 7:0] rx_datak,
+    input logic [63:0] dll_rx_data,   // the MAC's word to the DLL
+    input logic [ 7:0] dll_rx_datak,
+    input logic dis_scr,        // the MAC's Disable Scrambling (Training Control bit 3)
+    input logic dis_scr_clear   // the LTSSM in Detect.Quiet or a new Configuration
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
@@ -127,6 +137,40 @@ module ep_sva (
   assert property (@(posedge pclk) disable iff (!rst_n) (pre_l0 && $past(idle_state)) |-> $past(idle_seen))
   else $error("**** SVA IDLE: the LTSSM left an Idle state for L0 without eight Idle data symbols in a row");
 
+  // The MAC's word to the DLL, byte by byte, byte 0 first: a packet opens at
+  // its STP or SDP and closes at its END or EDB; a byte outside one must be
+  // D0.0. Leaving L0 closes a packet, as in the MAC
+  logic dll_open;  // a packet open after the last word
+  logic dll_open_next;
+  logic dll_outside;  // a byte outside a packet that is not D0.0
+  always_comb begin
+    automatic logic open = dll_open;
+    dll_outside = 1'b0;
+    for (int b = 0; b < 8; b++) begin
+      automatic logic [7:0] d = dll_rx_data[8*b+:8];
+      automatic logic       k = dll_rx_datak[b];
+      automatic logic       s = k && (d == 8'hFB || d == 8'h5C);  // STP, SDP
+      automatic logic       e = k && (d == 8'hFD || d == 8'hFE);  // END, EDB
+      dll_outside = dll_outside || (!open && !s && !e && (d != 8'h00 || k));
+      open        = (open || s) && !e;
+    end
+    dll_open_next = open;
+  end
+
+  always_ff @(posedge pclk or negedge rst_n) begin
+    if (!rst_n) dll_open <= 1'b0;
+    else        dll_open <= l0 && dll_open_next;
+  end
+
+  a_rx_dll :
+  assert property (@(posedge pclk) disable iff (!rst_n) !dll_outside)
+  else $error("**** SVA #8: the MAC sent the DLL a byte outside a packet that is not D0.0 (word %h, K %b)",
+              dll_rx_data, dll_rx_datak);
+
+  a_dis_scr :
+  assert property (@(posedge pclk) disable iff (!rst_n) $fell(dis_scr) |-> $past(dis_scr_clear))
+  else $error("**** SVA #10: the MAC turned Disable Scrambling off outside Detect and a new Configuration");
+
 endmodule: ep_sva
 
 bind pcie_core ep_sva sva (
@@ -148,5 +192,12 @@ bind pcie_core ep_sva sva (
     .idle_state (mac.ltssm_state == mac_pkg::CONFIG_IDLE || mac.ltssm_state == mac_pkg::RECOVERY_IDLE),
     .pre_l0     (mac.ltssm_state == mac_pkg::PRE_L0),
     .rx_data    (u_mac.u_rx_mac.assembled_sym.data),
-    .rx_datak   (u_mac.u_rx_mac.assembled_sym.kcode)
+    .rx_datak   (u_mac.u_rx_mac.assembled_sym.kcode),
+    .dll_rx_data (u_mac.u_rx_mac.o_rx_sym_dll.data),
+    .dll_rx_datak(u_mac.u_rx_mac.o_rx_sym_dll.kcode),
+    .dis_scr     (u_mac.ts_ctrl.disable_scrambling),
+    .dis_scr_clear(mac.ltssm_state == mac_pkg::DETECT_QUIET
+                || mac.ltssm_state == mac_pkg::PRE_CONFIG_LINKWIDTH_START
+                || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START_LINKNUM
+                || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_ACCEPT_LANENUM)
 );

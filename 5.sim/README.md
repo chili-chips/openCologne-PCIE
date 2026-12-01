@@ -168,6 +168,7 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 | `TL` | `0` (default), `1` | with `EP=model IFACE=pipe`, Verilator: our TL (`tl_top`) beside the EP model, without MAC or DLL, fed the EP model's Data Link taps, what its DLL hands its TL ([`models/tl_shadow.sv`](models/tl_shadow.sv), [`tl.f`](tl.f)). Each Configuration and I/O completion must match the EP model's, header for header (not the data: the config spaces differ), and carry the captured Completer ID. Ends with `TL SHADOW: PASS` or `FAIL`; `SIM_ARGS=+tl_shadow_debug` traces each TLP | PASS (2026-11-24): 156 completions compared, 0 differ |
 | `PPM` | `0` (default), any | with our PHY on the line (`IFACE=phy`, `EP=rtl IFACE=serial`): the EP's REFCLK so many ppm off the host's clocks (+ faster), as with separate reference clocks (SRNS); a `tb` parameter. Use it with `CDR=ACCURATE` | out of scope: this core runs from the host's REFCLK. As expected, +300 and +1000 FAIL: the RX buffer underflows and the link goes deaf both ways; -90 and -300 pass a run only because the overflow comes later ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26); 2026-11-23) |
 | `POL` | `0` (default), `1` | `EP=rtl IFACE=serial`: P and N swapped on the host -> EP pair, so our MAC must invert its lane in Polling (`RxPolarity`); a `tb` parameter. With `SIM_ARGS=+serdes_rx_pol_lat=N` the SerDes BFM applies `RxPolarity` `N` words late, as a slow PHY | PASS with the inversion at 0, 16, 64 and 256 words late; never applied: no link, as it must (2026-11-24) |
+| `SCRAMBLE` | `1` (default), `0` | `EP=rtl` at the PIPE: the RC sets Disable Scrambling in its TS and does not scramble, so our EP must stop too and hold it (4.2.6.3.5, SVA #10) | passes since [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10) is fixed |
 | `RETIME` | `1` (default), `0` | the host's serial receiver: for a partner on its own clock (openPCIE_BFM `RX_RETIME`), or `0`, sampling on its own clock (slips at any offset) | |
 | `CDR` | `FAST` (default), `ACCURATE` | the SerDes BFM's receiver on our PHY's paths; `ACCURATE` tracks a frequency offset | both pass at 0 ppm |
 | `BURST_ROUNDS` | `1` (default), any | R rounds of the burst, each but the last read back | |
@@ -213,6 +214,7 @@ make run > v.log; make SIM=icarus run > i.log         # Verilator against Icarus
 diff <(grep -a '===>' v.log) <(grep -a '===>' i.log)  #   the same lines, PIPE and IFACE=serial
 make EP=rtl run                                       # our EP against the tester
 make EP=rtl IFACE=serial A7RC=1 run                   # our EP with the real PHY
+make EP=rtl A7RC=1 SCRAMBLE=0 run                     # our EP, the RC sets Disable Scrambling
 make MIX=1000 run                                     # sustained load, EP model
 make TL=1 run                                         # our TL beside the EP model
 make mutants                                          # the checker against broken EP models
@@ -251,6 +253,8 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `a_fc_init` | the DLL enters DL_Active, but the TL does not hold the InitFC credit limits of P, NP and Cpl (3.2.1) | none: fixed, the TL runs on `mac_rst_n` |
 | `a_rx_stp_busy` | an STP the DLL's RX ring (`tlp_rx_buffer`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |
 | `a_idle` | Configuration.Idle or Recovery.Idle goes on to L0 without eight D0.0 data symbols in a row received since it began (4.2.6.3.6, 4.2.6.4.5) | [#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed: the MAC took a TS2's body as Idle data |
+| `a_rx_dll` | a byte the MAC sends the DLL outside a packet (STP or SDP to END or EDB) is not D0.0: the COM and SKP of an SKP Ordered Set, or any other symbol (4.2.7.2) | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed: the MAC forwarded whole words |
+| `a_dis_scr` | Disable Scrambling, once set by the partner's TS2, drops outside Detect and a new Configuration (4.2.6.3.5); run with `SCRAMBLE=0` | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed: the MAC took the bit from each PCLK of Configuration.Complete |
 
 ### WaveCrux decoders
 
@@ -345,7 +349,7 @@ Once more with a TS2 ([#7](https://github.com/chili-chips/openCologne-PCIE/issue
 
 <img alt="WaveCrux, a TS2 cut short on the step to Configuration" src="../0.doc/5.sim/wavecrux-ep-ts2.png" width=900 />
 
-The MAC's receive side passes the SKP ordered sets the host sends on to the DLL, as data ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)): at 80.3 µs MAC -> DLL carries `f00308c05c1c1c1c` with K `08`, so `1c 1c 1c` as data before the SDP of the next DLLP (the COM is in the word before, which does not reach the DLL), and the decoder flags `Data outside a packet`. It happens every 80 µs, the host's SKP interval, at 160.3 µs with the COM too (`001c1c1cbcfdeda2`, K `04`); the DLL ignores them:
+The MAC's receive side passed the SKP ordered sets the host sends on to the DLL, as data ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed 2026-11-30: the MAC now sends every byte outside a packet as D0.0, and SVA #8 in `models/ep_sva.sv` checks it; the picture is from before the fix): at 80.3 µs MAC -> DLL carries `f00308c05c1c1c1c` with K `08`, so `1c 1c 1c` as data before the SDP of the next DLLP (the COM is in the word before, which does not reach the DLL), and the decoder flags `Data outside a packet`. It happens every 80 µs, the host's SKP interval, at 160.3 µs with the COM too (`001c1c1cbcfdeda2`, K `04`); the DLL ignores them:
 
 <img alt="WaveCrux, the SKP symbols of a received SKP ordered set reaching the DLL as data" src="../0.doc/5.sim/wavecrux-ep-macrx-skp.png" width=900 />
 
