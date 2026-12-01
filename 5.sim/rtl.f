@@ -65,7 +65,6 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 ../2.rtl/3.mac/ccfpga_rx_MAC_OS.sv
 ../2.rtl/3.mac/ccfpga_rx_MAC_data.sv
 ../2.rtl/3.mac/ccfpga_scrambler.sv
-../2.rtl/3.mac/ccfpga_scrambler_byte.sv
 ../2.rtl/3.mac/ccfpga_scrambler_data.sv
 ../2.rtl/3.mac/ccfpga_send_IDLE.sv
 ../2.rtl/3.mac/ccfpga_send_OS.sv
