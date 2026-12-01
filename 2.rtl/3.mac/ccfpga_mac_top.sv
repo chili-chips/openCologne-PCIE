@@ -158,7 +158,17 @@ module ccfpga_mac_top
 
   // L0 enabled in L0 state
   //assign l0_enabled   = s_fsm_state == L0 ? 1'b1 : 1'b0;
-  assign l0_enabled       = s_send_data_trigger;
+  assign l0_enabled = s_send_data_trigger;
+  // Received packets reach the DLL from the Idle states on, not only in L0:
+  // the partner sends DLLPs as soon as it is in L0, which can be a PCLK or
+  // more before we are (Recovery.Idle, Configuration.Idle, PRE_L0). Received
+  // data is descrambled in exactly these states. A dropped Ack there made the
+  // EP replay a TLP already Acked (DL.REPLAY-ORDER, make SOAK=2000, #37)
+  logic  rx_pkt_enabled;
+  assign rx_pkt_enabled = (s_fsm_state == L0)
+                        | (s_fsm_state == PRE_L0)
+                        | (s_fsm_state == CONFIG_IDLE)
+                        | (s_fsm_state == RECOVERY_IDLE);
   // Invert Rx polarity
   assign pipe.rx_polarity = inversion_detected;
   // -----------------------------------------------------------------------------------------------
@@ -210,15 +220,23 @@ module ccfpga_mac_top
       default: os_type = OS_TS1;
     endcase
   end
-  // Max count for timeout at each state
-  always_comb begin
-    unique case (s_fsm_state)
-      DETECT_QUIET, DETECT_ACTIVE: clk_max_count = 21'(DETECT_TIMEOUT_US * 1000 / CYCLE_TIME);
-      POLLING_ACTIVE, CONFIG_LINKWIDTH_START, RECOVERY_RCVRLOCK, CONFIG_LINKWIDTH_START_LINKNUM:
-      clk_max_count = 21'(24 * 1000000 / CYCLE_TIME);
-      POLLING_CONFIG, RECOVERY_RCVRCFG: clk_max_count = 21'(48 * 1000000 / CYCLE_TIME);
-      default: clk_max_count = 21'(2 * 1000000 / CYCLE_TIME);
-    endcase
+  // Max count for timeout at each state, registered: the LTSSM state decode
+  // and the counter's compare were the worst path into the next state (#15).
+  // A clock late is harmless: the counter restarts at 0 on every state
+  // change, and a timeout is thousands of clocks long
+  always_ff @(posedge pipe.pclk or posedge reset) begin
+    if (reset) begin
+      clk_max_count <= 21'(DETECT_TIMEOUT_US * 1000 / CYCLE_TIME);
+    end
+    else begin
+      unique case (s_fsm_state)
+        DETECT_QUIET, DETECT_ACTIVE: clk_max_count <= 21'(DETECT_TIMEOUT_US * 1000 / CYCLE_TIME);
+        POLLING_ACTIVE, CONFIG_LINKWIDTH_START, RECOVERY_RCVRLOCK, CONFIG_LINKWIDTH_START_LINKNUM:
+        clk_max_count <= 21'(24 * 1000000 / CYCLE_TIME);
+        POLLING_CONFIG, RECOVERY_RCVRCFG: clk_max_count <= 21'(48 * 1000000 / CYCLE_TIME);
+        default: clk_max_count <= 21'(2 * 1000000 / CYCLE_TIME);
+      endcase
+    end
   end
   // -----------------------------------------------------------------------------------------------
   // Timeout enable and timeout signal
@@ -282,7 +300,7 @@ module ccfpga_mac_top
       .i_ts1_pattern_en       (ts1_pattern_en),
       .i_ts2_pattern_en       (ts2_pattern_en),
       .i_max_count            (rx_max_count),
-      .i_l0_enabled           (l0_enabled),
+      .i_l0_enabled           (rx_pkt_enabled),
 
       .o_os_valid            (os_valid),
       .o_inversion_detected  (inversion_detected),

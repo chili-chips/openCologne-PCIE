@@ -55,6 +55,26 @@ module ccfpga_LTSSM_fsm
   // FSM states: ltssm_state_e in mac_pkg
   ltssm_state_e s_state, s_next_state;
 
+  // idle_to_rlock_transitioned (PCIe 2.1, 4.2.6.3.6, 4.2.6.4.5): set when an
+  // Idle state's 2 ms timeout goes to Recovery.RcvrLock; with it set, the
+  // next such timeout goes to Detect. L0 and Detect clear it (#34)
+  logic idle_to_rlock;
+  logic idle_timeout;  // the timeout in Configuration.Idle or Recovery.Idle
+
+  assign idle_timeout = i_timeout & ((s_state == CONFIG_IDLE) | (s_state == RECOVERY_IDLE));
+
+  always_ff @(posedge i_pclk, negedge i_reset_n) begin
+    if (!i_reset_n) begin
+      idle_to_rlock <= 1'b0;
+    end
+    else if ((s_state == L0) | (s_state == DETECT_QUIET)) begin
+      idle_to_rlock <= 1'b0;
+    end
+    else if (idle_timeout & (s_next_state == PRE_RECOVERY_RCVRLOCK)) begin
+      idle_to_rlock <= 1'b1;
+    end
+  end
+
   assign o_fsm_state = s_state;
 
 
@@ -197,8 +217,13 @@ module ccfpga_LTSSM_fsm
         if ((i_rx_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
           s_next_state = PRE_L0;
         end
-        else if (i_timeout == 1'b1) begin
-          s_next_state = PRE_DETECT_QUIET;
+        else if (i_timeout == 1'b1) begin  // first to Recovery.RcvrLock (#34)
+          if (idle_to_rlock) begin  // if/else: Icarus takes no ?: of enum values (#18)
+            s_next_state = PRE_DETECT_QUIET;
+          end
+          else begin
+            s_next_state = PRE_RECOVERY_RCVRLOCK;
+          end
         end
       end
       PRE_L0: begin
@@ -248,8 +273,13 @@ module ccfpga_LTSSM_fsm
                begin
           s_next_state = PRE_CONFIG_LINKWIDTH_START;
         end
-        else if (i_timeout == 1'b1) begin
-          s_next_state = PRE_DETECT_QUIET;
+        else if (i_timeout == 1'b1) begin  // first to Recovery.RcvrLock (#34)
+          if (idle_to_rlock) begin  // if/else: Icarus takes no ?: of enum values (#18)
+            s_next_state = PRE_DETECT_QUIET;
+          end
+          else begin
+            s_next_state = PRE_RECOVERY_RCVRLOCK;
+          end
         end
       end
       default: ;

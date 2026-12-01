@@ -67,7 +67,8 @@ module ep_sva (
     input logic [ 7:0] dll_rx_datak,
     input logic dis_scr,        // the MAC's Disable Scrambling (Training Control bit 3)
     input logic dis_scr_clear,  // the LTSSM in Detect.Quiet or a new Configuration
-    input logic os_state        // the LTSSM in Polling, Configuration or Recovery, not an Idle state
+    input logic os_state,       // the LTSSM in Polling, Configuration or Recovery, not an Idle state
+    input logic rx_pkt          // the MAC passes received packets to the DLL (L0, PRE_L0, the Idle states)
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
@@ -143,7 +144,7 @@ module ep_sva (
 
   // The MAC's word to the DLL, byte by byte, byte 0 first: a packet opens at
   // its STP or SDP and closes at its END or EDB; a byte outside one must be
-  // D0.0. Leaving L0 closes a packet, as in the MAC
+  // D0.0. Leaving the packet states (rx_pkt) closes a packet, as in the MAC
   logic dll_open;  // a packet open after the last word
   logic dll_open_next;
   logic dll_outside;  // a byte outside a packet that is not D0.0
@@ -163,7 +164,7 @@ module ep_sva (
 
   always_ff @(posedge pclk or negedge rst_n) begin
     if (!rst_n) dll_open <= 1'b0;
-    else        dll_open <= l0 && dll_open_next;
+    else        dll_open <= rx_pkt && dll_open_next;
   end
 
   a_rx_dll :
@@ -247,5 +248,6 @@ bind pcie_core ep_sva sva (
     .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::PRE_DETECT_ACTIVE,
                                            mac_pkg::PRE_DETECT_QUIET, mac_pkg::CONFIG_IDLE, mac_pkg::PRE_CONFIG_IDLE,
                                            mac_pkg::L0, mac_pkg::PRE_L0, mac_pkg::RECOVERY_IDLE,
-                                           mac_pkg::PRE_RECOVERY_IDLE}))
+                                           mac_pkg::PRE_RECOVERY_IDLE})),
+    .rx_pkt     (u_mac.rx_pkt_enabled)
 );

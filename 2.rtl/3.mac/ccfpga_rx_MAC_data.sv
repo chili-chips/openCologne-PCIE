@@ -21,7 +21,7 @@ module ccfpga_rx_MAC_data
 (
     input  logic      i_clk,         // Clock
     input  logic      i_reset,       // Asynchronous reset
-    input  logic      i_l0_enabled,  // L0 state enable signal
+    input  logic      i_l0_enabled,  // packets pass: L0, PRE_L0, Configuration.Idle, Recovery.Idle
     input  pipe_sym_t i_rx_sym,      // Rx data and K flags
     input  logic      i_rx_err,      // a Receiver Error in the word
 

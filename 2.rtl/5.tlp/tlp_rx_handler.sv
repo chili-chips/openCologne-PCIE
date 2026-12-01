@@ -108,7 +108,8 @@ module tlp_rx_handler
   fc_cred_t   recv;
   fc_cred_t   recv_new;
   logic       past_alloc;
-  logic       credit_ovf;
+  logic       credit_ovf_now;  // this word's TLP would overflow its credits
+  logic       credit_ovf;  // ... as of the clock before: what the last word uses
 
   logic       overflow;
   logic       malformed;
@@ -191,21 +192,37 @@ module tlp_rx_handler
   // received past the advertised limit: the distance wraps past half the counter
   assign past_alloc = ((alloc.hdr - recv_new.hdr)   >= FC_HDR_HALF)
                     | ((alloc.data - recv_new.data) >= FC_DATA_HALF);
-  assign credit_ovf = (cur.fc_class != FC_CPL) & past_alloc;
+  assign credit_ovf_now = (cur.fc_class != FC_CPL) & past_alloc;
 
-  assign overflow = credit_ovf | full_now;
-  assign malformed = ~cur.known | (cur_seen != cur.words) | cur.static_bad;
-  assign accept = last_word & cur.known & ~overflow & ~malformed;
-  assign counted = last_word & cur.known & ~overflow & (cur.fc_class != FC_CPL);
-  assign drop = last_word & ~accept;
+  // The overflow check made every clock and registered: the last word takes
+  // the one of the clock before, from flops, so the credit adders and
+  // compares are off the path to the accept/drop decision and the queue
+  // controls (#15). It is the same TLP's: a TLP has at least 2 words, recv
+  // changes only at a TLP's end, and alloc only grows (no sender uses
+  // credits granted a clock ago). A 1-word TLP, always malformed, is
+  // judged malformed, not overflowed
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      credit_ovf <= 1'b0;
+    end
+    else begin
+      credit_ovf <= credit_ovf_now & ~(rxq.valid & rxq.last);
+    end
+  end
 
-  assign p_wr.en = write & ~cur_np;
-  assign p_wr.drop = drop & ~cur_np;
-  assign p_wr.word.last = rxq.last;
-  assign p_wr.word.data = rxq.data;
+  assign overflow        = credit_ovf | full_now;
+  assign malformed       = ~cur.known | (cur_seen != cur.words) | cur.static_bad;
+  assign accept          = last_word & cur.known & ~overflow & ~malformed;
+  assign counted         = last_word & cur.known & ~overflow & (cur.fc_class != FC_CPL);
+  assign drop            = last_word & ~accept;
 
-  assign np_wr.en = write & cur_np;
-  assign np_wr.drop = drop & cur_np;
+  assign p_wr.en         = write & ~cur_np;
+  assign p_wr.drop       = drop & ~cur_np;
+  assign p_wr.word.last  = rxq.last;
+  assign p_wr.word.data  = rxq.data;
+
+  assign np_wr.en        = write & cur_np;
+  assign np_wr.drop      = drop & cur_np;
   assign np_wr.word.last = rxq.last;
   assign np_wr.word.data = rxq.data;
 

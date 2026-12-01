@@ -138,6 +138,11 @@ MIX           ?= 64
 export A7RC_MIX = $(MIX)
 BURST         ?= 64
 export A7RC_BURST = $(BURST)
+# SOAK: the tester's read soak, N 1-DW reads at the highest rate, read at run
+# time (A7RC_SOAK); 0 (default): off. Past the 4096 sequence-number wrap with
+# 5000, about 4 min
+SOAK          ?= 0
+export A7RC_SOAK = $(SOAK)
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit: the EP must replay
@@ -569,6 +574,7 @@ help:
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
+	@echo "make SOAK=N run                    the tester's read soak: N 1-DW reads at the highest rate (default 0, off), no rebuild"
 	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in REGRESS_DIR/<seed>/ (default obj/regress)"
 	@echo "make mutants                       the checker against broken EP models: each must fail its rule"
 	@echo "    REGRESS_JOBS=J                 J seeds side by side (default 1); REGRESS_QUIET=0 keeps the packet display"

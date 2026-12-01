@@ -59,6 +59,10 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | 2026-11-26 | the same netlist, OSS CAD Suite 2026-11-26, static placer with `--tmg-ripup` | 19,608 (47%) | 6,199 (15%) | 24 / 64 | 24.54 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
 | 2026-11-27 | TL taken over, before the SOC RX ring; static placer | 17,240 (42%) | 5,050 (12%) | 20 / 64 | 19.46 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
 | 2026-11-27 | SOC RX ring, DLL fixes, four register cuts; router2 | 17,555 (42%) | 5,199 (12%) | 20 / 64 | 22.67 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
+| 2026-11-30 | MAC fixes #7, #8, #10 (`9b36212`); ULX5M-M2 pins, static placer, router2 | 19,692 (48%) | 6,105 (14%) | 20 / 64 | 28.10 MHz, mean of 6 seeds | routes; fails setup |
+| 2026-11-30 | TL, MAC and DLL path cuts (`8369528`) | 20,511 (50%) | 6,277 (15%) | 20 / 64 | 29.88 MHz, mean of 6 seeds | routes; fails setup |
+| 2026-11-30 | LCRC difference registered, one-hot STP pick (`1cecc60`) | 20,815 (50%) | 6,307 (15%) | 20 / 64 | 31.00 MHz, mean of 6 seeds; 3 pass, best 33.01 | routes; meets 31.25 MHz on 3 of 6 seeds |
+| 2026-11-30 | TL credit-overflow check registered | 20,807 (50%) | 6,308 (15%) | 20 / 64 | 32.42 MHz, mean of 6 seeds; 5 pass, best 34.79 | routes; meets 31.25 MHz on 5 of 6 seeds |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 
@@ -79,8 +83,8 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
 > - **The routed ceiling is about 33 MHz.** The PCLK target is 31.25 MHz, so the margin is thin for anyone.
-> - **We went from 12.2 to 24.54 MHz in November.** The TX arbiter, the LCRC check and the TL RX handler are now cut (2026-11-27): logic depth fell from 24.5 to 17 levels.
-> - **The worst path is 81% routing again.** It is the DLL retry ring's write pointer, after the LCRC check ([logic depth](#logic-depth-2026-11-27)).
+> - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
+> - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).
 > - **Asked upstream for placement help:** nextpnr's `timing_opt` pass on GateMate ([prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42)) and a post-route pass ([nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954)). A local nextpnr patch stays our last resort.
 > - **A true Gen2 is hardly possible on the A1.** A "fake Gen2", with only the PIPE at 128 bits, can still test CC_SERDES training at 5 GT/s ([details](#gen2-on-the-a1)).
@@ -116,8 +120,15 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 | 2026-11-26 | static placer | **24.54 MHz** | +0.32 | `████████░░` 79% |
 | 2026-11-27 | TL taken over, before the SOC RX ring (static) | 19.46 MHz | −5.08 | `██████░░░░` 62% |
 | 2026-11-27 | SOC RX ring, DLL fixes, four register cuts (router2) | 22.67 MHz | +3.21 | `███████░░░` 73% |
+| 2026-11-30 | TX_NEG, RAM writes from flops (P5, P6); static + router2 the default | 24.34 MHz | +1.67 | `███████░░░` 78% |
+| 2026-11-30 | COM/SKP decoded a clock early | 26.94 MHz | +2.60 | `████████░░` 86% |
+| 2026-11-30 | flat (de)scrambler (P3) | 27.91 MHz | +0.97 | `████████░░` 89% |
+| 2026-11-30 | ULX5M-M2 pins; MAC fixes #7, #8, #10 (`9b36212`) | 28.10 MHz | (new pins) | `█████████░` 90% |
+| 2026-11-30 | TL P4, P7/P10, scrambler counts a clock early, LCRC check registered (P8), `stp_pos` copies (`8369528`) | 29.88 MHz | +1.78 | `█████████░` 96% |
+| 2026-11-30 | LCRC difference registered (P8b), one-hot STP pick (`1cecc60`) | 31.00 MHz | +1.12 | `█████████░` 99%: 3 of 6 seeds pass, best 33.01 |
+| 2026-11-30 | TL credit-overflow check registered | **32.42 MHz** | +1.42 | `██████████` 104%: 5 of 6 seeds pass, best 34.79 |
 
-6.71 MHz to go from the best. The 2026-11-26 rows are tool gains on the 2026-11-25 netlist. The 2026-11-27 netlist before the ring is 12% smaller, yet 5 MHz slower; the cause is not isolated yet. Router2 gave 18.07 MHz on it, so the cuts are worth +4.6 MHz on router2.
+From 2026-11-30 the figure is a mean over seeds, the static placer and router2: 3 seeds on the EVB pins, then 6 on the ULX5M-M2's. One netlist spans up to 5 MHz between seeds, so a single seed says little; the closure criterion is a 6-seed mean of at least 30.5 MHz (met since `1cecc60`). For a bitstream, pick a seed that passes. The 2026-11-26 rows are tool gains on the 2026-11-25 netlist. The 2026-11-27 netlist before the ring is 12% smaller, yet 5 MHz slower; the cause is not isolated yet. Router2 gave 18.07 MHz on it, so the cuts are worth +4.6 MHz on router2.
 
 ### What helps
 
