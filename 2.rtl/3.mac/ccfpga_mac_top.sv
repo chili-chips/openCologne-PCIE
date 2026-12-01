@@ -101,6 +101,7 @@ module ccfpga_mac_top
   pipe_sym_t tx_plain;
   pipe_flags_t tx_plain_com;  // tx_plain's COM symbols, decoded with it (scrambler)
   pipe_flags_t tx_plain_skp;  // ... its SKP symbols
+  scr_sel_t tx_plain_sel;  // ... scr_sel() of them (#15)
   // -----------------------------------------------------------------------------------------------
   // Inversion Detection
   logic inversion_detected;
@@ -336,6 +337,7 @@ module ccfpga_mac_top
       .o_tx_sym   (tx_plain),
       .o_tx_com   (tx_plain_com),
       .o_tx_skp   (tx_plain_skp),
+      .o_tx_sel   (tx_plain_sel),
       .o_tx_is_ts (tx_is_ts)
   );
   // -----------------------------------------------------------------------------------------------
@@ -372,6 +374,7 @@ module ccfpga_mac_top
       .i_sym_in       (tx_plain),
       .i_sym_com      (tx_plain_com),
       .i_sym_skp      (tx_plain_skp),
+      .i_sym_sel      (tx_plain_sel),
       .i_sym_is_ts    (tx_sym_is_ts),
 
       .o_sym_out (tx_scrambled)
@@ -391,22 +394,35 @@ module ccfpga_mac_top
   assign                 pipe_rx_data = pipe.rx.data;
   assign                 pipe_rx_k    = pipe.rx.kcode;
 
+  // COM and SKP of the word on the PIPE, and what the descrambler's LFSR
+  // makes of them (scr_sel), all registered on capture (#15)
+  pipe_flags_t rx_com_now;
+  pipe_flags_t rx_skp_now;
+  scr_sel_t    rx_scrambled_sel;
+
+  always_comb begin
+    for (int b = 0; b < DATA_BYTES; b++) begin
+      rx_com_now[b] = pipe_rx_k[b] & (pipe_rx_data[8*b+:8] == K_COM);
+      rx_skp_now[b] = pipe_rx_k[b] & (pipe_rx_data[8*b+:8] == K_SKP);
+    end
+  end
+
   // Capture input data
   always_ff @(posedge pipe.pclk or posedge reset) begin
     if (reset) begin
       rx_scrambled     <= '0;
       rx_scrambled_com <= '0;
       rx_scrambled_skp <= '0;
+      rx_scrambled_sel <= '0;
       rx_raw           <= '0;
       rx_err_scrambled <= 1'b0;
       rx_err_plain     <= 1'b0;
     end
     else begin
-      rx_scrambled <= pipe.rx;
-      for (int b = 0; b < DATA_BYTES; b++) begin
-        rx_scrambled_com[b] <= pipe_rx_k[b] & (pipe_rx_data[8*b+:8] == K_COM);
-        rx_scrambled_skp[b] <= pipe_rx_k[b] & (pipe_rx_data[8*b+:8] == K_SKP);
-      end
+      rx_scrambled     <= pipe.rx;
+      rx_scrambled_com <= rx_com_now;
+      rx_scrambled_skp <= rx_skp_now;
+      rx_scrambled_sel <= scr_sel(rx_com_now, rx_skp_now);
       rx_raw           <= rx_scrambled;  // the descrambler's one PCLK
       rx_err_scrambled <= (pipe.rx_status == DECODE_ERR) | (pipe.rx_status == DISP_ERR);
       rx_err_plain     <= rx_err_scrambled;  // the descrambler's one PCLK
@@ -421,6 +437,7 @@ module ccfpga_mac_top
       .i_sym_in       (rx_scrambled),
       .i_sym_com      (rx_scrambled_com),
       .i_sym_skp      (rx_scrambled_skp),
+      .i_sym_sel      (rx_scrambled_sel),
       .i_sym_is_ts    (rx_sym_is_ts),
 
       .o_sym_out (rx_plain)

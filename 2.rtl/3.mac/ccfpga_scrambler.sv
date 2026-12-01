@@ -15,21 +15,24 @@
 //   seed if a COM came before i, advanced by c bytes: c the advancing bytes
 //   since that COM, or since the word began. All 9 advances are computed side
 //   by side, c picks one. Advancing is linear (XOR), so each is an XOR tree
+// - c and the COM before each byte come from flops: scr_sel() in mac_pkg,
+//   computed a clock early beside the COM and SKP flags (#15)
 //========================================================================================
 
 module ccfpga_scrambler
   import pipe_pkg::*;
   import mac_pkg::*;
 (
-    input  logic                             i_clk,
-    input  logic                             i_reset,
-    input  logic                             i_scrambler_en,
-    input  pipe_sym_t                        i_sym_in,
-    input  pipe_flags_t                      i_sym_com,       // per symbol of i_sym_in: COM
-    input  pipe_flags_t                      i_sym_skp,       // ... SKP
-    input  logic        [DATA_BYTES - 1 : 0] i_sym_is_ts,
+    input logic i_clk,
+    input logic i_reset,
+    input logic i_scrambler_en,
+    input pipe_sym_t i_sym_in,
+    input pipe_flags_t i_sym_com,  // per symbol of i_sym_in: COM
+    input pipe_flags_t i_sym_skp,  // ... SKP
+    input scr_sel_t i_sym_sel,  // ... scr_sel() of them, a clock early too
+    input logic [DATA_BYTES - 1 : 0] i_sym_is_ts,
 
-    output pipe_sym_t                        o_sym_out
+    output pipe_sym_t o_sym_out
 );
 
   localparam int LFSR_WIDTH = 16;
@@ -43,7 +46,6 @@ module ccfpga_scrambler
   logic [DATA_WIDTH - 1 : 0] lfsr_value;
 
   typedef logic [LFSR_WIDTH-1:0] lfsr_t;
-  typedef logic [3:0] count_t;  // 0 to DATA_BYTES advancing bytes
 
   // the LFSR after one byte: 8 steps, bit 0 first
   function automatic lfsr_t step_byte(lfsr_t s);
@@ -63,35 +65,18 @@ module ccfpga_scrambler
     return b;
   endfunction
 
-  // the advancing bytes in [0, n) whose LFSR steps count for byte n: after
-  // the last COM before n
-  function automatic pipe_flags_t since_com(pipe_flags_t adv, pipe_flags_t com, int n);
-    pipe_flags_t live;
-    for (int k = 0; k < DATA_BYTES; k++) begin
-      live[k] = (k < n);
-      for (int j = k + 1; j < n; j++) begin
-        live[k] = live[k] & ~com[j];
-      end
-    end
-    return adv & live;
-  endfunction
-
-  // set bits of a byte lane mask, as an adder tree
-  function automatic count_t ones(pipe_flags_t f);
-    count_t c01, c23, c45, c67;
-    c01 = count_t'(f[0]) + count_t'(f[1]);
-    c23 = count_t'(f[2]) + count_t'(f[3]);
-    c45 = count_t'(f[4]) + count_t'(f[5]);
-    c67 = count_t'(f[6]) + count_t'(f[7]);
-    return (c01 + c23) + (c45 + c67);
-  endfunction
-
   pipe_flags_t adv;  // per byte: it advances the LFSR
   lfsr_t from_first[DATA_BYTES+1];  // first_lfsr advanced 0 to DATA_BYTES bytes
   lfsr_t from_seed[DATA_BYTES+1];  // ... the seed: constants
   lfsr_t lfsr_in[DATA_BYTES+1];  // the LFSR entering byte i; [DATA_BYTES]: the next word's
 
   assign adv = ~i_sym_com & ~i_sym_skp & {DATA_BYTES{i_scrambler_en}};
+
+  // Plain arrays: Icarus takes no variable index into a struct member
+  scr_count_t [DATA_BYTES:0] sel_adv_n;
+  logic [DATA_BYTES:0] sel_com_before;
+  assign               sel_adv_n      = i_sym_sel.adv_n;
+  assign               sel_com_before = i_sym_sel.com_before;
 
   always_comb begin
     from_first[0] = first_lfsr;
@@ -100,12 +85,12 @@ module ccfpga_scrambler
       from_first[c] = step_byte(from_first[c-1]);
       from_seed[c]  = step_byte(from_seed[c-1]);
     end
+    // the count and the COM come from flops (i_sym_sel): only the 9:1 pick
+    // of the LFSR is left in its loop (#15)
     for (int i = 0; i <= DATA_BYTES; i++) begin
-      count_t n_adv;
-      logic   com_before;  // a COM in bytes [0, i)
-      n_adv      = ones(since_com(adv, i_sym_com, i));
-      com_before = |(i_sym_com & pipe_flags_t'((1 << i) - 1));
-      lfsr_in[i] = com_before ? from_seed[n_adv] : from_first[n_adv];
+      scr_count_t n_adv;
+      n_adv      = i_scrambler_en ? sel_adv_n[i] : '0;
+      lfsr_in[i] = sel_com_before[i] ? from_seed[n_adv] : from_first[n_adv];
     end
     for (int i = 0; i < DATA_BYTES; i++) begin
       lfsr_value[i*8+:8] = adv[i] ? scramble_bits(lfsr_in[i]) : 8'h00;

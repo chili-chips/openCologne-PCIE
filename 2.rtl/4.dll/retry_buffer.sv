@@ -222,7 +222,8 @@ module retry_buffer
       .half      (last_half),
       .data      (tlp_in_data),
       .seq_bytes (seq_bytes),
-      .crc       (crc_state)
+      .crc       (crc_state),
+      .crc_next  (  /*LINT:OK*/)
   );
 
   logic [LFSR_WIDTH-1:0] crc_computed;

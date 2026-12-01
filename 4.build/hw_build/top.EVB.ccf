@@ -8,7 +8,7 @@
 # are fixed by the chip and need no entry. Only the ports top.sv has: nextpnr
 # rejects a pin for a port the design does not have.
 #
-# The card itself: ULX5M-M2.ccf (BOARD=m2 bash run-pnr.sh).
+# The card itself: top.M2.ccf (run-pnr.sh's default board).
 
 Pin_in  "clk_brd"  Loc = "IO_SB_A8" | SCHMITT_TRIGGER=true;  # CLK0, 10 MHz
 Pin_in  "perst_n"  Loc = "IO_SB_B7" | PULLUP=true;           # FPGA_BUT, low when pressed: PERST#

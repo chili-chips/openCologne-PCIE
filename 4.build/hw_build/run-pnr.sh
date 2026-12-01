@@ -7,11 +7,12 @@
 # steps after run-synth.sh in the flow of 4.build/README.md. nextpnr-himbaechel
 # takes the netlist, the pins and the clocks of the board, and gmpack (Project
 # Peppercorn) writes the bitstream. BOARD picks them:
-#   evb  (default) GateMateA1-EVB.ccf, top.sdc: a mock on the GateMate A1 EVB
-#   m2   ULX5M-M2.ccf, ULX5M-M2.sdc: the Intergalaktik ULX5M-M2 card (v002)
+#   m2   (default) top.M2.ccf, top.M2.sdc: the Intergalaktik ULX5M-M2 card (v002),
+#        the board the RTL runs on (Goran Mahovlic's pinout, 25 MHz CLK0)
+#   evb  top.EVB.ccf, top.EVB.sdc: a mock on the GateMate A1 EVB
 #
 # usage:  bash run-synth.sh && bash run-pnr.sh
-#         BOARD=m2 bash run-pnr.sh
+#         BOARD=evb bash run-pnr.sh
 #
 # NEXTPNR and GMPACK override the commands, SEED the placer seed (default 1).
 # PNR_OPTS the placer and router; it replaces the default "--placer static
@@ -32,11 +33,11 @@ GMPACK=${GMPACK:-gmpack}
 SEED=${SEED:-1}
 PNR_OPTS=${PNR_OPTS:---placer static --router router2}
 W=${SYNTH_WORK:-$HOME/.cache/opencologne-pcie/synth}
-BOARD=${BOARD:-evb}
+BOARD=${BOARD:-m2}
 
 case "$BOARD" in
-  evb) CCF=GateMateA1-EVB.ccf; SDC=top.sdc ;;
-  m2)  CCF=ULX5M-M2.ccf;       SDC=ULX5M-M2.sdc ;;
+  evb) CCF=top.EVB.ccf; SDC=top.EVB.sdc ;;
+  m2)  CCF=top.M2.ccf;  SDC=top.M2.sdc ;;
   *)   echo "run-pnr: BOARD must be evb or m2 (got \"$BOARD\")" >&2; exit 2 ;;
 esac
 

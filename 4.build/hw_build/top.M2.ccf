@@ -7,12 +7,12 @@
 # ulx5m-m2.pdf). v001 boards are not supported (hardware problems). The SerDes
 # pins and its REFCLK are fixed by the chip and need no entry. Only the ports
 # top.sv has: nextpnr rejects a pin for a port the design does not have.
-# Use: BOARD=m2 bash run-pnr.sh (with ULX5M-M2.sdc: the board clock is 25 MHz)
+# Use: bash run-pnr.sh, the default board (with top.M2.sdc: the board clock is 25 MHz)
 #
 # TODO: check the LED polarity on the board (taken as active high here).
 
 Pin_in  "clk_brd"  Loc = "IO_SB_A8" | SCHMITT_TRIGGER=true;  # CLK0, CLK_25MHz
 Pin_in  "perst_n"  Loc = "IO_SA_A1" | PULLUP=true;           # M.2 pin 50, PERST#
 Pin_out "clkreq_n" Loc = "IO_SA_B3";                         # M.2 pin 52, CLKREQ#: low, REFCLK requested
-Pin_out "link_up"  Loc = "IO_EB_A7";                         # LED0
-Pin_out "fw_pass"  Loc = "IO_EB_B6";                         # LED1
+Pin_out "link_up"  Loc = "IO_EB_A7" | DRIVE=12;              # LED0, as Goran Mahovlic's m2v002_pcie_led.ccf
+Pin_out "fw_pass"  Loc = "IO_EB_B6" | DRIVE=12;              # LED1

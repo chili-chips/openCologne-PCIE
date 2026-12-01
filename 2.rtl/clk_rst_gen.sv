@@ -40,7 +40,8 @@
 //   clk_rst_gen: the clocks and resets of the EP.
 //
 //   Clocks:
-//   - clk_aon: always on, the board clock (10 MHz on the GateMate EVK), no PLL. Runs
+//   - clk_aon: always on, the board clock (25 MHz on the ULX5M-M2, 10 MHz on the
+//     GateMate EVB), no PLL. Runs
 //     the reset sequencing below. The SerDes regfile clock is tied to 0.
 //   - PCLK is not made here: the PHY makes it (pipe_if.pclk), and the MAC,
 //     DLL, TL, trn_bridge and the SOC all run on it.

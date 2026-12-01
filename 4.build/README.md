@@ -17,7 +17,7 @@ We aim for Linux-native tools throughout, and accept WSL for convenience and inc
 |---|---|---|
 | 1. CSR | [`MakefileCSR`](./MakefileCSR) | `csr_build/generated-files/` - `csr.sv`, `csr_pkg.sv`, `csr.h`, `csr_top.h`, `opencologne_pcie.md`, `html/` |
 | 2. SW | [`sw_build`](./sw_build) | `firmware.elf`, `firmware.bin`, `firmware.hex` |
-| 3. HW | [`hw_build`](./hw_build):<br>`run-lint.sh`<br>`run-format.sh`<br>`run-leq.sh`<br>`run-synth.sh`<br>`run-pnr.sh` | lint, format and equivalence reports, the GateMate netlist (`top.json`); the placed and routed design and the bitstream (`top.bit`), on mock pins for the GateMate A1 EVB (`GateMateA1-EVB.ccf`) until the board exists |
+| 3. HW | [`hw_build`](./hw_build):<br>`run-lint.sh`<br>`run-format.sh`<br>`run-leq.sh`<br>`run-synth.sh`<br>`run-pnr.sh` | lint, format and equivalence reports, the GateMate netlist (`top.json`); the placed and routed design and the bitstream (`top.bit`), on the ULX5M-M2 card's pins (`top.M2.ccf`, the default; `BOARD=evb`: mock pins on the GateMate A1 EVB, `top.EVB.ccf`) |
 
 eduBOS5 is a copy of openPCIE's, in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
 
@@ -47,7 +47,7 @@ The versions this repo has been run with so far. "Runs" means the step completes
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (EVB pins, PCLK 31.25 MHz). One row per change that moves the numbers.
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (EVB pins until 2026-11-30, then the ULX5M-M2 card's, the default since; PCLK 31.25 MHz). One row per change that moves the numbers.
 
 | Date | Design | CPE_LT | CPE_FF | RAM_HALF | PCLK | Result |
 |---|---|---|---|---|---|---|

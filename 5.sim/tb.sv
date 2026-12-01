@@ -202,7 +202,7 @@ module tb #(
   end
 
   // The EP RTL's board clock and outputs (EP_RTL)
-  localparam  HALF_BRD_PERIOD_PS        = 50_000; // 10 MHz board clock
+  localparam  HALF_BRD_PERIOD_PS        = 20_000; // 25 MHz board clock (ULX5M-M2 CLK0)
 
   logic       clk_brd;
   logic       link_up;

@@ -43,6 +43,7 @@
 //==========================================================================
 
 package mac_pkg;
+  import pipe_pkg::*;
 
 
   // TS1/TS2 identifiers (symbols 6 to 15), and as seen with inverted polarity
@@ -121,6 +122,44 @@ package mac_pkg;
   // Scrambler LFSR: x^16 + x^5 + x^4 + x^3 + 1, seed all ones (PCIe 2.1 4.2.3)
   localparam logic [15:0] SCRAMBLER_POLY = 16'h0039;
   localparam logic [15:0] SCRAMBLER_SEED = 16'hFFFF;
+
+  // What the (de)scrambler's LFSR does in a word, from its COM and SKP flags
+  // only: per byte i, and for the next word (i = DATA_BYTES), whether a COM
+  // came before i, and how many bytes advanced the LFSR since that COM (or
+  // since the word began). It is computed a clock before the (de)scrambler
+  // needs it, beside the COM and SKP flags (#15): the adder tree leaves the
+  // LFSR's loop. The scrambler enable is applied after (adv_n then 0)
+  typedef logic [3:0] scr_count_t;  // 0 to DATA_BYTES bytes
+  typedef struct packed {
+    scr_count_t [DATA_BYTES:0] adv_n;       // [44:9]
+    logic [DATA_BYTES:0]       com_before;  // [8:0]
+  } scr_sel_t;
+
+  function automatic scr_sel_t scr_sel(pipe_flags_t com, pipe_flags_t skp);
+    // plain arrays: Icarus takes no variable index into a struct member
+    scr_count_t [DATA_BYTES:0] adv_n;
+    logic       [DATA_BYTES:0] com_before;
+    scr_sel_t                  r;
+    for (int i = 0; i <= DATA_BYTES; i++) begin
+      scr_count_t n;
+      logic       live;
+      n             = '0;
+      com_before[i] = 1'b0;
+      for (int k = 0; k < i; k++) begin
+        com_before[i] = com_before[i] | com[k];
+        // byte k counts when it advances and no COM follows it before i
+        live          = ~com[k] & ~skp[k];
+        for (int j = k + 1; j < i; j++) begin
+          live = live & ~com[j];
+        end
+        n = n + scr_count_t'(live);
+      end
+      adv_n[i] = n;
+    end
+    r.adv_n      = adv_n;
+    r.com_before = com_before;
+    return r;
+  endfunction
 
   // The training sequence send_OS sends
   typedef enum logic {

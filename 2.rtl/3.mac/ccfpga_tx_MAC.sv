@@ -46,6 +46,7 @@ module ccfpga_tx_MAC
     output pipe_sym_t   o_tx_sym,   // Data and K flags to be transmitted
     output pipe_flags_t o_tx_com,   // ... per symbol: COM, decoded a clock early (scrambler)
     output pipe_flags_t o_tx_skp,   // ... per symbol: SKP
+    output scr_sel_t    o_tx_sel,   // ... scr_sel() of COM and SKP, for the scrambler (#15)
     output logic        o_tx_is_ts  // ... an ordered set's word: not scrambled (#7)
 );
 
@@ -192,12 +193,14 @@ module ccfpga_tx_MAC
       o_tx_sym   <= '0;
       o_tx_com   <= '0;
       o_tx_skp   <= '0;
+      o_tx_sel   <= '0;
       o_tx_is_ts <= 1'b0;
     end
     else begin
       o_tx_sym   <= tx_sym_next;
       o_tx_com   <= tx_com_next;
       o_tx_skp   <= tx_skp_next;
+      o_tx_sel   <= scr_sel(tx_com_next, tx_skp_next);
       // with its word, as the mux chose it: the scrambler leaves an ordered
       // set's data symbols alone (4.2.3); sending_os is a PCLK ahead (#7)
       o_tx_is_ts <= ~sending_data & sending_os;

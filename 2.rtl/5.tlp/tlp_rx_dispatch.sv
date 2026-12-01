@@ -193,21 +193,40 @@ module tlp_rx_dispatch
     return pos;
   endfunction
 
-  hdr_dw01_t                    p_hdr_dw01;
-  hdr_dw23_t                    p_hdr_dw23;
-  hdr_dw01_t                    np_hdr_dw01;
-  hdr_dw23_t                    np_hdr_dw23;
+  hdr_dw01_t p_hdr_dw01;
+  hdr_dw23_t p_hdr_dw23;
+  hdr_dw01_t np_hdr_dw01;
+  hdr_dw23_t np_hdr_dw23;
 
-  tlp_kind_e                    p_kind;
-  logic                         p_poisoned;
-  action_e                      p_act;
-  tlp_kind_e                    np_kind;
-  logic                         np_poisoned;
-  action_e                      np_act;
+  tlp_kind_e p_kind;
+  logic      p_poisoned;
+  action_e   p_act;
+  tlp_kind_e np_kind;
+  logic      np_poisoned;
+  action_e   np_act;
 
-  state_e                       state;
-  logic                         np_go;
-  logic                         p_go;
+  state_e    state;
+  logic      np_go;
+  logic      p_go;
+
+  // One TLP's header and what it decides, held while its words go
+  typedef struct packed {
+    hdr_dw01_t   dw01;      // [150:87]
+    hdr_dw23_t   dw23;      // [86:23]
+    tlp_kind_e   kind;      // [22:19]
+    fc_class_e   fc_class;  // [18:17]
+    logic [11:0] credits;   // [16:5]
+    logic        poisoned;  // [4]
+    logic        four_dw;   // [3]
+    action_e     act;       // [2:0]
+  } hdr_bank_t;
+
+  // Both queues' heads, taken in every IDLE PCLK, with no enable: np_go and
+  // p_go then drive only state and sel_np, not ~150 flop enables (Goran
+  // Mahovlic's P4, #15). In XFER sel_np picks the bank
+  hdr_bank_t                    p_bank;
+  hdr_bank_t                    np_bank;
+  hdr_bank_t                    cur;
 
   logic                         sel_np;
   action_e                      act;
@@ -348,43 +367,58 @@ module tlp_rx_dispatch
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state        <= IDLE;
-      sel_np       <= 1'b0;
-      act          <= A_DROP;
-      cur_hdr_dw01 <= '0;
-      cur_hdr_dw23 <= '0;
-      kind_r       <= K_UNKNOWN;
-      class_r      <= FC_P;
-      credits_r    <= 12'd0;
-      poisoned_r   <= 1'b0;
-      hdr_4dw_r    <= 1'b0;
+      p_bank  <= '0;
+      np_bank <= '0;
+    end
+    else if (state == IDLE) begin
+      p_bank <= '{
+          dw01: p_hdr_dw01,
+          dw23: p_hdr_dw23,
+          kind: p_kind,
+          fc_class: tlp_class(p_kind),
+          credits: tlp_data_credits(p_hdr_dw01.dw0),
+          poisoned: p_poisoned,
+          four_dw: tlp_4dw(p_hdr_dw01.dw0),
+          act: p_act
+      };
+      np_bank <= '{
+          dw01: np_hdr_dw01,
+          dw23: np_hdr_dw23,
+          kind: np_kind,
+          fc_class: tlp_class(np_kind),
+          credits: tlp_data_credits(np_hdr_dw01.dw0),
+          poisoned: np_poisoned,
+          four_dw: tlp_4dw(np_hdr_dw01.dw0),
+          act: np_act
+      };
+    end
+  end
+
+  assign cur          = sel_np ? np_bank : p_bank;
+  assign act          = cur.act;
+  assign cur_hdr_dw01 = cur.dw01;
+  assign cur_hdr_dw23 = cur.dw23;
+  assign kind_r       = cur.kind;
+  assign class_r      = cur.fc_class;
+  assign credits_r    = cur.credits;
+  assign poisoned_r   = cur.poisoned;
+  assign hdr_4dw_r    = cur.four_dw;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      state  <= IDLE;
+      sel_np <= 1'b0;
     end
     else begin
       unique case (state)
         IDLE: begin
           if (np_go) begin
-            sel_np       <= 1'b1;
-            act          <= np_act;
-            cur_hdr_dw01 <= np_hdr_dw01;
-            cur_hdr_dw23 <= np_hdr_dw23;
-            kind_r       <= np_kind;
-            class_r      <= tlp_class(np_kind);
-            credits_r    <= tlp_data_credits(np_hdr_dw01.dw0);
-            poisoned_r   <= np_poisoned;
-            hdr_4dw_r    <= tlp_4dw(np_hdr_dw01.dw0);
-            state        <= XFER;
+            sel_np <= 1'b1;
+            state  <= XFER;
           end
           else if (p_go) begin
-            sel_np       <= 1'b0;
-            act          <= p_act;
-            cur_hdr_dw01 <= p_hdr_dw01;
-            cur_hdr_dw23 <= p_hdr_dw23;
-            kind_r       <= p_kind;
-            class_r      <= tlp_class(p_kind);
-            credits_r    <= tlp_data_credits(p_hdr_dw01.dw0);
-            poisoned_r   <= p_poisoned;
-            hdr_4dw_r    <= tlp_4dw(p_hdr_dw01.dw0);
-            state        <= XFER;
+            sel_np <= 1'b0;
+            state  <= XFER;
           end
         end
         XFER: begin

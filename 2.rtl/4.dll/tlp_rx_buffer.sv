@@ -129,8 +129,9 @@ module tlp_rx_buffer
   // enabled when sequence number and TLP available
   assign crc_en = tlp_valid & (stp_detected | (w_state == W_STORE));
 
-  logic     [LFSR_WIDTH-1:0] crc_state;  // the words through the clock before (lcrc_pipe)
-  logic     [LFSR_WIDTH-1:0] rx_lcrc;  // store received LCRC for comparison
+  logic     [LFSR_WIDTH-1:0] crc_end;  // in the END clock: the TLP's LCRC with its last word
+  logic                      lcrc_eq_q;  // in W_CHECK: the received LCRC is the computed one
+  logic                      lcrc_inv_q;  // ... its inverse (a nullified TLP)
   seq_num_t                  rx_seq_num;  // store sequence number for comparison
 
   logic  seq_crc_en;  // the sequence number enters the LCRC at STP
@@ -142,8 +143,8 @@ module tlp_rx_buffer
 
   // two stages; the half-word end of a TLP: the upper DW is no part of the
   // CRC. An STP restarts it, so a dropped TLP leaves nothing behind. The
-  // last word, with END, is in crc_state in W_CHECK, while an STP in that
-  // clock starts the next TLP's CRC
+  // last word, with END, is in crc_end in the END clock, while an STP in
+  // W_CHECK starts the next TLP's CRC
   lcrc_pipe u_lcrc (
       .clk       (clk),
       .reset     (reset),
@@ -152,7 +153,8 @@ module tlp_rx_buffer
       .half      (tlp_half),
       .data      (data_tl_in),
       .seq_bytes (seq_bytes),
-      .crc       (crc_state)
+      .crc       (  /*LINT:OK*/),
+      .crc_next  (crc_end)
   );
 
   // bit complemented and bit-reversed for each byte
@@ -160,10 +162,10 @@ module tlp_rx_buffer
   genvar l;
   generate
     for (l = 0; l < 8; l = l + 1) begin : g_compute_lcrc
-      assign crc_computed[l]    = ~crc_state[7-l];
-      assign crc_computed[l+8]  = ~crc_state[15-l];
-      assign crc_computed[l+16] = ~crc_state[23-l];
-      assign crc_computed[l+24] = ~crc_state[31-l];
+      assign crc_computed[l]    = ~crc_end[7-l];
+      assign crc_computed[l+8]  = ~crc_end[15-l];
+      assign crc_computed[l+16] = ~crc_end[23-l];
+      assign crc_computed[l+24] = ~crc_end[31-l];
     end
   endgenerate
 
@@ -194,8 +196,10 @@ module tlp_rx_buffer
   // Receiver Error is discarded and Naked whatever its LCRC and end (3.5.3.1):
   // rx_null is set for it too, so crc_ok (on the path to the buffer's write
   // enable) has no term of its own for it; only null_ok, for the Nak, does
-  assign crc_ok = (crc_computed == rx_lcrc) & ~rx_null;
-  assign null_ok = rx_null & (crc_computed == ~rx_lcrc) & ~rx_rcv_err;
+  // Both compares are made in the END clock and registered with the TLP's
+  // end (Goran Mahovlic's P8, #15): crc_ok comes from flops
+  assign crc_ok = lcrc_eq_q & ~rx_null;
+  assign null_ok = rx_null & lcrc_inv_q & ~rx_rcv_err;
   // The TLP that ended is a Bad TLP: its Nak, but for a Receiver Error,
   // logged as one. An STP in the same clock keeps it (no room, a Nak too)
   assign check_bad = (w_state == W_CHECK) & ~crc_ok & ~null_ok & ~rx_rcv_err;
@@ -382,7 +386,8 @@ module tlp_rx_buffer
       write_ptr        <= '0;
       tlp_start        <= '0;
       word_cnt         <= '0;
-      rx_lcrc          <= {LFSR_WIDTH{1'b0}};
+      lcrc_eq_q        <= 1'b0;
+      lcrc_inv_q       <= 1'b0;
       rx_null          <= 1'b0;
       rx_rcv_err       <= 1'b0;
       rx_seq_num       <= 12'b0;
@@ -448,7 +453,8 @@ module tlp_rx_buffer
             word_cnt  <= word_cnt + 1'b1;
           end
           if (end_detected) begin
-            rx_lcrc    <= lcrc;
+            lcrc_eq_q  <= (crc_computed == lcrc);
+            lcrc_inv_q <= (crc_computed == ~lcrc);
             rx_null    <= nullified | receiver_error;
             rx_rcv_err <= receiver_error;
             w_state    <= W_CHECK;

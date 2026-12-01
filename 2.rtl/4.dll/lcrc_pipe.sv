@@ -55,13 +55,15 @@ module lcrc_pipe
     input  pipe_data_t        data,
     input  logic       [15:0] seq_bytes,  // byte 0 in [7:0]
 
-    output lcrc_t             crc
+    output lcrc_t             crc,
+    output lcrc_t             crc_next    // crc after the next edge: with this word if en (#15)
 );
 
   logic  part_en;
   logic  part_seq;
   logic  part_half;
   lcrc_t part;
+  lcrc_t part_next;  // this word's part, into part at the edge
   lcrc_t crc_q;
 
   // part feeds the FSMs' LCRC check through crc: a control flop, reset
@@ -78,7 +80,7 @@ module lcrc_pipe
       if (en) begin
         part_seq  <= seq;
         part_half <= half;
-        part      <= lcrc_part(data, seq_bytes, seq, half);
+        part      <= part_next;
       end
       crc_q <= crc;
     end
@@ -94,6 +96,11 @@ module lcrc_pipe
       crc = lcrc_state(crc_q, part_half) ^ part;
     end
   end
+
+  // The LCRC a clock early, from the same part: a TLP's check can be
+  // registered in its END clock (tlp_rx_buffer, Goran Mahovlic's P8)
+  assign part_next = lcrc_part(data, seq_bytes, seq, half);
+  assign crc_next  = en ? (seq ? part_next : (lcrc_state(crc, half) ^ part_next)) : crc;
 
 endmodule
 // -----------------------------------------------------------------------------

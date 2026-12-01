@@ -12,7 +12,7 @@
 
 ### Clock and Reset
 
-Two clocks. `clk_aon` (always on: the 10 MHz board clock, no PLL) runs the reset sequencing. The SerDes regfile clock is tied to 0: parameters set the registers, and start the SerDes and its PLL, on the chip and in simulation. PCLK (31.25 MHz at Gen1) is the SerDes PLL clock itself (`PLL_FCNTRL = 6'h3A`), and runs everything from the MAC up to the SOC. SerDes clock correction is off: no SKP is added or removed on RX, so the EP needs the common REFCLK of the slot.
+Two clocks. `clk_aon` (always on: the board clock, 25 MHz on the ULX5M-M2, no PLL) runs the reset sequencing. The SerDes regfile clock is tied to 0: parameters set the registers, and start the SerDes and its PLL, on the chip and in simulation. PCLK (31.25 MHz at Gen1) is the SerDes PLL clock itself (`PLL_FCNTRL = 6'h3A`), and runs everything from the MAC up to the SOC. SerDes clock correction is off: no SKP is added or removed on RX, so the EP needs the common REFCLK of the slot.
 
 Each reset is asserted asynchronously and released on its own clock, in a chain ([`clk_rst_gen.sv`](clk_rst_gen.sv)):
 - `rst_pipe_n`: end of configuration (`CC_USR_RSTN`) and PERST#. PIPE Reset# and the SerDes PLL reset, the same in simulation and on the chip
@@ -31,7 +31,7 @@ Gen1 only; the diagram shows its frequencies. Gen2 is future work: the GateMate 
 | `PLL_OUT_DIVSEL` | 1 | 0 |
 | PCLK = `PLL_CLK_O` (64-bit PIPE, 8 symbols per clock) | 31.25 MHz | 62.5 MHz |
 | REFCLK | 100 MHz | 100 MHz |
-| `clk_aon` | 10 MHz | 10 MHz |
+| `clk_aon` (board clock) | 25 MHz on the ULX5M-M2 (10 MHz on the GateMate EVB) | the same |
 
 ### Compatibility goal: an Artix-7 EndPoint, in open source
 

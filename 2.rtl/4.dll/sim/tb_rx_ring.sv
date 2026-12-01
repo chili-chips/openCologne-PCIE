@@ -77,7 +77,7 @@ module tb_rx_ring;
 
   lcrc_pipe u_ref (
       .clk(clk), .reset(reset), .en(r_en), .seq(r_seq), .half(1'b0),
-      .data(r_data), .seq_bytes(r_seqb), .crc(r_crc)
+      .data(r_data), .seq_bytes(r_seqb), .crc(r_crc), .crc_next()
   );
 
   function automatic logic [15:0] seq_bytes_of(input seq_num_t n);

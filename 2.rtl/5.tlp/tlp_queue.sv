@@ -47,7 +47,7 @@ module tlp_queue
     input  tl_qwr_t              wr,
     output logic                 wr_full,
     output logic    [ADDR_W-1:0] free,     // words the RAM can still take
-    output logic                 commit,
+    output logic                 commit,   // a TLP committed, a clock after its last word
     input  logic                 pop,
     output tl_qrd_t              rd,
     output logic                 done
@@ -64,7 +64,7 @@ module tlp_queue
   // is a decision (credit, full), and the BRAM ports sit far from that logic
   // (Goran Mahovlic's P6). The fetch sees commit_ptr a clock later too
   // (commit_ptr_q), so a committed word is in the RAM before it is read.
-  tl_qword_t              mem          [DEPTH];
+  tl_qword_t              mem                                            [DEPTH];
 
   logic      [ADDR_W-1:0] wr_ptr;
   logic      [ADDR_W-1:0] commit_ptr;
@@ -85,12 +85,13 @@ module tlp_queue
   logic      [ADDR_W-1:0] wr_ptr_q;
   tl_qword_t              word_q;
   logic                   take;
+  logic                   commit_now;  // the TLP's last word written now
   logic      [       1:0] held;
   logic                   fetch;
 
   assign wr_ptr_next = wr_ptr + 1'b1;
   assign write       = wr.en & ~wr.drop & ~wr_full;
-  assign commit      = write & wr.word.last;
+  assign commit_now  = write & wr.word.last;
   assign take        = pop & out0_valid;
   assign done        = take & out0.last;
 
@@ -202,6 +203,20 @@ module tlp_queue
           out1_valid <= 1'b0;
         end
       endcase
+    end
+  end
+
+  // The commit pulse a clock later, from a flop: the TLP count and the
+  // commit output (tlp_order) leave the RX handler's credit and drop
+  // decision off their paths (Goran Mahovlic's P7 and P10, #15). A
+  // committed TLP becomes readable only after commit_ptr_q, the fetch and
+  // the RAM read, so rd.avail is no later
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      commit <= 1'b0;
+    end
+    else begin
+      commit <= commit_now;
     end
   end
 

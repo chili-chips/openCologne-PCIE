@@ -151,14 +151,6 @@ module packet_handler
     return v[8*b+8*int'(o)+:DATA_WIDTH];
   endfunction
 
-  function automatic logic pick_k(
-      input logic [WIN_BYTES+8-1:0] v,
-      input logic [OFF_W-1:0]       o,
-      input int                     b
-  );
-    return v[b+int'(o)];
-  endfunction
-
   logic                   in_tlp;  // TLP detected, wait for END
   // the TLP's STP in the oldest word: its data starts TLP_PREFIX_BYTES later
   logic   [    OFF_W-1:0] stp_pos;
@@ -196,20 +188,60 @@ module packet_handler
 
   // In a TLP, its data word starts at stp_pos + TLP_PREFIX_BYTES (Q0)
   localparam int Q0 = TLP_PREFIX_BYTES;
-  pipe_data_t        tlp_data;  // the data word
-  logic [ 7:0] end_full;  // if the last word is full, END should be here
-  logic        end_full_k;
-  logic [ 7:0] end_half;  // if the last word is half, END should be here
-  logic        end_half_k;
+  pipe_data_t tlp_data;  // the data word
+  logic [7:0] end_full;  // if the last word is full, END should be here
+  logic end_full_k;
+  logic [7:0] end_half;  // if the last word is half, END should be here
+  logic end_half_k;
   logic [31:0] lcrc_full;  // if the last word is full, LCRC should be here; byte 0 in [31:24]
   logic [31:0] lcrc_half;  // if the last word is half, LCRC should be here
-  assign       tlp_data   = pick_word(win_pad, stp_pos, Q0);
-  assign       end_full   = 8'(pick(win_pad, stp_pos, Q0 + DATA_BYTES + 4));
-  assign       end_full_k = pick_k(win_k_pad, stp_pos, Q0 + DATA_BYTES + 4);
-  assign       end_half   = HALF_WORDS ? 8'(pick(win_pad, stp_pos, Q0 + 8)) : 8'h00;
-  assign       end_half_k = HALF_WORDS ? pick_k(win_k_pad, stp_pos, Q0 + 8) : 1'b0;
-  assign       lcrc_full  = lcrc_wire(32'(pick(win_pad, stp_pos, Q0 + DATA_BYTES)));
-  assign       lcrc_half  = lcrc_wire(32'(pick(win_pad, stp_pos, Q0 + 4)));
+  // stp_pos one-hot, in three copies loaded with it, each for a share of the
+  // picks below: a TLP word's low and high half, and the END and LCRC. One
+  // binary stp_pos fanned out to all ~200 mux inputs was the DLL's worst
+  // path, 12 ns of wire for its first net alone (Goran Mahovlic's
+  // duplicated registers, #15). keep: synthesis must not merge them
+  (* keep *) logic [DATA_BYTES-1:0] stp_oh_lo;
+  (* keep *) logic [DATA_BYTES-1:0] stp_oh_hi;
+  (* keep *) logic [DATA_BYTES-1:0] stp_oh_end;
+
+  // the n bytes from byte b + o of the window on, o one-hot: an AND-OR mux
+  function automatic logic [63:0] pick_oh(
+      input logic [(WIN_BYTES+8)*8-1:0] v,
+      input logic [DATA_BYTES-1:0]      oh,
+      input int                         b
+  );
+    logic [63:0] r;
+    r = '0;
+    for (int o = 0; o < DATA_BYTES; o++) begin
+      r = r | (v[8*(b+o)+:64] & {64{oh[o]}});
+    end
+    return r;
+  endfunction
+
+  function automatic logic pick_k_oh(
+      input logic [WIN_BYTES+8-1:0] v,
+      input logic [DATA_BYTES-1:0]  oh,
+      input int                     b
+  );
+    logic r;
+    r = 1'b0;
+    for (int o = 0; o < DATA_BYTES; o++) begin
+      r = r | (v[b+o] & oh[o]);
+    end
+    return r;
+  endfunction
+
+  logic [DATA_WIDTH/2-1:0] tlp_lo, tlp_hi;  // the TLP word's low and high half
+  assign tlp_lo     = (DATA_WIDTH / 2)'(pick_oh(win_pad, stp_oh_lo, Q0));
+  assign tlp_hi     = (DATA_WIDTH / 2)'(pick_oh(win_pad, stp_oh_hi, Q0 + DATA_BYTES / 2));
+
+  assign tlp_data   = pipe_data_t'({tlp_hi, tlp_lo});
+  assign end_full   = 8'(pick_oh(win_pad, stp_oh_end, Q0 + DATA_BYTES + 4));
+  assign end_full_k = pick_k_oh(win_k_pad, stp_oh_end, Q0 + DATA_BYTES + 4);
+  assign end_half   = HALF_WORDS ? 8'(pick_oh(win_pad, stp_oh_end, Q0 + 8)) : 8'h00;
+  assign end_half_k = HALF_WORDS ? pick_k_oh(win_k_pad, stp_oh_end, Q0 + 8) : 1'b0;
+  assign lcrc_full  = lcrc_wire(32'(pick_oh(win_pad, stp_oh_end, Q0 + DATA_BYTES)));
+  assign lcrc_half  = lcrc_wire(32'(pick_oh(win_pad, stp_oh_end, Q0 + 4)));
 
   // A Receiver Error in the window from the oldest word through the one that
   // holds a TLP's END (full or half last word) or a DLLP's END: with the
@@ -249,6 +281,9 @@ module packet_handler
       lcrc            <= 32'b0;
       in_tlp          <= 1'b0;
       stp_pos         <= '0;
+      stp_oh_lo       <= '0;
+      stp_oh_hi       <= '0;
+      stp_oh_end      <= '0;
       ptr             <= {POS_WIDTH{1'b0}};
       word_cnt        <= 13'd0;
       receiver_error  <= 1'b0;
@@ -313,6 +348,9 @@ module packet_handler
         tlp_valid       <= 1'b1;
         in_tlp          <= 1'b1;
         stp_pos         <= start_pos;
+        stp_oh_lo       <= DATA_BYTES'(1) << start_pos;
+        stp_oh_hi       <= DATA_BYTES'(1) << start_pos;
+        stp_oh_end      <= DATA_BYTES'(1) << start_pos;
         word_cnt        <= 13'd1;
         tlp_err         <= rx_err_shift[WIN_WORDS-1];  // the STP's word
       end
