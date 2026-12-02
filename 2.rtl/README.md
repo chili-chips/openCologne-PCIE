@@ -364,6 +364,8 @@ Burst PIO still needs the host's CPU for every byte, and a Linux host maps BAR2 
 | Completion Timeout, Byte Count and Requester ID checks, flush on disable | to do |
 | RX demux: [`8.dma/dma_rx_split.sv`](8.dma/dma_rx_split.sv) sends Completions to `dma_tags`, requests on to `pio_bar2` and the SOC, each TLP whole. It goes into `pcie_core` with the DMA top | ✅ done, block bench |
 | Tx: [`8.dma/dma_tx.sv`](8.dma/dma_tx.sv) builds the DMA's MRd and MemWr (its data one DW on, behind the 3-DW header) and shares the Tx side with `pio_bar2` and the SOC: it takes it only between their TLPs, after a 3-clock hold, for up to 4 TLPs a turn | ✅ done, block bench |
+| Descriptor tables: [`8.dma/dma_table.sv`](8.dma/dma_table.sv), LitePCIe's scatter-gather table ported. 256 descriptors, Prog and Loop modes, loop status and level as the driver reads them, table reset. [`8.dma/dma_splitter.sv`](8.dma/dma_splitter.sv) cuts each descriptor at MPS (Writer) or MRRS (Reader) | ✅ done, block bench |
+| Reader and Writer engines, loopback, MSI vector/enable/clear, LitePCIe registers at BAR0 `0x8000`, the DMA top in `pcie_core` | to do |
 | Max_Payload_Size Supported 256 bytes, and 256-byte MemWr taken on RX (below) | to do |
 
 **Max_Payload_Size: 128 → 256 bytes.** LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here:
@@ -382,7 +384,8 @@ Why 256: it gains 7 points over 128, for half the buffer cost of 512. 512 adds o
 |---|---|
 | Block bench, [`8.dma/sim/run-tags.sh`](8.dma/sim/run-tags.sh) | `dma_rx_split` and `dma_tags` against a host model, the host's own MemWr and MemRd in between (checked whole on the request side): random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, 1 in 16 answered with UR, Completions for no request, random back-pressure; every beat against host memory, in request order |
 | Block bench, [`8.dma/sim/run-tx.sh`](8.dma/sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a model of `trn_bridge` (a TLP whole once started, whatever `rdy` says); random MRds and MemWrs; every TLP on the Tx side checked whole, in each source's order, no beat from below lost |
-| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's EP DMA stage, `make DMA=1`, today run on the EP model only |
+| Block bench, [`8.dma/sim/run-table.sh`](8.dma/sim/run-table.sh) | `dma_table` and `dma_splitter` against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each request, the level and the loop status checked every clock |
+| Co-simulation, [5.sim](../5.sim/README.md) | planned: a LitePCIe host-driver stage in [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), so any LitePCIe-compatible endpoint can reuse it. It does what the Linux driver and `dma_test` do: descriptor rings in host memory, the DMA registers, MSIs, the loop status, the data checked. Today's `make DMA=1` runs the RC model's EP DMA stage on the EP model only |
 | Board, [6.test](../6.test/README.md) | LitePCIe's driver and `litepcie_util dma_test` on a Linux host |
 
 ---
