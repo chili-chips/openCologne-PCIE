@@ -194,10 +194,10 @@ module tb_pio_bar2
     d.push_back(h_req(tag, lbe, fbe));
     if (four) d.push_back(32'h0);
     d.push_back(BAR2 + 32'(dwa * 4));
-    // the CplDs it must give: one per 64-byte block
+    // the CplDs it must give: one per 128-byte block
     while (dw < len) begin
       int a = dwa + dw;
-      int n = 16 - (a % 16);
+      int n = 32 - (a % 32);
       dws_t c;
       dw1_cpl_t h1;
       dw2_cpl_t h2;

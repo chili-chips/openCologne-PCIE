@@ -79,7 +79,7 @@ The SOC adds none: it is the user side, which the spec does not cover. The depar
 
 `bash sim/run-soc.sh rx` tests both in a loopback: `tb_soc` sends 96 TLPs back to back (576 beats, more than the ring holds), the [`soc_rx`](../../3.sw/tests/soc_rx/main.c) firmware sends each one back in TX batches, and `tb_soc` checks they come out as they went in.
 
-`bash sim/run-soc.sh cpl` runs the EP firmware itself: `tb_soc` writes 32 DWORDs, then sends MemRds that cross the 64-byte Read Completion Boundary, with partial byte enables and a 4-DW header, and an IORd. It works out each CplD (Byte Count, Lower Address, data) from the Base Specification, not from the firmware, and expects UR for the IORd.
+`bash sim/run-soc.sh cpl` runs the EP firmware itself: `tb_soc` writes 64 DWORDs, then sends MemRds that cross the 128-byte Read Completion Boundary, with partial byte enables and a 4-DW header, and an IORd. It works out each CplD (Byte Count, Lower Address, data) from the Base Specification, not from the firmware, and expects UR for the IORd.
 
 - `soc_top` carries the CPU's retired instructions on [`rvfi_if`](rvfi_if.sv) (`// KEEPME`): the standard [RVFI](https://github.com/YosysHQ/riscv-formal) signals, one `rvfi_valid` per instruction.
 - No RTL reads them; they are for WaveCrux and formal checks.

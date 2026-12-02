@@ -58,7 +58,7 @@
 
 #define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 (64 KB, top_pkg BAR0_SIZE_BITS) aliases it
 #define PIO_INDEX(a) (((a) >> 2) & (PIO_WORDS - 1))
-#define RCB_BYTES    64           // Read Completion Boundary (Link Control RCB = 0)
+#define RCB_BYTES    128          // an Endpoint's Read Completion Boundary (2.3.1.1)
 
 #define MSI_DOORBELL 0x0F80       // BAR0 offset, 32 DWORDs (EP_MSI_DOORBELL, EP_MSI_SLOTS)
 #define MSI_MARKER   0x00200000   // the host's memory (EP_MSI_MARKER)

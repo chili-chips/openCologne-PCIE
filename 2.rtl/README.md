@@ -228,8 +228,8 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Feature | Support | Notes |
 |---|---|---|
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
-| Singular PIO (RISC-V) | ✅ | MemWr and MemRd of 1 to 32 DW (Max_Payload_Size, 128 bytes) to BAR0, served by the firmware; a MemRd's CplDs split at the 64-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
-| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs split at 64 bytes |
+| Singular PIO (RISC-V) | ✅ | MemWr and MemRd of 1 to 32 DW (Max_Payload_Size, 128 bytes) to BAR0, served by the firmware; a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
+| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs split at 128 bytes |
 | DMA | ❌ | `PLUS_DMA`, with LitePCIe ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | Bus and Device Number capture | ✅ | on every Type 0 configuration write to function 0; Completer ID and Requester ID |
 | Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse |
@@ -295,7 +295,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 | TRN to and from AXI-Stream | 🟩 HW | `trn_bridge` |
 | One TLP in, one TLP out: Rx window, Tx FSM, `status` | 🟩 HW | SOC `soc_csr` ([7)](#7-csr-hal-and-sw-interface)) |
 | MemWr and MemRd to BAR0: decode, byte enables, the 4 KB PIO memory | 🟦 SW | `EP/main.c` ([3.sw](../3.sw/README.md#endpoint-firmware)) |
-| CplD: Completer ID from `status.cfg_id`, Requester ID and Tag from the request, split at the 64-byte RCB | 🟦 SW | `common/pcie.c` (header), `EP/main.c` (RCB split) |
+| CplD: Completer ID from `status.cfg_id`, Requester ID and Tag from the request, split at the 128-byte RCB | 🟦 SW | `common/pcie.c` (header), `EP/main.c` (RCB split) |
 | Unsupported Request for any other non-posted request: a fallback, as the TL lets only MRd and MWr to BAR0 through | 🟦 SW | `EP/main.c` |
 | PASS: `status.result` = 0x0000_FACE, the `fw_pass` LED | 🟦 SW | `EP/main.c` |
 | MemWr and MemRd to BAR2: the 64 KB block RAM, its CplDs | 🟩 HW | [`pio_bar2`](5.tlp/pio_bar2.sv) ([below](#burst-pio-bar2-in-hardware)) |
@@ -314,7 +314,7 @@ TL <--trn_tx-- pio_bar2 <-- trn_bridge <-- SOC     pio_bar2's CplDs, or the SOC'
 
 **MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM is two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.
 
-**MemRd.** One CplD per 64-byte block the read touches (Read Completion Boundary 64), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
+**MemRd.** One CplD per 128-byte block the read touches (an Endpoint's Read Completion Boundary), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so `pio_bar2` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room: the SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
 
@@ -332,7 +332,7 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 | Where | What |
 |---|---|
 | Block bench, [`5.tlp/sim/run-pio.sh`](5.tlp/sim/run-pio.sh) | thousands of random BAR2 MemWr and MemRd (3-DW and 4-DW headers, Byte Enables, up to 128 DW) and every CplD's header and data against a reference memory; the SOC's TLPs alongside, under random back-pressure |
-| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker. Only the first 32 bytes of each BAR for now: across 4 KB, back-to-back 128-byte MemWr overrun the DLL's RX buffer (SVA #4), being fixed |
+| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker. Only the first 32 bytes of each BAR for now: across 4 KB, BAR0's firmware (about 100 µs per 128-byte TLP) answers slower than the model's timeout |
 | Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
 
 **Next: DMA.** Burst PIO waits for the host to move the data. With DMA the EP moves it itself ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)); it gets a section like this one, here and in [6.test](../6.test/README.md).

@@ -151,15 +151,15 @@ module tb_soc
     end
   endfunction
 
-  // +cpl_check (run-soc.sh cpl, the EP firmware 3.sw/EP): a MemWr fills
-  // BAR0, then MemRds that cross the 64-byte Read Completion Boundary, with
+  // +cpl_check (run-soc.sh cpl, the EP firmware 3.sw/EP): two MemWrs fill
+  // BAR0, then MemRds that cross the 128-byte Read Completion Boundary, with
   // partial byte enables, a zero-length read, and two IORds. The expected
   // Completions are worked out here from the Base Specification (2.3.1.1,
   // 2.2.9), not from the firmware: its Byte Count what is left of the read
   // from its first byte, its Lower Address that byte; UR for the IORds. One
   // CplD per RCB block is our completer's choice, not a spec rule
   localparam logic [15:0] CPL_REQ_ID = 16'h0100;
-  localparam int          CPL_MEM_DW = 32;  // the MemWr: DW i = CPL_DATA | i
+  localparam int          CPL_MEM_DW = 64;  // the MemWrs: DW i = CPL_DATA | i
 
   beat_t       exp_q[$];  // +cpl_check: the TX beats expected
   logic [31:0] cpl_mem[CPL_MEM_DW];
@@ -199,7 +199,7 @@ module tb_soc
     push_tlp(dw, 1'b0);
     while (a <= last) begin
       int b = (a == int'(addr)) ? first : a;  // its first byte
-      int n = (64 - (a % 64)) / 4;
+      int n = (128 - (a % 128)) / 4;
       if (a + 4 * n > last) n = (last - a) / 4 + 1;
       dw.delete();
       dw.push_back(32'h4A00_0000 | n);
@@ -216,18 +216,21 @@ module tb_soc
 
   function automatic void cpl_tlps();
     logic [31:0] dw[$];
-    // MemWr, 3-DW header, CPL_MEM_DW DWORDs at 0
-    dw.push_back(32'h4000_0000 | CPL_MEM_DW);
-    dw.push_back({CPL_REQ_ID, 8'h00, 8'hFF});
-    dw.push_back(32'h0);
-    for (int i = 0; i < CPL_MEM_DW; i++) begin
-      cpl_mem[i] = 32'hDA7A_0000 | i;
-      dw.push_back(cpl_mem[i]);
+    // MemWrs, 3-DW header, 32 DWORDs each (Max_Payload_Size), at 0 and 0x80
+    for (int m = 0; m < CPL_MEM_DW; m += 32) begin
+      dw.delete();
+      dw.push_back(32'h4000_0000 | 32);
+      dw.push_back({CPL_REQ_ID, 8'h00, 8'hFF});
+      dw.push_back(32'(m * 4));
+      for (int i = m; i < m + 32; i++) begin
+        cpl_mem[i] = 32'hDA7A_0000 | i;
+        dw.push_back(cpl_mem[i]);
+      end
+      push_tlp(dw, 1'b0);
     end
-    push_tlp(dw, 1'b0);
-    cpl_read(8'h01, 1'b0, 32'h38, 8, 4'hF, 4'hF);   // crosses 0x40: 2 + 6 DW
-    cpl_read(8'h02, 1'b0, 32'h00, 20, 4'hE, 4'h3);  // 16 + 4 DW, BC 77 then 14
-    cpl_read(8'h03, 1'b1, 32'h3C, 2, 4'hF, 4'hF);   // 4-DW header: 1 + 1 DW
+    cpl_read(8'h01, 1'b0, 32'h78, 8, 4'hF, 4'hF);   // crosses 0x80: 2 + 6 DW
+    cpl_read(8'h02, 1'b0, 32'h00, 40, 4'hE, 4'h3);  // 32 + 8 DW, BC 157 then 30
+    cpl_read(8'h03, 1'b1, 32'h7C, 2, 4'hF, 4'hF);   // 4-DW header: 1 + 1 DW
     cpl_read(8'h04, 1'b0, 32'h7C, 1, 4'hC, 4'h0);   // 1 DW, bytes 2-3: BC 2, LA 0x7E
     cpl_read(8'h06, 1'b0, 32'h24, 1, 4'h0, 4'h0);   // zero-length read: BC 1, LA 0x24
     // IORds: Unsupported Request, a Cpl without data. Not a Memory Read, so

@@ -80,8 +80,12 @@ module tlp_rx_buffer
   // writer checks the LCRC in the clock after END and takes the next STP in
   // that same clock (#4). A TLP with a bad LCRC, or cut short by an STP, is
   // rewound, so the ring holds good TLPs only, back to back.
-  localparam int ROOM   = 64;  // words an STP needs free: over a largest TLP
-  localparam int DESC_N = 4;   // TLPs checked and not yet forwarded
+  localparam int ROOM   = 64;                  // words an STP needs free: over a largest TLP
+  // TLPs checked and not yet forwarded. The reader is as fast as the line, so
+  // the queue holds what arrives while the longest TLP goes out: about 20
+  // words, 2-word TLPs (MemRd) behind it. 4 overflowed on that (SVA #4)
+  localparam int DESC_N = 16;
+  localparam int DCW    = $clog2(DESC_N) + 1;  // desc_cnt: 0 .. DESC_N
 
   pipe_data_t rx_buffer [DEPTH];
 
@@ -183,9 +187,9 @@ module tlp_rx_buffer
   pipe_data_t buffer_data;
 
   bram_addr_t desc_len[DESC_N];  // the lengths of the checked TLPs not started yet, oldest first
-  logic [1:0] desc_wr;
-  logic [1:0] desc_rd;
-  logic [2:0] desc_cnt;
+  logic [DCW-2:0] desc_wr;
+  logic [DCW-2:0] desc_rd;
+  logic [DCW-1:0] desc_cnt;
   logic push;
   logic pop;
 
@@ -221,7 +225,7 @@ module tlp_rx_buffer
   assign room_if_ok = (rd_ptr - write_ptr - 1'b1 >= bram_addr_t'(ROOM));
   assign room_if_bad = (rd_ptr - tlp_start - 1'b1 >= bram_addr_t'(ROOM));
   assign room_ok     = (((w_state == W_CHECK) & ~crc_ok) ? room_if_bad : room_if_ok)
-                     & (desc_cnt < 3'(DESC_N - 1));
+                     & (desc_cnt < DCW'(DESC_N - 1));
 
   assign we         = tlp_valid
                     & ((stp_take & seq_next & room_ok) | ((w_state == W_STORE) & ~stp_detected));
@@ -279,7 +283,7 @@ module tlp_rx_buffer
   end
 
   always @(posedge clk) begin : a_desc_full
-    if (push && !pop && (desc_cnt == 3'(DESC_N))) begin
+    if (push && !pop && (desc_cnt == DCW'(DESC_N))) begin
       $error("tlp_rx_buffer: more than %0d checked TLPs wait", DESC_N);
     end
   end
@@ -335,7 +339,7 @@ module tlp_rx_buffer
       if (pop) begin
         desc_rd <= desc_rd + 1'b1;
       end
-      desc_cnt <= desc_cnt + 3'(push) - 3'(pop);
+      desc_cnt <= desc_cnt + DCW'(push) - DCW'(pop);
     end
   end
 

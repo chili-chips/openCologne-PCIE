@@ -48,8 +48,8 @@
 //   - MemWr: every payload DW is written, First and Last DW Byte Enables
 //     honoured (byte enable i: bits [31-8i -: 8], big-endian on TRN). The TL
 //     has dropped a poisoned MemWr already.
-//   - MemRd: one CplD per 64-byte block the read touches (Read Completion
-//     Boundary 64, Link Control RCB = 0), Byte Count and Lower Address as in
+//   - MemRd: one CplD per 128-byte block the read touches (an Endpoint's
+//     Read Completion Boundary, 2.3.1.1), Byte Count and Lower Address as in
 //     Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2
 //     wraps to its start.
 //   - The RAM is two banks, even and odd DWs, so each beat writes or reads two
@@ -81,7 +81,7 @@ module pio_bar2
 
   localparam int DAW = BAR2_SIZE_BITS - 2;  // DW address in BAR2
   localparam int RAW = DAW - 1;  // row address of a bank
-  localparam int RCB_DWS = 16;  // 64-byte Read Completion Boundary
+  localparam int RCB_DWS = 32;  // 128-byte Read Completion Boundary (2.3.1.1)
 
   // TX room for a CplD: as trn_tx_throttle, a largest TLP and 4 beats in flight
   localparam trn_words_t FREE_MIN = trn_words_t'(TRN_TLP_MAX_BEATS + 4);
@@ -298,7 +298,7 @@ module pio_bar2
     end
   end
 
-  // ---- MemRd: CplDs, one per 64-byte block -----------------------------------
+  // ---- MemRd: CplDs, one per 128-byte block ----------------------------------
 
   typedef enum logic [2:0] {
     C_IDLE = 3'd0,  // BAR2 TLPs flow in
@@ -318,9 +318,9 @@ module pio_bar2
   logic               c_first;  // the next CplD is the first
 
   // the CplD being sent
-  logic        [ 4:0] c_n;  // its DWs, 1 .. 16
-  logic        [ 3:0] c_last;  // its last beat
-  logic        [ 3:0] c_j;  // the beat on tx_tl
+  logic        [ 5:0] c_n;  // its DWs, 1 .. 32
+  logic        [ 4:0] c_last;  // its last beat
+  logic        [ 4:0] c_j;  // the beat on tx_tl
   logic               c_swap;  // a DW pair starts at an odd address: bank 1 first
   dw0_t               c_h0;
   dw1_cpl_t           c_h1;
@@ -332,8 +332,8 @@ module pio_bar2
 
   logic               c_go;  // a MemRd's last header beat
   logic               c_beat;  // a CplD beat goes
-  logic        [ 4:0] c_rcb;  // DWs to the next 64-byte boundary
-  logic        [ 4:0] c_n_next;
+  logic        [ 5:0] c_rcb;  // DWs to the next 128-byte boundary
+  logic        [ 5:0] c_n_next;
   logic        [ 1:0] m_lo;
   logic        [ 1:0] m_hi;
   logic        [12:0] m_bc;
@@ -343,8 +343,8 @@ module pio_bar2
   assign c_beat   = (c_st == C_SEND) & tx_tl.rdy;
   assign rd_en    = c_beat;
 
-  assign c_rcb    = 5'(RCB_DWS) - {1'b0, c_s[3:0]};
-  assign c_n_next = (c_left < tlp_dw_cnt_t'(c_rcb)) ? c_left[4:0] : c_rcb;
+  assign c_rcb    = 6'(RCB_DWS) - {1'b0, c_s[4:0]};
+  assign c_n_next = (c_left < tlp_dw_cnt_t'(c_rcb)) ? c_left[5:0] : c_rcb;
 
   // Byte Count of the whole read (2.3.1.1); a zero-length read counts 1
   assign m_lo     = (h_fbe == '0)               ? 2'd0              : be_lo(h_fbe);
@@ -399,7 +399,7 @@ module pio_bar2
 
         C_PREP: begin
           c_n               <= c_n_next;
-          c_last            <= 4'((c_n_next + 5'd4) >> 1) - 4'd1;
+          c_last            <= 5'((c_n_next + 6'd4) >> 1) - 5'd1;
           c_j               <= '0;
           c_swap            <= ~c_s[0];
           rd_row0           <= c_s[DAW-1:1];
@@ -429,13 +429,13 @@ module pio_bar2
 
         C_SEND: begin
           if (c_beat) begin
-            c_j     <= c_j + 4'd1;
+            c_j     <= c_j + 5'd1;
             rd_row0 <= rd_row0 + row_t'(1);
             rd_row1 <= rd_row1 + row_t'(1);
             if (c_j == c_last) begin
               c_s     <= c_s + dw_addr_t'(c_n);
               c_left  <= c_left - tlp_dw_cnt_t'(c_n);
-              c_bc    <= c_bc - {6'd0, c_n, 2'b00} + (c_first ? 13'(c_lo) : 13'd0);
+              c_bc    <= c_bc - {5'd0, c_n, 2'b00} + (c_first ? 13'(c_lo) : 13'd0);
               c_first <= 1'b0;
               if (c_left == tlp_dw_cnt_t'(c_n)) begin
                 own  <= 1'b0;
@@ -471,7 +471,7 @@ module pio_bar2
       c_beat_dat = {c_h1, c_h0};
     end
     else begin
-      c_beat_dat[31:0]  = (c_j == 4'd1) ? c_h2 : c_swap ? rd_dat1 : rd_dat0;
+      c_beat_dat[31:0]  = (c_j == 5'd1) ? c_h2 : c_swap ? rd_dat1 : rd_dat0;
       c_beat_dat[63:32] = c_swap ? rd_dat0 : rd_dat1;
     end
   end
