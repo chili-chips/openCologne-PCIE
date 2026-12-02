@@ -47,9 +47,11 @@ else
   cp "$R/../4.build/sw_build/firmware.hex" "$HERE/"
 fi
 cd "$RUN"
-"$B/obj/Vtb_soc" "${ARGS[@]}"
+"$B/obj/Vtb_soc" "${ARGS[@]}" 2>&1 | tee "$RUN/run.log" || true
 if [ "$RUN" = "$HERE" ]; then rm -f "$HERE/firmware.hex"; fi
 echo "waveform: $RUN/tb_soc.fst"
+# a test (tx, rx, cpl) fails the script unless tb_soc printed TEST PASSED
+if [ ${#ARGS[@]} -gt 0 ] && ! grep -aq "TEST PASSED" "$RUN/run.log"; then exit 1; fi
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

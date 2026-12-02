@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Firmware gate (3.sw), with the xPack riscv-none-elf-gcc the project uses:
+#   - build the EP firmware (4.build/sw_build, default OPT -Os -flto); it
+#     must equal the tracked firmware.hex byte for byte (the build is
+#     reproducible: .bin and .hex are; .elf is not, gcc names a temporary
+#     object at random). A difference is a stale image
+#   - build it at -O0 and -O2 too (scratch folders). -O0 does not fit the
+#     8 KB RAM (the 4 KB buffer in .bss): it links against a copy of
+#     sections.lds with 1 MB. Sizes in the log
+#   - firmware QA: the SOC tests (2.rtl/7.soc/sim/run-soc.sh tx, rx, cpl;
+#     Verilator) at the default OPT, -O2 and -O0 (tx and rx only: cpl runs
+#     the EP firmware, which does not fit at -O0). Each must pass at every
+#     level: a missing volatile, a timing assumption or undefined behaviour
+#     shows up as a different result at another -O level
+# Verilator: built from master at VERILATOR_REV, as in lint.yml (same cache).
+
+name: firmware
+
+on:
+  push:
+  pull_request:
+
+env:
+  XPACK_VERSION: 15.2.0-1
+  XPACK_SHA256: aaaa8060c914851a3e5ee1ba82cc3d6f80972f90638a05c6e823a37557a33758
+  VERILATOR_REV: v5.054-420-g1b3f232f   # git describe; built from its hash
+  VERILATOR_SHA: 1b3f232f
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache xPack riscv-none-elf-gcc
+        id: xpack-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/xpack-riscv-none-elf-gcc-${{ env.XPACK_VERSION }}
+          key: xpack-riscv-${{ runner.os }}-${{ env.XPACK_VERSION }}
+
+      - name: Install xPack riscv-none-elf-gcc ${{ env.XPACK_VERSION }}
+        if: steps.xpack-cache.outputs.cache-hit != 'true'
+        run: |
+          f=xpack-riscv-none-elf-gcc-$XPACK_VERSION-linux-x64.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/$f" \
+            "https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$XPACK_VERSION/$f"
+          echo "$XPACK_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$HOME"
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/verilator
+          key: verilator-${{ runner.os }}-${{ env.VERILATOR_REV }}
+
+      - name: Build Verilator ${{ env.VERILATOR_REV }}
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf flex bison help2man libfl-dev zlib1g-dev
+          git clone -q --filter=blob:none https://github.com/verilator/verilator.git "$RUNNER_TEMP/verilator-src"
+          cd "$RUNNER_TEMP/verilator-src"
+          git checkout -q "$VERILATOR_SHA"
+          autoconf
+          ./configure --prefix="$HOME/verilator"
+          make -j"$(nproc)"
+          make install
+
+      - name: Libraries for the FST trace (Verilator models link -llz4 -lz)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q liblz4-dev zlib1g-dev
+
+      - name: Tools on PATH
+        run: |
+          echo "$HOME/xpack-riscv-none-elf-gcc-$XPACK_VERSION/bin" >> "$GITHUB_PATH"
+          echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          riscv-none-elf-gcc --version | head -1
+          verilator --version
+          verilator --version | grep -q -- "$VERILATOR_REV"
+          python3 --version
+
+      - name: Build the EP firmware (default OPT)
+        run: |
+          make -C 4.build/sw_build
+          riscv-none-elf-size 4.build/sw_build/firmware.elf
+
+      - name: Committed image is up to date
+        run: |
+          git diff --stat --exit-code -- 4.build/sw_build/firmware.hex ||
+            { echo "::error::stale firmware.hex: rebuild (make in 4.build/sw_build) and commit it"; exit 1; }
+
+      - name: Build at -O0 (1 MB RAM) and -O2 (scratch)
+        if: ${{ !cancelled() }}
+        run: |
+          lds=$RUNNER_TEMP/sections.1M.lds
+          sed 's/LENGTH = 0x00002000/LENGTH = 0x00100000/' 3.sw/common/sections.lds > "$lds"
+          grep -q 'LENGTH = 0x00100000' "$lds" || { echo "::error::RAM size not found in sections.lds"; exit 1; }
+          d=$RUNNER_TEMP/fw-O0
+          make -s -C 4.build/sw_build OPT=-O0 OUT="$d" LDFLAGS="-Wl,-Bstatic,-T,$lds,--strip-debug"
+          echo "-O0 (1 MB RAM):"
+          riscv-none-elf-size "$d/firmware.elf"
+          d=$RUNNER_TEMP/fw-O2
+          make -s -C 4.build/sw_build OPT=-O2 OUT="$d"
+          echo "-O2:"
+          riscv-none-elf-size "$d/firmware.elf"
+
+      - name: SOC tests at the default OPT, -O2 and -O0
+        if: ${{ !cancelled() }}
+        env:
+          SOC_BUILD: ${{ runner.temp }}/soc
+        run: |
+          fail=
+          for o in default -O2 -O0; do
+            echo "== OPT=$o"
+            for t in tx rx cpl; do
+              [ $o = -O0 ] && [ $t = cpl ] && continue   # the EP firmware does not fit at -O0
+              if [ $o = default ]; then
+                out=$(bash 2.rtl/7.soc/sim/run-soc.sh $t 2>&1) || true
+              else
+                out=$(OPT=$o bash 2.rtl/7.soc/sim/run-soc.sh $t 2>&1) || true
+              fi
+              v=$(echo "$out" | grep -a "TEST \(PASSED\|FAILED\)" || echo "$t: no verdict")
+              echo "$v"
+              case "$v" in
+                *PASSED*) ;;
+                *) fail="$fail $t:$o"; echo "$out" | tail -20 ;;
+              esac
+            done
+          done
+          [ -z "$fail" ] || { echo "::error::SOC tests failed:$fail"; exit 1; }
