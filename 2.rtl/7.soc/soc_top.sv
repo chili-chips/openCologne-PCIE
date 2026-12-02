@@ -763,6 +763,11 @@ module soc_top
   assign csr_in.status.phy.tx_busy.next = (f_state != F_IDLE) | f_rd_q | (q_cnt != 3'd0);
   assign csr_in.status.cfg_id.id.next   = cfg.id;
 
+  // ---- MSI: the firmware's request, held until the TL takes it ------------
+  assign cfg.int_req                    = csr_out.status.irq.req.value;
+  assign csr_in.status.irq.req.hwclr    = cfg.int_rdy;
+  assign csr_in.status.irq.msi_en.next  = cfg.msi_en;
+
   // ---- Firmware result: the marker the firmware writes when it stops ------
   // Only whether it is PASS is kept, for the LED
   localparam logic [31:0] FW_RESULT_PASS = 32'h0000_FACE;

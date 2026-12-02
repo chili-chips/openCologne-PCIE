@@ -422,7 +422,7 @@ Need help? Ask ===> [![issues](https://badgen.net/github/open-issues/chili-chips
 
 ### Future outlook
 
-Burst PIO in hardware is in (BAR2, `PLUS_BAR2_BURSTPIO`). Next, in this order: MSI, then DMA with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Gen2 comes later, once the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
+Burst PIO in hardware (BAR2, `PLUS_BAR2_BURSTPIO`) and MSI are in. Next: DMA with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Gen2 comes later, once the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
 
 Beyond that and ports to other FPGA families + ASICs, we are considering:
 

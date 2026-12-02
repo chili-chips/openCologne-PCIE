@@ -55,9 +55,23 @@ package csr_pkg;
     } csr__status__cfg_id__in_t;
 
     typedef struct {
+        logic hwclr;
+    } csr__status__irq__req__in_t;
+
+    typedef struct {
+        logic next;
+    } csr__status__irq__msi_en__in_t;
+
+    typedef struct {
+        csr__status__irq__req__in_t req;
+        csr__status__irq__msi_en__in_t msi_en;
+    } csr__status__irq__in_t;
+
+    typedef struct {
         csr__status__phy__in_t phy;
         csr__status__result__external__in_t result;
         csr__status__cfg_id__in_t cfg_id;
+        csr__status__irq__in_t irq;
     } csr__status__in_t;
 
     typedef struct {
@@ -124,7 +138,16 @@ package csr_pkg;
     } csr__status__result__external__out_t;
 
     typedef struct {
+        logic value;
+    } csr__status__irq__req__out_t;
+
+    typedef struct {
+        csr__status__irq__req__out_t req;
+    } csr__status__irq__out_t;
+
+    typedef struct {
         csr__status__result__external__out_t result;
+        csr__status__irq__out_t irq;
     } csr__status__out_t;
 
     typedef struct {

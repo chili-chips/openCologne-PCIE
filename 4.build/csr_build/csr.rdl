@@ -53,6 +53,7 @@
 //     0x3000_0028  status.phy      Tx FSM busy               (R)
 //     0x3000_002C  status.result   firmware result marker    (W)
 //     0x3000_0030  status.cfg_id   own Bus/Device/Function   (R)
+//     0x3000_0034  status.irq      MSI request, MSI Enable   (R, W)
 //==========================================================================
 
 addrmap csr {
@@ -167,6 +168,31 @@ addrmap csr {
             hw = w;
          } id[15:0] = 0;
       } cfg_id;
+
+      reg {
+         name = "csr.status.irq";
+         desc = "MSI: the firmware's interrupt to the host";
+
+         field {
+            name = "csr.status.irq.req";
+            desc = "Write 1 to send one MSI. It reads 1 until the TL has
+                    started the MSI MWr (UG477 cfg_interrupt /
+                    cfg_interrupt_rdy), which it does only while msi_en and
+                    Bus Master Enable are set, and after every TLP sent
+                    before. Writing 0 withdraws a request not yet sent.";
+            sw = rw;
+            hw = r;
+            hwclr;
+         } req[0:0] = 0;
+
+         field {
+            name = "csr.status.irq.msi_en";
+            desc = "MSI Enable, as the host set it in the MSI capability
+                    (UG477 cfg_interrupt_msienable).";
+            sw = r;
+            hw = w;
+         } msi_en[1:1] = 0;
+      } irq;
    } status @ 0x24;
 
    //-----------------------------------------------------------------------

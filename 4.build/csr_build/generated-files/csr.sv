@@ -82,6 +82,7 @@ module csr (
             logic phy;
             logic result;
             logic cfg_id;
+            logic irq;
         } status;
         logic rx_payload;
         logic tx_payload;
@@ -111,6 +112,7 @@ module csr (
         decoded_reg_strb.status.result = cpuif_req_masked & (cpuif_addr == 14'h2c) & cpuif_req_is_wr;
         is_external |= cpuif_req_masked & (cpuif_addr == 14'h2c) & cpuif_req_is_wr;
         decoded_reg_strb.status.cfg_id = cpuif_req_masked & (cpuif_addr == 14'h30) & !cpuif_req_is_wr;
+        decoded_reg_strb.status.irq = cpuif_req_masked & (cpuif_addr == 14'h34);
         decoded_reg_strb.rx_payload = cpuif_req_masked & (cpuif_addr >= 14'h1000) & (cpuif_addr <= 14'h1000 + 14'hfff) & !cpuif_req_is_wr;
         is_external |= cpuif_req_masked & (cpuif_addr >= 14'h1000) & (cpuif_addr <= 14'h1000 + 14'hfff) & !cpuif_req_is_wr;
         decoded_reg_strb.tx_payload = cpuif_req_masked & (cpuif_addr >= 14'h2000) & (cpuif_addr <= 14'h2000 + 14'hfff) & cpuif_req_is_wr;
@@ -145,9 +147,28 @@ module csr (
     //--------------------------------------------------------------------------
     // Field logic
     //--------------------------------------------------------------------------
-    
+    typedef struct {
+        struct {
+            struct {
+                struct {
+                    logic next;
+                    logic load_next;
+                } req;
+            } irq;
+        } status;
+    } field_combo_t;
+    field_combo_t field_combo;
 
-    
+    typedef struct {
+        struct {
+            struct {
+                struct {
+                    logic value;
+                } req;
+            } irq;
+        } status;
+    } field_storage_t;
+    field_storage_t field_storage;
 
     // External register: csr.tx.send
 
@@ -166,6 +187,32 @@ module csr (
     assign hwif_out.status.result.req_is_wr = decoded_req_is_wr;
     assign hwif_out.status.result.wr_data = decoded_wr_data;
     assign hwif_out.status.result.wr_biten = decoded_wr_biten;
+    // Field: csr.status.irq.req
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.status.irq.req.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.status.irq && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.status.irq.req.value & ~decoded_wr_biten[0:0]) | (decoded_wr_data[0:0] & decoded_wr_biten[0:0]);
+            load_next_c = '1;
+        end else if(hwif_in.status.irq.req.hwclr) begin // HW Clear
+            next_c = '0;
+            load_next_c = '1;
+        end
+        field_combo.status.irq.req.next = next_c;
+        field_combo.status.irq.req.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.status.irq.req.value <= 1'h0;
+        end else begin
+            if(field_combo.status.irq.req.load_next) begin
+                field_storage.status.irq.req.value <= field_combo.status.irq.req.next;
+            end
+        end
+    end
+    assign hwif_out.status.irq.req.value = field_storage.status.irq.req.value;
     // External region: csr.rx_payload
     assign hwif_out.rx_payload.req = decoded_reg_strb.rx_payload;
     assign hwif_out.rx_payload.addr = decoded_addr[11:0];
@@ -239,6 +286,10 @@ module csr (
         end
         if(rd_mux_addr == 14'h30) begin
             readback_data_var[15:0] = hwif_in.status.cfg_id.id.next;
+        end
+        if(rd_mux_addr == 14'h34) begin
+            readback_data_var[0] = field_storage.status.irq.req.value;
+            readback_data_var[1] = hwif_in.status.irq.msi_en.next;
         end
         if((rd_mux_addr >= 14'h1000) && (rd_mux_addr <= 14'h1000 + 14'hfff)) begin
             readback_data_var = hwif_in.rx_payload.rd_data;

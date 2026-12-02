@@ -121,6 +121,8 @@ module tl_top
   tl_id_t             id;
   tl_sspl_t           sspl;
   tl_cfg_t            tl_cfg;
+  tl_msi_t            msi;
+  logic               app_idle;
   logic               msg_cor;
   logic               msg_nonfatal;
   logic               msg_fatal;
@@ -199,6 +201,10 @@ module tl_top
   assign cfg.id.bus    = tl_cfg.bus_number;
   assign cfg.id.device = tl_cfg.device_number;
   assign cfg.id.func   = 3'd0;
+  assign cfg.msi_en    = msi.enable;
+
+  // no TLP of the user waits in the TX queue, or is half sent: an MSI may go
+  assign app_idle      = ~app_q_rd.valid & ~app_tx_mid;
 
   tlp_rx_handler u_rx_handler (
       .clk              (clk),
@@ -307,7 +313,8 @@ module tl_top
       .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),
       .msg_fatal    (msg_fatal),
-      .cfg          (tl_cfg)
+      .cfg          (tl_cfg),
+      .msi          (msi)
   );
 
   cpl_gen u_cpl_gen (
@@ -321,6 +328,11 @@ module tl_top
       .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),
       .msg_fatal    (msg_fatal),
+      .msi          (msi),
+      .bus_master   (tl_cfg.bus_master_enable),
+      .app_idle     (app_idle),
+      .int_req      (cfg.int_req),
+      .int_rdy      (cfg.int_rdy),
       .src          (int_src),
       .src_ready    (int_ready)
   );

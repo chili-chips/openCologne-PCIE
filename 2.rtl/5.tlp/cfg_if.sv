@@ -47,8 +47,16 @@ interface cfg_if
   // Completion the EP sends
   pcie_id_t id;
 
-  modport core(output id);
-  modport soc(input id);
+  // MSI (UG477 cfg_interrupt_*): the SOC raises int_req and holds it until
+  // int_rdy, a one-PCLK pulse when the TL starts the MSI MWr. The TL sends
+  // it only while msi_en (MSI Enable) and Bus Master Enable are set, after
+  // every TLP the SOC sent before
+  logic     msi_en;  // cfg_interrupt_msienable
+  logic     int_req;  // cfg_interrupt
+  logic     int_rdy;  // cfg_interrupt_rdy
+
+  modport core(output id, msi_en, int_rdy, input int_req);
+  modport soc(input id, msi_en, int_rdy, output int_req);
 endinterface
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

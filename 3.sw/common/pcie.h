@@ -66,6 +66,7 @@
 #define PCIE_PHY_STATUS      CSR_REG32(status.phy)
 #define PCIE_RESULT          CSR_REG32(status.result)
 #define PCIE_CFG_ID          CSR_REG32(status.cfg_id)
+#define PCIE_IRQ             CSR_REG32(status.irq)
 
 // Entry i is DW i of the TLP, header first, on Rx and on Tx
 #define PCIE_RX_PAYLOAD(i)   CSR_REG32(rx_payload.mem[i])
@@ -75,6 +76,8 @@
 
 // Field masks come from the generated csr.h
 #define TX_BUSY_MASK         CSR__STATUS__PHY__TX_BUSY_bm
+#define IRQ_REQ_MASK         CSR__STATUS__IRQ__REQ_bm
+#define IRQ_MSI_EN_MASK      CSR__STATUS__IRQ__MSI_EN_bm
 #define RX_VALID_MASK        CSR__RX__VALID__VALID_bm
 #define CFG_ID_MASK          CSR__STATUS__CFG_ID__ID_bm
 
@@ -141,6 +144,7 @@ uint32_t tlp_length(const tlp_t *req);
 uint32_t req_addr(const tlp_t *req);
 int      is_posted(const tlp_t *req);
 uint32_t be_mask(uint32_t first_be);
+int      msi_send(void);
 
 #endif // OPENCOLOGNE_PCIE_H
 

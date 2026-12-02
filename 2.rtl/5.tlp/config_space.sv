@@ -53,42 +53,50 @@ module config_space
     output logic               msg_cor,
     output logic               msg_nonfatal,
     output logic               msg_fatal,
-    output tl_cfg_t            cfg
+    output tl_cfg_t            cfg,
+    output tl_msi_t            msi
 );
 
   // IDs and BAR0 from top_pkg
-  localparam logic  [15:0] VENDOR_ID        = PCIE_VENDOR_ID;
-  localparam logic  [15:0] DEVICE_ID        = PCIE_DEVICE_ID;
-  localparam logic  [ 7:0] REVISION_ID      = PCIE_REVISION_ID;
-  localparam logic  [23:0] CLASS_CODE       = PCIE_CLASS_CODE;
-  localparam logic  [15:0] SUBSYS_VENDOR_ID = PCIE_SUBSYS_VENDOR_ID;
-  localparam logic  [15:0] SUBSYS_ID        = PCIE_SUBSYS_ID;
+  localparam logic [15:0] VENDOR_ID = PCIE_VENDOR_ID;
+  localparam logic [15:0] DEVICE_ID = PCIE_DEVICE_ID;
+  localparam logic [7:0] REVISION_ID = PCIE_REVISION_ID;
+  localparam logic [23:0] CLASS_CODE = PCIE_CLASS_CODE;
+  localparam logic [15:0] SUBSYS_VENDOR_ID = PCIE_SUBSYS_VENDOR_ID;
+  localparam logic [15:0] SUBSYS_ID = PCIE_SUBSYS_ID;
 
   // Link Capabilities: ASPM and its latencies, and the slot clock
-  localparam aspm_e        ASPM_SUPPORT     = ASPM_L0S;
-  localparam logic  [ 2:0] L0S_EXIT_LATENCY = 3'd7;
-  localparam logic  [ 2:0] L1_EXIT_LATENCY  = 3'd7;
+  localparam aspm_e ASPM_SUPPORT = ASPM_L0S;
+  localparam logic [2:0] L0S_EXIT_LATENCY = 3'd7;
+  localparam logic [2:0] L1_EXIT_LATENCY = 3'd7;
   // 64 ns, below our L0s exit latency: hosts that check it keep ASPM L0s off (no L0s in the MAC)
-  localparam logic  [ 2:0] L0S_ACCEPT_LAT   = 3'd0;
-  localparam logic  [ 2:0] L1_ACCEPT_LAT    = 3'd7;
-  localparam logic         SLOT_CLOCK       = 1'b1;
+  localparam logic [2:0] L0S_ACCEPT_LAT = 3'd0;
+  localparam logic [2:0] L1_ACCEPT_LAT = 3'd7;
+  localparam logic SLOT_CLOCK = 1'b1;
 
-  localparam logic  [ 7:0] CAP_PM           = 8'h40;
-  localparam logic  [ 7:0] CAP_PCIE         = 8'h50;
-  localparam logic  [15:0] PM_CAPS          = 16'h0003;
-  localparam logic  [15:0] PCIE_CAPS        = 16'h0002;
+  localparam logic [7:0] CAP_PM = 8'h40;
+  localparam logic [7:0] CAP_PCIE = 8'h50;
+  localparam logic [7:0] CAP_MSI = 8'h90;  // after the PCIe Capability (50h to 8Bh)
+  localparam logic [15:0] PM_CAPS = 16'h0003;
+  localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
-  localparam logic  [31:0] CMD_WMASK        = 32'h0000_0147;
-  localparam logic  [31:0] CMD_W1C          = 32'hC000_0000;
-  localparam logic  [31:0] BYTE0_WMASK      = 32'h0000_00FF;
-  localparam logic  [31:0] BAR0_WMASK       = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
-  localparam logic  [31:0] BAR2_SZMASK      = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
-  localparam logic  [31:0] BAR2_WMASK       = PLUS_BAR2_BURSTPIO ? BAR2_SZMASK : '0;
-  localparam logic  [31:0] DEV_WMASK        = 32'h0000_78FF;
-  localparam logic  [31:0] DEV_W1C          = 32'h000F_0000;
-  localparam logic  [31:0] PM_WMASK         = 32'h0000_0003;
-  localparam logic  [31:0] LNK_WMASK        = 32'h0000_00CB;
-  localparam logic  [31:0] LNK2_WMASK       = 32'h0000_1FBF;
+  localparam logic [31:0] CMD_WMASK = 32'h0000_0147;
+  localparam logic [31:0] CMD_W1C = 32'hC000_0000;
+  localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
+  localparam logic [31:0] BAR0_WMASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR2_SZMASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR2_WMASK = PLUS_BAR2_BURSTPIO ? BAR2_SZMASK : '0;
+  localparam logic [31:0] DEV_WMASK = 32'h0000_78FF;
+  localparam logic [31:0] DEV_W1C = 32'h000F_0000;
+  localparam logic [31:0] PM_WMASK = 32'h0000_0003;
+  localparam logic [31:0] LNK_WMASK = 32'h0000_00CB;
+  localparam logic [31:0] LNK2_WMASK = 32'h0000_1FBF;
+  // MSI: one vector, 64-bit address (an Endpoint must, 7.7), no per-vector
+  // masking. Message Control: MSI Enable [16], Multiple Message Enable [22:20]
+  localparam logic [15:0] MSI_CTL_RO = 16'h0080;  // 64 bit Address Capable
+  localparam logic [31:0] MSI_CTL_WMASK = 32'h0071_0000;
+  localparam logic [31:0] MSI_ADDR_WMASK = 32'hFFFF_FFFC;
+  localparam logic [31:0] MSI_DATA_WMASK = 32'h0000_FFFF;
 
 
   cfg_cmd_dw_t         cmd;
@@ -96,6 +104,10 @@ module config_space
   logic         [31:0] bar0;
   logic         [31:0] bar2;
   logic         [31:0] int_reg;
+  logic         [31:0] msi_ctl;
+  logic         [31:0] msi_addr;
+  logic         [31:0] msi_uaddr;
+  logic         [31:0] msi_data;
   cfg_pm_dw_t          pm;
   cfg_dev_dw_t         dev;
   cfg_lnk_dw_t         lnk;
@@ -118,6 +130,10 @@ module config_space
   logic                wr_dev;
   logic                wr_lnk;
   logic                wr_lnk2;
+  logic                wr_msi_ctl;
+  logic                wr_msi_addr;
+  logic                wr_msi_uaddr;
+  logic                wr_msi_data;
   cfg_pm_dw_t          pm_next;
 
   logic                dl_cor;  // a Correctable error in the DLL
@@ -133,6 +149,11 @@ module config_space
   assign cfg.bar0_base         = bar0;
   assign cfg.bar2_base         = bar2;
   assign cfg.max_payload_size  = dev.control.max_payload;
+
+  assign msi.enable            = msi_ctl[16];
+  assign msi.uaddr             = msi_uaddr;
+  assign msi.addr              = msi_addr[31:2];
+  assign msi.data              = msi_data[15:0];
 
   always_comb begin
     dev_cap                  = '0;
@@ -162,23 +183,27 @@ module config_space
   always_comb begin
     rdata = 32'h0000_0000;
     unique0 case (acc.regnum)
-      R_ID:       rdata = {DEVICE_ID, VENDOR_ID};
-      R_CMD:      rdata = cmd;
-      R_CLASS:    rdata = {CLASS_CODE, REVISION_ID};
-      R_MISC:     rdata = misc;
-      R_BAR0:     rdata = bar0;
-      R_BAR2:     rdata = bar2;
-      R_SUBSYS:   rdata = {SUBSYS_ID, SUBSYS_VENDOR_ID};
-      R_CAP_PTR:  rdata = {24'h00_0000, CAP_PM};
-      R_INT:      rdata = int_reg;
-      R_PM_CAP:   rdata = {PM_CAPS, CAP_PCIE, CAP_ID_PM};
-      R_PM_CSR:   rdata = pm;
-      R_PCIE_CAP: rdata = {PCIE_CAPS, 8'h00, CAP_ID_PCIE};
-      R_DEV_CAP:  rdata = dev_cap;
-      R_DEV_CTL:  rdata = dev;
-      R_LNK_CAP:  rdata = lnk_cap;
-      R_LNK_CTL:  rdata = lnk;
-      R_LNK_CTL2: rdata = lnk2;
+      R_ID:        rdata = {DEVICE_ID, VENDOR_ID};
+      R_CMD:       rdata = cmd;
+      R_CLASS:     rdata = {CLASS_CODE, REVISION_ID};
+      R_MISC:      rdata = misc;
+      R_BAR0:      rdata = bar0;
+      R_BAR2:      rdata = bar2;
+      R_SUBSYS:    rdata = {SUBSYS_ID, SUBSYS_VENDOR_ID};
+      R_CAP_PTR:   rdata = {24'h00_0000, CAP_PM};
+      R_INT:       rdata = int_reg;
+      R_PM_CAP:    rdata = {PM_CAPS, CAP_PCIE, CAP_ID_PM};
+      R_PM_CSR:    rdata = pm;
+      R_PCIE_CAP:  rdata = {PCIE_CAPS, CAP_MSI, CAP_ID_PCIE};
+      R_DEV_CAP:   rdata = dev_cap;
+      R_DEV_CTL:   rdata = dev;
+      R_LNK_CAP:   rdata = lnk_cap;
+      R_LNK_CTL:   rdata = lnk;
+      R_LNK_CTL2:  rdata = lnk2;
+      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, 8'h00, CAP_ID_MSI};
+      R_MSI_ADDR:  rdata = msi_addr;
+      R_MSI_UADDR: rdata = msi_uaddr;
+      R_MSI_DATA:  rdata = msi_data;
     endcase
   end
 
@@ -191,6 +216,10 @@ module config_space
   assign wr_dev = acc.write & (acc.regnum == R_DEV_CTL);
   assign wr_lnk = acc.write & (acc.regnum == R_LNK_CTL);
   assign wr_lnk2 = acc.write & (acc.regnum == R_LNK_CTL2);
+  assign wr_msi_ctl = acc.write & (acc.regnum == R_MSI_CTL);
+  assign wr_msi_addr = acc.write & (acc.regnum == R_MSI_ADDR);
+  assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
+  assign wr_msi_data = acc.write & (acc.regnum == R_MSI_DATA);
   assign pm_next = cfg_write_merge(pm, acc.wdata, acc.be, PM_WMASK);
 
   // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR
@@ -263,6 +292,10 @@ module config_space
       bar0                      <= '0;
       bar2                      <= '0;
       int_reg                   <= '0;
+      msi_ctl                   <= '0;
+      msi_addr                  <= '0;
+      msi_uaddr                 <= '0;
+      msi_data                  <= '0;
       pm                        <= '0;
       pm.csr.no_soft_reset      <= 1'b1;
       pm.csr.power_state        <= PM_D0;
@@ -289,6 +322,18 @@ module config_space
       end
       if (wr_lnk) begin
         lnk <= cfg_write_merge(lnk, acc.wdata, acc.be, LNK_WMASK);
+      end
+      if (wr_msi_ctl) begin
+        msi_ctl <= cfg_write_merge(msi_ctl, acc.wdata, acc.be, MSI_CTL_WMASK);
+      end
+      if (wr_msi_addr) begin
+        msi_addr <= cfg_write_merge(msi_addr, acc.wdata, acc.be, MSI_ADDR_WMASK);
+      end
+      if (wr_msi_uaddr) begin
+        msi_uaddr <= cfg_write_merge(msi_uaddr, acc.wdata, acc.be, 32'hFFFF_FFFF);
+      end
+      if (wr_msi_data) begin
+        msi_data <= cfg_write_merge(msi_data, acc.wdata, acc.be, MSI_DATA_WMASK);
       end
       if (wr_lnk2) begin
         lnk2 <= cfg_write_merge(lnk2, acc.wdata, acc.be, LNK2_WMASK);

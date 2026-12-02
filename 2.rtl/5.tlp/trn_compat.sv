@@ -44,7 +44,9 @@
 //
 // Rebuilt here: trn_rsof (an in-packet register, as UG477 Appendix G does
 // for AXI4-Stream), trn_rrem and trn_rbar_hit (from the TLP header),
-// trn_tbuf_av (the largest TLPs that fit in free_words), trn_lnk_up.
+// trn_tbuf_av (the largest TLPs that fit in free_words), trn_lnk_up; from
+// the cfg sideband: cfg_bus_number, cfg_device_number, cfg_function_number,
+// and MSI: cfg_interrupt, cfg_interrupt_rdy, cfg_interrupt_msienable.
 //
 // Not supported:
 //   - requester / DMA: no tags, Completion Timeout or Unexpected Completion
@@ -60,13 +62,17 @@
 //     and trn_rfcp_ret (non-posted throttle) are not ports;
 //   - trn_fc_* (credit status) and trn_tdllp_* (user DLLPs) are not ports;
 //   - memory space only: trn_rbar_hit is BAR2 for a request to BAR2
-//     (PLUS_BAR2_BURSTPIO), else BAR0; 0 for a completion.
+//     (PLUS_BAR2_BURSTPIO), else BAR0; 0 for a completion;
+//   - interrupts: MSI with one vector only. No INTx (cfg_interrupt_assert),
+//     no Multiple Message (cfg_interrupt_di, cfg_interrupt_do,
+//     cfg_interrupt_mmenable); the other cfg_* ports of UG477 are not ports.
 module trn_compat
   import trn_pkg::*;
   import tl_pkg::*;
 (
-    trn_tx_if.src          trn_tx,         // to the TL
-    trn_rx_if.dst          trn_rx,         // from the TL
+    trn_tx_if.src          trn_tx,                   // to the TL
+    trn_rx_if.dst          trn_rx,                   // from the TL
+    cfg_if.soc             cfg,                      // the TL's cfg sideband
 
     input  trn_dat_t       trn_td,
     input  logic           trn_tsof,
@@ -74,28 +80,35 @@ module trn_compat
     input  logic           trn_tsrc_rdy,
     output logic           trn_tdst_rdy,
     output logic     [5:0] trn_tbuf_av,
-    input  logic           trn_trem,       // not read
-    input  logic           trn_tsrc_dsc,   // not supported
-    input  logic           trn_terrfwd,    // not supported
-    input  logic           trn_tstr,       // not supported
-    input  logic           trn_tecrc_gen,  // not supported
+    input  logic           trn_trem,                 // not read
+    input  logic           trn_tsrc_dsc,             // not supported
+    input  logic           trn_terrfwd,              // not supported
+    input  logic           trn_tstr,                 // not supported
+    input  logic           trn_tecrc_gen,            // not supported
 
     output trn_dat_t       trn_rd,
-    output logic           trn_rrem,       // 0: the last beat holds one DW
+    output logic           trn_rrem,                 // 0: the last beat holds one DW
     output logic           trn_rsof,
     output logic           trn_reof,
     output logic           trn_rsrc_rdy,
     input  logic           trn_rdst_rdy,
-    output logic           trn_rsrc_dsc,   // 0
-    output logic           trn_rerrfwd,    // 0
-    output logic           trn_recrc_err,  // 0
+    output logic           trn_rsrc_dsc,             // 0
+    output logic           trn_rerrfwd,              // 0
+    output logic           trn_recrc_err,            // 0
     output bar_hit_t       trn_rbar_hit,
 
     output logic           trn_lnk_up,
-    input  logic           dll_up,         // pcie_core: the data link is up
+    input  logic           dll_up,                   // pcie_core: the data link is up
+
+    output logic     [7:0] cfg_bus_number,
+    output logic     [4:0] cfg_device_number,
+    output logic     [2:0] cfg_function_number,
+    input  logic           cfg_interrupt,            // MSI request, held until rdy
+    output logic           cfg_interrupt_rdy,        // the MSI is on its way
+    output logic           cfg_interrupt_msienable,  // MSI Enable
 
     input  logic           clk,
-    input  logic           rst_n           // core_rst_n: follows dll_up
+    input  logic           rst_n                     // core_rst_n: follows dll_up
 );
 
   logic      rx_mid;  // a TLP on TRN RX: first beat taken, eof not yet
@@ -109,12 +122,20 @@ module trn_compat
   tlp_kind_e rx_kind;
 
   // TX: as it is; trn_tbuf_av counts the largest TLPs that fit
-  assign trn_tx.dat   = trn_td;
-  assign trn_tx.sof   = trn_tsof;
-  assign trn_tx.eof   = trn_teof;
-  assign trn_tx.vld   = trn_tsrc_rdy;
-  assign trn_tdst_rdy = trn_tx.rdy;
-  assign trn_tbuf_av  = trn_tlps_fit(trn_tx.free_words);
+  assign trn_tx.dat              = trn_td;
+  assign trn_tx.sof              = trn_tsof;
+  assign trn_tx.eof              = trn_teof;
+  assign trn_tx.vld              = trn_tsrc_rdy;
+  assign trn_tdst_rdy            = trn_tx.rdy;
+  assign trn_tbuf_av             = trn_tlps_fit(trn_tx.free_words);
+
+  // cfg sideband
+  assign cfg_bus_number          = cfg.id.bus;
+  assign cfg_device_number       = cfg.id.device;
+  assign cfg_function_number     = cfg.id.func;
+  assign cfg.int_req             = cfg_interrupt;
+  assign cfg_interrupt_rdy       = cfg.int_rdy;
+  assign cfg_interrupt_msienable = cfg.msi_en;
 
   // RX: trn_rsof, trn_rrem and trn_rbar_hit from the header
   always_ff @(posedge clk or negedge rst_n) begin

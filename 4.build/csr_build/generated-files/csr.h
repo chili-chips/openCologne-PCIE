@@ -95,12 +95,31 @@ typedef union {
     uint32_t w;
 } csr__status__cfg_id_t;
 
+// reg - csr::status::irq
+#define CSR__STATUS__IRQ__REQ_bm 0x1
+#define CSR__STATUS__IRQ__REQ_bp 0
+#define CSR__STATUS__IRQ__REQ_bw 1
+#define CSR__STATUS__IRQ__REQ_reset 0x0
+#define CSR__STATUS__IRQ__MSI_EN_bm 0x2
+#define CSR__STATUS__IRQ__MSI_EN_bp 1
+#define CSR__STATUS__IRQ__MSI_EN_bw 1
+#define CSR__STATUS__IRQ__MSI_EN_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t req :1;
+        uint32_t msi_en :1;
+        uint32_t :30;
+    } f;
+    uint32_t w;
+} csr__status__irq_t;
+
 // regfile - csr::status
 typedef struct __attribute__ ((__packed__)) {
     uint8_t RESERVED_0_3[0x4];
     csr__status__phy_t phy;
     csr__status__result_t result;
     csr__status__cfg_id_t cfg_id;
+    csr__status__irq_t irq;
 } csr__status_t;
 
 // mem - csr::rx_payload
@@ -118,7 +137,7 @@ typedef struct __attribute__ ((__packed__)) {
     csr__tx_t tx;
     csr__rx_t rx;
     csr__status_t status;
-    uint8_t RESERVED_34_fff[0xfcc];
+    uint8_t RESERVED_38_fff[0xfc8];
     csr__rx_payload_t rx_payload;
     csr__tx_payload_t tx_payload;
 } csr_t;

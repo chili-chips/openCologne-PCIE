@@ -430,23 +430,27 @@ package tl_pkg;
 
   // Configuration Space registers, by DW number (byte offset / 4)
   typedef enum logic [9:0] {
-    R_ID       = 10'h000,
-    R_CMD      = 10'h001,
-    R_CLASS    = 10'h002,
-    R_MISC     = 10'h003,
-    R_BAR0     = 10'h004,
-    R_BAR2     = 10'h006,
-    R_SUBSYS   = 10'h00B,
-    R_CAP_PTR  = 10'h00D,
-    R_INT      = 10'h00F,
-    R_PM_CAP   = 10'h010,
-    R_PM_CSR   = 10'h011,
-    R_PCIE_CAP = 10'h014,
-    R_DEV_CAP  = 10'h015,
-    R_DEV_CTL  = 10'h016,
-    R_LNK_CAP  = 10'h017,
-    R_LNK_CTL  = 10'h018,
-    R_LNK_CTL2 = 10'h020
+    R_ID        = 10'h000,
+    R_CMD       = 10'h001,
+    R_CLASS     = 10'h002,
+    R_MISC      = 10'h003,
+    R_BAR0      = 10'h004,
+    R_BAR2      = 10'h006,
+    R_SUBSYS    = 10'h00B,
+    R_CAP_PTR   = 10'h00D,
+    R_INT       = 10'h00F,
+    R_PM_CAP    = 10'h010,
+    R_PM_CSR    = 10'h011,
+    R_PCIE_CAP  = 10'h014,
+    R_DEV_CAP   = 10'h015,
+    R_DEV_CTL   = 10'h016,
+    R_LNK_CAP   = 10'h017,
+    R_LNK_CTL   = 10'h018,
+    R_LNK_CTL2  = 10'h020,
+    R_MSI_CTL   = 10'h024,  // MSI capability, 90h: ID, next, Message Control
+    R_MSI_ADDR  = 10'h025,  // Message Address [31:2]
+    R_MSI_UADDR = 10'h026,  // Message Upper Address
+    R_MSI_DATA  = 10'h027   // Message Data [15:0]
   } cfg_reg_e;
 
   // Max_Payload_Size, Max_Read_Request_Size (PCIe 2.1 7.8.3, 7.8.4); 6, 7 reserved
@@ -477,6 +481,7 @@ package tl_pkg;
   // Capability IDs
   typedef enum logic [7:0] {
     CAP_ID_PM   = 8'h01,
+    CAP_ID_MSI  = 8'h05,
     CAP_ID_PCIE = 8'h10
   } cap_id_e;
 
@@ -529,6 +534,14 @@ package tl_pkg;
     logic [31:0] bar2_base;          // [34:3] 0 without PLUS_BAR2_BURSTPIO
     pcie_size_e  max_payload_size;   // [2:0]
   } tl_cfg_t;
+
+  // MSI, from its capability (6.1.4, 7.7): what an interrupt sends
+  typedef struct packed {
+    logic        enable;  // [78]   MSI Enable
+    logic [31:0] uaddr;   // [77:46] Message Upper Address; 0: a 3DW MWr
+    logic [29:0] addr;    // [45:16] Message Address [31:2]
+    logic [15:0] data;    // [15:0] Message Data
+  } tl_msi_t;
 
   typedef struct packed {
     logic [4:0] rsvd0;            // [15:11]

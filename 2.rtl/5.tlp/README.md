@@ -94,9 +94,12 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 | `trn_rd`, `trn_reof` | `trn_rx.dat`, `.eof` | as they are |
 | `trn_rsrc_rdy`, `trn_rdst_rdy` | `trn_rx.vld`, `.rdy` | as they are |
 | `trn_rsof` | – | rebuilt: an in-packet register (UG477 Appendix G) |
-| `trn_rrem`, `trn_rbar_hit` | – | rebuilt from the header: the length; BAR0 for a request, 0 for a completion |
+| `trn_rrem`, `trn_rbar_hit` | – | rebuilt from the header: the length; BAR2 for a request to BAR2 (`PLUS_BAR2_BURSTPIO`), else BAR0; 0 for a completion |
 | `trn_rerrfwd`, `trn_recrc_err`, `trn_rsrc_dsc` | – | 0: a poisoned completion reaches the user unflagged, no ECRC, no TLP cut short |
 | `trn_lnk_up` | – | `dll_up` of `pcie_core` |
+| `cfg_bus_number`, `cfg_device_number`, `cfg_function_number` | `cfg.id` | as they are |
+| `cfg_interrupt`, `cfg_interrupt_rdy`, `cfg_interrupt_msienable` | `cfg.int_req`, `.int_rdy`, `.msi_en` | MSI, one vector |
+| `cfg_interrupt_assert`, `cfg_interrupt_di`, `cfg_interrupt_do`, `cfg_interrupt_mmenable`, other `cfg_*` | – | not supported (no INTx, one MSI vector), no port |
 | `trn_terr_drop`, `trn_tcfg_*`, `trn_rnp_*`, `trn_rfcp_ret`, `trn_fc_*`, `trn_tdllp_*` | – | not supported, no port |
 
 Requester and DMA features are not supported either: no tags, Completion Timeout or Unexpected Completion check.
@@ -202,6 +205,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 | Device Status            | Correctable, Non-Fatal, Fatal and Unsupported Request Detected are RW1C                 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
+| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the byte enables of the configuration write (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built, and are used as Completer ID and Requester ID.
 
@@ -279,6 +283,8 @@ bash run-pio.sh --seed 7 --ops 10000
 | 19   | 80 random memory writes and reads with random back-pressure from the SOC, credits respected as the DLL would |
 | 20   | DL_Down resets the TL, transmit stops at the completion credit limit and resumes after UpdateFC |
 | 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
+| 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR# |
+| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
 

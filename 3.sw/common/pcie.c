@@ -240,6 +240,17 @@ void send_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
     tx_go();
 }
 
+// One MSI to the host, after every TLP sent before. 0, and nothing sent,
+// while the host has MSI off; the TL also waits for Bus Master Enable
+int msi_send(void) {
+    if ((PCIE_IRQ & IRQ_MSI_EN_MASK) == 0) {
+        return 0;
+    }
+    PCIE_IRQ = IRQ_REQ_MASK;
+    while ((PCIE_IRQ & IRQ_REQ_MASK) != 0);
+    return 1;
+}
+
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation

@@ -161,10 +161,17 @@ module tb_tl_top
     wire        trn_recrc_err;
     wire  [6:0] trn_rbar_hit;
     wire        trn_lnk_up;
+    wire  [7:0] compat_bus;
+    wire  [4:0] compat_device;
+    wire  [2:0] compat_func;
+    wire        cfg_interrupt_rdy;
+    wire        cfg_interrupt_msienable;
+    reg         msi_req = 1'b0;  // the user's MSI request, held until cfg_interrupt_rdy
 
     trn_compat u_trn_compat (
         .trn_tx       (trn_tx),
         .trn_rx       (trn_rx),
+        .cfg          (cfg),
         .trn_td       (trn_td),
         .trn_tsof     (trn_tsof),
         .trn_teof     (trn_teof),
@@ -189,6 +196,12 @@ module tb_tl_top
         .trn_lnk_up   (trn_lnk_up),
         .dll_up       (dl_state == DL_ACTIVE),
         .clk          (clk),
+        .cfg_bus_number          (compat_bus),
+        .cfg_device_number       (compat_device),
+        .cfg_function_number     (compat_func),
+        .cfg_interrupt           (msi_req),
+        .cfg_interrupt_rdy       (cfg_interrupt_rdy),
+        .cfg_interrupt_msienable (cfg_interrupt_msienable),
         .rst_n        (bridge_rst_n)
     );
 
@@ -238,6 +251,15 @@ module tb_tl_top
     assign s_axis_tx.tkeep      = app_tx_keep;
     assign s_axis_tx.tuser      = '0;
     assign app_tx_ready         = s_axis_tx.tready;
+
+    // MSI requests through trn_compat: held until cfg_interrupt_rdy
+    integer msi_rdys = 0;
+    always @(posedge clk) begin
+        if (cfg_interrupt_rdy) begin
+            msi_req  <= 1'b0;
+            msi_rdys = msi_rdys + 1;
+        end
+    end
 
     assign cfg_bus_number        = cfg.id.bus;
     assign cfg_device_number     = cfg.id.device;
@@ -1075,8 +1097,10 @@ module tb_tl_top
         check("PM cap id/next", rd_val[15:0], 16'h5001);
         check("PM version", rd_val[18:16], 3'b011);
         cfg_read(10'h014, rd_val);
-        check("PCIe cap id/next", rd_val[15:0], 16'h0010);
+        check("PCIe cap id/next", rd_val[15:0], 16'h9010);
         check("PCIe cap version/type", rd_val[23:16], 8'h02);
+        cfg_read(10'h024, rd_val);
+        check("MSI cap id/next, 64-bit, 1 vector, off", rd_val, 32'h0080_0005);
         cfg_read(10'h015, rd_val);
         check("DevCap MPS", rd_val[2:0], 3'b000);
         check("DevCap RBER", rd_val[15], 1'b1);
@@ -1537,6 +1561,85 @@ module tb_tl_top
         check("Status.SignaledSystemError", rd_val[30], 1'b1);
         cfg_write(10'h001, 4'b1110, 32'h4000_0006);  // SERR# off, Signaled System Error cleared
         cfg_write(10'h016, 4'b0100, 32'h000F_0000);
+
+        $display("=== Step 23: MSI ===");
+        // posted credits: plenty of headers; data for the next 3 MSIs (1 each)
+        // and 4 more, too few for the SOC's 32-DW MWr at the end (8)
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.tx_fc[FC_P].consumed.hdr + 8'd64,
+                dut.tx_fc[FC_P].consumed.data + 12'd7);
+        // no MSI while MSI Enable is clear: the request waits
+        msi_req = 1'b1;
+        expect_no_tx(200);
+        check("no int_rdy while MSI is off", msi_rdys, 0);
+        msi_req = 1'b0;
+        cfg_write(10'h025, 4'b1111, 32'hFEE0_1000);   // Message Address
+        cfg_write(10'h027, 4'b0011, 32'hFFFF_4321);   // Message Data: [15:0] only
+        cfg_read(10'h027, rd_val);
+        check("MSI Message Data", rd_val, 32'h0000_4321);
+        cfg_write(10'h024, 4'b0100, 32'h00FF_0000);   // MSI Enable; MMC, 64-bit read-only
+        cfg_read(10'h024, rd_val);
+        check("MSI Message Control", rd_val, 32'h00F1_0005);
+        check("trn_compat cfg_interrupt_msienable", cfg_interrupt_msienable, 1'b1);
+        check("trn_compat cfg bus/device/function", {compat_bus, compat_device, compat_func}, 16'h0300);
+        // 3DW MWr: 1 DW, Message Data in bytes 0 and 1
+        msi_req = 1'b1;
+        tx_wait(2000, got);
+        check("MSI 3DW: got a TLP", got, 1'b1);
+        check("MSI 3DW: Fmt/Type MWr", t0[7:0], 8'h40);
+        check("MSI 3DW: Length 1", {t0[17:16], t0[31:24]}, 10'd1);
+        check("MSI 3DW: Requester ID", {t0[39:32], t0[47:40]}, 16'h0300);
+        check("MSI 3DW: Byte Enables", t0[63:56], 8'h0F);
+        check("MSI 3DW: address", t1[31:0], dw_addr(32'hFEE0_1000));
+        check("MSI 3DW: data", t1[63:32], 32'h0000_4321);
+        check("MSI 3DW: 2 words, whole", {t_len[3:0], t_half}, {4'd2, 1'b0});
+        check("one int_rdy", msi_rdys, 1);
+        // 4DW MWr with an upper address
+        cfg_write(10'h026, 4'b1111, 32'h0000_0001);
+        msi_req = 1'b1;
+        tx_wait(2000, got);
+        check("MSI 4DW: Fmt/Type MWr", t0[7:0], 8'h60);
+        check("MSI 4DW: upper address", t1[31:0], 32'h0100_0000);
+        check("MSI 4DW: address", t1[63:32], dw_addr(32'hFEE0_1000));
+        check("MSI 4DW: data", t2[31:0], 32'h0000_4321);
+        check("MSI 4DW: 3 words, the last half", {t_len[3:0], t_half}, {4'd3, 1'b1});
+        cfg_write(10'h026, 4'b1111, 32'h0000_0000);
+        // Bus Master Enable clear: none (MSI is a write)
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        msi_req = 1'b1;
+        expect_no_tx(200);
+        check("no int_rdy without Bus Master Enable", msi_rdys, 2);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        tx_wait(2000, got);
+        check("MSI after Bus Master Enable", t0[7:0], 8'h40);
+        // not before the SOC's MWr handed over before it (2.4.1): the MWr
+        // waits for data credits (8, 4 left) that the MSI alone would have
+        atx_data[atx_wr % 1024]      = {dw_req(16'h0300, 8'h00, 4'b1111, 4'b1111), dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)};
+        atx_first[atx_wr % 1024]     = 1'b1;
+        atx_last[atx_wr % 1024]      = 1'b0;
+        atx_keep[atx_wr % 1024]      = 8'hFF;
+        atx_data[(atx_wr+1) % 1024]  = {32'h5A5A_0023, dw_addr(32'h8000_0100)};
+        atx_first[(atx_wr+1) % 1024] = 1'b0;
+        atx_last[(atx_wr+1) % 1024]  = 1'b0;
+        atx_keep[(atx_wr+1) % 1024]  = 8'hFF;
+        for (n = 2; n < 18; n = n + 1) begin
+            atx_data[(atx_wr+n) % 1024]  = {32'h5A00_0000 + 2 * n, 32'h5A00_0000 + 2 * n - 1};
+            atx_first[(atx_wr+n) % 1024] = 1'b0;
+            atx_last[(atx_wr+n) % 1024]  = (n == 17);
+            atx_keep[(atx_wr+n) % 1024]  = (n == 17) ? 8'h0F : 8'hFF;
+        end
+        atx_wr = atx_wr + 18;
+        wait_cycles(100);
+        msi_req = 1'b1;
+        expect_no_tx(300);
+        check("MSI waits behind the SOC's MWr", msi_rdys, 3);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.tx_fc[FC_P].consumed.hdr + 8'd64,
+                dut.tx_fc[FC_P].consumed.data + 12'd64);
+        tx_wait(2000, got);
+        check("SOC MWr first", t1[63:32], 32'h5A5A_0023);
+        tx_wait(2000, got);
+        check("then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
+        check("int_rdy per MSI", msi_rdys, 4);
+        cfg_write(10'h024, 4'b0100, 32'h0000_0000);    // MSI off
 
         wait_cycles(20);
         $display("=== SUMMARY: %0d errors ===", errors);

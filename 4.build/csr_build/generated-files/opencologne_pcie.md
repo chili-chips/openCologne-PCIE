@@ -118,15 +118,16 @@ External: nothing is stored, the ring is the state.</p>
 
 - Absolute Address: 0x30000024
 - Base Offset: 0x24
-- Size: 0x10
+- Size: 0x14
 
 <p>PCIe Link Status CSR</p>
 
 |Offset|Identifier|       Name      |
 |------|----------|-----------------|
-|  0x4 |    phy   |  csr.status.phy |
-|  0x8 |  result  |csr.status.result|
-|  0xC |  cfg_id  |csr.status.cfg_id|
+| 0x04 |    phy   |  csr.status.phy |
+| 0x08 |  result  |csr.status.result|
+| 0x0C |  cfg_id  |csr.status.cfg_id|
+| 0x10 |    irq   |  csr.status.irq |
 
 ### phy register
 
@@ -186,6 +187,32 @@ Completer ID of every Completion it sends. It is 0 until
 the host has configured the EP, and its bus number depends
 on the topology: behind a switch it is not the same as on
 a direct link.</p>
+
+### irq register
+
+- Absolute Address: 0x30000034
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>MSI: the firmware's interrupt to the host</p>
+
+|Bits|Identifier|Access|Reset|         Name        |
+|----|----------|------|-----|---------------------|
+|  0 |    req   |  rw  | 0x0 |  csr.status.irq.req |
+|  1 |  msi_en  |   r  | 0x0 |csr.status.irq.msi_en|
+
+#### req field
+
+<p>Write 1 to send one MSI. It reads 1 until the TL has
+started the MSI MWr (UG477 cfg_interrupt /
+cfg_interrupt_rdy), which it does only while msi_en and
+Bus Master Enable are set, and after every TLP sent
+before. Writing 0 withdraws a request not yet sent.</p>
+
+#### msi_en field
+
+<p>MSI Enable, as the host set it in the MSI capability
+(UG477 cfg_interrupt_msienable).</p>
 
 ## rx_payload memory
 
