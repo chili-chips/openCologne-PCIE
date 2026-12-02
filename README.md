@@ -14,6 +14,8 @@
 [![DLL+PHY-Sim:Pass](https://badgen.net/badge/DLL%2BPHY%20Sim/Pass/green)](2.rtl/4.dll/sim)
 [![TopSim:WIP](https://badgen.net/badge/TopSim/WIP/orange)](5.sim)
 [![PCIE:TODO](https://badgen.net/badge/PCIE/TODO/red)](#project-status)
+[![BurstPIO:WIP](https://badgen.net/badge/BurstPIO/WIP/orange)](2.rtl/README.md#burst-pio-bar2-in-hardware)
+[![DMA:WIP](https://badgen.net/badge/DMA/WIP/orange)](2.rtl/README.md#dma-the-ep-moves-the-data-planned)
 [![LiteX:TODO](https://badgen.net/badge/LiteX/TODO/red)](7.litex/README.md)
 
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextPNR-himbaechel](https://github.com/YosysHQ/prjpeppercorn) _"PrjPeppercorn"_ tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
@@ -278,6 +280,15 @@ See [7.litex/README.md](7.litex/README.md)
 - ⬜ Develop opensource PCIE EP Demo/Example for PIO access
 > - ⬜ Software driver and TestApp
 > - ⬜ Debug and bringup
+
+- 🟠 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2 in hardware, up to 128 bytes a TLP
+> - ✅ Simulation: block bench and co-simulation
+> - ⬜ Board test with openPCIE's RC
+
+- 🟠 [DMA](2.rtl/README.md#dma-the-ep-moves-the-data-planned), LitePCIe-compatible: its Linux driver and `dma_test` unchanged
+> - ✅ MSI, Bus Master Enable, MPS and MRRS to the core
+> - 🟠 Tags and Completion reassembly
+> - ⬜ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
 
 - 🟠 Implement it all in GateMate, pushing through PNR and timing closure
 > - 🟠 Work with nextpnr/ProjectPeppercorn developers to identify and resolve issues

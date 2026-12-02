@@ -110,7 +110,7 @@ done
 rm -rf "$W/2.rtl" "$W/csr" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/1.phy/phy_top.sv 2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
    2.rtl/1.phy/3.sim/*.sv 2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
-   2.rtl/6.trn_bridge 2.rtl/7.soc "$W/")
+   2.rtl/6.trn_bridge 2.rtl/7.soc 2.rtl/8.dma "$W/")
 mkdir -p "$W/csr"
 cp "$REPO"/4.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/csr/"
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
@@ -405,7 +405,8 @@ run_verible() {
 
 # The block benches, each with the defines its run script gives it (tb_phy:
 # run-phy.sh, PIPE test and equivalence test). Sources: the sim view of the
-# RTL, trn_compat, the WaveCrux views, and the bench directory's helpers
+# RTL, trn_compat, the DMA blocks (8.dma: not in top yet, so their RTL
+# findings count here), the WaveCrux views, and the bench directory's helpers
 BENCHES="tb_phy:-DPIPE
 tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
 tb_dll_phy:
@@ -413,7 +414,8 @@ tb_dll_wavecrux:
 tb_rx_ring:
 tb_tl_top:
 tb_pio_bar2:
-tb_soc:"
+tb_soc:
+tb_dma_tags:"
 run_bench() {
   have "$VERILATOR" || { skip bench "$VERILATOR not found"; return; }
   bb || { skip bench "no GateMate stubs (yosys-config)"; return; }
@@ -427,11 +429,11 @@ run_bench() {
     n=$((n + 1))
     echo "-- $top $defs" >> bench.log
     "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module "$top" $defs -I"$model" \
-      bb.v $sv_sim 2.rtl/5.tlp/trn_compat.sv 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
+      bb.v $sv_sim 2.rtl/5.tlp/trn_compat.sv 2.rtl/8.dma/*.sv 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
       $(ls "$dir"/*.sv | grep -v '/tb_') "$tb" >> bench.log 2>&1 || rc=1
   done <<< "$BENCHES"
   # the benches' own files only: the RTL's findings are the verilator phase's
-  found bench < <(grep -E '^%Error|^%Warning-UNUSED[A-Z]*: 2\.rtl/([^/]+/)?(sim|3\.sim)/' bench.log |
+  found bench < <(grep -E '^%Error|^%Warning-UNUSED[A-Z]*: 2\.rtl/([^/]+/)?(sim|3\.sim)/|^%Warning-[A-Z]+: 2\.rtl/8\.dma/[^/]+\.sv' bench.log |
                   grep -v -E ': Bits of [a-z ]*are not used:')
   exit_check bench $rc
   [[ ${RESULT[bench]} == FAILED* ]] || RESULT[bench]="${RESULT[bench]} ($n bench builds)"

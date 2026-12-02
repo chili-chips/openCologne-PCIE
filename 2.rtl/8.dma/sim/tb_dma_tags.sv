@@ -1,0 +1,332 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   tb_dma_tags: dma_tags against a host model. Random read requests,
+//   8-byte aligned, 2 to 128 DWs. The host answers each in CplDs split at
+//   its RCB (64 or 128 bytes, by request), the CplDs of different tags
+//   interleaved, with gaps between beats; one request in 16 gets an
+//   Unsupported Request instead, and some Completions carry a tag with no
+//   request. Random back-pressure on the MRd and on the data out. Every
+//   beat out is checked against host memory, in request order.
+//==========================================================================
+
+module tb_dma_tags
+  import tl_pkg::*;
+  import trn_pkg::*;
+;
+
+  localparam int CLK_PERIOD = 10;
+  localparam int TAGS = 4;
+  localparam int MAX_DW = 128;
+  localparam int CW = $clog2(MAX_DW) + 1;
+
+  int unsigned seed = 1;
+  int          n_reqs = 2000;
+
+  logic        clk = 1'b0;
+  logic        rst_n = 1'b0;
+
+  always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
+
+  logic          req_vld = 1'b0;
+  logic          req_rdy;
+  logic   [31:0] req_addr = '0;
+  logic [CW-1:0] req_dw = '0;
+  logic          mrd_vld;
+  logic          mrd_rdy = 1'b0;
+  logic   [31:0] mrd_addr;
+  logic [CW-1:0] mrd_dw;
+  logic   [ 7:0] mrd_tag;
+  logic          out_vld;
+  logic          out_rdy = 1'b0;
+  logic   [63:0] out_dat;
+  logic          out_last;
+  logic          out_err;
+  logic          unexpected;
+
+  trn_rx_if cpl ();
+
+  dma_tags #(
+      .TAGS   (TAGS),
+      .MAX_DW (MAX_DW)
+  ) dut (
+      .clk       (clk),
+      .rst_n     (rst_n),
+      .req_vld   (req_vld),
+      .req_rdy   (req_rdy),
+      .req_addr  (req_addr),
+      .req_dw    (req_dw),
+      .mrd_vld   (mrd_vld),
+      .mrd_rdy   (mrd_rdy),
+      .mrd_addr  (mrd_addr),
+      .mrd_dw    (mrd_dw),
+      .mrd_tag   (mrd_tag),
+      .cpl       (cpl),
+      .out_vld   (out_vld),
+      .out_rdy   (out_rdy),
+      .out_dat   (out_dat),
+      .out_last  (out_last),
+      .out_err   (out_err),
+      .unexpected(unexpected)
+  );
+
+  // host memory: the little-endian DW at byte address a
+  function automatic logic [31:0] mem_dw(input logic [31:0] a);
+    return {a[17:2] ^ 16'h5A5A, a[17:2]};
+  endfunction
+
+  // ---- Requests ------------------------------------------------------------
+
+  typedef struct {
+    logic [31:0] addr;
+    int          dw;
+    bit          fail;  // the host answers UR
+  } req_t;
+
+  req_t exp_q[$];  // in request order, for the checker
+
+  typedef struct {
+    bit          busy;
+    logic [31:0] addr;
+    int          dw;
+    int          sent;  // DWs sent so far
+    int          rcb;
+    bit          fail;
+  } pend_t;
+
+  pend_t pend[TAGS];
+  int    issued = 0;
+  int    errors = 0;
+  int    n_unexp_sent = 0;
+  int    n_unexp_seen = 0;
+  int    n_fail = 0;
+  int    n_cpl = 0;
+  int    max_live = 0;
+
+  // the request side: random requests, random MRd back-pressure
+  always @(posedge clk) begin
+    if (rst_n) begin
+      mrd_rdy <= ($urandom % 4) != 0;
+      if (mrd_vld && mrd_rdy) begin
+        automatic req_t  r;
+        automatic pend_t p;
+        if (pend[mrd_tag].busy) begin
+          $error("tag %0d given out while busy", mrd_tag);
+          errors++;
+        end
+        r.addr = mrd_addr;
+        r.dw   = mrd_dw;
+        r.fail = ($urandom % 16) == 0;
+        exp_q.push_back(r);
+        p.busy        = 1;
+        p.addr        = mrd_addr;
+        p.dw          = mrd_dw;
+        p.sent        = 0;
+        p.rcb         = ($urandom % 2) ? 128 : 64;
+        p.fail        = r.fail;
+        pend[mrd_tag] = p;
+        issued++;
+      end
+      if (!req_vld || req_rdy) begin
+        if (issued + (req_vld && req_rdy) < n_reqs && ($urandom % 3) != 0) begin
+          req_vld  <= 1'b1;
+          req_addr <= {$urandom % 32'h1_0000} & ~32'h7;
+          req_dw   <= CW'(2 * (1 + $urandom % (MAX_DW / 2)));
+        end
+        else begin
+          req_vld <= 1'b0;
+        end
+      end
+    end
+  end
+
+  // ---- The host: CplDs -------------------------------------------------------
+
+  task automatic send_tlp(input logic [31:0] dws[$]);
+    for (int k = 0; k < dws.size(); k += 2) begin
+      while (($urandom % 5) == 0) begin  // a gap
+        cpl.vld <= 1'b0;
+        @(posedge clk);
+      end
+      cpl.dat <= {dws[k], (k + 1 < dws.size()) ? dws[k+1] : 32'h0};  // TRN: first DW in [63:32]
+      cpl.eof <= (k + 2 >= dws.size());
+      cpl.vld <= 1'b1;
+      @(posedge clk);
+    end
+    cpl.vld <= 1'b0;
+    cpl.eof <= 1'b0;
+  endtask
+
+  function automatic logic [31:0] cpl_dw0(input bit data, input int n);
+    dw0_t d;
+    d          = '0;
+    d.fmt      = data ? TLP_FMT_3DW_DATA : TLP_FMT_3DW;
+    d.tlp_type = TLP_TYPE_CPL;
+    d.length   = tlp_len_t'(n);
+    return d;
+  endfunction
+
+  function automatic logic [31:0] cpl_dw1(input cpl_status_e st, input int bc);
+    dw1_cpl_t d;
+    d            = '0;
+    d.cpl_status = st;
+    d.byte_count = 12'(bc);
+    return d;
+  endfunction
+
+  function automatic logic [31:0] cpl_dw2(input int tag, input logic [6:0] la);
+    dw2_cpl_t d;
+    d            = '0;
+    d.tag        = 8'(tag);
+    d.lower_addr = la;
+    return d;
+  endfunction
+
+  initial begin
+    cpl.vld = 1'b0;
+    cpl.eof = 1'b0;
+    cpl.dat = '0;
+    @(posedge rst_n);
+    forever begin
+      automatic int t[$];
+      automatic int live = 0;
+      for (int i = 0; i < TAGS; i++) begin
+        if (pend[i].busy) begin
+          t.push_back(i);
+          live++;
+        end
+      end
+      if (live > max_live) max_live = live;
+      if (($urandom % 50) == 0) begin  // a Completion for no request
+        automatic logic [31:0] d[$];
+        d.push_back(cpl_dw0(1, 2));
+        d.push_back(cpl_dw1(CPL_SC, 8));
+        d.push_back(cpl_dw2(TAGS + $urandom % (256 - TAGS), 7'h0));
+        d.push_back(32'hBAD0_0000);
+        d.push_back(32'hBAD0_0001);
+        send_tlp(d);
+        n_unexp_sent++;
+      end
+      else if (t.size() == 0 || ($urandom % 3) == 0) begin
+        @(posedge clk);
+      end
+      else begin
+        automatic int          i = t[$urandom % t.size()];
+        automatic logic [31:0] d[$];
+        if (pend[i].fail) begin
+          d.push_back(cpl_dw0(0, 0));
+          d.push_back(cpl_dw1(CPL_UR, 4));
+          d.push_back(cpl_dw2(i, pend[i].addr[6:0]));
+          pend[i].busy = 0;
+          n_fail++;
+        end
+        else begin
+          automatic logic [31:0] a = pend[i].addr + 32'(pend[i].sent * 4);
+          automatic int          left = pend[i].dw - pend[i].sent;
+          automatic int          n = (pend[i].rcb - int'(a % pend[i].rcb)) / 4;
+          if (n > left) n = left;
+          d.push_back(cpl_dw0(1, n));
+          d.push_back(cpl_dw1(CPL_SC, left * 4));
+          d.push_back(cpl_dw2(i, a[6:0]));
+          for (int k = 0; k < n; k++) begin
+            d.push_back(dw_byte_swap(mem_dw(a + 32'(4 * k))));  // on the wire: byte A first
+          end
+          pend[i].sent += n;
+          if (pend[i].sent == pend[i].dw) pend[i].busy = 0;
+        end
+        send_tlp(d);
+        n_cpl++;
+      end
+    end
+  end
+
+  // ---- The checker -------------------------------------------------------------
+
+  int k_beat = 0;  // the beat of the head request
+  int checked = 0;
+
+  always @(posedge clk) begin
+    if (rst_n) begin
+      out_rdy <= ($urandom % 4) != 0;
+      if (unexpected) n_unexp_seen++;
+      if (cpl.vld && !cpl.rdy) begin
+        $error("cpl.rdy low");
+        errors++;
+      end
+      if (out_vld && out_rdy) begin
+        if (exp_q.size() == 0) begin
+          $error("data out with no request");
+          errors++;
+        end
+        else begin
+          automatic req_t r = exp_q[0];
+          if (r.fail) begin
+            if (!out_err || !out_last) begin
+              $error("request 0x%08h (%0d DW): UR expected, got err %0d last %0d", r.addr, r.dw, out_err,
+                     out_last);
+              errors++;
+            end
+            void'(exp_q.pop_front());
+            checked++;
+          end
+          else begin
+            automatic logic [31:0] a = r.addr + 32'(8 * k_beat);
+            automatic logic [63:0] e = {mem_dw(a + 32'h4), mem_dw(a)};
+            automatic bit          last = (2 * (k_beat + 1) == r.dw);
+            if (out_dat !== e || out_last !== last || out_err) begin
+              $error("request 0x%08h (%0d DW) beat %0d: got %h last %0d err %0d, expected %h last %0d", r.addr,
+                     r.dw, k_beat, out_dat, out_last, out_err, e, last);
+              errors++;
+            end
+            k_beat++;
+            if (last) begin
+              k_beat = 0;
+              void'(exp_q.pop_front());
+              checked++;
+            end
+          end
+        end
+      end
+    end
+  end
+
+  initial begin
+    if ($value$plusargs("seed=%d", seed)) begin
+    end
+    if ($value$plusargs("reqs=%d", n_reqs)) begin
+    end
+    process::self().srandom(seed);
+    repeat (5) @(posedge clk);
+    rst_n <= 1'b1;
+    fork
+      wait (checked == n_reqs);
+      begin
+        repeat (200 * n_reqs) @(posedge clk);
+        $error("timeout: %0d of %0d requests checked", checked, n_reqs);
+        errors++;
+      end
+    join_any
+    repeat (20) @(posedge clk);
+    if (n_unexp_seen != n_unexp_sent) begin
+      $error("unexpected Completions: %0d sent, %0d flagged", n_unexp_sent, n_unexp_seen);
+      errors++;
+    end
+    $display("tb_dma_tags: seed %0d, %0d requests (%0d UR), %0d CplDs, %0d unexpected, up to %0d tags in use",
+             seed, checked, n_fail, n_cpl, n_unexp_sent, max_live);
+    $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
+    $finish;
+  end
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 2, 2026
+// -----------------------------------------------------------------------------

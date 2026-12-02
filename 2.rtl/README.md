@@ -360,8 +360,9 @@ Burst PIO still needs the host's CPU for every byte, and a Linux host maps BAR2 
 | MSI: `dma_test` counts blocks only in its MSI handler | ✅ done |
 | Bus Master Enable on `cfg_if` | ✅ done |
 | Max_Payload_Size and Max_Read_Request_Size on `cfg_if` (`dcommand`) and `trn_compat` (`cfg_dcommand`, as UG477): the DMA splits its requests at them | ✅ done |
-| RX: Completions to the DMA, not the SOC; tags (4 outstanding), reassembly, timeout | to do |
-| Completions from a host split at 64 bytes: a Root Complex's RCB may be 64 (2.3.1.1) | to do |
+| Tags and Completion reassembly: [`8.dma/dma_tags.sv`](8.dma/dma_tags.sv), LitePCIe's TLP controller ported. 4 tags, a 512-byte buffer each; data out in request order, host byte order; CplDs split at 64 or 128 bytes and interleaved across tags; failed and unexpected Completions | ✅ done, block bench |
+| Completion Timeout, Byte Count and Requester ID checks, flush on disable | to do |
+| RX demux: Completions to `dma_tags`, not the SOC | to do |
 | Tx: the DMA's MemWr and MemRd share the Tx side with the PIO paths | to do |
 | Max_Payload_Size Supported 256 bytes, and 256-byte MemWr taken on RX (below) | to do |
 
@@ -379,6 +380,7 @@ Why 256: it gains 7 points over 128, for half the buffer cost of 512. 512 adds o
 
 | Where | What |
 |---|---|
+| Block bench, [`8.dma/sim/run-tags.sh`](8.dma/sim/run-tags.sh) | `dma_tags` against a host model: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, 1 in 16 answered with UR, Completions for no request, random back-pressure; every beat against host memory, in request order |
 | Co-simulation, [5.sim](../5.sim/README.md) | the RC model's EP DMA stage, `make DMA=1`, today run on the EP model only |
 | Board, [6.test](../6.test/README.md) | LitePCIe's driver and `litepcie_util dma_test` on a Linux host |
 
