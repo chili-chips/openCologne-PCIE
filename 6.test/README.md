@@ -74,7 +74,7 @@ Compare the two report lines. The write rate stays near the 1-DW line limit (41.
 ### In simulation
 
 - **Block bench:** [`2.rtl/5.tlp/sim/run-pio.sh`](../2.rtl/5.tlp/sim/run-pio.sh), random BAR2 MemWr and MemRd (3-DW and 4-DW headers, Byte Enables, up to 128 DW) against a reference memory.
-- **Co-simulation:** the RC model's random mix writes and reads every BAR it finds, BAR2 too, in their first 32 bytes for now ([5.sim](../5.sim/README.md)). Across 4 KB, BAR0's firmware answers slower than the model's timeout.
+- **Co-simulation:** the RC model's random mix writes and reads every BAR it finds, BAR2 too, across their first 4 KB ([5.sim](../5.sim/README.md)).
 
 --------------------
 #### End of Document

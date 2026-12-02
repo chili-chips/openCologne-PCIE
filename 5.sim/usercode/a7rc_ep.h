@@ -24,4 +24,9 @@
 static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff0000,
                                                   0x00000000, 0x00000000, 0x00000000};
 
+// The tester's memory requests (Mix(), Unsupported()...) stay in the first 4 KB
+// of each BAR: BAR0's firmware PIO memory (aliased over the BAR) and BAR2's
+// block RAM are memory there (the default for another project's EP: 32 bytes)
+#define EP_SCRATCH_BYTES      4096
+
 #endif

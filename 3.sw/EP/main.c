@@ -85,20 +85,53 @@ static uint32_t be_last(uint32_t be) {
     return i;
 }
 
-// MemWr: payload DWORD i is rx_payload entry 3+i, or 4+i behind a 4-DW header
+// One payload DWORD into pio_mem[w], only its enabled bytes
+static void merge_dw(uint32_t w, uint32_t data, uint32_t be) {
+    uint32_t mask = be_mask(be);
+
+    pio_mem[w] = (pio_mem[w] & ~mask) | (data & mask);
+}
+
+// MemWr: payload DWORD i is rx_payload entry 3+i, or 4+i behind a 4-DW header.
+// Only the first and the last DWORD have Byte Enables; the ones between are
+// copied whole, in runs up to the end of pio_mem, where BAR0's alias wraps.
+// The CPU's time per DWORD is the PIO's speed
 static void mem_write(const tlp_t *req) {
     uint32_t len   = tlp_length(req);
     uint32_t first = 3 + (TLP_FMT(req->dw0) & 0x1);
     uint32_t idx   = PIO_INDEX(req_addr(req));
 
-    for (uint32_t i = 0; i < len && first + i < PAYLOAD_DW; i++) {
-        uint32_t be   = (i == 0) ? REQ_FIRST_BE(req->dw1) : (i == len - 1) ? REQ_LAST_BE(req->dw1) : 0xF;
-        uint32_t mask = be_mask(be);
-        uint32_t data = PCIE_RX_PAYLOAD(first + i);
-        uint32_t w    = (idx + i) & (PIO_WORDS - 1);
-
-        pio_mem[w] = (pio_mem[w] & ~mask) | (data & mask);
+    if (len > PAYLOAD_DW - first) {
+        len = PAYLOAD_DW - first;
     }
+    merge_dw(idx, PCIE_RX_PAYLOAD(first), REQ_FIRST_BE(req->dw1));
+    if (len == 1) {
+        return;
+    }
+
+    uint32_t src = first + 1;
+    uint32_t w   = (idx + 1) & (PIO_WORDS - 1);
+    uint32_t n   = len - 2;  // the whole DWORDs
+    while (n != 0) {
+        uint32_t run = PIO_WORDS - w;
+        if (run > n) {
+            run = n;
+        }
+        uint32_t i = 0;
+        for (; i + 4 <= run; i += 4) {
+            pio_mem[w + i]     = PCIE_RX_PAYLOAD(src + i);
+            pio_mem[w + i + 1] = PCIE_RX_PAYLOAD(src + i + 1);
+            pio_mem[w + i + 2] = PCIE_RX_PAYLOAD(src + i + 2);
+            pio_mem[w + i + 3] = PCIE_RX_PAYLOAD(src + i + 3);
+        }
+        for (; i < run; i++) {
+            pio_mem[w + i] = PCIE_RX_PAYLOAD(src + i);
+        }
+        src += run;
+        n   -= run;
+        w    = 0;
+    }
+    merge_dw((idx + len - 1) & (PIO_WORDS - 1), PCIE_RX_PAYLOAD(first + len - 1), REQ_LAST_BE(req->dw1));
 }
 
 // The MSI doorbell: the DWORD written goes to the host's memory, then the MSI.
@@ -115,9 +148,10 @@ static void msi_doorbell(const tlp_t *req) {
 
 // MemRd: one Completion per RCB block the read touches. Byte Count is what is
 // left of the read from the Completion's first byte on, Lower Address that
-// first byte (Base Specification 2.1, 2.3.1.1 and 2.2.9)
+// first byte (Base Specification 2.1, 2.3.1.1 and 2.2.9). A block never
+// crosses the end of pio_mem (4 KB, a multiple of the RCB), so each
+// Completion's data goes straight from pio_mem into tx_payload
 static void mem_read(const tlp_t *req) {
-    uint32_t data[RCB_BYTES / 4];
     uint32_t len  = tlp_length(req);
     uint32_t addr = req_addr(req) & ~0x3u;
     uint32_t fbe  = REQ_FIRST_BE(req->dw1);
@@ -137,10 +171,7 @@ static void mem_read(const tlp_t *req) {
         if (n > len - dw) {
             n = len - dw;
         }
-        for (uint32_t i = 0; i < n; i++) {
-            data[i] = pio_mem[PIO_INDEX(a + i * 4)];
-        }
-        tx_cpld(req, left, (dw == 0) ? (a | lo) : a, data, n);
+        tx_cpld(req, left, (dw == 0) ? (a | lo) : a, &pio_mem[PIO_INDEX(a)], n);
 
         left -= n * 4 - ((dw == 0) ? lo : 0);
         dw   += n;

@@ -34,7 +34,7 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | Tool | Version | Used for | Status |
 |---|---|---|---|
 | PeakRDL | 1.5.0 | CSR RTL, headers, docs (`MakefileCSR`) | generates |
-| xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,532 bytes of code (with the MSI doorbell), 4,120 at `-O0` (measured before it) | builds |
+| xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,800 bytes of code (with the MSI doorbell and the unrolled PIO copies), 4,120 at `-O0` (measured before both) | builds |
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
 | Yosys | 0.70, with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |

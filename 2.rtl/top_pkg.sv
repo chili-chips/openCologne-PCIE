@@ -56,8 +56,10 @@ package top_pkg;
   // ---- SOC --------------------------------------------------------------------------
 
   // eduBOS5 pipeline. 0: 3-stage, its register file in block RAM (GateMate
-  // has no LUT RAM). 1: 2-stage, register file in flip-flops (the build
-  // before 2026-11-24)
+  // has no LUT RAM, #41). 1: 2-stage, register file in flip-flops (the build
+  // before 2026-11-24). 1 costs +1,026 CC_DFF and +640 CC_MX4 (+7.8% cells,
+  // Yosys 2026-12-02; Fmax not measured), and makes the firmware PIO ~30%
+  // faster: MemWr 32 DW 29 -> 21 us, MemRd 1 DW 16 -> 11 us (run-soc.sh cpl)
   localparam bit SOC_CPU_2STAGE = 1'b0;
 
   // CSR reads (experimental). 0: through the CSR's output register. 1: the

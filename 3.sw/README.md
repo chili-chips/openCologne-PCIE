@@ -22,6 +22,15 @@ What a reader should take from it:
 - **One TLP at a time, nothing lost.** The SOC queues incoming TLPs in its RX ring, every DWORD, header first. The oldest shows in `rx_payload`, and `rx.valid` reads 1 while it is there; the firmware frees it (writes 1) once it has answered. The link is held off only while the ring is full.
 - **A Completion routes back by the request's IDs.** Requester ID and Tag come from the request, TC and Attr are copied from it, and the Completer ID is our own Bus/Device/Function, read from `status.cfg_id`. That value comes from the host's configuration writes and differs between a direct link and a link behind a switch, so it is never hard-coded.
 - **Byte enables matter.** A MemWr updates only the enabled bytes of its first and last DWORD; a MemRd's Byte Count and Lower Address follow from its First and Last DW Byte Enables (Base Specification 2.1, Tables 2-31 and 2-32), and each of its Completions carries the bytes left from its own first byte on. On the TRN interface, payload byte 0 travels in bits [31:24].
+- **The CPU sets the speed.** eduBOS5 here is the 3-stage core with its register file in block RAM, at PCLK (31.25 MHz), so every DWORD costs CPU clocks. Only a MemWr's first and last DWORD go through their Byte Enables; the ones between are copied whole, 4 at a time, and a read's data goes straight from the PIO memory into `tx_payload`. Time per request in `run-soc.sh cpl`, from the RX head to it being freed:
+
+  | Request | Before (2026-12-02) | Now |
+  |---|---|---|
+  | MemWr, 32 DW | 89 µs | 29 µs (~4.4 MB/s) |
+  | MemRd, 40 DW (2 CplDs) | 102 µs | 38 µs |
+  | MemRd, 1 DW | 16 µs | 15 µs |
+
+  A 1-DW request is mostly fixed cost: reading the header, building the CplD, CSR round trips. For data, use BAR2 in hardware ([Burst PIO](../2.rtl/README.md#burst-pio-bar2-in-hardware)).
 - **PASS means the host reached us.** `status.result` reads 0x0000_0001 while the firmware waits, and 0x0000_FACE (the `fw_pass` LED) once it has answered the host's first read.
 
 Build (WSL, with the xPack RISC-V GCC on `PATH`):

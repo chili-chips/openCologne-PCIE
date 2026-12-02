@@ -67,7 +67,14 @@ tx_put(uint32_t pos, uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data
     PCIE_TX_PAYLOAD(pos)     = h0;
     PCIE_TX_PAYLOAD(pos + 1) = h1;
     PCIE_TX_PAYLOAD(pos + 2) = h2;
-    for (uint32_t i = 0; i < n; i++) {
+    uint32_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        PCIE_TX_PAYLOAD(pos + 3 + i)     = data[i];
+        PCIE_TX_PAYLOAD(pos + 4 + i)     = data[i + 1];
+        PCIE_TX_PAYLOAD(pos + 5 + i)     = data[i + 2];
+        PCIE_TX_PAYLOAD(pos + 6 + i)     = data[i + 3];
+    }
+    for (; i < n; i++) {
         PCIE_TX_PAYLOAD(pos + 3 + i) = data[i];
     }
 }

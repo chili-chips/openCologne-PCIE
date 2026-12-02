@@ -332,7 +332,7 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 | Where | What |
 |---|---|
 | Block bench, [`5.tlp/sim/run-pio.sh`](5.tlp/sim/run-pio.sh) | thousands of random BAR2 MemWr and MemRd (3-DW and 4-DW headers, Byte Enables, up to 128 DW) and every CplD's header and data against a reference memory; the SOC's TLPs alongside, under random back-pressure |
-| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker. Only the first 32 bytes of each BAR for now: across 4 KB, BAR0's firmware (about 100 µs per 128-byte TLP) answers slower than the model's timeout |
+| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker, across the first 4 KB of each BAR ([`a7rc_ep.h`](../5.sim/usercode/a7rc_ep.h)) |
 | Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
 
 **Next: [DMA](#dma-the-ep-moves-the-data-planned).** Burst PIO waits for the host to move the data. With DMA the EP moves it itself.
