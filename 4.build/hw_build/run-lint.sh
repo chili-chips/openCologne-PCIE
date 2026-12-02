@@ -28,6 +28,11 @@
 #   verible    Verible style rules (run-lint.verible) on all RTL (not the BFM, csr.sv, eduBOS5): our case
 #              rule -- signals and ports lower case, constants UPPER case --
 #              and Verible's defaults
+#   bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim,
+#              2.rtl/1.phy/3.sim), with the defines it runs with: signals of the
+#              bench declared or written but never read (UNUSED*, not single
+#              bits), and errors. The benches build with -Wno-lint, so only
+#              this phase sees them. Always the sim view of the RTL
 #
 # The phase names and helpers are those of openPCIE and wireguard-fpga. Their
 # Vivado phases (cdc, check-timing, methodology) do not apply: GateMate has no
@@ -91,10 +96,10 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset ram iob slang verible}
+PHASES=${*:-tags verilator yosys reset ram iob slang verible bench}
 W=${LINT_WORK:-$(mktemp -d)}
 mkdir -p "$W"
-PHASE_NAMES="tags verilator yosys reset ram iob slang verible"
+PHASE_NAMES="tags verilator yosys reset ram iob slang verible bench"
 for ph in $PHASES; do  # every name first, before any phase runs
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -104,8 +109,8 @@ done
 # reset's netlist when both run)
 rm -rf "$W/2.rtl" "$W/csr" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/1.phy/phy_top.sv 2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
-   2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv 2.rtl/4.dll/*.sv 2.rtl/5.tlp 2.rtl/6.trn_bridge 2.rtl/7.soc \
-   "$W/")
+   2.rtl/1.phy/3.sim/*.sv 2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
+   2.rtl/6.trn_bridge 2.rtl/7.soc "$W/")
 mkdir -p "$W/csr"
 cp "$REPO"/4.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/csr/"
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
@@ -159,10 +164,18 @@ failed() {  # $1 phase, $2 reason, $3 its log (default $W/<phase>.log)
   echo "-- $1: FAILED, $2"
 }
 
-# after found: a tool that exits non-zero must have reported something (waived
-# or not); a non-zero exit with nothing to show is the tool failing
-exit_check() {  # $1 phase, $2 exit status
-  if [ "$2" -ne 0 ] && [ ! -s "$1.all" ]; then failed "$1" "exit $2, nothing reported"; fi
+# after found: a tool that exits non-zero must show why. By default the
+# findings left after the waivers must hold an error (Verilator's %Error, a
+# "file:line[:col]: error:"): a waived warning never stands for a failed run.
+# "any" (Verible, which exits 1 on any rule violation, waived or not):
+# something must have been reported
+exit_check() {  # $1 phase, $2 exit status, $3 "any" (optional)
+  [ "$2" -eq 0 ] && return 0
+  if [ "${3:-}" = any ]; then
+    [ -s "$1.all" ] || failed "$1" "exit $2, nothing reported"
+  elif ! grep -q -E '^%Error|^error:|: ?error:' "$1.findings"; then
+    failed "$1" "exit $2, no unwaived error reported"
+  fi
 }
 
 # /*LINT:OK*/ on anything but an output port; the port directions come from the
@@ -362,13 +375,21 @@ run_slang() {
   "$YOSYS" $YOSYS_ARGS -q -l slang.log -p "read_slang $SL_DEFS --top $TOP -Wextra bb.v $SV" \
       >/dev/null 2>&1
   local rc=$?
-  # the yosys-slang plugin prints "file:line: Warning:", the built-in read_slang
-  # "file:line:col: warning:"; bring both to the second form so the waivers
-  # match either. Paths come relative to the work directory, after any ../
+  # the built-in read_slang prints "file:line:col: warning:" and "error:", the
+  # yosys-slang plugin "file:line: Warning:", read_slang's elaboration errors
+  # "file:line: ERROR:" (or "Error:"): bring all to the first form, so the
+  # waivers match either and every error is a finding. A Yosys ERROR with no
+  # source line is one too ("Design elaboration failed" only sums up the
+  # errors above it). Paths come relative to the work directory, after any
+  # ../. The stubs' and the SerDes model's warnings are not shown, their
+  # errors are
   found slang < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|csr)/#\2/#;
                           s/^([^ :]+:[0-9]+): Warning:/\1:0: warning:/;
-                          s/^([^ :]+:[0-9]+): Error:/\1:0: error:/' slang.log |
-                  grep -E 'warning:|error:' | grep -v -E '^(bb\.v|2\.rtl/1\.phy/2\.openSERDES_BFM/1\.gatemate/1\.model/ccfpga_serdes(\.BFM|_pkg)\.sv)')
+                          s/^([^ :]+:[0-9]+): (Error|ERROR):/\1:0: error:/;
+                          /^ERROR: Design elaboration failed/d;
+                          s/^ERROR: /yosys: error: /' slang.log |
+                  grep -E '^([^ ]+: )?(warning|error):' |
+                  grep -v -E '^(bb\.v|2\.rtl/1\.phy/2\.openSERDES_BFM/1\.gatemate/1\.model/ccfpga_serdes(\.BFM|_pkg)\.sv):[0-9:]+ warning:')
   exit_check slang $rc
 }
 
@@ -379,7 +400,41 @@ run_verible() {
   local rc=$?
   [ $rc -le 1 ] || { failed verible "exit $rc"; return; }
   found verible < <(grep -E ':[0-9]+:[0-9]+' verible.log)
-  exit_check verible $rc
+  exit_check verible $rc any
+}
+
+# The block benches, each with the defines its run script gives it (tb_phy:
+# run-phy.sh, PIPE test and equivalence test). Sources: the sim view of the
+# RTL, trn_compat, the WaveCrux views, and the bench directory's helpers
+BENCHES="tb_phy:-DPIPE
+tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
+tb_dll_phy:
+tb_dll_wavecrux:
+tb_rx_ring:
+tb_tl_top:
+tb_pio_bar2:
+tb_soc:"
+run_bench() {
+  have "$VERILATOR" || { skip bench "$VERILATOR not found"; return; }
+  bb || { skip bench "no GateMate stubs (yosys-config)"; return; }
+  local sv_sim model=2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model rc=0 n=0 top defs tb dir
+  sv_sim=$(design_rtl 2.rtl csr sim | tr '\n' ' ')
+  : > bench.log
+  while IFS=: read -r top defs; do
+    tb=$(ls 2.rtl/*/sim/$top.sv 2.rtl/1.phy/3.sim/$top.sv 2>/dev/null | head -1)
+    [ -n "$tb" ] || { failed bench "$top.sv not found"; return; }
+    dir=$(dirname "$tb")
+    n=$((n + 1))
+    echo "-- $top $defs" >> bench.log
+    "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module "$top" $defs -I"$model" \
+      bb.v $sv_sim 2.rtl/5.tlp/trn_compat.sv 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
+      $(ls "$dir"/*.sv | grep -v '/tb_') "$tb" >> bench.log 2>&1 || rc=1
+  done <<< "$BENCHES"
+  # the benches' own files only: the RTL's findings are the verilator phase's
+  found bench < <(grep -E '^%Error|^%Warning-UNUSED[A-Z]*: 2\.rtl/([^/]+/)?(sim|3\.sim)/' bench.log |
+                  grep -v -E ': Bits of [a-z ]*are not used:')
+  exit_check bench $rc
+  [[ ${RESULT[bench]} == FAILED* ]] || RESULT[bench]="${RESULT[bench]} ($n bench builds)"
 }
 
 for ph in $PHASES; do

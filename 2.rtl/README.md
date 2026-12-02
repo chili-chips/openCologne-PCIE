@@ -377,7 +377,7 @@ Lint finds what tests miss: undriven signals, truncated widths, unintended latch
 
 | Script | Does | Why |
 |---|---|---|
-| `run-lint.sh` | Verilator, Yosys, slang, Verible; the reset, RAM and IOB-flop rules; `/*LINT:OK*/` only on outputs | each tool has blind spots; together they see more |
+| `run-lint.sh` | Verilator, Yosys, slang, Verible; the reset, RAM and IOB-flop rules; `/*LINT:OK*/` only on outputs; the block benches' unused signals (`bench`) | each tool has blind spots; together they see more; the benches build with `-Wno-lint` |
 | `run-format.sh` | `begin`/`end`, Verible format | diffs show only real changes |
 | `run-leq.sh` | Yosys formal equivalence, old vs new RTL | proves a cleanup changes nothing |
 | `run-synth.sh` | Yosys `synth_gatemate` | the RTL maps to GateMate; cell count |

@@ -33,7 +33,6 @@ module tb_rx_ring;
 
   // DUT outputs
   logic       nak, ack, accepted, bad;
-  seq_num_t   nak_seq, ack_seq;
   pipe_data_t dout;
   logic       ovalid, ofirst, olast;
 
@@ -52,10 +51,10 @@ module tb_rx_ring;
       .tlp_half        (1'b0),
       .next_rcv_seq    (next_rcv_seq),
       .nak_scheduled   (nak),
-      .nak_seq_num     (nak_seq),
+      .nak_seq_num     (/*LINT:OK*/),  // Ack/Nak numbers: tb_dll_phy
       .bad_tlp         (bad),
       .ack_scheduled   (ack),
-      .ack_seq_num     (ack_seq),
+      .ack_seq_num     (/*LINT:OK*/),
       .new_tlp_accepted(accepted),
       .rx_data_tl      (dout),
       .rx_tlp_valid    (ovalid),

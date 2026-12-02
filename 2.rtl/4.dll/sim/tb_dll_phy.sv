@@ -123,12 +123,8 @@ module tb_dll_phy
    always @(rc_tx_n) rc2ep_n <= #(WIRE_DELAY_NS * 1ns) rc_tx_n;
 
    logic                  pclk        [0:1];
-   logic                  link_up     [0:1];
    logic            [4:0] ltssm       [0:1];
    logic                  serdes_rdy  [0:1];
-   logic                  rx_valid    [0:1];
-   pipe_flags_t disp_err    [0:1];
-   pipe_flags_t dec_err     [0:1];
    logic                  tx_buf_err  [0:1];
 
    pipe_data_t  tx_data     [0:1];
@@ -159,12 +155,12 @@ module tb_dll_phy
       .clk_cfg           ( clk_cfg        ),
       .reset_n           ( reset_n        ),
       .o_pclk            ( pclk[EP]       ),
-      .o_link_up          ( link_up[EP]    ),
+      .o_link_up          (/*LINT:OK*/   ),
       .o_ltssm_state     ( ltssm[EP]      ),
       .o_serdes_ready    ( serdes_rdy[EP] ),
-      .o_rx_valid         ( rx_valid[EP]   ),
-      .o_rx_disp_err   ( disp_err[EP]   ),
-      .o_rx_dec_err    ( dec_err[EP]    ),
+      .o_rx_valid         (/*LINT:OK*/   ),
+      .o_rx_disp_err   (/*LINT:OK*/   ),
+      .o_rx_dec_err    (/*LINT:OK*/   ),
       .o_tx_buf_err      ( tx_buf_err[EP] ),
       .tl_tx_data        ( tx_data[EP]    ),
       .tl_tx_tlp_valid   ( tx_valid[EP]   ),
@@ -202,12 +198,12 @@ module tb_dll_phy
       .clk_cfg           ( clk_cfg        ),
       .reset_n           ( reset_n        ),
       .o_pclk            ( pclk[RC]       ),
-      .o_link_up          ( link_up[RC]    ),
+      .o_link_up          (/*LINT:OK*/   ),
       .o_ltssm_state     ( ltssm[RC]      ),
       .o_serdes_ready    ( serdes_rdy[RC] ),
-      .o_rx_valid         ( rx_valid[RC]   ),
-      .o_rx_disp_err   ( disp_err[RC]   ),
-      .o_rx_dec_err    ( dec_err[RC]    ),
+      .o_rx_valid         (/*LINT:OK*/   ),
+      .o_rx_disp_err   (/*LINT:OK*/   ),
+      .o_rx_dec_err    (/*LINT:OK*/   ),
       .o_tx_buf_err      ( tx_buf_err[RC] ),
       .tl_tx_data        ( tx_data[RC]    ),
       .tl_tx_tlp_valid   ( tx_valid[RC]   ),
@@ -545,8 +541,8 @@ module tb_dll_phy
          while (!hit && n < 4000) begin
             @(posedge pclk[RC]); #1ns;
             n     = n + 1;
-            inj_d = rc.mac_rx_data;
-            inj_k = rc.mac_rx_datak;
+            inj_d = rc.mac2dll.rx.data;
+            inj_k = rc.mac2dll.rx.kcode;
             for (b = 0; b < DATA_BYTES; b = b + 1) begin
                if (pos < 0 && inj_k[b] && inj_d[8*b +: 8] == (dllp ? SDP : STP))
                   pos = 0;

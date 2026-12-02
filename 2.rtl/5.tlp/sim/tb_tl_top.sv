@@ -499,13 +499,11 @@ module tb_tl_top
     integer              tx_wr;
     integer              tx_rd;
     integer              tx_cur;
-    reg                  tx_in_tlp;
 
     always @(posedge clk) begin
         if (reset) begin
             tx_wr     <= 0;
             tx_cur    <= 0;
-            tx_in_tlp <= 1'b0;
         end else if (tl_tx_tlp_valid) begin
             if (tl_tx_tlp_first) begin
                 tx_fifo_words[tx_wr % 64][0] <= tl_tx_data;
@@ -577,18 +575,37 @@ module tb_tl_top
     integer              app_len   [0:63];
     reg            [5:0] app_bar   [0:63];
     reg                  app_fwd   [0:63];
-    reg           [31:0] app_hdr0;
     integer              app_wr;
     integer              app_cur;
     reg           [31:0] app_mem   [0:1023];
     reg                  app_auto;
 
-    pipe_data_t  atx_data  [0:1023];
-    reg                  atx_first [0:1023];
-    reg                  atx_last  [0:1023];
-    reg            [7:0] atx_keep  [0:1023];
+    // The SOC's TX queue, one AXI-Stream beat per entry
+    typedef struct packed {
+        pipe_data_t data;
+        logic [7:0] keep;
+        logic       last;
+    } atx_beat_t;
+
+    atx_beat_t           atx [0:1023];
     integer              atx_wr;
     integer              atx_rd;
+
+    task automatic atx_push(input pipe_data_t data, input logic [7:0] keep, input logic last);
+        atx[atx_wr % 1024] = '{data, keep, last};
+        atx_wr             = atx_wr + 1;
+    endtask
+
+    // A 32-DW MWr from the SOC (18 beats): payload DW1 is dw1, DW 2n-1 and
+    // 2n are base + 2n-1 and base + 2n
+    task automatic atx_mwr32(input [31:0] addr, input [31:0] dw1, input [31:0] base);
+        atx_push({dw_req(16'h0300, 8'h00, 4'b1111, 4'b1111), dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)},
+                 8'hFF, 1'b0);
+        atx_push({dw1, dw_addr(addr)}, 8'hFF, 1'b0);
+        for (int n = 2; n < 18; n++) begin
+            atx_push({base + 2 * n, base + 2 * n - 1}, (n == 17) ? 8'h0F : 8'hFF, n == 17);
+        end
+    endtask
 
     always @(posedge clk) begin
         if (reset) begin
@@ -597,7 +614,6 @@ module tb_tl_top
         end else if (app_rx_valid && app_rx_ready) begin
             if (app_rx_first) begin
                 app_words[app_wr % 64][0] <= app_rx_data;
-                app_hdr0                  <= app_rx_data[31:0];
                 app_cur <= 1;
             end else begin
                 app_words[app_wr % 64][app_cur] <= app_rx_data;
@@ -627,6 +643,17 @@ module tb_tl_top
     reg           [31:0] trn_hdr0;
     wire          [63:0] trn_rx_word = wire_byte_swap(trn_dw_swap(trn_rd));  // as the SOC sees it
     wire          [31:0] trn_rx_hdr0 = trn_rx_word[31:0];
+    always @(posedge clk) begin
+        if (!reset && trn_lnk_up !== (dl_state == DL_ACTIVE)) begin
+            errors = errors + 1;
+            $display("[%0t] ERROR: trn_compat lnk_up %b, DL_Active %b", $time, trn_lnk_up, dl_state == DL_ACTIVE);
+        end
+        if (!reset && trn_rsrc_dsc !== 1'b0) begin  // never set: no TLP is discontinued
+            errors = errors + 1;
+            $display("[%0t] ERROR: trn_compat rsrc_dsc set", $time);
+        end
+    end
+
     always @(posedge clk) begin
         if (reset) begin
             trn_rx_n   <= 0;
@@ -704,12 +731,9 @@ module tb_tl_top
                 end
                 a_cnt = 3 + a_len;
                 for (ai = 0; ai < (a_cnt + 1) / 2; ai = ai + 1) begin
-                    atx_data[(atx_wr + ai) % 1024]  = {(2*ai+1 < a_cnt) ? a_cpl[2*ai+1] : 32'h0, a_cpl[2*ai]};
-                    atx_first[(atx_wr + ai) % 1024] = (ai == 0);
-                    atx_last[(atx_wr + ai) % 1024]  = (ai == (a_cnt + 1) / 2 - 1);
-                    atx_keep[(atx_wr + ai) % 1024]  = (2*ai+1 < a_cnt) ? 8'hFF : 8'h0F;
+                    atx_push({(2*ai+1 < a_cnt) ? a_cpl[2*ai+1] : 32'h0, a_cpl[2*ai]},
+                             (2*ai+1 < a_cnt) ? 8'hFF : 8'h0F, ai == (a_cnt + 1) / 2 - 1);
                 end
-                atx_wr = atx_wr + (a_cnt + 1) / 2;
             end
             app_seen <= app_seen + 1;
         end
@@ -728,9 +752,9 @@ module tb_tl_top
             end
             if (atx_rd < atx_wr) begin
                 app_tx_valid <= 1'b1;
-                app_tx_data  <= atx_data[atx_rd % 1024];
-                app_tx_last  <= atx_last[atx_rd % 1024];
-                app_tx_keep  <= atx_keep[atx_rd % 1024];
+                app_tx_data  <= atx[atx_rd % 1024].data;
+                app_tx_last  <= atx[atx_rd % 1024].last;
+                app_tx_keep  <= atx[atx_rd % 1024].keep;
             end else begin
                 app_tx_valid <= 1'b0;
                 app_tx_last  <= 1'b0;
@@ -1035,7 +1059,6 @@ module tb_tl_top
     integer seen_mwr;
     integer seen_cpl;
     integer base_app;
-    integer upd_before;
     reg     got;
 
     initial begin
@@ -1353,21 +1376,7 @@ module tb_tl_top
         // fit in its 511 beats, and trn_bridge holds the 29th. 9 stay free: 7,
         // and the 2 words tlp_queue holds ahead in registers
         for (m = 0; m < 30; m = m + 1) begin
-            atx_data[atx_wr % 1024]      = {dw_req(16'h0300, 8'h00, 4'b1111, 4'b1111), dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)};
-            atx_first[atx_wr % 1024]     = 1'b1;
-            atx_last[atx_wr % 1024]      = 1'b0;
-            atx_keep[atx_wr % 1024]      = 8'hFF;
-            atx_data[(atx_wr+1) % 1024]  = {32'h0000_0042 + m, dw_addr(32'h8000_0000 + 128 * m)};
-            atx_first[(atx_wr+1) % 1024] = 1'b0;
-            atx_last[(atx_wr+1) % 1024]  = 1'b0;
-            atx_keep[(atx_wr+1) % 1024]  = 8'hFF;
-            for (n = 2; n < 18; n = n + 1) begin
-                atx_data[(atx_wr+n) % 1024]  = {32'h4200_0000 + 2 * n, 32'h4200_0000 + 2 * n - 1};
-                atx_first[(atx_wr+n) % 1024] = 1'b0;
-                atx_last[(atx_wr+n) % 1024]  = (n == 17);
-                atx_keep[(atx_wr+n) % 1024]  = (n == 17) ? 8'h0F : 8'hFF;
-            end
-            atx_wr = atx_wr + 18;
+            atx_mwr32(32'h8000_0000 + 128 * m, 32'h0000_0042 + m, 32'h4200_0000);
         end
         expect_no_tx(800);
         check("TX buffer full: free_words", trn_tx.free_words, 9'd9);
@@ -1613,21 +1622,7 @@ module tb_tl_top
         check("MSI after Bus Master Enable", t0[7:0], 8'h40);
         // not before the SOC's MWr handed over before it (2.4.1): the MWr
         // waits for data credits (8, 4 left) that the MSI alone would have
-        atx_data[atx_wr % 1024]      = {dw_req(16'h0300, 8'h00, 4'b1111, 4'b1111), dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)};
-        atx_first[atx_wr % 1024]     = 1'b1;
-        atx_last[atx_wr % 1024]      = 1'b0;
-        atx_keep[atx_wr % 1024]      = 8'hFF;
-        atx_data[(atx_wr+1) % 1024]  = {32'h5A5A_0023, dw_addr(32'h8000_0100)};
-        atx_first[(atx_wr+1) % 1024] = 1'b0;
-        atx_last[(atx_wr+1) % 1024]  = 1'b0;
-        atx_keep[(atx_wr+1) % 1024]  = 8'hFF;
-        for (n = 2; n < 18; n = n + 1) begin
-            atx_data[(atx_wr+n) % 1024]  = {32'h5A00_0000 + 2 * n, 32'h5A00_0000 + 2 * n - 1};
-            atx_first[(atx_wr+n) % 1024] = 1'b0;
-            atx_last[(atx_wr+n) % 1024]  = (n == 17);
-            atx_keep[(atx_wr+n) % 1024]  = (n == 17) ? 8'h0F : 8'hFF;
-        end
-        atx_wr = atx_wr + 18;
+        atx_mwr32(32'h8000_0100, 32'h5A5A_0023, 32'h5A00_0000);
         wait_cycles(100);
         msi_req = 1'b1;
         expect_no_tx(300);

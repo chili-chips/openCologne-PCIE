@@ -100,12 +100,9 @@ module phy_model
    logic  [7:0] rx_8b10b_bypass;
    logic        rx_8b10b_en, rx_polarity, rx_slide, rx_comma_detect_en;
    logic        rx_mcomma_align, rx_pcomma_align, rx_ei_detect_en, rx_elec_idle;
-   logic        rx_byte_is_aligned, rx_byte_realign;
+   logic        rx_byte_is_aligned;
    logic        rx_detect_done, rx_present;
-   logic        tx_reset_done, rx_resetdone;
-   logic [15:0] regfile_do;
-   logic        regfile_rdy;
-   logic        tx_buf_err_pipe, rx_buf_err_pipe;
+   logic        tx_reset_done;
 
    assign o_tx_buf_err   = tx_buf_err;
    assign o_rx_buf_err   = rx_buf_err;
@@ -236,10 +233,10 @@ module phy_model
    ccfpga_pipe_top u_pipe_logic (
       .pipe (pipe),
       .o_tx_clk             ( tx_clk             ),
-      .o_tx_buf_err         ( tx_buf_err_pipe    ),
+      .o_tx_buf_err         (/*LINT:OK*/),
       .o_clk_core_rx_rec    (                    ),
       .i_rx_buf_reset       ( 1'b0               ),
-      .o_rx_buf_err         ( rx_buf_err_pipe    ),
+      .o_rx_buf_err         (/*LINT:OK*/),
       .o_fsm_state_pipe     ( o_fsm_state_pipe   ),
       .o_fsm_state_align    ( o_fsm_state_align  ),
       .o_rx_comma           ( o_rx_comma         ),
@@ -332,8 +329,8 @@ module phy_model
       .regfile_addr_i       ( regfile_addr       ),
       .regfile_mask_i       ( regfile_mask       ),
       .regfile_di_i         ( regfile_di         ),
-      .regfile_do_o         ( regfile_do         ),
-      .regfile_rdy_o        ( regfile_rdy        ),
+      .regfile_do_o         (/*LINT:OK*/),
+      .regfile_rdy_o        (/*LINT:OK*/),
       .cfg_en_i             ( cfg_en             ),
       .reset_cfg_i          ( reset_cfg          ),
       .cfgfile_di_i         ( cfgfile_di         ),
@@ -384,8 +381,8 @@ module phy_model
       .rx_disp_err_o        ( rx_disp_err        ),
       .rx_buf_err_o         ( rx_buf_err         ),
       .rx_byte_is_aligned_o ( rx_byte_is_aligned ),
-      .rx_byte_realign_o    ( rx_byte_realign    ),
-      .rx_resetdone_o       ( rx_resetdone       ),
+      .rx_byte_realign_o    (/*LINT:OK*/),
+      .rx_resetdone_o       (/*LINT:OK*/),
       .rx_ei_en_o           ( rx_elec_idle       )
    );
 

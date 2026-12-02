@@ -200,10 +200,7 @@ module tb_phy;
    logic        bhv_tx_resetdone, bhv_rx_resetdone;
    logic [63:0] bhv_rx_data;
    logic  [7:0] bhv_rx_k, bhv_rx_comma, bhv_rx_nit, bhv_rx_disp;
-   logic        bhv_aligned, bhv_realign, bhv_tx_buf_err, bhv_rx_buf_err;
-   logic [15:0] bhv_regfile_do;
-   logic        bhv_regfile_rdy;
-   logic        bhv_clk_core_rx;
+   logic        bhv_aligned;
 
    logic  [63:0] bhv_tx_data;
    logic   [7:0] bhv_tx_k;
@@ -255,7 +252,7 @@ module tb_phy;
       .clk_cfg_i            (clk_cfg),
       .clk_core_tx_i        (bhv_clk_core),
       .clk_core_rx_i        (bhv_clk_core),
-      .clk_core_rx_o        (bhv_clk_core_rx),
+      .clk_core_rx_o        (/*LINT:OK*/),
       .reset_n_i            (reset_n),
       .reset_reg_n_i        (reset_reg_n),
       .reset_core_tx_n_i    (bhv_reset_core_n),
@@ -279,8 +276,8 @@ module tb_phy;
       .regfile_addr_i       (regfile_addr),
       .regfile_mask_i       (regfile_mask),
       .regfile_di_i         (regfile_di),
-      .regfile_do_o         (bhv_regfile_do),
-      .regfile_rdy_o        (bhv_regfile_rdy),
+      .regfile_do_o         (/*LINT:OK*/),
+      .regfile_rdy_o        (/*LINT:OK*/),
       .cfg_en_i             (cfg_en),
       .reset_cfg_i          (reset_cfg),
       .cfgfile_di_i         (cfgfile_di),
@@ -301,7 +298,7 @@ module tb_phy;
       .tx_8b10b_bypass_i    (8'h0),
       .tx_char_dispmode_i   (8'h0),
       .tx_char_dispval_i    (8'h0),
-      .tx_buf_err_o         (bhv_tx_buf_err),
+      .tx_buf_err_o         (/*LINT:OK*/),
       .tx_resetdone_o       (bhv_tx_resetdone),
       .rx_detect_done_o     (),
       .rx_present_o         (),
@@ -329,9 +326,9 @@ module tb_phy;
       .rx_char_is_comma_o   (bhv_rx_comma),
       .rx_not_in_table_o    (bhv_rx_nit),
       .rx_disp_err_o        (bhv_rx_disp),
-      .rx_buf_err_o         (bhv_rx_buf_err),
+      .rx_buf_err_o         (/*LINT:OK*/),
       .rx_byte_is_aligned_o (bhv_aligned),
-      .rx_byte_realign_o    (bhv_realign),
+      .rx_byte_realign_o    (/*LINT:OK*/),
       .rx_resetdone_o       (bhv_rx_resetdone),
       .rx_ei_en_o           ()
    );
@@ -943,9 +940,7 @@ module tb_phy;
    pipe_flags_t i_tx_compliance;       // Tx negative Disparity LSB (Compliance Pattern)
    //  wire                  i_TxSwing;        // Tx Voltage Swing Level [Optional by Spec]
    logic                   i_rx_polarity;         // Rx Polarity Inversion
-   logic                  o_rx_valid;            // Symbol Lock and Valid Data on RxData and RxDataK
    logic                  o_phy_status;          // Status of several PHY functions (Transition)
-   logic                  o_rx_elec_idle;         // Rx Detection of Electrical Idle
    logic           [ 2:0] o_rx_status;           // Receiver Status and Received Data Status
    pipe_data_t  i_tx_data;             // Tx Data
    pipe_flags_t i_tx_data_k;            // Tx K Data
@@ -954,12 +949,7 @@ module tb_phy;
 
    // Support Interface
 
-   logic                  o_tx_buf_err;       // Tx Buffer Error
-   logic                  o_clk_core_rx_rec;    // Rx Recovered Clock
    logic                   i_rx_buf_reset;       // Rx Buffer Reset
-   logic                  o_rx_buf_err;         // Rx Buffer Error
-   pipe_fsm_state_e o_fsm_state_pipe;     // State of PIPE FSM
-   align_state_e o_fsm_state_align;    // State of Align FSM
 
    pipe_flags_t o_rx_comma;        // Rx Byte Comma Indication
    pipe_flags_t o_rx_disp_err;      // Rx Byte Disparity Error Indication
@@ -1013,7 +1003,6 @@ module tb_phy;
    logic        tx_reset_done;
    logic        rx_detect_done;
    logic        rx_present;
-   logic        rx_prbs_err;
    logic [63:0] rx_data;
    logic  [7:0] rx_char_is_k;
    logic  [7:0] rx_char_is_comma;
@@ -1021,8 +1010,6 @@ module tb_phy;
    logic  [7:0] rx_disp_err;
    logic        rx_buf_err;
    logic        rx_byte_is_aligned;
-   logic        rx_byte_realign;
-   logic        rx_resetdone;
    logic        rx_elec_idle;
 
 `endif
@@ -1061,13 +1048,11 @@ module tb_phy;
    // Analog
 
    `ifdef AMS
-      electrical  TERM_SERIO;
       electrical  RX_SERIO_P;
       electrical  RX_SERIO_N;
       electrical  TX_SERIO_P;
       electrical  TX_SERIO_N;
    `else
-      logic        TERM_SERIO;
       logic         RX_SERIO_P; 
       logic         RX_SERIO_N; 
       logic        TX_SERIO_P;
@@ -1392,7 +1377,7 @@ module tb_phy;
       .rx_detect_done_o      ( rx_detect_done     ),
       .rx_present_o          ( rx_present         ),
 
-      .TERM_SERIO_O          ( TERM_SERIO         ),
+      .TERM_SERIO_O          (/*LINT:OK*/),
 
       .rx_reset_i            ( rx_reset           ),
       .rx_pma_reset_i        ( rx_pma_reset       ),
@@ -1411,7 +1396,7 @@ module tb_phy;
       .rx_8b10b_bypass_i     ( rx_8b10b_bypass    ),
       .rx_mcomma_align_i     ( rx_mcomma_align    ),
       .rx_pcomma_align_i     ( rx_pcomma_align    ),
-      .rx_prbs_err_o         ( rx_prbs_err        ),
+      .rx_prbs_err_o         (/*LINT:OK*/),
       .rx_data_o             ( rx_data            ),
       .rx_char_is_k_o        ( rx_char_is_k       ),
       .rx_char_is_comma_o    ( rx_char_is_comma   ),
@@ -1419,8 +1404,8 @@ module tb_phy;
       .rx_disp_err_o         ( rx_disp_err        ),
       .rx_buf_err_o          ( rx_buf_err         ),
       .rx_byte_is_aligned_o  ( rx_byte_is_aligned ),
-      .rx_byte_realign_o     ( rx_byte_realign    ),
-      .rx_resetdone_o        ( rx_resetdone       ),
+      .rx_byte_realign_o     (/*LINT:OK*/),
+      .rx_resetdone_o        (/*LINT:OK*/),
       .rx_ei_en_o            ( rx_elec_idle       )
       );
 
@@ -1456,12 +1441,12 @@ module tb_phy;
       .pipe (pipe),
       .o_tx_clk             ( clk_core_tx        ),
       //.i_TxSwing          ( i_TxSwing          ),
-      .o_tx_buf_err         ( o_tx_buf_err       ),
-      .o_clk_core_rx_rec    ( o_clk_core_rx_rec  ),
+      .o_tx_buf_err         (/*LINT:OK*/),
+      .o_clk_core_rx_rec    (/*LINT:OK*/),
       .i_rx_buf_reset       ( i_rx_buf_reset     ),
-      .o_rx_buf_err         ( o_rx_buf_err       ),
-      .o_fsm_state_pipe     ( o_fsm_state_pipe   ),
-      .o_fsm_state_align    ( o_fsm_state_align  ),
+      .o_rx_buf_err         (/*LINT:OK*/),
+      .o_fsm_state_pipe     (/*LINT:OK*/),
+      .o_fsm_state_align    (/*LINT:OK*/),
       .o_rx_comma           ( o_rx_comma         ),
       .o_rx_disp_err        ( o_rx_disp_err      ),
       .o_rx_dec_err         ( o_rx_dec_err       ),
@@ -1517,9 +1502,7 @@ module tb_phy;
    assign pipe.tx_elec_idle = i_tx_elec_idle;
    assign pipe.tx_compliance = i_tx_compliance;
    assign pipe.rx_polarity = i_rx_polarity;
-   assign o_rx_valid = pipe.rx_valid;
    assign o_phy_status = pipe.phy_status;
-   assign o_rx_elec_idle = pipe.rx_elec_idle;
    assign o_rx_status = pipe.rx_status;
    assign pipe.tx.data = i_tx_data;
    assign pipe.tx.kcode = i_tx_data_k;
@@ -1950,18 +1933,9 @@ assign reset_core_rx_n = reset_core_pll_n;
 //reg [63:0] recv_data       = 64'h0;
 //reg [15:0] rterm_status    = 16'h0;
 //reg        align_done_flag = 1'b0;
-logic        transmission_start_flag = 1'b0;
 
-logic         status_flag_1 = 1'b0;    // Status flags for simulation
-logic         status_flag_2 = 1'b0;
-logic         status_flag_3 = 1'b0;
-logic         init_status_flag_done = 1'b0;
-logic         s_fault_flag_for_rx = 1'b0;
 
 integer i;
-integer j;
-integer k;
-integer comma_pos;
 
 // Testdata Arrays
 logic [ 7:0] testdata     [39:0];
@@ -2285,11 +2259,9 @@ task force_transm_err (input integer bit_error_cnt);
     integer i;
     begin
         for (i = 0; i < bit_error_cnt ; i = i + 1) begin
-            s_fault_flag_for_rx <= #10ns 1'b1;
             S_FAULT_INJECTION <= 1'b1;
             #0.4ns;
             S_FAULT_INJECTION <= 1'b0;
-            s_fault_flag_for_rx <= #10ns 1'b0;
             #4.5ns;
         end
   end // task
@@ -2650,7 +2622,6 @@ initial
         finalize;
     end
 
-status_flag_1 = 1'b1;
     // Start of Powerstate Transition Tests
 
     // Transit to Powerstate P0 (IDLE)
@@ -2998,7 +2969,6 @@ status_flag_1 = 1'b1;
     // Start Detection
 
     @(posedge o_pclk);
-    init_status_flag_done = 1'b1;
 
     i_power_down          =  2'b10;     // P1
     i_tx_detect_rx         =  1'b1;

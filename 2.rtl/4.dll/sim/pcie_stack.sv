@@ -40,7 +40,6 @@
 module pcie_stack
   import pipe_pkg::*;
 #(
-   parameter PATTERN_WIDTH     = 128,
    parameter DETECT_TIMEOUT_US = 12000  // the MAC's Detect timeout (12 ms by the spec)
    )
    (
@@ -109,21 +108,6 @@ module pcie_stack
    end
 
    logic                  phy_rx_valid;
-   logic                  phy_status;
-   logic            [2:0] phy_rx_status;
-   logic                  phy_rx_elec_idle;
-   pipe_data_t  phy_rx_data;
-   pipe_flags_t phy_rx_datak;
-
-   logic            [1:0] mac_power_down;
-   logic                  mac_tx_detect_rx;
-   logic                  mac_tx_elec_idle;
-   pipe_flags_t mac_tx_compliance;
-   logic                  mac_rx_polarity;
-   pipe_data_t  mac_tx_data;
-   pipe_flags_t mac_tx_datak;
-   pipe_data_t  mac_rx_data;
-   pipe_flags_t mac_rx_datak;
 
    pipe_data_t  dll_tx_data;
    pipe_flags_t dll_tx_datak;
@@ -172,15 +156,6 @@ assign pipe.reset_n = pipe_reset_n;
       .mac (mac2dll)
 
    );
-   assign mac_power_down = pipe.power_down;
-   assign mac_tx_detect_rx = pipe.tx_detect_rx;
-   assign mac_tx_elec_idle = pipe.tx_elec_idle;
-   assign mac_tx_compliance = pipe.tx_compliance;
-   assign mac_rx_polarity = pipe.rx_polarity;
-   assign mac_tx_data = pipe.tx.data;
-   assign mac_tx_datak = pipe.tx.kcode;
-   assign mac_rx_data = mac2dll.rx.data;
-   assign mac_rx_datak = mac2dll.rx.kcode;
    assign o_link_up = mac2dll.link_up;
 
    phy_model phy (
@@ -207,11 +182,6 @@ assign pipe.reset_n = pipe_reset_n;
    );
    assign o_pclk = pipe.pclk;
    assign phy_rx_valid = pipe.rx_valid;
-   assign phy_status = pipe.phy_status;
-   assign phy_rx_elec_idle = pipe.rx_elec_idle;
-   assign phy_rx_status = pipe.rx_status;
-   assign phy_rx_data = pipe.rx.data;
-   assign phy_rx_datak = pipe.rx.kcode;
 
 endmodule
 
