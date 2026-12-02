@@ -1,6 +1,6 @@
 # SW Architecture
 
-This is where the developers of **PIO TestApp** (the software part of) document their work.
+The EP firmware: what runs on eduBOS5, and how it answers the host.
 
 <div align="center"><img src="../0.doc/3.sw/sw-structure.drawio.png" width="100%" alt="Firmware layers: application, PCIE driver, HAL, register map and startup, talking to the CSR block over the CPU memory bus, then through pcie_top to the PCIE link"></div>
 
@@ -10,7 +10,7 @@ The EP firmware runs bare-metal on the eduBOS5 core of our GateMate SOC. It is t
 
 | File | What it does |
 |---|---|
-| [`EP/main.c`](EP/main.c) | the PIO target, 4 KB, aliased over BAR0 (64 KB): stores every DWORD of a MemWr, 3-DW or 4-DW header; answers a MemRd with CplDs, split at the 64-byte Read Completion Boundary; any other non-posted request with Unsupported Request |
+| [`EP/main.c`](EP/main.c) | the PIO target, 4 KB, aliased over BAR0 (64 KB): stores every DWORD of a MemWr, 3-DW or 4-DW header; answers a MemRd with CplDs, split at the 64-byte Read Completion Boundary; any other non-posted request with Unsupported Request; the MSI doorbell for the host's tester (openPCIE_BFM `ep_msi.h`): a 1-DW MemWr to BAR0 0F80h-0FFCh, with MSI on, writes that DWORD to the host's memory (`send_mwr32()`), then sends an MSI (`msi_send()`) |
 | [`common/pcie.c`](common/pcie.c), [`pcie.h`](common/pcie.h) | the request layer: wait for the TLP at the Rx ring's head, decode its header, build and send its Completions (at most Max_Payload_Size, 32 DW, of data each), free the head. Tx goes in batches: `tx_add()` / `tx_cpld()` per TLP, then `tx_go()`; a full batch goes out by itself. `send_tlp()` sends one TLP on its own, as in openPCIE |
 | [`common/start.S`](common/start.S), [`sections.lds`](common/sections.lds) | set the stack, jump to `main()`; code and data in the 8 KB RAM at 0x0000_0000 |
 | [`tests/soc_tx/main.c`](tests/soc_tx/main.c) | a test, not the EP: sends 3-DW and 4-DW MWr and MRd, for `tb_soc`'s Tx check ([`run-soc.sh tx`](../2.rtl/7.soc/sim/run-soc.sh)) |

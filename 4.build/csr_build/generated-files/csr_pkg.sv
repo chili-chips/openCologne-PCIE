@@ -63,8 +63,13 @@ package csr_pkg;
     } csr__status__irq__msi_en__in_t;
 
     typedef struct {
+        logic next;
+    } csr__status__irq__bme__in_t;
+
+    typedef struct {
         csr__status__irq__req__in_t req;
         csr__status__irq__msi_en__in_t msi_en;
+        csr__status__irq__bme__in_t bme;
     } csr__status__irq__in_t;
 
     typedef struct {

@@ -200,6 +200,7 @@ a direct link.</p>
 |----|----------|------|-----|---------------------|
 |  0 |    req   |  rw  | 0x0 |  csr.status.irq.req |
 |  1 |  msi_en  |   r  | 0x0 |csr.status.irq.msi_en|
+|  2 |    bme   |   r  | 0x0 |  csr.status.irq.bme |
 
 #### req field
 
@@ -213,6 +214,12 @@ before. Writing 0 withdraws a request not yet sent.</p>
 
 <p>MSI Enable, as the host set it in the MSI capability
 (UG477 cfg_interrupt_msienable).</p>
+
+#### bme field
+
+<p>Bus Master Enable, as the host set it in the Command
+register: the TL sends no request of the firmware's,
+and no MSI, while it is 0 (UG477 cfg_command[2]).</p>
 
 ## rx_payload memory
 

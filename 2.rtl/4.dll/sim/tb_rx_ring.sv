@@ -3,16 +3,51 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// tb_rx_ring: tlp_rx_buffer on its own, with TLPs back to back (#4).
-//   1. 8 TLPs, each STP in the clock right after the END before it: every
-//      one must come out to the TL, whole and in order, Acked, no Nak.
-//   2. A TLP with a bad LCRC, then at once its replay: one Nak, then the
-//      replay comes out and is Acked.
-// The LCRC of each TLP comes from a second lcrc_pipe, fed the same words
-// beforehand. bash run-rx-ring.sh
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+//                   Copyright (C) 2026 Chili.CHIPS
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+//
+// 1. Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright
+// notice, this list of conditions and the following disclaimer in the
+// documentation and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+// contributors may be used to endorse or promote products derived
+// from this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+// IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+// TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+// PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+//              https://opensource.org/license/bsd-3-clause
+//--------------------------------------------------------------------------
+// Description:
+//   tb_rx_ring: tlp_rx_buffer on its own, with TLPs back to back (#4).
+//     1. 8 TLPs, each STP in the clock right after the END before it: every
+//        one must come out to the TL, whole and in order, Acked, no Nak.
+//     2. A TLP with a bad LCRC, then at once its replay: one Nak, then the
+//        replay comes out and is Acked.
+//     3. A nullified TLP (EDB, inverted LCRC), then the TLP: no Nak (#29).
+//   The LCRC of each TLP comes from a second lcrc_pipe, fed the same words
+//   beforehand. bash run-rx-ring.sh
 //==========================================================================
 
-`timescale 1ns / 1ps
+// No `timescale: 1ns/10ps from the simulator command line (run-rx-ring.sh)
 
 module tb_rx_ring;
   import pipe_pkg::*;
@@ -224,3 +259,10 @@ module tb_rx_ring;
     $finish;
   end
 endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Nov 27, 2026
+// -----------------------------------------------------------------------------

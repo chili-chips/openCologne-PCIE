@@ -41,7 +41,7 @@
 //   Transaction Layer, on PCLK. Two kinds of traffic cross it:
 //
 //   - TLPs, in DATA_BYTES-wide beats with first/last flags, and a flag for a
-//     last beat that holds only one DW (tx_tlp_last_half). The DLL adds the
+//     last beat that holds only one DW (tx_tlp.half). The DLL adds the
 //     sequence number and LCRC on the way out and keeps each TLP in its
 //     retry buffer until the link partner acknowledges it (tx_tlp_ready low
 //     while the buffer is full); on the way in it checks and strips them.

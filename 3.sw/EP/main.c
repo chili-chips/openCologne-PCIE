@@ -48,6 +48,10 @@
 //     - any other non-posted request: a Completion with Unsupported Request
 //   The PIO window is an array in the SOC RAM, PIO_WORDS DWORDs (4 KB);
 //   BAR0 (64 KB) aliases it: an access past its end wraps around to its start.
+//   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr to one of the 32
+//   DWORDs from BAR0 offset MSI_DOORBELL, with MSI on, writes that DWORD to
+//   the host's memory at MSI_MARKER, then sends one MSI, which the TL sends
+//   after the marker.
 //==========================================================================
 
 #include "pcie.h"
@@ -55,6 +59,9 @@
 #define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 (64 KB, top_pkg BAR0_SIZE_BITS) aliases it
 #define PIO_INDEX(a) (((a) >> 2) & (PIO_WORDS - 1))
 #define RCB_BYTES    64           // Read Completion Boundary (Link Control RCB = 0)
+
+#define MSI_DOORBELL 0x0F80       // BAR0 offset, 32 DWORDs (EP_MSI_DOORBELL, EP_MSI_SLOTS)
+#define MSI_MARKER   0x00200000   // the host's memory (EP_MSI_MARKER)
 
 // Result markers written to PCIE_RESULT
 #define RESULT_RUNNING 0x00000001 // waiting for the host
@@ -92,6 +99,18 @@ static void mem_write(const tlp_t *req) {
 
         pio_mem[w] = (pio_mem[w] & ~mask) | (data & mask);
     }
+}
+
+// The MSI doorbell: the DWORD written goes to the host's memory, then the MSI.
+// Only with MSI Enable and Bus Master Enable on: without BME the TL would
+// hold the marker, and the Completions queued behind it
+static void msi_doorbell(const tlp_t *req) {
+    if (tlp_length(req) != 1 || (req_addr(req) & 0xFF80) != MSI_DOORBELL ||
+        (PCIE_IRQ & (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) != (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) {
+        return;
+    }
+    send_mwr32(MSI_MARKER, PCIE_RX_PAYLOAD(3 + (TLP_FMT(req->dw0) & 0x1)));
+    msi_send();
 }
 
 // MemRd: one Completion per RCB block the read touches. Byte Count is what is
@@ -133,8 +152,8 @@ int main() {
 
     PCIE_RESULT = RESULT_RUNNING;
 
-    // 8 DWORDs a turn: the firmware is built without -O, and a plain loop
-    // over all of BAR0 keeps the host's first read waiting about 1 ms
+    // 8 DWORDs a turn: clearing the 4 KB PIO memory word by word kept the
+    // host's first read waiting about 1 ms
     for (uint32_t *p = pio_mem; p < pio_mem + PIO_WORDS; p += 8) {
         p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0;
         p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 0;
@@ -150,6 +169,7 @@ int main() {
 
         if (type == TYPE_MEM && (fmt == FMT_3DW_DATA || fmt == FMT_4DW_DATA)) {
             mem_write(&req);
+            msi_doorbell(&req);
 
         } else if (type == TYPE_MEM && (fmt == FMT_3DW_NODATA || fmt == FMT_4DW_NODATA)) {
             mem_read(&req);

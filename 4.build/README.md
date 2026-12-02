@@ -1,17 +1,17 @@
 # _openCologne-PCIE_ Build
 
-The build process for the _openCologne-PCIE_ project consists of three steps:
-- Compilation of the control and status registers (CSR) from their RDL specification into RTL for the hardware design and a hardware abstraction layer (HAL) for the software application
-- Compilation of the software application for the RISC-V hardware target
-- Compilation of SystemVerilog designs into a bitstream for the hardware target
+Three steps, in order:
+1. **CSR:** `csr.rdl` → the CSR RTL and the C header (HAL).
+2. **Firmware:** C → `firmware.hex`, using that header.
+3. **Hardware:** RTL + `firmware.hex` → bitstream.
 
-Each step has its own `Makefile` or scripts. Run them in order - the software can pick up the generated HAL, and the hardware build embeds the firmware image into the bitstream.
+Each step has its own `Makefile` or scripts.
 
 The flow is Yosys + nextpnr-himbaechel, the same as [openXC7](https://github.com/openXC7) on openPCIE: Yosys synthesizes (`read_slang` for SystemVerilog), nextpnr-himbaechel places and routes with the pins from a `.ccf` file and the timing from an `.sdc` file, and `gmpack` writes the bitstream. The build is simpler than on openPCIE: one CPU core (eduBOS5) and one tool flow, with no Vivado option.
 
 ## Build environment
 
-We aim for Linux-native tools throughout, and accept WSL for convenience and inclusivity. Yet, as the GUI apps run worse on Linux and WSL (GPU drivers are not on par), we enjoy WaveCrux on Windows.
+Everything runs on Linux or WSL. WaveCrux, a GUI, runs best on Windows.
 
 | Step | Makefile / Directory | Produces |
 |---|---|---|
@@ -34,15 +34,15 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | Tool | Version | Used for | Status |
 |---|---|---|---|
 | PeakRDL | 1.5.0 | CSR RTL, headers, docs (`MakefileCSR`) | generates |
-| xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,388 bytes of code, 4,120 at `-O0` | builds |
+| xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,532 bytes of code (with the MSI doorbell), 4,120 at `-O0` (measured before it) | builds |
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
 | Yosys | 0.70, with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
 | Icarus Verilog | 14.0 (devel, master `addeab31d`, 2026-11-23) | PHY and DLL-over-PHY simulations, co-sim (`make SIM=icarus run`); 14 or later for the PIPE, MAC and DLL interface ports | runs |
 | Verilator | 5.055 (devel, master `v5.054-420-g1b3f232f`, 2026-11-27; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.25.0 | co-sim (`make SIM=janushdl run`): `EP=model`; `EP=rtl` not run yet ([#30](https://github.com/chili-chips/openCologne-PCIE/issues/30), its blocker, fixed in 0.25.0); free, closed source | runs |
-| OSS CAD Suite | 2026-11-26 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): nextpnr-himbaechel `nextpnr-0.11.1-127-gc54af70b`, GateMate chipdb 1.15, for `run-pnr.sh` (`NEXTPNR=`); router2 converges since [nextpnr#1943](https://github.com/YosysHQ/nextpnr/pull/1943). Its Yosys is a development build, not used | places and routes; timing fails |
-| gmpack | OSS CAD Suite, or Project Peppercorn v1.14 | bitstream (`run-pnr.sh`) | not yet run: P&R stops on timing |
+| OSS CAD Suite | 2026-11-26 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): nextpnr-himbaechel `nextpnr-0.11.1-127-gc54af70b`, GateMate chipdb 1.15, for `run-pnr.sh` (`NEXTPNR=`); router2 converges since [nextpnr#1943](https://github.com/YosysHQ/nextpnr/pull/1943). Its Yosys runs the CI lint (`yosys -m slang`); local synthesis uses Yosys 0.70 | places and routes; meets 31.25 MHz on most seeds |
+| gmpack | OSS CAD Suite, or Project Peppercorn v1.14 | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs; pick a seed that passes |
 | openFPGALoader | 1.2.0 | loading the bitstream over JTAG | not yet used on the board |
 | WaveCrux Pro | 1.2.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
 | Python | 3.12 | build scripts, `run-format.sh` | runs |
@@ -84,7 +84,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
-> - **The routed ceiling is about 33 MHz.** The PCLK target is 31.25 MHz, so the margin is thin for anyone.
+> - **Routed, it lands between about 30 and 35 MHz, by seed.** The PCLK target is 31.25 MHz, so the margin is thin for anyone.
 > - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
 > - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).

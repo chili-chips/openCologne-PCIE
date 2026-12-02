@@ -47,7 +47,7 @@ To its user, our EP looks like the AMD Artix-7 EP, the `PCIE_2_1` hard macro in 
 
 | openPCIE (Artix-7 RC) | openCologne-PCIE (GateMate EP) |
 |---|---|
-| `PCIE_2_1` hard macro: TL, DLL, LTSSM, MAC | soft RTL: MAC/LTSSM ([3.mac](3.mac)) by Cologne Chip, DLL ([4.dll](4.dll)) and TL ([5.tlp](5.tlp)) by Chili.CHIPS; MAC from Cologne Chip's gatemate-pipe |
+| `PCIE_2_1` hard macro: TL, DLL, LTSSM, MAC | soft RTL: MAC/LTSSM ([3.mac](3.mac)), DLL ([4.dll](4.dll)) and TL ([5.tlp](5.tlp)). PIPE, MAC/LTSSM and DLL started as Cologne Chip's gatemate-pipe; we forked them and maintain them here; the TL is ours |
 | `phy_top`: `mac2phy` + GTP wrapper + `GTPE2` hard macros | `phy_top`: Cologne Chip soft wrapper ([2.pipe](2.pipe)) + GateMate SerDes `CC_SERDES` ([1.phy](1.phy)), one `ccfpga_serdes` instance: `CC_SERDES` behind it for the chip, the open [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) (submodule `1.phy/2.openSERDES_BFM`) for simulation |
 | `trn_bridge`, `trn_if`, `axis_if`, `cfg_if`, `pcie_pkg` | the same ([6.trn_bridge](6.trn_bridge), [5.tlp](5.tlp)), `pcie_pkg` merged into our `tl_pkg`; `trn_if` split into `trn_tx_if` / `trn_rx_if`, only the signals we use ([`trn_compat`](5.tlp/trn_compat.sv) maps them back), and `trn_bridge` on them instead of `PCIE_2_1` |
 | SOC `soc_top` + PeakRDL CSR | the same ([7.soc](7.soc)), with the Rx window capturing any TLP, as an EP must see Memory requests |
@@ -249,7 +249,7 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 | Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable, `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes |
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size 128 bytes; 2.5 GT/s, x1; advertises L0s, which the MAC lacks ([#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)); its 64 ns L0s Acceptable Latency keeps hosts that check it (e.g. Linux) from enabling it |
-| MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. No INTx, no MSI-X |
+| MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
 | AER, other extended capabilities | ❌ | |
 
 To the rest of the logic, through `cfg_if`: Bus and Device Number, Memory Space Enable, Bus Master Enable, Max_Payload_Size. Register list: [5.tlp](5.tlp/README.md#configuration-space).
@@ -263,14 +263,14 @@ The same TLPs on both sides of `trn_bridge` ([byte order](5.tlp/README.md#byte-o
 <div align="center"><img alt="The same TLPs on axis_if: header DW0 in [31:0], tlast and tkeep on the last beat" src="6.trn_bridge/0.doc/axis_if_format.drawio.png" width="70%"></div>
 
 ## 7) CSR, HAL and SW Interface
-The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware meets the PCIE side: the `tx` registers (0x00) for the TLP to send, the `rx` window (0x10) for the received one, and `status` (0x24).
+The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware meets the PCIE side: `tx.send` (0x0C) and the `tx_payload` window (0x2000) for the TLPs to send, `rx.valid` (0x20) and the `rx_payload` window (0x1000) for the received one, and `status` (0x24).
 
 **Handshake:** the firmware polls.
 
 - **Rx:** the SOC writes each TLP into its RX ring (`rx_payload`, 1024 DWORDs), header first, at link speed. Only while the ring is full is `tready` low; the next TLP then waits in the TL's queues (posted/completion 128 × 64 bit, non-posted 64 × 64 bit, 8 header credits each), its credits held, so nothing is lost. `rx.valid` reads 1 while the oldest TLP, the head, is there; the firmware reads it, answers, and writes 1 to `rx.valid` to free it.
-- **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (64 × 64 bit, 3 TLPs) holds the FSM, so it also waits for room.
+- **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (511 × 64 bit, 28 largest TLPs) holds the FSM, so it also waits for room.
 
-<div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the tx registers, and the tx.data write starts the Tx FSM"></div>
+<div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the TLPs into tx_payload, and the tx.send write starts the Tx FSM"></div>
 
 > PIO bursts without the CPU: BAR2, [`pio_bar2`](5.tlp/pio_bar2.sv) (`PLUS_BAR2_BURSTPIO`).
 
@@ -347,8 +347,8 @@ IEEE 1800-2009 SystemVerilog, the same rules as on [openPCIE](https://github.com
   `unique0` (IEEE 1800-2009) is the simulation-aware `parallel_case`; the old work-around, `unique case` with an empty `default`, is not used.
 - **`logic`, not `wire`:** every signal and port is `logic`, every `input`/`output` typed (`input logic ...`), never defaulting to `wire`. Only an `inout` would be a `wire`; there are none. `wire x = expr;` becomes `logic x;` + `assign x = expr;` (`logic x = expr;` is only an initial value).
 - **`initial` blocks:** not in RTL, except `$readmemh` of the firmware into the SOC RAM and the register-file clear in `edubos5_rf.sv` (FPGA only). Models and test benches may use them freely.
-- **No `` `timescale `` in RTL:** the test bench sets it (`5.sim/tb.sv`, `2.rtl/1.phy/3.sim/tb_phy.sv`). RTL has no `#` delays; the behavioural SerDes model (`1.phy/2.openSERDES_BFM`) keeps its own `` `timescale `` and delays. A directive in only some files is a lint finding (Verilator TIMESCALEMOD).
-- **No initial values on registers:** a register gets its value from the reset branch of its `always_ff`. One exception, instantiated by name so it stands out: the design's reset source. Its initial value asserts reset at configuration, PERST# asserts it later, and every other reset derives from it (openPCIE: `u_rst_sync0/1` in [`clk_rst_gen.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/clk_rst_gen.sv)).
+- **No `` `timescale `` anywhere of ours:** the run scripts and the Makefile pass 1ns/10ps on the command line. RTL has no `#` delays; the behavioural SerDes model (`1.phy/2.openSERDES_BFM`) keeps its own `` `timescale `` and delays. A directive in only some files is a lint finding (Verilator TIMESCALEMOD).
+- **No initial values on registers:** a register gets its value from the reset branch of its `always_ff`. Not even the reset source needs one: GateMate's `CC_USR_RSTN` asserts reset at configuration, PERST# asserts it later, and every other reset derives from them ([`clk_rst_gen.sv`](clk_rst_gen.sv); openPCIE's Xilinx design needs INIT-value flops for this, `u_rst_sync0/1` in [its `clk_rst_gen.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/clk_rst_gen.sv)).
 - **Resets:**
   - **Asynchronous, active low:** `always_ff @(posedge clk or negedge rst_n)`, the reset branch first: `if (!rst_n) begin ... end else begin ... end`. No synchronous reset: a sync clear from logic is no reset (`run-lint.sh` does not count it).
   - **Asserted at once, released on the clock:** [`clk_rst_gen.sv`](clk_rst_gen.sv) releases each clock domain's reset through two flops (`rst_pipe_n` on `clk_aon`, `mac_rst_n` on PCLK), so every flop leaves reset on the same edge. A reset is never used in a domain other than the one it was released on.
@@ -403,7 +403,7 @@ A passing run is believed only when independent checkers agree. Details: [5.sim]
 
 | Checker | How | Catches |
 |---|---|---|
-| A7RC driver + checker | openPCIE's Artix-7 RC model drives the EP and checks every TLP, DLLP and ordered set: 61 rules, each with its PCIe 2.1 section. `make mutants` breaks the EP 12 ways (8 apply here), and each must fail its rule | protocol errors of the EP |
+| A7RC driver + checker | openPCIE's Artix-7 RC model drives the EP and checks every TLP, DLLP and ordered set against [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model), each with its section. `make mutants` breaks the EP model 17 ways (12 apply here, at Gen1), and each must fail its rule | protocol errors of the EP |
 | Random regression | `make regress SEEDS=100 REGRESS_JOBS=8`: 100 random seeds or more, side by side (100 in about 19 s). Each seed varies the requests, their order and timing, the faults and Recoveries, and the TS counts; `make run SEED=N` reproduces one. It ends with the rules no seed checked | corner cases one fixed test never reaches |
 | WaveCrux Pro decoders | the run's FST through Ferrite's PCIe TLP, Data Link and PIPE decoders; `make wavecrux SEED=N` opens it at the checker's first violation | a second opinion, from code we did not write |
 | Artix-7 hard macro | openPCIE's `PCIE_2_1` simulation model under the same faults and Recoveries (`HM_PROBE=1`); the RC model is calibrated to it | the answer where the spec leaves room |
@@ -428,10 +428,10 @@ These test benches cover the EP, layer by layer, each checking its layer against
 |---|---|---|---|---|---|---|
 | PIPE + PHY | [`1.phy/3.sim`](1.phy/3.sim) `run-phy.sh pipe64` | Cologne Chip's PIPE logic over the opensource SerDes BFM, 64-bit | the vendor's PIPE test case | Icarus | no | passes |
 | | `run-phy.sh equiv` | the opensource SerDes BFM | itself, looped back; the vendor model with `--ref` (NDA, not in the repo) | Icarus | no | passes: 400 words, 0 mismatches |
-| DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, end to end on the serial line | a second copy of the same stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a DLLP with a bad CRC dropped, UpdateFC | Icarus | no | passes; with `--inject=stp` or `end` fails: [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
+| DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, end to end on the serial line | a second copy of the same stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a DLLP with a bad CRC dropped, UpdateFC | Icarus | no | passes, also with `--inject=stp` or `end` (2026-11-29, [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a test bench in the roles of the DLL, the host and a PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
 | BAR2 Burst PIO | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `pio_bar2` with `trn_bridge`, at TRN and AXI-Stream | a TL model and a reference memory: random BAR2 MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
-| MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, faults; 59 PCIe 2.1 rules) | Verilator or Icarus (`EP=rtl`: Verilator) | 1.9.3: RC (host), EP (model) | the EP model passes, 100 seeds; `EP=rtl` fails on the open issues: [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3), [#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), [#9](https://github.com/chili-chips/openCologne-PCIE/issues/9), [#13](https://github.com/chili-chips/openCologne-PCIE/issues/13) (with `A7RC=1`, the lab RC's requests: only [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)) |
+| MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, MSI, faults; [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model)) | Verilator or Icarus (`EP=rtl`: Verilator) | 1.9.3: RC (host), EP (model) | the EP model and our EP pass, tester and `A7RC=1`; 100 seeds on the EP model |
 
 - A failure is pinned to the layer that shows it: every layer below has its own bench.
 - The PHY bench is permanent. `run-dll-phy.sh` drives TLPs into the DLL; [`5.sim`](../5.sim) with `EP=rtl` takes over, against an independent link partner ([why the split](../5.sim/README.md#scope-unit-debug-then-top-level-validation)).

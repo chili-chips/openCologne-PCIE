@@ -5,8 +5,8 @@
 #
 # Synthesis of top for the GateMate (CCGM1A1): Yosys read_slang, then
 # synth_gatemate, the first step of the flow in 4.build/README.md. It writes
-# the netlist and the cell statistics; place & route (nextpnr-himbaechel with
-# the board's .ccf pins) and gmpack follow once the board constraints exist.
+# the netlist and the cell statistics; run-pnr.sh then places and routes
+# (nextpnr-himbaechel, the board's .ccf pins and .sdc timing) and runs gmpack.
 #
 # usage:  bash run-synth.sh
 #

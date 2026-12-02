@@ -26,7 +26,7 @@
   - SerDes PHY is the only Hard Macro (HM)
     - project RTL stack can move to other FPGA families and [OpenROAD](https://github.com/The-OpenROAD-Project) ASICs
   - Transaction layer interface compatible with Artix7 PCIE_2_1 HM
-  - **`To our knowledge, this is the only soft PCIE protocol stack in opensource at the moment`**
+  - **`To our knowledge, the only open-source soft PCIE EP stack for GateMate built from scratch, from SerDes to SOC`**
     
 - **End-to-End simulated:**
   - comes with unique opensource **Verification IP (VIP)**
@@ -67,11 +67,11 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 
 | Area | Scope |
 |---|---|
-| Application | **PIO writes and reads** only. DMA and other applications can later be added on top of the core. |
+| Application | **PIO** reads and writes, plus one MSI. DMA comes next ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). |
 | Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
 | Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
 | Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
-| Configuration Space | Bare minimum, mostly hard-coded. **BAR0** only, 32-bit, programmable from the Root Port. No 64-bit BARs. |
+| Configuration Space | Bare minimum, mostly hard-coded. **BAR0** (firmware PIO) and **BAR2** (Burst PIO in hardware), 32-bit, programmable from the Root Port. One MSI vector. No 64-bit BARs. |
 | Power states | Least extent possible, mainly for the SerDes, the largest consumer. See [PHY](2.rtl/1.phy/README.md). |
 
 > The GateMate A1 die has one SerDes. A 2-lane link on the two-die A2 would need the protocol stack split across two dice, a major project of its own. The PCIE stack is expected to fill most of the A1, so the A2 and A4 serve as logic banks for the user app.
@@ -115,7 +115,7 @@ We then also test with a PC and a Raspberry Pi as the host. Details: [1.pcb/READ
   <img alt="PCIe physical layer sub-blocks" width="90%" src="2.rtl/1.phy/0.doc/PHY-Layers.drawio.png">
 </div>
 
-The GateMate SerDes has not been used for PCIE before, so expect PHY issues (signal integrity, jitter). Cologne Chip developers own the PHY and the **P**hysical **I**nterface for **P**CI **E**xpress (PIPE): **`2.rtl/1.phy`** and **`2.rtl/2.pipe`**.
+The GateMate SerDes has not been used for PCIE before, so expect PHY issues (signal integrity, jitter). The PHY and the **P**hysical **I**nterface for **P**CI **E**xpress (PIPE) are **`2.rtl/1.phy`** and **`2.rtl/2.pipe`**. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here.
 
 > PIPE keeps the generic logic apart from FPGA-specific RTL. Not all our RTL is portable to other vendors, but a port only needs to revisit the thin layer behind PIPE.
 
@@ -125,7 +125,7 @@ The GateMate SerDes has not been used for PCIE before, so expect PHY issues (sig
 
 Two major elements:
 - **PCIE-capable SerDes:** Cologne Chip (CC) **proprietary** mixed-signal hard IP, wrapped in a thin soft adaptation layer (_phy_top_) with an industry-standard PIPE interface. An opensource SerDes BFM, [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM), stands in for it in faster, public-domain simulations.
-- **PCIE protocol stack:** soft RTL: MAC/LTSSM by Cologne Chip; DLL, TL, app, test, validation, system, infrastructure and process by Chili.CHIPS (MAC from Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe)), topped by an eduBOS5-based RISC-V SOC as the application layer.
+- **PCIE protocol stack:** soft RTL. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here. Everything above (TL, `trn_bridge`, SOC, firmware, tests) is ours. An eduBOS5-based RISC-V SOC is the application layer.
 
 > **TRN-compatible:** the TL's user interface, `trn_tx_if` / `trn_rx_if`, is derived from the TRN interface of the AMD Artix-7 `PCIE_2_1` hard macro in EndPoint mode, cut to the signals this core uses. `trn_compat` maps it back to TRN for user logic written for that HM, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
 
@@ -159,7 +159,7 @@ Details: [3.sw/README.md](3.sw/README.md)
     <img alt="openCologne-PCIE test bench: the host, openPCIE's A7RC driver + checker on RCPIPEx1__pcieVHost, on top, driving our DUT at its PIPE interface below it: MAC, DLL and TL RTL, CSR registers and the SOC CPU socket" width="100%" src="0.doc/5.sim/tb-structure.drawio.png">
 </div>
 
-The [test bench](5.sim/README.md) uses open-source simulators only: Verilator or Icarus Verilog. The host is openPCIE's A7RC driver + checker (59 PCIe 2.1 rules) on [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), our model on Simon Southwell's [_pcieVHost VIP_](https://github.com/wyvernSemi/pcievhost), in the RC role, `RCPIPEx1__pcieVHost`: it drives our DUT at its PIPE interface, trains the link and enumerates the EP. The same model already ran against the AMD `PCIE_2_1` hard macro on openPCIE, which raises the odds that our EP works first time against a physical Artix-7 RC.
+The [test bench](5.sim/README.md) runs on Verilator or Icarus Verilog, with JanusHDL (free, closed source) as an option. The host is openPCIE's A7RC driver + checker ([its PCIe 2.1 rules](5.sim/README.md#the-host-openpcies-artix-7-rc-model)) on [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), our model on Simon Southwell's [_pcieVHost VIP_](https://github.com/wyvernSemi/pcievhost), in the RC role, `RCPIPEx1__pcieVHost`: it drives our DUT at its PIPE interface, trains the link and enumerates the EP. The same model already ran against the AMD `PCIE_2_1` hard macro on openPCIE, which raises the odds that our EP works first time against a physical Artix-7 RC.
 
 <div align="center">
   <a href="https://github.com/chili-chips/openPCIE_BFM"><img width="13%" alt="openPCIE_BFM logo" src="0.doc/artwork/openPCIE_BFM.hex.png"></a>
@@ -171,7 +171,7 @@ The [test bench](5.sim/README.md) uses open-source simulators only: Verilator or
 Either half of the design can be swapped for pcieVHost:
 
 1. **`phy_top` → `RCPIPEx1__pcieVHost`** (pcieVHost as the RC): our MAC, DLL, TL and firmware get a full link partner at PIPE. This is the top-level run.
-2. **`pcie_top` → `EPPIPEx1__pcieVHost_DUT`** (pcieVHost as the EP, `EP=model`): the test bench and host program run before our EP RTL exists. This is today's default.
+2. **`pcie_top` → `EPPIPEx1__pcieVHost_DUT`** (pcieVHost as the EP, `EP=model`): a known-good EP, to check the host and the bench. The default.
 3. **`phy_top` alone**, in its own [block-level test benches](2.rtl/README.md#simulation-layer-by-layer) ([scope](5.sim/README.md#scope-unit-debug-then-top-level-validation)), on our opensource SerDes BFM.
 
 Waveforms decode as transactions in the [WaveCrux PCIE decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie) and the [RV32 ISA decoder](https://github.com/Ferrite-Engineering/wavecrux/tree/main/assets/decoders/isa/riscv):
@@ -430,7 +430,7 @@ Beyond that and ports to other FPGA families + ASICs, we are considering:
 
 - hardware acceleration for AI, video, and general DSP compute workloads
 - bolting our PCIE EP to [ztachip](https://github.com/ztachip/ztachip), to accelerate PC host Python
-> This borrows from Xilinx PYNQ and Alveo, where programmable [DPUs](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/dpu.html) map algorithms into acceleration hardware without RTL design and validation. The result would be the first opensource "DPU" co-processor, working hand-in-hand with our two new cards. After all, NiteFury and SQRL Acorn CLE 215+ M.2 cards were made for acceleration of crypto mining
+> Like AMD's PYNQ [DPUs](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/dpu.html): algorithms mapped to hardware without RTL design. It would be the first open-source DPU co-processor, on our two cards.
 - possibly also the SerDes HM building brick. Two opensource SerDes are in the works, in two process technologies, and more are likely to follow:
   - **130 nm SiGe BiCMOS**, the EU-based [IHP](https://www.ihp-microelectronics.com) [SG13G2](https://github.com/IHP-GmbH/IHP-Open-PDK): [BRICD](https://www.thebricd.org)'s Open-SERDES, with an open channel-to-GDS flow;
   - **180 nm CMOS**, GlobalFoundries [GF180MCU](https://github.com/google/gf180mcu-pdk). [wafer.space](https://wafer.space), who run shuttles on it, track that work and expect it in 6 to 9 months (as of October 2026).

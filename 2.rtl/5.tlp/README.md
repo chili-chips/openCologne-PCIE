@@ -6,7 +6,7 @@ The **Transaction Layer (TL)** sits between the SOC above and the **Data Link La
 - **RX:** checks every received TLP; keeps receive buffers within the advertised flow-control credits; answers configuration requests from its own configuration space; sends Unsupported Request completions; handles the messages an Endpoint must; forwards memory requests that hit its BAR to the SOC.
 - **TX:** merges its own completions and messages with the SOC's TLPs; sends a TLP only when the link partner has the credits.
 
-An Endpoint, function 0, single virtual channel (VC0), one 32-bit memory BAR, per PCI Express Base Specification 2.1.
+An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0 and BAR2 (`PLUS_BAR2_BURSTPIO`), one MSI vector, per PCI Express Base Specification 2.1.
 
 - **User interface:** derived from that of the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)): TLPs in 64-bit beats on `trn_tx_if` / `trn_rx_if`, the TRN bus cut to what this core uses, and the `cfg` sideband. [`trn_compat`](trn_compat.sv) maps them back to TRN for user logic written for the HM ([mapping](#trn-mapping)).
 - **Above it:** [`trn_bridge`](../6.trn_bridge), the same as on [openPCIE](https://github.com/chili-chips/openPCIE), turns the TRN bus into the SOC's two 64-bit AXI-Stream streams, as the AXI wrapper of `PCIE_2_1` does.
@@ -22,8 +22,8 @@ An Endpoint, function 0, single virtual channel (VC0), one 32-bit memory BAR, pe
 - **tlp_queue**: TLP buffer in block RAM. Two words of the head TLP are held in registers, so the header can be decoded before the TLP is taken out of the queue. There are three: the posted/completion queue, the non-posted queue, and the TX buffer for the TLPs of the SOC.
 - **tlp_order**: remembers, for every non-posted TLP, how many posted TLPs were received before it, and releases the head of the non-posted queue once all of them are done.
 - **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow, decodes them and executes them: configuration access, forwarding to the SOC, Unsupported Request, message handling. When a TLP has been consumed, its credits are released.
-- **config_space**: Type 0 configuration header, PCI Power Management capability and PCI Express capability, error status and error message requests.
-- **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, and the PME_TO_Ack, ERR_NONFATAL and ERR_FATAL messages.
+- **config_space**: Type 0 configuration header, PCI Power Management, MSI and PCI Express capabilities, error status and error message requests.
+- **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack, ERR_COR, ERR_NONFATAL and ERR_FATAL messages, and the MSI MWr.
 - **tlp_tx_arbiter**: chooses between `cpl_gen` and the SOC, checks the transmit credits, and streams one TLP at a time to the DLL.
 - **fc_credit**: credit limits of the link partner (from InitFC1, InitFC2 and UpdateFC), credits consumed by the TL, credits allocated to the link partner, and UpdateFC requests to the DLL.
 - **tl_pkg**: the types of the TL, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...) and the configuration registers as structs. It also holds the TLP header and AXI-Stream sideband structs and the TRN widths, which openPCIE keeps in `pcie_pkg`.
@@ -59,16 +59,16 @@ Next to the TL:
 
 ### Data Link Layer (dll_if)
 - **DL_Up** is `dl_state` in DL_Init FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset: DL_Down resets the TL, as required for an upstream port. The TX credit limits are the exception: `fc_credit` takes them from InitFC1 and InitFC2 in DL_Init, and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (DL_Up, 3.2.1); a credit it releases there goes out as an UpdateFC at once, between the InitFC2s. A partner still in FC_INIT1 ignores it, and the next UpdateFC carries the cumulative count.
-- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, sends it in consecutive words, then waits for `tx_tlp_ready` to drop before the next one, matching the one-TLP DLL retry buffer. The last word of a TLP with an odd number of DWs is marked with `tx_tlp_last_half`, the DLL's `tl_tx_tlp_last_half`: the DLL then sends only its lower 4 bytes.
+- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, sends it in consecutive words, then waits for `tx_tlp_ready` to drop before the next one, matching the one-TLP DLL retry buffer. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes.
 - **DLLPs**: the TL requests UpdateFC DLLPs (`tx_packet_type` is always UpdateFC) and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
 
-InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 32/1008, NP 32/1, Cpl infinite). It now builds them from the `INIT_*` parameters, which `pcie_core` sets to the TL's.
+InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 32/1008, NP 32/1, Cpl infinite). It now builds them from the `INIT_*` localparams in `dll_pkg`, which the TL reads too: both layers advertise and count the same credits.
 
 ### SOC side (trn_tx_if, trn_rx_if and cfg_if)
 
 <div align="center"><img alt="TLPs on TRN: MWr32, MRd32 and CplD in 64-bit beats, header DW0 in [63:32], eof on the last beat" src="0.doc/trn_format.drawio.png" width="70%"></div>
 
-- **TRN RX** (`trn_rx_if`) carries memory reads and writes that hit BAR0, and all completions.
+- **TRN RX** (`trn_rx_if`) carries memory reads and writes that hit BAR0 (to the SOC) or BAR2 (to `pio_bar2`, `trn_rbar_hit`), and all completions.
   - A beat moves when `vld` and `rdy` are both high; `eof` marks the last. There is no `sof`: the first beat after `eof`, or after reset, starts a TLP. The TL holds a TLP at its first beat until `rdy`, and DL_Down resets the TL's RX side, `trn_bridge` and the SOC on the same edge, so a TLP always arrives whole.
   - `trn_bridge` turns them into `m_axis_rx`: `tdata`, `tvalid`, `tlast`. The SOC reads no more, so `tkeep` is `8'hFF` and `tuser` 0.
 - **TRN TX** (`trn_tx_if`) takes the SOC's TLPs, from `s_axis_tx` through `trn_bridge`, into the TX buffer; a TLP leaves whole, when the arbiter sends it.
@@ -104,8 +104,10 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 
 Requester and DMA features are not supported either: no tags, Completion Timeout or Unexpected Completion check.
 
-### Parameters
-| Parameter          | Default        | Description                                          |
+### Settings
+Localparams, not module parameters: `tl_top` has none. Each row says where it lives.
+
+| Setting            | Value          | Description                                          |
 |:------------------ |:-------------- |:---------------------------------------------------- |
 | `PCIE_VENDOR_ID`   | `16'h1397`     | Vendor ID: Cologne Chip Designs GmbH, approved by Cologne Chip (`top_pkg`) |
 | `PCIE_DEVICE_ID`   | `16'hCC00`     | Device ID (`top_pkg`)                                |
@@ -117,20 +119,19 @@ Requester and DMA features are not supported either: no tags, Completion Timeout
 | `PLUS_BAR2_BURSTPIO` | `1'b1`       | BAR2 Burst PIO in hardware, `pio_bar2`; 0: no BAR2 (`top_pkg`) |
 | `BAR2_SIZE_BITS`   | `16`           | BAR2 size, and its block RAM, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
 | `PLUS_DMA`         | `1'b0`         | DMA in hardware, not there yet: 1 stops elaboration (`top_pkg`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
-| `INIT_PH`          | `8'd8`         | Posted header credits advertised                     |
-| `INIT_PD`          | `12'd32`       | Posted data credits advertised                       |
-| `INIT_NPH`         | `8'd8`         | Non-posted header credits advertised                 |
-| `INIT_NPD`         | `12'd8`        | Non-posted data credits advertised                   |
-| `P_ADDR_W`         | `7`            | Posted/completion queue depth, `2^n` words           |
-| `NP_ADDR_W`        | `6`            | Non-posted queue depth, `2^n` words                  |
-| `ASPM_SUPPORT`     | `2'b01`        | Link Capabilities ASPM Support (L0s); the MAC has no L0s |
+| `INIT_PH`          | `8'd8`         | Posted header credits advertised (`dll_pkg`)         |
+| `INIT_PD`          | `12'd32`       | Posted data credits advertised (`dll_pkg`)           |
+| `INIT_NPH`         | `8'd8`         | Non-posted header credits advertised (`dll_pkg`)     |
+| `INIT_NPD`         | `12'd8`        | Non-posted data credits advertised (`dll_pkg`)       |
+| `TL_P_ADDR_W`      | `7`            | Posted/completion queue depth, `2^n` words (`top_pkg`) |
+| `TL_NP_ADDR_W`     | `6`            | Non-posted queue depth, `2^n` words (`top_pkg`)      |
+| `ASPM_SUPPORT`     | `ASPM_L0S`     | Link Capabilities ASPM Support (L0s); the MAC has no L0s (`config_space`, as are the rows below) |
 | `L0S_EXIT_LATENCY` | `3'b111`       | Link Capabilities L0s Exit Latency                   |
 | `L1_EXIT_LATENCY`  | `3'b111`       | Link Capabilities L1 Exit Latency                    |
 | `L0S_ACCEPT_LAT`   | `3'b000`       | Device Capabilities Endpoint L0s Acceptable Latency: 64 ns, below the L0s exit latency (over 4 µs), so hosts that check it (e.g. Linux) keep ASPM L0s off |
 | `L1_ACCEPT_LAT`    | `3'b111`       | Device Capabilities Endpoint L1 Acceptable Latency   |
 | `SLOT_CLOCK`       | `1'b1`         | Link Status Slot Clock Configuration                 |
 
-`pcie_core` instantiates `tl_top` with these defaults.
 
 ## Receive path
 
@@ -162,10 +163,12 @@ Posted requests and completions go to one queue, non-posted requests to the othe
 | CfgRd1 / CfgWr1, IORd / IOWr, AtomicOp      | Cpl with Unsupported Request                                |
 | MRdLk                                       | CplLk with Unsupported Request                              |
 | MRd that hits BAR0                          | To the SOC                                                  |
-| MRd that misses BAR0                        | Cpl with Unsupported Request                                |
+| MRd that hits BAR2 (`PLUS_BAR2_BURSTPIO`)   | To `pio_bar2`, which answers in hardware                    |
+| MRd that misses BAR0 and BAR2               | Cpl with Unsupported Request                                |
 | MWr that hits BAR0                          | To the SOC                                                  |
+| MWr that hits BAR2 (`PLUS_BAR2_BURSTPIO`)   | To `pio_bar2`                                               |
 | MWr that hits BAR0, poisoned                | Discarded, Poisoned TLP Received (Non-Fatal)                |
-| MWr that misses BAR0                        | Discarded, Unsupported Request                              |
+| MWr that misses BAR0 and BAR2               | Discarded, Unsupported Request                              |
 | PME_Turn_Off                                | PME_TO_Ack sent                                             |
 | Set_Slot_Power_Limit                        | Value and scale copied to Device Capabilities               |
 | Unlock, PM_Active_State_Nak, Vendor_Defined Type 1, Ignored Messages | Discarded                          |
@@ -190,7 +193,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 
 ## Configuration space
 
-<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, MSI and other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
+<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2 and MSI, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
 
 | Register                 | Notes                                                                                   |
 |:------------------------ |:--------------------------------------------------------------------------------------- |
@@ -246,7 +249,7 @@ When the SOC drops `m_axis_rx.tready`, `trn_bridge` still takes two words from t
 
 ```sh
 cd 2.rtl/5.tlp/sim
-bash run-tl.sh              # whole test, about a minute with the Verilator build
+bash run-tl.sh              # whole test, about 30 s with the Verilator build
 bash run-tl.sh --seed 7     # other random sequence in step 19
 bash run-tl.sh --dump       # with a waveform
 ```
@@ -304,7 +307,7 @@ The pictures are from the run with the DLL issues worked around locally, as desc
 
 <img alt="WaveCrux Pro PCIe TLP decoder at dll_if: the configuration requests of the enumeration and their completions" src="./0.doc/wavecrux-tl-table.png" width=900 />
 
-The host reads the IDs (`0x00011234` in this run: Device ID 0001, Vendor ID 1234; CC00h:CC00h since 2026-11-03), the class code (`0xFF000000`) and the header type, then sizes the BARs: it writes 0xFFFFFFFF and reads back `BAR0 = 0xFFFFF000`, 4 KB of 32-bit memory (`BAR0_SIZE_BITS`), and 0 for BAR1 to BAR5 (the picture ends at BAR4). None of this reaches TRN: `config_space` answers, `cpl_gen` builds the completions, 11 PCLK after the request.
+The host reads the IDs (`0x00011234` in this run: Device ID 0001, Vendor ID 1234; 1397h:CC00h now), the class code (`0xFF000000`) and the header type, then sizes the BARs: it writes 0xFFFFFFFF and reads back `BAR0 = 0xFFFFF000`, 4 KB of 32-bit memory (`BAR0_SIZE_BITS` in this run; 64 KB, 0xFFFF0000, now), and 0 for BAR1 to BAR5 (BAR2 is in now) (the picture ends at BAR4). None of this reaches TRN: `config_space` answers, `cpl_gen` builds the completions, 11 PCLK after the request.
 
 **Memory requests go on to the SOC.** The first MWr32 and MRd32 to BAR0 pass from `dll_if` to TRN in 6 PCLK (`tlp_rx_handler`, the queues, `tlp_order`, `tlp_rx_dispatch`), and the MWr32 on to the AXI-Stream with `bar_hit` BAR0 (the MRd32 gets there only at 345 µs, below). The decoder flags the MRd32 red at `dll_if` and TRN: a completion timeout, as its CplD comes 264 µs later and the decoder's default limit is 50 µs:
 
@@ -314,7 +317,7 @@ The host reads the IDs (`0x00011234` in this run: Device ID 0001, Vendor ID 1234
 
 <img alt="WaveCrux, the MRd32 waiting in trn_bridge for the SOC" src="./0.doc/wavecrux-tl-wait.png" width=900 />
 
-The Pro decoders' table, filtered on these requests' address, BAR0 + 0x010, names each TLP: the MWr32 (tag 0x16), this MRd32 (0x17) and the last read of the address (0x1D), at `dll_if` (`PCIe TLP #1`), TRN (`#2`) and the AXI-Stream. The latency of this MRd32 is 264.4 µs at TRN, that of the last read 24.4 µs; at the AXI-Stream it is 23.8 µs for both, which is the firmware alone (built without `-O`). The `bar_hit`, `latency` and `tag` columns are further right in the same table; we put them next to the label:
+The Pro decoders' table, filtered on these requests' address, BAR0 + 0x010, names each TLP: the MWr32 (tag 0x16), this MRd32 (0x17) and the last read of the address (0x1D), at `dll_if` (`PCIe TLP #1`), TRN (`#2`) and the AXI-Stream. The latency of this MRd32 is 264.4 µs at TRN, that of the last read 24.4 µs; at the AXI-Stream it is 23.8 µs for both, which is the firmware alone (built without `-O` then; `-Os -flto` now). The `bar_hit`, `latency` and `tag` columns are further right in the same table; we put them next to the label:
 
 <img alt="WaveCrux Pro PCIe TLP decoders, the requests to BAR0 + 0x010 and their completions at dll_if, TRN and the AXI-Stream" src="../../0.doc/5.sim/wavecrux-ep-mrd-table.png" width=900 />
 

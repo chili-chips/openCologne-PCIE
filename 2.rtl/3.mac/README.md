@@ -1,6 +1,6 @@
 # PCIe MAC Layer
 
-The sources are Cologne Chip's, from [gatemate-pipe](https://github.com/colognechip/gatemate-pipe): this folder (`ccfpga_*`).
+This folder (`ccfpga_*`) started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked it and maintain it here, with PIPE ([2.pipe](../2.pipe)) and the DLL ([4.dll](../4.dll)).
 
 ## Description
 The **Media Access Control (MAC)** is the logical sub-block of the PCIe **Physical Layer**, between the **Data Link Layer (DLL)** above and the **PIPE interface / SerDes PHY** below.
@@ -34,8 +34,8 @@ A transmit datapath, a receive datapath, and the control plane binding them.
 | `mac.tx.kcode`    | in  | Control flags of the byte stream to transmit. |
 | `mac.rx.data`     | out | Descrambled byte stream from PHY, in L0 only: the bytes of each packet, from its STP or SDP to its END or EDB, in their places in the word; every other byte D0.0 (data 00, K 0), also the COM and SKP of an SKP Ordered Set ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)). |
 | `mac.rx.kcode`    | out | Control flags of the received byte stream. |
-| `mac.link_up`     | out | LTSSM in L0 or Recovery. `pcie_core` raises the DLL's link up in L0 and holds it through Recovery, until `mac.link_up` drops. |
-| `mac.ltssm_state` | out | LTSSM state (`ccfpga_LTSSM_fsm` encoding); `pcie_core` raises the DLL's link up when it reaches L0. |
+| `mac.link_up`     | out | LTSSM in L0 or Recovery. `dll_top` raises the DLL's link up in L0 and holds it through Recovery, until `mac.link_up` drops. |
+| `mac.ltssm_state` | out | LTSSM state (`ccfpga_LTSSM_fsm` encoding); `dll_top` raises the DLL's link up when it reaches L0. |
 
 ### Downstream — PIPE / PHY
 `pipe_if.mac pipe`: `pclk`, `tx`/`rx` (`pipe_sym_t`: `data[63:0]`, `kcode[7:0]`), the command signals (`reset_n`, driven by `pcie_core`, `power_down[1:0]`, `tx_elec_idle`, `tx_detect_rx`, `tx_compliance[7:0]`, `rx_polarity`) and the status signals (`phy_status`, `rx_elec_idle`, `rx_valid`, `rx_status[2:0]`). Descriptions, 32-/64-bit datapath handling and `RxStatus` encoding: [PIPE](../2.pipe/README.md).
@@ -87,7 +87,7 @@ The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives 
 | STP    | K27.7  | Start TLP     | Starts a TLP |
 | SDP    | K28.2  | Start DLLP    | Starts a DLLP |
 | END    | K29.7  | End           | Ends a TLP or DLLP |
-| EDB    | K30.7  | EnD Bad       | TX: a packet end to the MAC. RX: ignored by MAC and DLL; the PHY puts it in place of a symbol with an 8b/10b error. Nullified TLPs are not supported |
+| EDB    | K30.7  | EnD Bad       | TX: a packet end to the MAC. RX: the PHY puts it in place of a symbol with an 8b/10b error; a TLP that ends in EDB with an inverted LCRC is dropped by the DLL, no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) |
 
 Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration, Recovery), **SKP** (sent only: in L0 one SKP ordered set and four Idle data symbols in the word; outside L0 two SKP ordered sets, right after an ordered set and right before the next, so Polling, Configuration and Recovery carry ordered sets only ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX does not detect it, and the SerDes passes it on unchanged). The SerDes does no clock compensation: clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper), so its elastic buffer neither adds nor removes SKP symbols, and `RxStatus` never reports it. Both link partners must run from the same REFCLK.
 
@@ -102,7 +102,6 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 | What | Base 2.1 | Issue |
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
-| A Configuration.Idle or Recovery.Idle timeout (2 ms) goes to Detect at once, not first to Recovery.RcvrLock (idle_to_rlock_transitioned) | 4.2.6.3.6, 4.2.6.4.5 | [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34) |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
 | L0 goes to Recovery only on two received TS1; a TS2 or electrical idle does not take it there | 4.2.6.5 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |

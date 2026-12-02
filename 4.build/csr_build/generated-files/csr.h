@@ -104,11 +104,16 @@ typedef union {
 #define CSR__STATUS__IRQ__MSI_EN_bp 1
 #define CSR__STATUS__IRQ__MSI_EN_bw 1
 #define CSR__STATUS__IRQ__MSI_EN_reset 0x0
+#define CSR__STATUS__IRQ__BME_bm 0x4
+#define CSR__STATUS__IRQ__BME_bp 2
+#define CSR__STATUS__IRQ__BME_bw 1
+#define CSR__STATUS__IRQ__BME_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t req :1;
         uint32_t msi_en :1;
-        uint32_t :30;
+        uint32_t bme :1;
+        uint32_t :29;
     } f;
     uint32_t w;
 } csr__status__irq_t;

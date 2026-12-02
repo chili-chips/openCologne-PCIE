@@ -240,10 +240,19 @@ void send_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
     tx_go();
 }
 
+// One Memory Write of one DWORD to the host's memory, below 4 GB (3-DW
+// header), as the data payload: tag 0, First DW BE 1111. The TL holds it,
+// and every TLP after it, until the host sets Bus Master Enable (7.5.1.1),
+// so call it only while IRQ_BME_MASK reads 1
+void send_mwr32(uint32_t addr, uint32_t data) {
+    send_tlp(TLP_MWR32 | 1, (completer_id() << 16) | 0xF, addr & ~0x3u, &data, 1);
+}
+
 // One MSI to the host, after every TLP sent before. 0, and nothing sent,
-// while the host has MSI off; the TL also waits for Bus Master Enable
+// while the host has MSI or Bus Master Enable off (the TL would hold the
+// MSI, and this would wait for it forever)
 int msi_send(void) {
-    if ((PCIE_IRQ & IRQ_MSI_EN_MASK) == 0) {
+    if ((PCIE_IRQ & (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) != (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) {
         return 0;
     }
     PCIE_IRQ = IRQ_REQ_MASK;

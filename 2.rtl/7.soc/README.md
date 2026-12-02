@@ -32,6 +32,7 @@
 | 0x28 | `status.phy` | `tx_busy`: the Tx side is reading or sending |
 | 0x2C | `status.result` | firmware result marker, write-only; 0x0000_FACE lights `fw_pass` |
 | 0x30 | `status.cfg_id` | our own Bus/Device/Function |
+| 0x34 | `status.irq` | MSI. Bit 0 `req`: write 1 to send one MSI; it reaches the TL once the Tx side has been idle 8 clocks (`MSI_SETTLE` in `soc_top.sv`), so the TLPs sent before it go first, and reads 1 until the TL starts the MSI. Bit 1 `msi_en`: MSI Enable, read-only. Bit 2 `bme`: Bus Master Enable, read-only; the TL sends no request and no MSI without it |
 | 0x1000 – 0x1FFC | `rx_payload` | the RX ring's head TLP, as it came, header first: entry i is DW i; 1024 DWORDs |
 | 0x2000 – 0x2FFC | `tx_payload` | a batch of TLPs to send, back to back from entry 0, header first, 1024 DWORDs: entry i is DW i |
 
@@ -62,7 +63,7 @@ Things worth knowing:
   </tr>
 </table>
 
-Payload DWORD i is `rx_payload` entry 3+i. A 4-DW request (64-bit address) has the upper address half in H2 and the lower in H3 (entry 3), so its payload starts one entry later, at entry 4. The firmware handles both ([3.sw](../../3.sw/README.md#ep-firmware)).
+Payload DWORD i is `rx_payload` entry 3+i. A 4-DW request (64-bit address) has the upper address half in H2 and the lower in H3 (entry 3), so its payload starts one entry later, at entry 4. The firmware handles both ([3.sw](../../3.sw/README.md#endpoint-firmware)).
 
 Lint: [`4.build/hw_build/run-lint.sh`](../../4.build/hw_build/run-lint.sh) checks the SOC as part of `top`.
 

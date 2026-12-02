@@ -52,11 +52,12 @@ interface cfg_if
   // it only while msi_en (MSI Enable) and Bus Master Enable are set, after
   // every TLP the SOC sent before
   logic     msi_en;  // cfg_interrupt_msienable
+  logic     bme;  // Bus Master Enable (UG477 cfg_command[2])
   logic     int_req;  // cfg_interrupt
   logic     int_rdy;  // cfg_interrupt_rdy
 
-  modport core(output id, msi_en, int_rdy, input int_req);
-  modport soc(input id, msi_en, int_rdy, output int_req);
+  modport core(output id, msi_en, bme, int_rdy, input int_req);
+  modport soc(input id, msi_en, bme, int_rdy, output int_req);
 endinterface
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

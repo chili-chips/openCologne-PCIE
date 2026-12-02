@@ -78,7 +78,7 @@ The submodule `2.openSERDES_BFM` is the open-source **SerDes BFM**, at the level
 | flow | result |
 |---|---|
 | PIPE test, 64-bit (`3.sim/run-phy.sh pipe64`) | PASSED |
-| DLL, MAC, PIPE and SerDes, two link partners (`4.dll/sim/run-dll-phy.sh`) | PASSED; with `--inject=stp` or `end` FAILED: [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
+| DLL, MAC, PIPE and SerDes, two link partners (`4.dll/sim/run-dll-phy.sh`) | PASSED, also with `--inject=stp` or `end` (2026-11-29, [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 
 PHY flows: [3.sim/README.md](3.sim/README.md). DLL over this PHY: [4.dll/sim/README.md](../4.dll/sim/README.md); its test-bench PHY (SerDes model + PIPE + bring-up FSM) is [`phy_model.sv`](../4.dll/sim/phy_model.sv).
 

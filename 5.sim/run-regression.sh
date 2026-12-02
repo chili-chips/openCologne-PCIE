@@ -7,7 +7,8 @@
 # minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds (with
 # PHY_REGRESS=1 also 20 with the EP model behind our PHY: on occasion, e.g. a
 # PHY change), Verilator against Icarus on the serial
-# line, our EP against the tester and with the real PHY, and the block benches of the PHY, the DLL and the TL. The EP DMA
+# line, our EP against the tester and with the real PHY, and the block benches
+# of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
 # stage runs on the EP model at the PIPE only (DMA=1 in the seeds); our EP has
 # no DMA (#14).
 # A run that fails on open issues is reported as "known" with them; update
@@ -34,10 +35,12 @@ fails=0
 #   #4 (back to back), #3 (REPLAY_TIMER, Receiver Error), #29 (EDB), #9
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
+    [mutants]="openPCIE_BFM issue 87"          # dl-ack-lat: pcieVHost stalls when late Acks meet a credit hold (Gen1)
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
+    [mutants]="mutant dl-ack-lat: MISSED"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -50,7 +53,9 @@ OPEN_SVA='SVA #none:'
 # the run then fails even though it is known. Entries separated by ";;", each
 # an ERE on the log, or "A ==> B": B within 2 lines after A (a check that
 # counts only right after its fault)
-declare -A FIXED=()
+declare -A FIXED=(
+    [mutants]='^mutant (pl|tl|fc|dl-(lcrc|dllp-crc|nak|dup))[^ ]*: (MISSED|no result)'   # any other mutant missed
+)
 
 fixed_back() {  # name: the first line of a fixed bug in its log, if any
     local e a b

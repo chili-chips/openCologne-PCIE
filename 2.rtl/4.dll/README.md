@@ -9,7 +9,7 @@ The **Data Link Layer (DLL)** sits between the **Transaction Layer (TL)** above 
 - generates and consumes DLLPs: ACK/NAK and flow-control;
 - runs the **flow-control initialization** handshake before the link carries traffic.
 
-Soft-core RTL in the FPGA fabric. Below it, the MAC and the GateMate SerDes handle the LTSSM, 8b/10b and the serial link, reached through the PHY interface. `DATA_WIDTH` is **64 bits** (`DATA_BYTES = 8`, PCLK 31.25 MHz at Gen1), the only width built and tested. `retry_buffer.sv` also has an experimental 32-bit path, kept solely as a nextpnr timing closure stress test. It would need PCLK 62.5 MHz even at Gen1 (2.5 Gbps), and the 64-bit datapath already misses 31.25 MHz by a wide margin ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)), so we do not plan to validate or bring it up.
+Soft-core RTL in the FPGA fabric. Below it, the MAC and the GateMate SerDes handle the LTSSM, 8b/10b and the serial link, reached through the PHY interface. `DATA_WIDTH` is **64 bits** (`DATA_BYTES = 8`, PCLK 31.25 MHz at Gen1), the only width built and tested. `retry_buffer.sv` also has an experimental 32-bit path, kept solely as a nextpnr timing closure stress test. It would need PCLK 62.5 MHz even at Gen1 (2.5 Gbps), and the 64-bit datapath only just meets 31.25 MHz ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)), so we do not plan to validate or bring it up.
 
 <div align="center"><img alt="Our PCIe EndPoint stack: GateMate SerDes, PIPE, MAC, then the Data Link Layer between the MAC and the Transaction Layer (dll_if), TRN2PIO bridge and CSR example" src="../../0.doc/2.rtl/pcie-ep-top-stack.png" width="35%"></div>
 
@@ -47,13 +47,13 @@ A transmit datapath, a receive datapath, and the control logic binding them.
 | --------- |:--------------- |:------------------------------------------------------ |:------------ |
 | in        | `phy_clk`       | PHY-domain clock                                       | 1 bit        |
 | in        | `phy_reset`     | Async reset from the physical layer                    | 1 bit        |
-| in        | `phy_linkup`    | Link-up indication: set in **L0**, held through Recovery (`pcie_core`) | 1 bit        |
+| in        | `phy_linkup`    | Link-up indication: set in **L0**, held through Recovery (an internal flop of `dll_top`, from `mac.link_up` and `mac.ltssm_state`) | 1 bit        |
 | in        | `mac.rx.data`   | Receive data stream from the physical layer            | DATA_WIDTH   |
 | in        | `mac.rx.kcode`  | K-character (control) markers for `mac.rx.data`        | DATA_WIDTH/8 |
 | out       | `mac.tx.data`   | Transmit data stream to the physical layer             | DATA_WIDTH   |
 | out       | `mac.tx.kcode`  | K-character (control) markers for `mac.tx.data`        | DATA_WIDTH/8 |
 
-> `mac_if` connects the DLL to the MAC: the DLL drives `mac.tx` and reads `mac.rx`, each a `pipe_sym_t` (`data`, `kcode`). `phy_linkup` is not the MAC's `mac.link_up`: `pcie_core` raises it in L0 and holds it through Recovery.
+> `mac_if` connects the DLL to the MAC: the DLL drives `mac.tx` and reads `mac.rx`, each a `pipe_sym_t` (`data`, `kcode`). `phy_linkup` is not the MAC's `mac.link_up`: `dll_top` raises it in L0 and holds it through Recovery.
 >
 > The DLL frames its own packets: STP ... END around a TLP, SDP ... END around a DLLP, and checks them on RX ([framing symbols](../3.mac/README.md#symbols-and-ordered-sets)).
 

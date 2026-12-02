@@ -202,6 +202,7 @@ module tl_top
   assign cfg.id.device = tl_cfg.device_number;
   assign cfg.id.func   = 3'd0;
   assign cfg.msi_en    = msi.enable;
+  assign cfg.bme       = tl_cfg.bus_master_enable;
 
   // no TLP of the user waits in the TX queue, or is half sent: an MSI may go
   assign app_idle      = ~app_q_rd.valid & ~app_tx_mid;

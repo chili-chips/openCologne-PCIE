@@ -764,9 +764,31 @@ module soc_top
   assign csr_in.status.cfg_id.id.next   = cfg.id;
 
   // ---- MSI: the firmware's request, held until the TL takes it ------------
-  assign cfg.int_req                    = csr_out.status.irq.req.value;
-  assign csr_in.status.irq.req.hwclr    = cfg.int_rdy;
-  assign csr_in.status.irq.msi_en.next  = cfg.msi_en;
+  // The TL sends an MSI only after the TLPs in its own Tx queue (app_idle).
+  // A TLP the firmware sent just before can still be on its way there: in
+  // the Tx FSM (tx_busy), then in trn_bridge. So the request goes to the TL
+  // only once the Tx side has been idle for MSI_SETTLE clocks, longer than
+  // trn_bridge and the queue's write take
+  localparam int unsigned MSI_SETTLE = 8;
+
+  logic [3:0] tx_idle_cnt;  // clocks since the Tx side went idle, up to MSI_SETTLE
+
+  always_ff @(posedge clk or negedge resetn) begin
+    if (!resetn) begin
+      tx_idle_cnt <= '0;
+    end
+    else if (csr_in.status.phy.tx_busy.next) begin
+      tx_idle_cnt <= '0;
+    end
+    else if (tx_idle_cnt != 4'(MSI_SETTLE)) begin
+      tx_idle_cnt <= tx_idle_cnt + 4'd1;
+    end
+  end
+
+  assign cfg.int_req = csr_out.status.irq.req.value & (tx_idle_cnt == 4'(MSI_SETTLE));
+  assign csr_in.status.irq.req.hwclr = cfg.int_rdy;
+  assign csr_in.status.irq.msi_en.next = cfg.msi_en;
+  assign csr_in.status.irq.bme.next = cfg.bme;
 
   // ---- Firmware result: the marker the firmware writes when it stops ------
   // Only whether it is PASS is kept, for the LED

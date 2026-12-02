@@ -78,6 +78,7 @@
 #define TX_BUSY_MASK         CSR__STATUS__PHY__TX_BUSY_bm
 #define IRQ_REQ_MASK         CSR__STATUS__IRQ__REQ_bm
 #define IRQ_MSI_EN_MASK      CSR__STATUS__IRQ__MSI_EN_bm
+#define IRQ_BME_MASK         CSR__STATUS__IRQ__BME_bm
 #define RX_VALID_MASK        CSR__RX__VALID__VALID_bm
 #define CFG_ID_MASK          CSR__STATUS__CFG_ID__ID_bm
 
@@ -105,6 +106,9 @@
 #define REQ_TAG(dw1)          (((dw1) >> 8) & 0xFF)
 #define REQ_FIRST_BE(dw1)     ((dw1) & 0xF)
 #define REQ_LAST_BE(dw1)      (((dw1) >> 4) & 0xF)
+
+// Request headers
+#define TLP_MWR32          0x40000000  // Fmt 10 (3 DW, data), Type 00000: Memory Write
 
 // Completion headers
 #define TLP_CPLD           0x4A000000  // Fmt 10 (3 DW, data), Type 01010
@@ -144,6 +148,7 @@ uint32_t tlp_length(const tlp_t *req);
 uint32_t req_addr(const tlp_t *req);
 int      is_posted(const tlp_t *req);
 uint32_t be_mask(uint32_t first_be);
+void     send_mwr32(uint32_t addr, uint32_t data);
 int      msi_send(void);
 
 #endif // OPENCOLOGNE_PCIE_H

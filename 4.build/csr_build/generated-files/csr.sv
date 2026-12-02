@@ -290,6 +290,7 @@ module csr (
         if(rd_mux_addr == 14'h34) begin
             readback_data_var[0] = field_storage.status.irq.req.value;
             readback_data_var[1] = hwif_in.status.irq.msi_en.next;
+            readback_data_var[2] = hwif_in.status.irq.bme.next;
         end
         if((rd_mux_addr >= 14'h1000) && (rd_mux_addr <= 14'h1000 + 14'hfff)) begin
             readback_data_var = hwif_in.rx_payload.rd_data;

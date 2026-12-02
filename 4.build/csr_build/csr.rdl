@@ -192,6 +192,15 @@ addrmap csr {
             sw = r;
             hw = w;
          } msi_en[1:1] = 0;
+
+         field {
+            name = "csr.status.irq.bme";
+            desc = "Bus Master Enable, as the host set it in the Command
+                    register: the TL sends no request of the firmware's,
+                    and no MSI, while it is 0 (UG477 cfg_command[2]).";
+            sw = r;
+            hw = w;
+         } bme[2:2] = 0;
       } irq;
    } status @ 0x24;
 

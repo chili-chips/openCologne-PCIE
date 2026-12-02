@@ -92,7 +92,7 @@ module pcie_core
   trn_tx_if br_tx ();  // trn_bridge side
   trn_rx_if br_rx ();
 
-  // The MAC drives PIPE Reset#
+  // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
   assign pipe.reset_n = rst_pipe_n;
 
   ccfpga_mac_top u_mac (
