@@ -97,3 +97,11 @@ _autosave-*
 # End-of-File
 #--------
 4.build/csr_build/generated-files/html/
+
+#--------
+# LintCrux
+#--------
+# generated inputs of run-lintcrux.sh
+/4.build/lintcrux_build/generated/
+# run-lintcrux.sh copies run-lint.verible here for Verible
+/2.rtl/.rules.verible_lint

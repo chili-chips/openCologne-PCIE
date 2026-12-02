@@ -1,0 +1,56 @@
+`verilator_config
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Waivers of the verilator engine in run-lintcrux.sh, as run-lint.sh has them:
+// its waive.vlt and the verilator lines of run-lint-waivers.txt (see the
+// reasons there). Keep the two in step.
+
+// The black boxes
+lint_off -file "*/lintcrux_build/generated/*"
+
+// .PIN (/*LINT:OK*/) on an unused output: run-lint.sh's tags phase checks
+// that each empty pin is an output and carries the tag
+lint_off -rule PINCONNECTEMPTY
+
+// One run elaborates top and trn_compat (not under top) together
+lint_off -rule MULTITOP
+
+// The synthesis wrapper's serial and termination outputs: CC_SERDES has no
+// such pin (the chip drives its own pads), so they stay unconnected
+lint_off -rule UNDRIVEN -file "*/2.openSERDES_BFM/1.gatemate/1.model/ccfpga_serdes.SYNTH.sv" -match "*SERIO*"
+// top's SerDes nets: no chip pin; the test bench drives and reads them by hierarchy
+lint_off -rule UNDRIVEN -file "*/2.rtl/top.sv" -match "*'refclk'*"
+lint_off -rule UNDRIVEN -file "*/2.rtl/top.sv" -match "*'ser_rx?'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/top.sv" -match "*'ser_tx?'*"
+
+// No-connect signals
+lint_off -rule UNUSEDSIGNAL -file "*" -match "*'NC_*'"
+
+// Address and header bits a block does not decode, by design
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/soc_top.sv" -match "Bits of signal are not used: 'addr'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/dll_if.sv" -match "Bits of signal are not used: 'rx_tlp'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/rvfi_if.sv" -match "Signal is not used: 'rvfi_*'"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/2.pipe/pipe_if.sv" -match "Signal is not used: 'phy_status'"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/*.sv" -match "Bits of * are not used: '*_dw*'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/*.sv" -match "Bits of * are not used: '*_hdr_*'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/*.sv" -match "Bits of * are not used: '*_tuser'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/*.sv" -match "Bits of * are not used: '*_dw*'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/*.sv" -match "Bits of * are not used: '*_hdr_*'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/*.sv" -match "Bits of * are not used: '*_tuser'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/axis_if.sv" -match "Signal is not used: 'tkeep'"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/axis_if.sv" -match "Bits of signal are not used: 'tkeep'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/axis_if.sv" -match "Signal is not used: 'tuser'"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/trn_compat.sv" -match "Signal is not used: 'trn_*'"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/tl_top.sv" -match "Bits of signal are not used: 'app_q_rd'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/packet_handler.sv" -match "Bits of signal are not used: 'prefix'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/virtual_channel_rx.sv" -match "Bits of signal are not used: 'dllp_data'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/3.mac/ccfpga_OS_process.sv" -match "Bits of signal are not used: 'i_data'*"
+
+// PeakRDL regblock output (generated)
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'decoded_err'"
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_addr'"
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_rw'"
+lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_combo'"
+lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_storage'"

@@ -17,7 +17,7 @@ We aim for Linux-native tools throughout, and accept WSL for convenience and inc
 |---|---|---|
 | 1. CSR | [`MakefileCSR`](./MakefileCSR) | `csr_build/generated-files/` - `csr.sv`, `csr_pkg.sv`, `csr.h`, `csr_top.h`, `opencologne_pcie.md`, `html/` |
 | 2. SW | [`sw_build`](./sw_build) | `firmware.elf`, `firmware.bin`, `firmware.hex` |
-| 3. HW | [`hw_build`](./hw_build):<br>`run-lint.sh`<br>`run-format.sh`<br>`run-leq.sh`<br>`run-synth.sh`<br>`run-pnr.sh` | lint, format and equivalence reports, the GateMate netlist (`top.json`); the placed and routed design and the bitstream (`top.bit`), on the ULX5M-M2 card's pins (`top.M2.ccf`, the default; `BOARD=evb`: mock pins on the GateMate A1 EVB, `top.EVB.ccf`) |
+| 3. HW | [`hw_build`](./hw_build):<br>`run-lint.sh`<br>[`lintcrux_build`](./lintcrux_build): `run-lintcrux.sh`<br>`run-format.sh`<br>`run-leq.sh`<br>`run-synth.sh`<br>`run-pnr.sh` | lint, format and equivalence reports, the GateMate netlist (`top.json`); the placed and routed design and the bitstream (`top.bit`), on the ULX5M-M2 card's pins (`top.M2.ccf`, the default; `BOARD=evb`: mock pins on the GateMate A1 EVB, `top.EVB.ccf`) |
 
 eduBOS5 is a copy of openPCIE's, in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
 
