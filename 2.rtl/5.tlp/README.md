@@ -98,6 +98,7 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 | `trn_rerrfwd`, `trn_recrc_err`, `trn_rsrc_dsc` | – | 0: a poisoned completion reaches the user unflagged, no ECRC, no TLP cut short |
 | `trn_lnk_up` | – | `dll_up` of `pcie_core` |
 | `cfg_bus_number`, `cfg_device_number`, `cfg_function_number` | `cfg.id` | as they are |
+| `cfg_command`, `cfg_dcommand` | `cfg.command`, `.dcommand` | the Command and Device Control registers: Bus Master Enable, Max_Payload_Size, Max_Read_Request_Size, for a requester (LitePCIe's DMA) |
 | `cfg_interrupt`, `cfg_interrupt_rdy`, `cfg_interrupt_msienable` | `cfg.int_req`, `.int_rdy`, `.msi_en` | MSI, one vector |
 | `cfg_interrupt_assert`, `cfg_interrupt_di`, `cfg_interrupt_do`, `cfg_interrupt_mmenable`, other `cfg_*` | – | not supported (no INTx, one MSI vector), no port |
 | `trn_terr_drop`, `trn_tcfg_*`, `trn_rnp_*`, `trn_rfcp_ret`, `trn_fc_*`, `trn_tdllp_*` | – | not supported, no port |

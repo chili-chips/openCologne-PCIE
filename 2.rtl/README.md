@@ -252,7 +252,7 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 | MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
 | AER, other extended capabilities | ❌ | |
 
-To the rest of the logic, through `cfg_if`: Bus and Device Number, Memory Space Enable, Bus Master Enable, Max_Payload_Size. Register list: [5.tlp](5.tlp/README.md#configuration-space).
+To the rest of the logic, through `cfg_if`: Bus and Device Number, Bus Master Enable, MSI Enable, and the Command and Device Control registers whole (Max_Payload_Size, Max_Read_Request_Size). Register list: [5.tlp](5.tlp/README.md#configuration-space).
 
 ## 6) axis_if and TRN2PIO Bridge
 [`trn_bridge`](6.trn_bridge) (`trn_rx`, `trn_tx`, `trn_tx_throttle`), from openPCIE, cut to what this core uses, turns the TRN bus into the SOC's two 64-bit AXI-Stream streams (`axis_if`), as the AXI wrapper of `PCIE_2_1` does. Behind it, `soc_top` runs the PIO TestApp firmware on eduBOS5: it serves the MemWr and MemRd to BAR0 from its memory and builds the completions ([7.soc](7.soc/README.md), [3.sw](../3.sw/README.md)).
@@ -359,7 +359,7 @@ Burst PIO still needs the host's CPU for every byte, and a Linux host maps BAR2 
 |---|---|
 | MSI: `dma_test` counts blocks only in its MSI handler | ✅ done |
 | Bus Master Enable on `cfg_if` | ✅ done |
-| Max_Payload_Size and Max_Read_Request_Size on `cfg_if`: the DMA splits its requests at them | to do |
+| Max_Payload_Size and Max_Read_Request_Size on `cfg_if` (`dcommand`) and `trn_compat` (`cfg_dcommand`, as UG477): the DMA splits its requests at them | ✅ done |
 | RX: Completions to the DMA, not the SOC; tags (4 outstanding), reassembly, timeout | to do |
 | Completions from a host split at 64 bytes: a Root Complex's RCB may be 64 (2.3.1.1) | to do |
 | Tx: the DMA's MemWr and MemRd share the Tx side with the PIO paths | to do |

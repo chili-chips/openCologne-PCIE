@@ -203,6 +203,8 @@ module tl_top
   assign cfg.id.func   = 3'd0;
   assign cfg.msi_en    = msi.enable;
   assign cfg.bme       = tl_cfg.bus_master_enable;
+  assign cfg.command   = tl_cfg.command;
+  assign cfg.dcommand  = tl_cfg.dev_control;
 
   // no TLP of the user waits in the TX queue, or is half sent: an MSI may go
   assign app_idle      = ~app_q_rd.valid & ~app_tx_mid;
@@ -211,7 +213,7 @@ module tl_top
       .clk              (clk),
       .rst_n            (dl_up),
       .rx               (rx),
-      .max_payload_size (tl_cfg.max_payload_size),
+      .max_payload_size (tl_cfg.dev_control.max_payload),
       .p_alloc          (p_alloc),
       .np_alloc         (np_alloc),
       .p_wr             (p_wr),

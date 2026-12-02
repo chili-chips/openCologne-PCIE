@@ -525,16 +525,6 @@ package tl_pkg;
     logic poisoned;    // [0]
   } tl_err_t;
 
-  typedef struct packed {
-    logic [7:0]  bus_number;         // [81:74]
-    logic [4:0]  device_number;      // [73:69]
-    logic        memory_enable;      // [68]
-    logic        bus_master_enable;  // [67]
-    logic [31:0] bar0_base;          // [66:35]
-    logic [31:0] bar2_base;          // [34:3] 0 without PLUS_BAR2_BURSTPIO
-    pcie_size_e  max_payload_size;   // [2:0]
-  } tl_cfg_t;
-
   // MSI, from its capability (6.1.4, 7.7): what an interrupt sends
   typedef struct packed {
     logic        enable;  // [78]   MSI Enable
@@ -639,6 +629,18 @@ package tl_pkg;
     dev_sta_t status;   // [31:16]
     dev_ctl_t control;  // [15:0]
   } cfg_dev_dw_t;
+
+  // What the configuration space tells the rest of the core
+  typedef struct packed {
+    logic [7:0]  bus_number;         // [110:103]
+    logic [4:0]  device_number;      // [102:98]
+    logic        memory_enable;      // [97]
+    logic        bus_master_enable;  // [96]
+    logic [31:0] bar0_base;          // [95:64]
+    logic [31:0] bar2_base;          // [63:32] 0 without PLUS_BAR2_BURSTPIO
+    command_t    command;            // [31:16] Command register (UG477 cfg_command)
+    dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS
+  } tl_cfg_t;
 
   typedef struct packed {
     logic [7:0]  port_number;            // [31:24]

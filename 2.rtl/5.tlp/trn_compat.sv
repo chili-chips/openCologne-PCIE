@@ -46,6 +46,8 @@
 // for AXI4-Stream), trn_rrem and trn_rbar_hit (from the TLP header),
 // trn_tbuf_av (the largest TLPs that fit in free_words), trn_lnk_up; from
 // the cfg sideband: cfg_bus_number, cfg_device_number, cfg_function_number,
+// cfg_command and cfg_dcommand (Bus Master Enable, Max_Payload_Size and
+// Max_Read_Request_Size for a requester: LitePCIe's DMA reads them there),
 // and MSI: cfg_interrupt, cfg_interrupt_rdy, cfg_interrupt_msienable.
 //
 // Not supported:
@@ -70,45 +72,47 @@ module trn_compat
   import trn_pkg::*;
   import tl_pkg::*;
 (
-    trn_tx_if.src          trn_tx,                   // to the TL
-    trn_rx_if.dst          trn_rx,                   // from the TL
-    cfg_if.soc             cfg,                      // the TL's cfg sideband
+    trn_tx_if.src           trn_tx,                   // to the TL
+    trn_rx_if.dst           trn_rx,                   // from the TL
+    cfg_if.soc              cfg,                      // the TL's cfg sideband
 
-    input  trn_dat_t       trn_td,
-    input  logic           trn_tsof,
-    input  logic           trn_teof,
-    input  logic           trn_tsrc_rdy,
-    output logic           trn_tdst_rdy,
-    output logic     [5:0] trn_tbuf_av,
-    input  logic           trn_trem,                 // not read
-    input  logic           trn_tsrc_dsc,             // not supported
-    input  logic           trn_terrfwd,              // not supported
-    input  logic           trn_tstr,                 // not supported
-    input  logic           trn_tecrc_gen,            // not supported
+    input  trn_dat_t        trn_td,
+    input  logic            trn_tsof,
+    input  logic            trn_teof,
+    input  logic            trn_tsrc_rdy,
+    output logic            trn_tdst_rdy,
+    output logic     [5:0]  trn_tbuf_av,
+    input  logic            trn_trem,                 // not read
+    input  logic            trn_tsrc_dsc,             // not supported
+    input  logic            trn_terrfwd,              // not supported
+    input  logic            trn_tstr,                 // not supported
+    input  logic            trn_tecrc_gen,            // not supported
 
-    output trn_dat_t       trn_rd,
-    output logic           trn_rrem,                 // 0: the last beat holds one DW
-    output logic           trn_rsof,
-    output logic           trn_reof,
-    output logic           trn_rsrc_rdy,
-    input  logic           trn_rdst_rdy,
-    output logic           trn_rsrc_dsc,             // 0
-    output logic           trn_rerrfwd,              // 0
-    output logic           trn_recrc_err,            // 0
-    output bar_hit_t       trn_rbar_hit,
+    output trn_dat_t        trn_rd,
+    output logic            trn_rrem,                 // 0: the last beat holds one DW
+    output logic            trn_rsof,
+    output logic            trn_reof,
+    output logic            trn_rsrc_rdy,
+    input  logic            trn_rdst_rdy,
+    output logic            trn_rsrc_dsc,             // 0
+    output logic            trn_rerrfwd,              // 0
+    output logic            trn_recrc_err,            // 0
+    output bar_hit_t        trn_rbar_hit,
 
-    output logic           trn_lnk_up,
-    input  logic           dll_up,                   // pcie_core: the data link is up
+    output logic            trn_lnk_up,
+    input  logic            dll_up,                   // pcie_core: the data link is up
 
-    output logic     [7:0] cfg_bus_number,
-    output logic     [4:0] cfg_device_number,
-    output logic     [2:0] cfg_function_number,
-    input  logic           cfg_interrupt,            // MSI request, held until rdy
-    output logic           cfg_interrupt_rdy,        // the MSI is on its way
-    output logic           cfg_interrupt_msienable,  // MSI Enable
+    output logic     [ 7:0] cfg_bus_number,
+    output logic     [ 4:0] cfg_device_number,
+    output logic     [ 2:0] cfg_function_number,
+    output logic     [15:0] cfg_command,              // Command register
+    output logic     [15:0] cfg_dcommand,             // Device Control
+    input  logic            cfg_interrupt,            // MSI request, held until rdy
+    output logic            cfg_interrupt_rdy,        // the MSI is on its way
+    output logic            cfg_interrupt_msienable,  // MSI Enable
 
-    input  logic           clk,
-    input  logic           rst_n                     // core_rst_n: follows dll_up
+    input  logic            clk,
+    input  logic            rst_n                     // core_rst_n: follows dll_up
 );
 
   logic      rx_mid;  // a TLP on TRN RX: first beat taken, eof not yet
@@ -133,6 +137,8 @@ module trn_compat
   assign cfg_bus_number          = cfg.id.bus;
   assign cfg_device_number       = cfg.id.device;
   assign cfg_function_number     = cfg.id.func;
+  assign cfg_command             = cfg.command;
+  assign cfg_dcommand            = cfg.dcommand;
   assign cfg.int_req             = cfg_interrupt;
   assign cfg_interrupt_rdy       = cfg.int_rdy;
   assign cfg_interrupt_msienable = cfg.msi_en;

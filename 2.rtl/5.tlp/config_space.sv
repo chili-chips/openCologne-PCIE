@@ -150,7 +150,8 @@ module config_space
   assign cfg.bus_master_enable = cmd.command.bus_master;
   assign cfg.bar0_base         = bar0;
   assign cfg.bar2_base         = bar2;
-  assign cfg.max_payload_size  = dev.control.max_payload;
+  assign cfg.command           = cmd.command;
+  assign cfg.dev_control       = dev.control;
 
   assign msi.enable            = msi_ctl[16];
   assign msi.uaddr             = msi_uaddr;

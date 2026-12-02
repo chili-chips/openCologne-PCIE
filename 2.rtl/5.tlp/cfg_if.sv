@@ -56,8 +56,14 @@ interface cfg_if
   logic     int_req;  // cfg_interrupt
   logic     int_rdy;  // cfg_interrupt_rdy
 
-  modport core(output id, msi_en, bme, int_rdy, input int_req);
-  modport soc(input id, msi_en, bme, int_rdy, output int_req);
+  // The Command and Device Control registers, as UG477 gives them, for a
+  // requester (DMA): it needs Bus Master Enable, and splits its requests at
+  // Max_Payload_Size (writes) and Max_Read_Request_Size (reads)
+  command_t command;  // cfg_command
+  dev_ctl_t dcommand;  // cfg_dcommand: max_payload [7:5], max_read_req [14:12]
+
+  modport core(output id, msi_en, bme, int_rdy, command, dcommand, input int_req);
+  modport soc(input id, msi_en, bme, int_rdy, command, dcommand, output int_req);
 endinterface
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

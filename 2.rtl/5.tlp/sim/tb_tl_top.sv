@@ -164,6 +164,8 @@ module tb_tl_top
     wire  [7:0] compat_bus;
     wire  [4:0] compat_device;
     wire  [2:0] compat_func;
+    wire [15:0] compat_command;
+    wire [15:0] compat_dcommand;
     wire        cfg_interrupt_rdy;
     wire        cfg_interrupt_msienable;
     reg         msi_req = 1'b0;  // the user's MSI request, held until cfg_interrupt_rdy
@@ -199,6 +201,8 @@ module tb_tl_top
         .cfg_bus_number          (compat_bus),
         .cfg_device_number       (compat_device),
         .cfg_function_number     (compat_func),
+        .cfg_command             (compat_command),
+        .cfg_dcommand            (compat_dcommand),
         .cfg_interrupt           (msi_req),
         .cfg_interrupt_rdy       (cfg_interrupt_rdy),
         .cfg_interrupt_msienable (cfg_interrupt_msienable),
@@ -1129,6 +1133,13 @@ module tb_tl_top
         check("DevCap RBER", rd_val[15], 1'b1);
         cfg_read(10'h016, rd_val);
         check("DevCtl reset value", rd_val[15:0], 16'h2810);
+        // Device Control through trn_compat, as LitePCIe's DMA reads it:
+        // MRRS 1024 ([14:12] 011), MPS 256 ([7:5] 001), then back
+        check("trn_compat cfg_dcommand reset", compat_dcommand, 16'h2810);
+        cfg_write(10'h016, 4'b0011, 32'h0000_3830);
+        check("trn_compat cfg_dcommand MRRS, MPS", {compat_dcommand[14:12], compat_dcommand[7:5]}, 6'b011_001);
+        cfg_write(10'h016, 4'b0011, 32'h0000_2810);
+        check("trn_compat cfg_dcommand back", compat_dcommand, 16'h2810);
         cfg_read(10'h017, rd_val);
         check("LinkCap speed/width", rd_val[9:0], 10'h011);
         check("LinkCap ASPM", rd_val[11:10], 2'b00);
@@ -1147,6 +1158,7 @@ module tb_tl_top
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
         check("cfg_memory_enable", cfg_memory_enable, 1'b1);
         check("cfg_bus_master_enable", cfg_bus_master_enable, 1'b1);
+        check("trn_compat cfg_command", compat_command[2:0], 3'b110);
         base_app = app_wr;
         mem_wr(BAR0 + 32'h10, 1, 32'hDEAD_BEEF);
         wait_app(base_app + 1, 200);
