@@ -66,10 +66,12 @@ module config_space
   localparam logic [15:0] SUBSYS_ID = PCIE_SUBSYS_ID;
 
   // Link Capabilities: ASPM and its latencies, and the slot clock
-  localparam aspm_e ASPM_SUPPORT = ASPM_L0S;
+  // No ASPM: the MAC has neither L0s nor L1. 00b is Reserved in Base 2.1 (7.8.6)
+  // and No ASPM Support from Base 3.0: honest, and no host enables L0s
+  localparam aspm_e ASPM_SUPPORT = ASPM_NONE;
   localparam logic [2:0] L0S_EXIT_LATENCY = 3'd7;
   localparam logic [2:0] L1_EXIT_LATENCY = 3'd7;
-  // 64 ns, below our L0s exit latency: hosts that check it keep ASPM L0s off (no L0s in the MAC)
+  // 64 ns, below our L0s exit latency: a host keeps L0s off on its side too
   localparam logic [2:0] L0S_ACCEPT_LAT = 3'd0;
   localparam logic [2:0] L1_ACCEPT_LAT = 3'd7;
   localparam logic SLOT_CLOCK = 1'b1;

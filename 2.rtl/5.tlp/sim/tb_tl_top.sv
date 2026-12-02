@@ -1131,7 +1131,7 @@ module tb_tl_top
         check("DevCtl reset value", rd_val[15:0], 16'h2810);
         cfg_read(10'h017, rd_val);
         check("LinkCap speed/width", rd_val[9:0], 10'h011);
-        check("LinkCap ASPM", rd_val[11:10], 2'b01);
+        check("LinkCap ASPM", rd_val[11:10], 2'b00);
         cfg_read(10'h018, rd_val);
         check("LinkSta speed/width", rd_val[25:16], 10'h011);
         cfg_read(10'h040, rd_val);

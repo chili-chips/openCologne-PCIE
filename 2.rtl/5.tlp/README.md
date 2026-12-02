@@ -125,10 +125,10 @@ Localparams, not module parameters: `tl_top` has none. Each row says where it li
 | `INIT_NPD`         | `12'd8`        | Non-posted data credits advertised (`dll_pkg`)       |
 | `TL_P_ADDR_W`      | `7`            | Posted/completion queue depth, `2^n` words (`top_pkg`) |
 | `TL_NP_ADDR_W`     | `6`            | Non-posted queue depth, `2^n` words (`top_pkg`)      |
-| `ASPM_SUPPORT`     | `ASPM_L0S`     | Link Capabilities ASPM Support (L0s); the MAC has no L0s (`config_space`, as are the rows below) |
+| `ASPM_SUPPORT`     | `ASPM_NONE`    | Link Capabilities ASPM Support: none, as the MAC has no L0s or L1 (`config_space`, as are the rows below) |
 | `L0S_EXIT_LATENCY` | `3'b111`       | Link Capabilities L0s Exit Latency                   |
 | `L1_EXIT_LATENCY`  | `3'b111`       | Link Capabilities L1 Exit Latency                    |
-| `L0S_ACCEPT_LAT`   | `3'b000`       | Device Capabilities Endpoint L0s Acceptable Latency: 64 ns, below the L0s exit latency (over 4 µs), so hosts that check it (e.g. Linux) keep ASPM L0s off |
+| `L0S_ACCEPT_LAT`   | `3'b000`       | Device Capabilities Endpoint L0s Acceptable Latency: 64 ns, so a host keeps L0s off on its side too |
 | `L1_ACCEPT_LAT`    | `3'b111`       | Device Capabilities Endpoint L1 Acceptable Latency   |
 | `SLOT_CLOCK`       | `1'b1`         | Link Status Slot Clock Configuration                 |
 
@@ -233,7 +233,7 @@ ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_
 | What | Base 2.1 | Issue |
 |---|---|---|
 | Error Messages coalesce: while one of a kind waits to be sent, more errors of that kind send no more (Figure 6-2: one per error) | 6.2.5 | |
-| Link Capabilities advertise L0s; the MAC has none | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
+| No ASPM: Link Capabilities ASPM Support 00b, Reserved in Base 2.1 (L0s support required), No ASPM Support from Base 3.0 | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | PM_Enter_L1 is never sent: D3hot does not take the link to L1 | 5.3.2.1 | |
 
 ## Simulation

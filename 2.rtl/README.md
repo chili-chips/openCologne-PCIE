@@ -248,7 +248,7 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 |---|---|---|
 | Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable, `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes |
 | PCI Power Management | ✅ | D0 and D3hot |
-| PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size 128 bytes; 2.5 GT/s, x1; advertises L0s, which the MAC lacks ([#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)); its 64 ns L0s Acceptable Latency keeps hosts that check it (e.g. Linux) from enabling it |
+| PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size 128 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
 | MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
 | AER, other extended capabilities | ❌ | |
 
@@ -335,7 +335,52 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 | Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker. Only the first 32 bytes of each BAR for now: across 4 KB, BAR0's firmware (about 100 µs per 128-byte TLP) answers slower than the model's timeout |
 | Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
 
-**Next: DMA.** Burst PIO waits for the host to move the data. With DMA the EP moves it itself ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)); it gets a section like this one, here and in [6.test](../6.test/README.md).
+**Next: [DMA](#dma-the-ep-moves-the-data-planned).** Burst PIO waits for the host to move the data. With DMA the EP moves it itself.
+
+---
+# DMA: the EP moves the data (planned)
+
+**Status: planned, not built** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
+
+Burst PIO still needs the host's CPU for every byte, and a Linux host maps BAR2 uncached, so it sends 1-DW loads and stores. With DMA the EP becomes a Requester: it writes to and reads from host memory itself, in full-size TLPs, once Bus Master Enable is set. The host's CPU only fills in descriptors and takes an MSI when a block is done.
+
+**What it is.** A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-2) to SystemVerilog, with LitePCIe's register map kept as is. Its Linux driver and `litepcie_util dma_test` then work with our EP unchanged. Integration of the whole core into LiteX, as a LitePCIe PHY, comes later.
+
+**Where it sits.** The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
+
+| BAR0 | What answers |
+|---|---|
+| `0x0000`-`0x7FFF` | the firmware's PIO, as today |
+| `0x8000`-`0xFFFF` | LitePCIe's registers, in hardware: control `0x8000`, PHY `0x9000`, MSI `0x9800`, identifier `0xB800`, DMA channel 0 `0xC000` |
+
+**What the core needs for it.**
+
+| Part | Status |
+|---|---|
+| MSI: `dma_test` counts blocks only in its MSI handler | ✅ done |
+| Bus Master Enable on `cfg_if` | ✅ done |
+| Max_Payload_Size and Max_Read_Request_Size on `cfg_if`: the DMA splits its requests at them | to do |
+| RX: Completions to the DMA, not the SOC; tags (4 outstanding), reassembly, timeout | to do |
+| Completions from a host split at 64 bytes: a Root Complex's RCB may be 64 (2.3.1.1) | to do |
+| Tx: the DMA's MemWr and MemRd share the Tx side with the PIO paths | to do |
+| Max_Payload_Size Supported 256 bytes, and 256-byte MemWr taken on RX (below) | to do |
+
+**Max_Payload_Size: 128 → 256 bytes.** LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here:
+
+| MPS | Line efficiency | DMA write rate | What our RX side must take |
+|---|---|---|---|
+| 128 B (today) | 84% | ~210 MB/s | 128-byte MemWr |
+| **256 B** | **91%** | **~228 MB/s** | 256-byte MemWr |
+| 512 B | 96% | ~239 MB/s | 512-byte MemWr |
+
+Why 256: it gains 7 points over 128, for half the buffer cost of 512. 512 adds only 4 more points, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `pio_bar2`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
+
+**How it will be tested.**
+
+| Where | What |
+|---|---|
+| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's EP DMA stage, `make DMA=1`, today run on the EP model only |
+| Board, [6.test](../6.test/README.md) | LitePCIe's driver and `litepcie_util dma_test` on a Linux host |
 
 ---
 # Where it departs from PCIe 2.1
@@ -355,7 +400,8 @@ A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [f
 3. **DMA** (`PLUS_DMA`), with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
    - The EP becomes a Requester: a DMA engine issues MemWr and MemRd to host memory, once Bus Master Enable is set.
    - It needs tags and outstanding-request tracking, Completion reassembly and timeouts, and Tx arbitration with the PIO path.
-   - Our core goes into LiteX as a LitePCIe PHY; LitePCIe brings the DMA, the driver and the user tools.
+   - Max_Payload_Size Supported 128 → 256 bytes ([why](#dma-the-ep-moves-the-data-planned)).
+   - We port LitePCIe's DMA to SystemVerilog ourselves; the core goes into LiteX as a LitePCIe PHY later ([DMA](#dma-the-ep-moves-the-data-planned)).
 4. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
    - First, the GateMate SerDes must run reliably at 5 Gbps: it has trouble there today ([1.pcb](../1.pcb/README.md)).
    - The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and CC's PIPE logic would also need.
