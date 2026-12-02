@@ -343,6 +343,11 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 By design: Gen1 and x1 only; no L0s, L1, L2, Disabled, Loopback, Hot Reset or Compliance; no clock tolerance compensation (common REFCLK only); framing in the DLL. Open bugs and the full lists, with spec sections and issues, per layer: [PHY](1.phy/README.md#where-it-departs-from-pcie-21), [PIPE](2.pipe/README.md#where-it-departs-from-pcie-21), [MAC](3.mac/README.md#where-it-departs-from-pcie-21), [DLL](4.dll/README.md#where-it-departs-from-pcie-21), [TL](5.tlp/README.md#where-it-departs-from-pcie-21).
 
 ---
+# On-chip debug: fpgacapZero
+
+A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0): plain Verilog, vendor-agnostic, built with the open tools. openPCIE already reads it over JTAG on the Artix-7 ([On-chip debug](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#on-chip-debug-fpgacapzero)). GateMate has no user JTAG, so here it is fcapz's UART analyzer, read over the board's debug UART ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31), upstream [fpgacapZero#89](https://github.com/lcapossio/fpgacapZero/issues/89)). Cologne Chip's own analyzer ([UG1005](../0.doc/0.Cologne-Chip/ug1005-GateMate-ILA.Aug2025.pdf)) is the vendor alternative. It needs no extra cable: it talks over the configuration SPI, through the same USB-to-SPI adapter that loads the bitstream. While loading, the chip's configuration controller is the SPI master; once the design runs, the roles swap: the analyzer in the fabric is the SPI slave on the same pins (by default `IO_WA_A5` SCLK, `IO_WA_A4` MOSI, `IO_WA_B3` MISO), and `ILAcop.py` on the PC is the master. An SPI transport for fcapz would do the same, with no UART adapter.
+
+---
 # Future Development
 
 1. **PIO bursts: done** (2026-12-01), BAR2 in hardware ([Burst PIO](#burst-pio-bar2-in-hardware)).
