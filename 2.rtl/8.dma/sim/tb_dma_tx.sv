@@ -1,0 +1,296 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   tb_dma_tx: dma_tx between a TL model and a model of what sits below it.
+//   - Below (trn_bridge's way): it starts a TLP only when free_words has
+//     room for a largest one, 0 to 2 clocks after it looked, and then sends
+//     it whole, whatever rdy says: a beat it sends while rdy is low is lost.
+//   - The TL: rdy drops only between TLPs, while a largest TLP would not
+//     fit; free_words walks at random around that threshold.
+//   - The DMA: random MRds (2 to 128 DWs) and MemWrs (2 to 32 DWs, inside a
+//     4 KB page, random data, random gaps in the data).
+//   Every TLP on tx_tl must be whole and equal what its source sent, in the
+//   source's order; no beat from below may be lost.
+//==========================================================================
+
+module tb_dma_tx
+  import tl_pkg::*;
+  import trn_pkg::*;
+;
+
+  localparam int CLK_PERIOD = 10;
+  localparam int MAX_DW = 128;
+  localparam int CW = $clog2(MAX_DW) + 1;
+  localparam int FREE_MIN = TRN_TLP_MAX_BEATS + 4;
+  localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
+
+  int unsigned seed = 1;
+  int          n_ops = 3000;
+
+  logic        clk = 1'b0;
+  logic        rst_n = 1'b0;
+
+  always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
+
+  logic          mrd_vld = 1'b0;
+  logic          mrd_rdy;
+  logic   [31:0] mrd_addr = '0;
+  logic [CW-1:0] mrd_dw = '0;
+  logic   [ 7:0] mrd_tag = '0;
+  logic          wr_vld = 1'b0;
+  logic          wr_rdy;
+  logic   [31:0] wr_addr = '0;
+  logic [CW-1:0] wr_dw = '0;
+  logic          wd_vld = 1'b0;
+  logic          wd_rdy;
+  logic   [63:0] wd_dat = '0;
+
+  trn_tx_if tx_tl ();
+  trn_tx_if tx_dn ();
+
+  dma_tx #(
+      .MAX_DW (MAX_DW)
+  ) dut (
+      .clk          (clk),
+      .rst_n        (rst_n),
+      .requester_id (REQ_ID),
+      .mrd_vld      (mrd_vld),
+      .mrd_rdy      (mrd_rdy),
+      .mrd_addr     (mrd_addr),
+      .mrd_dw       (mrd_dw),
+      .mrd_tag      (mrd_tag),
+      .wr_vld       (wr_vld),
+      .wr_rdy       (wr_rdy),
+      .wr_addr      (wr_addr),
+      .wr_dw        (wr_dw),
+      .wd_vld       (wd_vld),
+      .wd_rdy       (wd_rdy),
+      .wd_dat       (wd_dat),
+      .tx_tl        (tx_tl),
+      .tx_dn        (tx_dn)
+  );
+
+  typedef logic [31:0] dws_t[$];
+
+  dws_t exp_mrd[$];  // each source's TLPs, as DW lists, in its order
+  dws_t exp_wr[$];
+  dws_t exp_dn[$];
+  int   errors = 0;
+  int   n_mrd = 0;
+  int   n_wr = 0;
+  int   n_dn = 0;
+  int   n_seen = 0;
+  bit   stop = 0;
+
+  // ---- The DMA: MRds and MemWrs ------------------------------------------------
+
+  initial begin
+    @(posedge rst_n);
+    while (!stop) begin
+      if (!mrd_vld && ($urandom % 3) == 0) begin
+        automatic dws_t d;
+        automatic int   dw = 2 * (1 + $urandom % (MAX_DW / 2));
+        mrd_addr <= ($urandom % 32'h4000_0000) & ~32'h7;
+        mrd_dw   <= CW'(dw);
+        mrd_tag  <= 8'($urandom % 4);
+        mrd_vld  <= 1'b1;
+        @(posedge clk);
+        d.push_back(32'(dw));  // Fmt 000, Type 00000: MRd, 3-DW header
+        d.push_back({REQ_ID, mrd_tag, 8'hFF});
+        d.push_back(mrd_addr);
+        exp_mrd.push_back(d);
+        while (!mrd_rdy) @(posedge clk);
+        mrd_vld <= 1'b0;
+        n_mrd++;
+      end
+      else begin
+        @(posedge clk);
+      end
+    end
+  end
+
+  initial begin
+    @(posedge rst_n);
+    while (!stop) begin
+      if (($urandom % 3) == 0) begin
+        automatic dws_t        d;
+        automatic int          dw = 2 * (1 + $urandom % 16);
+        automatic logic [31:0] a = ($urandom % 32'h4000_0000) & ~32'h7;
+        automatic logic [63:0] w[$];
+        if (a[11:0] + 32'(4 * dw) > 32'h1000) a = a - 32'(4 * dw);  // inside its 4 KB page
+        for (int k = 0; k < dw / 2; k++) w.push_back({$urandom, $urandom});
+        d.push_back(32'h4000_0000 | 32'(dw));  // MemWr, 3-DW header
+        d.push_back({REQ_ID, 8'h00, 8'hFF});
+        d.push_back(a);
+        foreach (w[k]) begin
+          d.push_back(dw_byte_swap(w[k][31:0]));  // on the wire: byte A first
+          d.push_back(dw_byte_swap(w[k][63:32]));
+        end
+        exp_wr.push_back(d);
+        wr_addr <= a;
+        wr_dw   <= CW'(dw);
+        wr_vld  <= 1'b1;
+        @(posedge clk);
+        while (!wr_rdy) @(posedge clk);
+        wr_vld <= 1'b0;
+        foreach (w[k]) begin
+          while (($urandom % 6) == 0) begin  // a gap in the data
+            wd_vld <= 1'b0;
+            @(posedge clk);
+          end
+          wd_dat <= w[k];
+          wd_vld <= 1'b1;
+          @(posedge clk);
+          while (!wd_rdy) @(posedge clk);
+        end
+        wd_vld <= 1'b0;
+        n_wr++;
+      end
+      else begin
+        @(posedge clk);
+      end
+    end
+  end
+
+  // ---- Below: trn_bridge's way -------------------------------------------------
+
+  initial begin
+    tx_dn.vld = 1'b0;
+    tx_dn.sof = 1'b0;
+    tx_dn.eof = 1'b0;
+    tx_dn.dat = '0;
+    @(posedge rst_n);
+    while (!stop) begin
+      if (($urandom % 4) == 0 && tx_dn.free_words >= trn_words_t'(FREE_MIN)) begin
+        automatic dws_t d;
+        automatic int   nb = 2 + $urandom % (TRN_TLP_MAX_BEATS - 1);  // beats
+        repeat ($urandom % 3) @(posedge clk);  // it decided a moment ago
+        d.push_back(32'h7E00_0000 | 32'(n_dn));  // not a Memory TLP: tells the monitor whose it is
+        for (int k = 1; k < 2 * nb; k++) d.push_back($urandom);
+        exp_dn.push_back(d);
+        for (int k = 0; k < nb; k++) begin
+          tx_dn.dat <= {d[2*k], d[2*k+1]};  // TRN: first DW in [63:32]
+          tx_dn.sof <= (k == 0);
+          tx_dn.eof <= (k == nb - 1);
+          tx_dn.vld <= 1'b1;
+          @(posedge clk);
+          if (!tx_dn.rdy) begin
+            $error("below: beat %0d of TLP %0d lost (rdy low)", k, n_dn);
+            errors++;
+          end
+        end
+        tx_dn.vld <= 1'b0;
+        tx_dn.sof <= 1'b0;
+        tx_dn.eof <= 1'b0;
+        n_dn++;
+      end
+      else begin
+        @(posedge clk);
+      end
+    end
+  end
+
+  // ---- The TL ------------------------------------------------------------------
+
+  logic tl_mid = 1'b0;
+  dws_t got;
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      tx_tl.rdy        <= 1'b0;
+      tx_tl.free_words <= '0;
+    end
+    else begin
+      // free_words: a random walk around the thresholds, a step a clock at most
+      if (($urandom % 2) == 0) begin
+        automatic int f = int'(tx_tl.free_words) + (($urandom % 2) ? 1 : -1);
+        tx_tl.free_words <= trn_words_t'((f < 0) ? 0 : (f > 60) ? 60 : f);
+      end
+      if (tx_tl.vld && tx_tl.rdy) begin
+        if (tx_tl.sof == tl_mid) begin
+          $error("TL: sof %0d inside a TLP %0d", tx_tl.sof, tl_mid);
+          errors++;
+        end
+        got.push_back(tx_tl.dat[63:32]);
+        got.push_back(tx_tl.dat[31:0]);
+        tl_mid <= ~tx_tl.eof;
+        if (tx_tl.eof) begin
+          automatic dws_t e;
+          automatic dws_t g = got;
+          automatic string who;
+          got.delete();
+          if (g[0][31:24] == 8'h7E) begin
+            who = "below";
+            if (exp_dn.size() != 0) e = exp_dn.pop_front();
+          end
+          else if (g[0][30]) begin
+            who = "MemWr";
+            if (exp_wr.size() != 0) e = exp_wr.pop_front();
+          end
+          else begin
+            who = "MRd";
+            if (exp_mrd.size() != 0) e = exp_mrd.pop_front();
+          end
+          if (e.size() == 0) begin
+            $error("TL: a %s TLP nobody sent", who);
+            errors++;
+          end
+          else begin
+            if (e.size() % 2) e.push_back(g[g.size()-1]);  // the last beat's unused DW
+            if (g != e) begin
+              $error("TL: %s TLP differs: got %0d DWs, DW0 %h; expected %0d DWs, DW0 %h", who, g.size(),
+                     g[0], e.size(), e[0]);
+              errors++;
+            end
+          end
+          n_seen++;
+        end
+      end
+      // the TL drops rdy only between TLPs, while a largest TLP would not fit
+      if ((tx_tl.vld && tx_tl.rdy) ? !tx_tl.eof : tl_mid) tx_tl.rdy <= 1'b1;
+      else tx_tl.rdy <= (tx_tl.free_words >= trn_words_t'(TRN_TLP_MAX_BEATS));
+    end
+  end
+
+  initial begin
+    if ($value$plusargs("seed=%d", seed)) begin
+    end
+    if ($value$plusargs("ops=%d", n_ops)) begin
+    end
+    process::self().srandom(seed);
+    repeat (5) @(posedge clk);
+    rst_n <= 1'b1;
+    fork
+      wait (n_mrd + n_wr >= n_ops);
+      begin
+        repeat (100 * n_ops) @(posedge clk);
+        $error("timeout: %0d of %0d DMA TLPs", n_mrd + n_wr, n_ops);
+        errors++;
+      end
+    join_any
+    stop = 1;
+    repeat (400) @(posedge clk);
+    if (exp_mrd.size() + exp_wr.size() + exp_dn.size() != 0) begin
+      $error("TLPs never seen: %0d MRd, %0d MemWr, %0d from below", exp_mrd.size(), exp_wr.size(),
+             exp_dn.size());
+      errors++;
+    end
+    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d TLPs from below, %0d TLPs checked", seed, n_mrd,
+             n_wr, n_dn, n_seen);
+    $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
+    $finish;
+  end
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 2, 2026
+// -----------------------------------------------------------------------------

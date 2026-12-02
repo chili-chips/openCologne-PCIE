@@ -415,7 +415,8 @@ tb_rx_ring:
 tb_tl_top:
 tb_pio_bar2:
 tb_soc:
-tb_dma_tags:"
+tb_dma_tags:
+tb_dma_tx:"
 run_bench() {
   have "$VERILATOR" || { skip bench "$VERILATOR not found"; return; }
   bb || { skip bench "no GateMate stubs (yosys-config)"; return; }

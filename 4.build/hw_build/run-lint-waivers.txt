@@ -54,6 +54,11 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/(5\.tlp|6\.trn_bridge)/[a-z_]+\.sv:[0-9
 # TX the TL takes the length from the header and supports no qualifier
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/6\.trn_bridge/axis_if\.sv:[0-9]+:[0-9]+: (Signal is not used: 'tkeep'|Bits of signal are not used: 'tkeep'\[6:0\]|Signal is not used: 'tuser')$
 
+# cfg_if's Command and Device Control are for a requester: trn_compat
+# (cfg_command, cfg_dcommand) and the DMA read them, neither in top yet.
+# Drop this once PLUS_DMA builds the DMA into top
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/cfg_if\.sv:[0-9]+:[0-9]+: Signal is not used: '(command|dcommand)'$
+
 # trn_compat keeps the UG477 TX inputs this core does not support, so user
 # logic written for TRN connects unchanged
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/trn_compat\.sv:[0-9]+:[0-9]+: Signal is not used: 'trn_(trem|tsrc_dsc|terrfwd|tstr|tecrc_gen)'$
