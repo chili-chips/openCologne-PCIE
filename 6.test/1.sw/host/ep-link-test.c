@@ -14,11 +14,14 @@
 // RW1C) and its Link Status (speed, width, a retrain or a drop). The EP has
 // no AER (no ECRC), so the root port's view is the one the host has.
 // BAR0 is the firmware's PIO memory (4 KB, ../../../3.sw/EP/main.c): any DWORD.
+// With -b 2 the same test runs in BAR2, the Burst PIO block RAM, answered in
+// hardware (../../../2.rtl/5.tlp/pio_bar2.sv): its first 4 KB.
 //
 // Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
-// Usage: sudo ./ep-link-test [-d BDF] [-i IDLE_S] [-t TRAFFIC_S] [-n BURST]
-//                            [-m READS] [-g READ_GAP_US]
+// Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
+//                            [-n BURST] [-m READS] [-g READ_GAP_US]
 //   -d  the EP (default: the first device 1397:CC00)
+//   -b  0 (default, firmware PIO) or 2 (Burst PIO in hardware)
 //   -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
 //   -n  writes in a burst (default 20000) -m reads after a burst (default 500)
 //   -g  gap between those reads, us (default 20)
@@ -38,7 +41,7 @@
 #include <unistd.h>
 
 static const uint16_t EP_VENDOR = 0x1397, EP_DEVICE = 0xCC00;   // 2.rtl/top_pkg.sv
-static const size_t   BAR0_SIZE = 4096;   // the firmware's PIO window: BAR0 (64 KB) aliases it
+static const size_t   WIN_SIZE = 4096;   // BAR0: the firmware's PIO window (BAR0, 64 KB, aliases it); BAR2: its first 4 KB
 
 static char ep_bdf[NAME_MAX + 1], rp_bdf[NAME_MAX + 1];
 static int  rp_cfg = -1;
@@ -154,7 +157,7 @@ static void tick(struct phase *p, uint16_t *ls_last)
 
 static void burst_and_reads(volatile uint32_t *bar, struct phase *p, int n, int m, int gap_us)
 {
-    int    words = BAR0_SIZE / 4;
+    int    words = WIN_SIZE / 4;
     double t0    = now_s();
     for (int i = 0; i < n; i++) bar[i % words] = 0x9E3779B9u * (uint32_t)i;
     (void)bar[0];                                       // a read: the writes are out (posted, ordered)
@@ -196,17 +199,22 @@ static void report(const struct phase *p)
 
 int main(int argc, char **argv)
 {
-    int idle_s = 600, traffic_s = 600, n = 20000, m = 500, gap_us = 20, o;
-    while ((o = getopt(argc, argv, "d:i:t:n:m:g:")) != -1) {
+    int idle_s = 600, traffic_s = 600, n = 20000, m = 500, gap_us = 20, bar_n = 0, o;
+    while ((o = getopt(argc, argv, "d:b:i:t:n:m:g:")) != -1) {
         switch (o) {
             case 'd': snprintf(ep_bdf, sizeof ep_bdf, "%s", optarg); break;
+            case 'b': bar_n = atoi(optarg); break;
             case 'i': idle_s = atoi(optarg); break;
             case 't': traffic_s = atoi(optarg); break;
             case 'n': n = atoi(optarg); break;
             case 'm': m = atoi(optarg); break;
             case 'g': gap_us = atoi(optarg); break;
-            default: fprintf(stderr, "usage: %s [-d BDF] [-i S] [-t S] [-n N] [-m N] [-g US]\n", argv[0]); return 2;
+            default: fprintf(stderr, "usage: %s [-d BDF] [-b 0|2] [-i S] [-t S] [-n N] [-m N] [-g US]\n", argv[0]); return 2;
         }
+    }
+    if (bar_n != 0 && bar_n != 2) {
+        fprintf(stderr, "-b: BAR0 (firmware PIO) or BAR2 (Burst PIO), not %d\n", bar_n);
+        return 2;
     }
     if (!ep_bdf[0] && find_ep()) {
         fprintf(stderr, "no device %04X:%04X: rescan the bus (echo 1 > /sys/bus/pci/rescan)\n", EP_VENDOR, EP_DEVICE);
@@ -221,14 +229,16 @@ int main(int argc, char **argv)
     snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/enable", ep_bdf);
     int fe = open(p, O_WRONLY);
     if (fe >= 0) { if (write(fe, "1", 1) != 1) perror("enable"); close(fe); }
-    snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/resource0", ep_bdf);
+    snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/resource%d", ep_bdf, bar_n);
     int fd = open(p, O_RDWR | O_SYNC);
-    volatile uint32_t *bar = fd < 0 ? MAP_FAILED : mmap(0, BAR0_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    volatile uint32_t *bar = fd < 0 ? MAP_FAILED : mmap(0, WIN_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (bar == MAP_FAILED) {
-        perror("BAR0");
+        fprintf(stderr, "BAR%d (%s): ", bar_n, bar_n ? "built with PLUS_BAR2_BURSTPIO?" : "the firmware's");
+        perror("");
         return 2;
     }
-    printf("EP %s, root port %s (AER %s), BAR0 word 0: 0x%08X\n", ep_bdf, rp_bdf, rp_aer_cap ? "yes" : "none", bar[0]);
+    printf("EP %s, root port %s (AER %s), BAR%d word 0: 0x%08X\n", ep_bdf, rp_bdf, rp_aer_cap ? "yes" : "none", bar_n,
+           bar[0]);
 
     uint16_t     ls   = link_status();
     struct phase idle = {.name = "idle"}, traffic = {.name = "traffic"};

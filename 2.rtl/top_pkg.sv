@@ -53,6 +53,17 @@ package top_pkg;
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0: no DMA
   localparam bit PLUS_DMA = 1'b0;
 
+  // ---- SOC --------------------------------------------------------------------------
+
+  // eduBOS5 pipeline. 0: 3-stage, its register file in block RAM (GateMate
+  // has no LUT RAM). 1: 2-stage, register file in flip-flops (the build
+  // before 2026-11-24)
+  localparam bit SOC_CPU_2STAGE = 1'b0;
+
+  // CSR reads (experimental). 0: through the CSR's output register. 1: the
+  // CSR answers in the request cycle, without that register
+  localparam bit SOC_CSR_RD_COMB = 1'b0;
+
   // ---- Configuration space: IDs, BARs ------------------------------------------
 
   // IDs. Vendor: 0x1397, Cologne Chip Designs GmbH, approved by Cologne Chip;

@@ -298,6 +298,44 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 | CplD: Completer ID from `status.cfg_id`, Requester ID and Tag from the request, split at the 64-byte RCB | 🟦 SW | `common/pcie.c` (header), `EP/main.c` (RCB split) |
 | Unsupported Request for any other non-posted request: a fallback, as the TL lets only MRd and MWr to BAR0 through | 🟦 SW | `EP/main.c` |
 | PASS: `status.result` = 0x0000_FACE, the `fw_pass` LED | 🟦 SW | `EP/main.c` |
+| MemWr and MemRd to BAR2: the 64 KB block RAM, its CplDs | 🟩 HW | [`pio_bar2`](5.tlp/pio_bar2.sv) ([below](#burst-pio-bar2-in-hardware)) |
+
+---
+# Burst PIO: BAR2 in hardware
+
+BAR0 goes through the firmware: every request is a trip through the CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that [`pio_bar2`](5.tlp/pio_bar2.sv) answers in hardware, one 64-bit beat a clock, with no CPU at all. A host that sends bursts moves up to 128 bytes in one TLP, and gets reads back in a few clocks.
+
+**Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit; BAR2 requests stop here, everything else passes on to the SOC unchanged:
+
+```
+TL --trn_rx--> pio_bar2 --> trn_bridge --> SOC     BAR2 MemWr/MemRd end in pio_bar2
+TL <--trn_tx-- pio_bar2 <-- trn_bridge <-- SOC     pio_bar2's CplDs, or the SOC's TLPs
+```
+
+**MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM is two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.
+
+**MemRd.** One CplD per 64-byte block the read touches (Read Completion Boundary 64), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
+
+**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so `pio_bar2` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room: the SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
+
+**Settings** ([`top_pkg`](top_pkg.sv)):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `PLUS_BAR2_BURSTPIO` | `1'b1` | BAR2 on; `0`: no BAR2 (it reads 0 and takes no address) |
+| `BAR2_SIZE_BITS` | `16` | BAR2 and its RAM, 2^N bytes: 64 KB |
+
+BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing with it at 32.4 MHz (6-seed mean, 2026-12-01; PCLK is 31.25 MHz).
+
+**How it is tested.**
+
+| Where | What |
+|---|---|
+| Block bench, [`5.tlp/sim/run-pio.sh`](5.tlp/sim/run-pio.sh) | thousands of random BAR2 MemWr and MemRd (3-DW and 4-DW headers, Byte Enables, up to 128 DW) and every CplD's header and data against a reference memory; the SOC's TLPs alongside, under random back-pressure |
+| Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker. Only the first 32 bytes of each BAR for now: across 4 KB, back-to-back 128-byte MemWr overrun the DLL's RX buffer (SVA #4), being fixed |
+| Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
+
+**Next: DMA.** Burst PIO waits for the host to move the data. With DMA the EP moves it itself ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)); it gets a section like this one, here and in [6.test](../6.test/README.md).
 
 ---
 # Where it departs from PCIe 2.1
@@ -307,7 +345,7 @@ By design: Gen1 and x1 only; no L0s, L1, L2, Disabled, Loopback, Hot Reset or Co
 ---
 # Future Development
 
-1. **PIO bursts: done** (2026-12-01), BAR2 in hardware ([`pio_bar2`](5.tlp/pio_bar2.sv), `PLUS_BAR2_BURSTPIO`).
+1. **PIO bursts: done** (2026-12-01), BAR2 in hardware ([Burst PIO](#burst-pio-bar2-in-hardware)).
 2. **MSI: done** (2026-12-01): the capability at 90h, the TL sends the MWr; LitePCIe's driver needs it.
 3. **DMA** (`PLUS_DMA`), with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
    - The EP becomes a Requester: a DMA engine issues MemWr and MemRd to host memory, once Bus Master Enable is set.

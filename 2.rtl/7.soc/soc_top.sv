@@ -38,6 +38,7 @@
 //--------------------------------------------------------------------------
 
 module soc_top
+  import top_pkg::*;
   import tl_pkg::*;
   import axis_pkg::*;
   import edubos5_pkg::*;
@@ -78,7 +79,7 @@ module soc_top
   //   default             : the eduBOS5 RTL core (CPU.eduBOS5, a copy from
   //                         openPCIE), 3-stage pipeline, register file in
   //                         block RAM, executing firmware.hex out of the RAM
-  //                         below; `define SOC_EDUBOS5_2STG for 2-stage.
+  //                         below; top_pkg SOC_CPU_2STAGE for 2-stage.
   //   `define SOC_CPU_VPROC : the VProc virtual processor, so that a native
   //                         C/C++ program or the rv32 ISS drives the very
   //                         same bus. Co-simulation only -- see 5.sim.
@@ -86,7 +87,7 @@ module soc_top
   // Nothing else in the SOC changes: the address decode, the CSR and the PCIe
   // stack see an identical memory interface either way.
   //
-  // `define SOC_CSR_RD_COMB (experimental): the CSR answers in the request
+  // top_pkg SOC_CSR_RD_COMB (experimental): the CSR answers in the request
   // cycle, without its output register.
   // -------------------------------------------------------------------------
 
@@ -98,11 +99,7 @@ module soc_top
   // instructions, and the rv32 ISS does not report them to the HDL.
   rvfi_if rvfi ();  // KEEPME
 
-`ifdef SOC_CSR_RD_COMB
-  localparam bit CSR_RD_FLOP = 1'b0;
-`else
-  localparam bit CSR_RD_FLOP = 1'b1;
-`endif
+  localparam bit CSR_RD_FLOP = ~SOC_CSR_RD_COMB;
 `ifdef SOC_CPU_VPROC
   soc_cpu_vproc #(
       .NODE (4'd0)
@@ -176,15 +173,10 @@ module soc_top
   endgenerate
 
   // GateMate has no LUT RAM: the 3-stage core, whose register file reads on a
-  // clock and so maps to block RAM. SOC_EDUBOS5_2STG: the 2-stage core, its
-  // register file in flip-flops (the build before 2026-11-24)
-`ifdef SOC_EDUBOS5_2STG
-  localparam int EDUBOS5_WAIT4REGS = 0;     // 2-stage pipeline
-  localparam bit EDUBOS5_RF_SYNC   = 1'b0;  // register file read asynchronously
-`else
-  localparam int EDUBOS5_WAIT4REGS = 1;     // 3-stage pipeline
-  localparam bit EDUBOS5_RF_SYNC   = 1'b1;  // register file in block RAM
-`endif
+  // clock and so maps to block RAM. top_pkg SOC_CPU_2STAGE: the 2-stage core,
+  // its register file in flip-flops (the build before 2026-11-24)
+  localparam int EDUBOS5_WAIT4REGS = SOC_CPU_2STAGE ? 0 : 1;  // 2- or 3-stage pipeline
+  localparam bit EDUBOS5_RF_SYNC = ~SOC_CPU_2STAGE;  // register file: block RAM, or flip-flops
 
   edubos5 #(
       .EN_WAIT4REGS (EDUBOS5_WAIT4REGS),
