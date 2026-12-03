@@ -41,11 +41,34 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | Icarus Verilog | 14.0 (devel, master `addeab31d`, 2026-11-23) | PHY and DLL-over-PHY simulations, co-sim (`make SIM=icarus run`); 14 or later for the PIPE, MAC and DLL interface ports | runs |
 | Verilator | 5.055 (devel, master `v5.054-420-g1b3f232f`, 2026-11-27; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.25.0 | co-sim (`make SIM=janushdl run`): `EP=model`; `EP=rtl` not run yet ([#30](https://github.com/chili-chips/openCologne-PCIE/issues/30), its blocker, fixed in 0.25.0); free, closed source | runs |
-| OSS CAD Suite | 2026-11-26 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): nextpnr-himbaechel `nextpnr-0.11.1-127-gc54af70b`, GateMate chipdb 1.15, for `run-pnr.sh` (`NEXTPNR=`); router2 converges since [nextpnr#1943](https://github.com/YosysHQ/nextpnr/pull/1943). Its Yosys runs the CI lint (`yosys -m slang`); local synthesis uses Yosys 0.70 | places and routes; meets 31.25 MHz on most seeds |
-| gmpack | OSS CAD Suite, or Project Peppercorn v1.14 | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs; pick a seed that passes |
+| nextpnr-himbaechel (GateMate) | master `2b23279` (2026-12-01, `nextpnr-0.11.1-144-g2b232794`), built from source with Project Peppercorn `2531c15` (chipdb 1.15) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later**: [how to build it](#nextpnr-built-from-master) | meets 31.25 MHz on every seed tried, the DMA in |
+| gmpack | Project Peppercorn `2531c15` | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
+| OSS CAD Suite | 2026-11-26 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)). Its Yosys runs the CI lint (`yosys -m slang`). Its nextpnr (`gc54af70b`) is too old for us: about 3 MHz slower | runs |
 | openFPGALoader | 1.2.0 | loading the bitstream over JTAG | not yet used on the board |
 | WaveCrux Pro | 1.2.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
 | Python | 3.12 | build scripts, `run-format.sh` | runs |
+
+## nextpnr, built from master
+
+Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework ([nextpnr#1956](https://github.com/YosysHQ/nextpnr/pull/1956), commit `55126b2`) is worth 3 MHz on the same netlist. OSS CAD Suite 2026-11-26 does not have it. We use master of 2026-12-01, `2b23279`; it gives the same results as `55126b2`, seed by seed.
+
+```sh
+# needs cmake, a C++ compiler, Boost, Eigen 3 and Python 3 (Ubuntu: libboost-all-dev libeigen3-dev python3-dev)
+D=$HOME/opt/nextpnr-gatemate                       # run-pnr.sh looks here first
+git clone https://github.com/YosysHQ/prjpeppercorn && git -C prjpeppercorn checkout 2531c15
+git clone https://github.com/YosysHQ/nextpnr       && git -C nextpnr checkout 2b23279
+git -C prjpeppercorn submodule update --init --recursive
+git -C nextpnr submodule update --init --recursive
+
+cmake -S nextpnr -B nextpnr/build -DARCH=himbaechel -DHIMBAECHEL_UARCH=gatemate \
+  -DHIMBAECHEL_GATEMATE_DEVICES=CCGM1A1 -DHIMBAECHEL_PEPPERCORN_PATH=$PWD/prjpeppercorn \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$D
+make -C nextpnr/build -j$(nproc) install
+cmake -S prjpeppercorn/libgm -B prjpeppercorn/libgm/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$D
+make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
+```
+
+Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and gmpack from `~/opt/nextpnr-gatemate`, and prints the version it runs. Elsewhere: `NEXTPNR=... GMPACK=... bash run-pnr.sh`.
 
 ## Utilization
 
@@ -65,6 +88,9 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | 2026-11-30 | TL, MAC and DLL path cuts (`8369528`) | 20,511 (50%) | 6,277 (15%) | 20 / 64 | 29.88 MHz, mean of 6 seeds | routes; fails setup |
 | 2026-11-30 | LCRC difference registered, one-hot STP pick (`1cecc60`) | 20,815 (50%) | 6,307 (15%) | 20 / 64 | 31.00 MHz, mean of 6 seeds; 3 pass, best 33.01 | routes; meets 31.25 MHz on 3 of 6 seeds |
 | 2026-11-30 | TL credit-overflow check registered | 20,807 (50%) | 6,308 (15%) | 20 / 64 | 32.42 MHz, mean of 6 seeds; 5 pass, best 34.79 | routes; meets 31.25 MHz on 5 of 6 seeds |
+| 2026-12-02 | Burst PIO and MSI; OSS CAD Suite's nextpnr `gc54af70b` | 23,599 (57%) | 6,890 (16%) | 46 / 64 | 31.34 MHz, mean of 6 seeds; 4 pass | routes; meets 31.25 MHz on 4 of 6 seeds |
+| 2026-12-02 | the same, **with the DMA** (`PLUS_DMA = 1`) | 28,509 (69%) | 8,205 (20%) | 54 / 64 | 28.27 MHz, mean of 5 seeds; none passes, a 6th does not route | fails setup |
+| 2026-12-02 | **with the DMA**: the cuts below, nextpnr `2b23279` | 27,952 (68%) | 8,632 (21%) | 54 / 64 | **35.01 MHz, mean of 12 seeds; all pass, 31.88 to 37.48** | **meets 31.25 MHz on every seed** |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 
@@ -84,7 +110,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
-> - **Routed, it lands between about 30 and 35 MHz, by seed.** The PCLK target is 31.25 MHz, so the margin is thin for anyone.
+> - **It meets timing, with the DMA in:** 35.01 MHz on average over 12 seeds, the worst 31.88, against 31.25 MHz (2026-12-02, [nextpnr master](#nextpnr-built-from-master)). With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
 > - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
 > - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).
@@ -129,12 +155,17 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 | 2026-11-30 | TL P4, P7/P10, scrambler counts a clock early, LCRC check registered (P8), `stp_pos` copies (`8369528`) | 29.88 MHz | +1.78 | `█████████░` 96% |
 | 2026-11-30 | LCRC difference registered (P8b), one-hot STP pick (`1cecc60`) | 31.00 MHz | +1.12 | `█████████░` 99%: 3 of 6 seeds pass, best 33.01 |
 | 2026-11-30 | TL credit-overflow check registered | **32.42 MHz** | +1.42 | `██████████` 104%: 5 of 6 seeds pass, best 34.79 |
+| 2026-12-02 | Burst PIO and MSI in the design | 31.34 MHz | (larger design) | `██████████` 100%: 4 of 6 seeds pass |
+| 2026-12-02 | **the DMA too** (`PLUS_DMA = 1`, from here on) | 28.27 MHz | (larger design) | `█████████░` 90%: none passes |
+| 2026-12-02 | `dma_csr` one register a clock, `dma_rx_split` from flops | 30.68 MHz | +2.41 | `██████████` 98%: 1 of 6 passes |
+| 2026-12-02 | LTSSM flags not behind a state mux, `packet_handler` without an `int` division; nextpnr `2b23279` | 33.74 MHz | **+3.06** | `██████████` 108%: 12 of 12 pass, worst 31.62 |
+| 2026-12-02 | LCRC's next step done ahead, TL header decoded into the queue RAM's spare bits, TL credits left in registers, flat scramble bits | **35.01 MHz** | +1.27 | `██████████` 112%: 12 of 12 pass, worst 31.88 |
 
 From 2026-11-30 the figure is a mean over seeds, the static placer and router2: 3 seeds on the EVB pins, then 6 on the ULX5M-M2's. One netlist spans up to 5 MHz between seeds, so a single seed says little; the closure criterion is a 6-seed mean of at least 30.5 MHz (met since `1cecc60`). For a bitstream, pick a seed that passes. The 2026-11-26 rows are tool gains on the 2026-11-25 netlist. The 2026-11-27 netlist before the ring is 12% smaller, yet 5 MHz slower; the cause is not isolated yet. Router2 gave 18.07 MHz on it, so the cuts are worth +4.6 MHz on router2.
 
 ### What helps
 
-1. **An up-to-date nextpnr, the static placer and router2** (`--placer static --router router2`, Goran Mahovlic's flow, `run-pnr.sh`'s default): about 5 min a seed, so 6 seeds take the time of one `--tmg-ripup` run (44 to 84 min). The static placer with `--tmg-ripup` gave +2.26 MHz over HeAP on the 2026-11-25 netlist.
+1. **An up-to-date nextpnr, the static placer and router2**: +3 MHz from its router2 of 2026-11-30 alone ([build it](#nextpnr-built-from-master)) (`--placer static --router router2`, Goran Mahovlic's flow, `run-pnr.sh`'s default): about 5 min a seed, so 6 seeds take the time of one `--tmg-ripup` run (44 to 84 min). The static placer with `--tmg-ripup` gave +2.26 MHz over HeAP on the 2026-11-25 netlist.
 2. **No asynchronous-read memories.** GateMate has no LUT RAM, so such a memory becomes flip-flops and wide muxes, all of which must be routed. Moving eduBOS5's register file to block RAM cut DFF from 1,490 to 466 and MX from 1,101 to 405.
 3. **Fewer logic levels and lower fan-out.** Goran duplicates high-fan-out registers, decodes K symbols a clock early, and uses prefix ANDs, popcount trees, flat matrices and a CRC precomputed from the RAM output. He measures each change on its own, in a shift-register harness.
 4. **Register cuts on the worst paths.** The `packet_handler` rewrite took the DLL off the worst path. On 2026-11-27, four more cuts ([logic depth](#logic-depth-2026-11-27)).

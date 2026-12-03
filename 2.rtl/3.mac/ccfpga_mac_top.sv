@@ -41,7 +41,6 @@ module ccfpga_mac_top
   logic       l0_enabled;  // L0 state
   // -----------------------------------------------------------------------------------------------
   // Receiver side signals
-  logic       s_rx_flag;  // Receiver flag
   logic       s_rx_flag_rst;  // Receiver flag Reset from FSM
   logic       s_rx_rst;  // Receiver flag Reset
   logic       s_rx_os_flag_rst;  // Receiver OS flag Reset
@@ -68,7 +67,6 @@ module ccfpga_mac_top
   logic s_rx_rec_cfg_flag;  // Recovery Rcvrcfg Rx flag (TS1 with non-matched Link/Lane)
   // -----------------------------------------------------------------------------------------------
   // Transmitter side signals
-  logic s_tx_flag;  // Transmitter flag
   logic s_tx_flag_rst;  // Transmitter flag Reset from FSM
   logic s_tx_os_flag_rst;  // Transmitter flag reset
   logic s_tx_idle_flag_rst;  // Transmitter IDLE flag reset
@@ -83,11 +81,8 @@ module ccfpga_mac_top
   logic s_timeout_clk_rst;  // Timeout reset
   logic s_timeout_os_rst;  // Timeout reset
   logic [20:0] clk_max_count;  // Max count for timeout
-  logic s_timeout;  // Timeout flag
   logic s_timeout_clk;  // Timeout due to clock
   logic s_timeout_os;  // Timeout due to received OS
-  logic s_timeout_clk_en;  // Enable timeout due to clock
-  logic s_timeout_os_en;  // Enable timeout due to received OS
   // -----------------------------------------------------------------------------------------------
   // FSM states
   ltssm_state_e s_fsm_state;
@@ -140,8 +135,6 @@ module ccfpga_mac_top
       default: mac.link_up = 1'b0;
     endcase
   end
-  assign s_rx_flag = ((s_rx_os_flag & ~idle_state) | (s_rx_idle_flag & idle_state));  // Rx flag
-  assign s_tx_flag = (s_tx_os_flag & ~idle_state) | (s_tx_idle_flag & idle_state);  // Tx flag
   // Rx reset when:
   // - Link number detection in CONFIG_LINKWIDTH_START_LINKNUM state (substate of
   // CONFIG_LINKWIDTH_START, waiting for link number)
@@ -254,21 +247,17 @@ module ccfpga_mac_top
     end
   end
   // -----------------------------------------------------------------------------------------------
-  // Timeout enable and timeout signal
-  assign s_timeout_clk_en = s_fsm_state == CONFIG_LANENUM_ACCEPT ? 1'b0 : 1'b1;
-  assign s_timeout_os_en  = s_fsm_state == CONFIG_LINKWIDTH_ACCEPT
-                          | s_fsm_state == CONFIG_LANENUM_WAIT
-                          | s_fsm_state == CONFIG_LANENUM_ACCEPT;
-  assign s_timeout = (s_timeout_clk & s_timeout_clk_en) | (s_timeout_os & s_timeout_os_en);
-  // -----------------------------------------------------------------------------------------------
   // ----- LTSSM -----
   ccfpga_LTSSM_fsm u_ltssm_fsm (
       .i_reset_n          (i_reset_n),           // Asynchronous Reset
       .i_pclk             (pipe.pclk),           // Parallel Interface Clock
       .i_rx_status        (pipe.rx_status),      // Receiver Status
-      .i_timeout          (s_timeout),           // Timeout flag
-      .i_rx_flag          (s_rx_flag),           // Rx Flag
-      .i_tx_flag          (s_tx_flag),           // Tx Flag
+      .i_timeout_clk      (s_timeout_clk),       // Timeout Flag: the time
+      .i_timeout_os       (s_timeout_os),        // Timeout Flag: TS1 with PAD Link and Lane
+      .i_rx_os_flag       (s_rx_os_flag),        // Rx Flag, ordered sets
+      .i_rx_idle_flag     (s_rx_idle_flag),      // Rx Flag, Idle
+      .i_tx_os_flag       (s_tx_os_flag),        // Tx Flag, ordered sets
+      .i_tx_idle_flag     (s_tx_idle_flag),      // Tx Flag, Idle
       .i_tx_poll_flag     (s_tx_poll_flag),      // Polling Active Tx Flag
       .i_rx_rec_cfg_flag  (s_rx_rec_cfg_flag),   // Recovery Rcvrcfg Rx Flag
       .i_rx_rec_idle_flag (s_rx_rec_idle_flag),  // Recovery Idle Rx Flag

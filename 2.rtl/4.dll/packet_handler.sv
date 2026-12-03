@@ -235,18 +235,26 @@ module packet_handler
   logic tlp_err;  // in a TLP: a Receiver Error in a word that was oldest
   logic err_to_end_full, err_to_end_half, err_to_dllp_end;
 
+  // Byte pos + n is in word a of the window or a later one: a compare of pos
+  // with a constant (an int division here made a 32-bit adder, #15)
+  function automatic logic reaches(input logic [OFF_W-1:0] pos, input int a, input int n);
+    int t;
+    t = a * DATA_BYTES - n;
+    return (t <= 0) ? 1'b1 : (t >= DATA_BYTES) ? 1'b0 : (pos >= OFF_W'(t));
+  endfunction
+
   always_comb begin
     err_to_end_full = 1'b0;
     err_to_end_half = 1'b0;
     err_to_dllp_end = 1'b0;
     for (int a = 0; a < WIN_WORDS; a++) begin  // a: the word's place in the window, 0 the oldest
-      if (a <= (int'(stp_pos) + Q0 + DATA_BYTES + 4) / DATA_BYTES) begin
+      if (reaches(stp_pos, a, Q0 + DATA_BYTES + 4)) begin
         err_to_end_full = err_to_end_full | rx_err_shift[WIN_WORDS-1-a];
       end
-      if (a <= (int'(stp_pos) + Q0 + 8) / DATA_BYTES) begin
+      if (reaches(stp_pos, a, Q0 + 8)) begin
         err_to_end_half = err_to_end_half | rx_err_shift[WIN_WORDS-1-a];
       end
-      if (a <= (int'(start_pos) + 7) / DATA_BYTES) begin
+      if (reaches(start_pos, a, 7)) begin
         err_to_dllp_end = err_to_dllp_end | rx_err_shift[WIN_WORDS-1-a];
       end
     end

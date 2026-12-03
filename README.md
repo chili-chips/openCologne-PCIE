@@ -69,7 +69,7 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 
 | Area | Scope |
 |---|---|
-| Application | **PIO** reads and writes, plus one MSI. **DMA** is built and simulated, off by default until it meets timing ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The difference: [Access Types](#access-types). |
+| Application | **PIO** reads and writes, plus one MSI. **DMA** is built and simulated, off by default until it has run on a board ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The difference: [Access Types](#access-types). |
 | Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
 | Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
 | Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
@@ -118,7 +118,7 @@ So Burst PIO is almost a poor man's DMA. Our hardware takes full packets as fast
 | Embedded CPU, builds its own packets | PIO, with full packets where it can | **DMA** if its CPU should be free, else Burst PIO |
 | Hardware that sends full packets | PIO | **Burst PIO**: on par with DMA, and nothing to set up |
 
-> The DMA is off by default (`PLUS_DMA = 0`) until it meets timing. Until then a Linux host has Burst PIO.
+> The DMA is off by default (`PLUS_DMA = 0`): it meets timing since 2026-12-02 ([with a recent nextpnr](4.build/README.md#nextpnr-built-from-master)), but has not run on a board yet. Until then a Linux host has Burst PIO.
 
 More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma/README.md), [firmware](3.sw/README.md).
 
@@ -411,7 +411,7 @@ See [7.litex/README.md](7.litex/README.md)
 > - ✅ Tags and Completion reassembly
 > - ✅ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
 > - ✅ Co-simulation: LitePCIe's driver and `dma_test`, end to end
-> - ⬜ Timing closure with the DMA in
+> - ✅ Timing closure with the DMA in
 > - ⬜ DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42))
 > - ⬜ Board test with LitePCIe's driver
 

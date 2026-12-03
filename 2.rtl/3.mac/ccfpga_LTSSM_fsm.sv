@@ -19,9 +19,15 @@ module ccfpga_LTSSM_fsm
     input logic       i_reset_n,           // Asynchronous Reset
     input logic       i_pclk,              // Parallel Interface Clock
     input rx_status_e i_rx_status,         // Receiver Status
-    input logic       i_timeout,           // Timeout Flag
-    input logic       i_rx_flag,           // Rx Flag
-    input logic       i_tx_flag,           // Tx Flag
+    // The Idle states take the Idle flags, the others the ordered set ones, and
+    // each state its own timeout. One flag picked by the state outside, then
+    // read by state here, decoded the state twice in one PCLK: the worst path
+    input logic       i_timeout_clk,       // Timeout Flag: the time
+    input logic       i_timeout_os,        // Timeout Flag: TS1 with PAD Link and Lane
+    input logic       i_rx_os_flag,        // Rx Flag, ordered sets
+    input logic       i_rx_idle_flag,      // Rx Flag, Idle
+    input logic       i_tx_os_flag,        // Tx Flag, ordered sets
+    input logic       i_tx_idle_flag,      // Tx Flag, Idle
     // Separate tx/rx flags due to different handling in these states
     input logic       i_tx_poll_flag,      // Polling Active Tx flag
     input logic       i_rx_rec_cfg_flag,   // Recovery Rcvrcfg Rx flag
@@ -61,7 +67,7 @@ module ccfpga_LTSSM_fsm
   logic idle_to_rlock;
   logic idle_timeout;  // the timeout in Configuration.Idle or Recovery.Idle
 
-  assign idle_timeout = i_timeout & ((s_state == CONFIG_IDLE) | (s_state == RECOVERY_IDLE));
+  assign idle_timeout = i_timeout_clk & ((s_state == CONFIG_IDLE) | (s_state == RECOVERY_IDLE));
 
   always_ff @(posedge i_pclk, negedge i_reset_n) begin
     if (!i_reset_n) begin
@@ -93,7 +99,7 @@ module ccfpga_LTSSM_fsm
     s_next_state = s_state;
     unique case (s_state)
       DETECT_QUIET: begin
-        if (i_timeout == 1'b1 | i_rx_elec_idle == 1'b0) begin
+        if (i_timeout_clk == 1'b1 | i_rx_elec_idle == 1'b0) begin
           s_next_state = PRE_DETECT_ACTIVE;
         end
         else begin
@@ -110,7 +116,7 @@ module ccfpga_LTSSM_fsm
         if (i_rx_status == RX_DETECTED) begin
           s_next_state = POLLING_ACTIVE;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
         else begin
@@ -118,10 +124,10 @@ module ccfpga_LTSSM_fsm
         end
       end
       POLLING_ACTIVE: begin
-        if ((i_rx_flag == 1'b1) && (i_tx_poll_flag == 1'b1)) begin
+        if ((i_rx_os_flag == 1'b1) && (i_tx_poll_flag == 1'b1)) begin
           s_next_state = PRE_POLLING_CONFIG;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -129,10 +135,10 @@ module ccfpga_LTSSM_fsm
         s_next_state = POLLING_CONFIG;
       end
       POLLING_CONFIG: begin
-        if ((i_rx_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
+        if ((i_rx_os_flag == 1'b1) && (i_tx_os_flag == 1'b1)) begin
           s_next_state = PRE_CONFIG_LINKWIDTH_START;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -143,7 +149,7 @@ module ccfpga_LTSSM_fsm
         if (i_link_detected == 1'b1) begin
           s_next_state = PRE_CONFIG_LINKWIDTH_START_CNT;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -151,10 +157,10 @@ module ccfpga_LTSSM_fsm
         s_next_state = CONFIG_LINKWIDTH_START;
       end
       CONFIG_LINKWIDTH_START: begin
-        if (i_rx_flag == 1'b1) begin
+        if (i_rx_os_flag == 1'b1) begin
           s_next_state = PRE_CONFIG_LINKWIDTH_ACCEPT;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -165,7 +171,7 @@ module ccfpga_LTSSM_fsm
         if (i_lane_detected == 1'b1) begin
           s_next_state = PRE_CONFIG_LINKWIDTH_ACCEPT_CNT;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -173,10 +179,10 @@ module ccfpga_LTSSM_fsm
         s_next_state = CONFIG_LINKWIDTH_ACCEPT;
       end
       CONFIG_LINKWIDTH_ACCEPT: begin
-        if (i_rx_flag == 1'b1) begin
+        if (i_rx_os_flag == 1'b1) begin
           s_next_state = PRE_CONFIG_LANENUM_ACCEPT;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk | i_timeout_os) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -184,18 +190,18 @@ module ccfpga_LTSSM_fsm
         s_next_state = CONFIG_LANENUM_ACCEPT;
       end
       CONFIG_LANENUM_WAIT: begin
-        if (i_rx_flag == 1'b1) begin
+        if (i_rx_os_flag == 1'b1) begin
           s_next_state = PRE_CONFIG_LANENUM_ACCEPT;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk | i_timeout_os) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
       CONFIG_LANENUM_ACCEPT: begin
-        if (i_rx_flag == 1'b1) begin
+        if (i_rx_os_flag == 1'b1) begin
           s_next_state = PRE_CONFIG_COMPLETE;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_os == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -203,10 +209,10 @@ module ccfpga_LTSSM_fsm
         s_next_state = CONFIG_COMPLETE;
       end
       CONFIG_COMPLETE: begin
-        if ((i_rx_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
+        if ((i_rx_os_flag == 1'b1) && (i_tx_os_flag == 1'b1)) begin
           s_next_state = PRE_CONFIG_IDLE;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -214,10 +220,10 @@ module ccfpga_LTSSM_fsm
         s_next_state = CONFIG_IDLE;
       end
       CONFIG_IDLE: begin
-        if ((i_rx_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
+        if ((i_rx_idle_flag == 1'b1) && (i_tx_idle_flag == 1'b1)) begin
           s_next_state = PRE_L0;
         end
-        else if (i_timeout == 1'b1) begin  // first to Recovery.RcvrLock (#34)
+        else if (i_timeout_clk == 1'b1) begin  // first to Recovery.RcvrLock (#34)
           if (idle_to_rlock) begin  // if/else: Icarus takes no ?: of enum values (#18)
             s_next_state = PRE_DETECT_QUIET;
           end
@@ -232,7 +238,7 @@ module ccfpga_LTSSM_fsm
       L0: begin
         // A TS1 or TS2 from the partner, or the DLL directs us there (PCIe 2.1,
         // 4.2.6.5: "Next state is Recovery if directed to this state")
-        if (i_rx_flag || i_retrain) begin
+        if (i_rx_os_flag || i_retrain) begin
           s_next_state = PRE_RECOVERY_RCVRLOCK;
         end
       end
@@ -240,10 +246,10 @@ module ccfpga_LTSSM_fsm
         s_next_state = RECOVERY_RCVRLOCK;
       end
       RECOVERY_RCVRLOCK: begin
-        if (i_rx_flag == 1'b1) begin
+        if (i_rx_os_flag == 1'b1) begin
           s_next_state = PRE_RECOVERY_RCVRCFG;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -251,14 +257,14 @@ module ccfpga_LTSSM_fsm
         s_next_state = RECOVERY_RCVRCFG;
       end
       RECOVERY_RCVRCFG: begin
-        if ((i_rx_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
+        if ((i_rx_os_flag == 1'b1) && (i_tx_os_flag == 1'b1)) begin
           s_next_state = PRE_RECOVERY_IDLE;
         end
         // Received 2 consecutive TS1 with PAD-Lane
-        else if ((i_rx_rec_cfg_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
+        else if ((i_rx_rec_cfg_flag == 1'b1) && (i_tx_os_flag == 1'b1)) begin
           s_next_state = PRE_CONFIG_LINKWIDTH_START;
         end
-        else if (i_timeout == 1'b1) begin
+        else if (i_timeout_clk == 1'b1) begin
           s_next_state = PRE_DETECT_QUIET;
         end
       end
@@ -266,14 +272,14 @@ module ccfpga_LTSSM_fsm
         s_next_state = RECOVERY_IDLE;
       end
       RECOVERY_IDLE: begin
-        if ((i_rx_flag == 1'b1) && (i_tx_flag == 1'b1)) begin
+        if ((i_rx_idle_flag == 1'b1) && (i_tx_idle_flag == 1'b1)) begin
           s_next_state = PRE_L0;
         end
         else if ( i_rx_rec_idle_flag == 1'b1 ) // Received 2 consecutive TS1 with PAD-Lane
                begin
           s_next_state = PRE_CONFIG_LINKWIDTH_START;
         end
-        else if (i_timeout == 1'b1) begin  // first to Recovery.RcvrLock (#34)
+        else if (i_timeout_clk == 1'b1) begin  // first to Recovery.RcvrLock (#34)
           if (idle_to_rlock) begin  // if/else: Icarus takes no ?: of enum values (#18)
             s_next_state = PRE_DETECT_QUIET;
           end

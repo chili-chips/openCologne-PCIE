@@ -14,11 +14,11 @@
 # usage:  bash run-synth.sh && bash run-pnr.sh
 #         BOARD=evb bash run-pnr.sh
 #
-# NEXTPNR and GMPACK override the commands, SEED the placer seed (default 1).
+# nextpnr: ~/opt/nextpnr-gatemate if it is there (the version and how to build
+# it: 4.build/README.md, "nextpnr"), else nextpnr-himbaechel and gmpack on PATH.
+# NEXTPNR and GMPACK override both, SEED the placer seed (default 1).
 # PNR_OPTS the placer and router; it replaces the default "--placer static
-# --router router2" (about 5 min a seed, needs OSS CAD Suite 2026-11-26 or
-# later; Goran Mahovlic's flow). "--placer static --tmg-ripup" was the old
-# default: 24.54 MHz in 44 min on the 2026-11-25 netlist.
+# --router router2" (about 5 min a seed; Goran Mahovlic's flow).
 # The work directory is SYNTH_WORK, as for run-synth.sh (default
 # ~/.cache/opencologne-pcie/synth); it gets:
 #   top.txt       the placed and routed design
@@ -28,6 +28,9 @@
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
+PNR_HOME=$HOME/opt/nextpnr-gatemate/bin
+[ -x "$PNR_HOME/nextpnr-himbaechel" ] && NEXTPNR=${NEXTPNR:-$PNR_HOME/nextpnr-himbaechel}
+[ -x "$PNR_HOME/gmpack" ] && GMPACK=${GMPACK:-$PNR_HOME/gmpack}
 NEXTPNR=${NEXTPNR:-nextpnr-himbaechel}
 GMPACK=${GMPACK:-gmpack}
 SEED=${SEED:-1}
@@ -47,7 +50,7 @@ done
 [ -f "$W/top.json" ] || { echo "run-pnr: no $W/top.json, run run-synth.sh first" >&2; exit 2; }
 
 cd "$W"
-echo "run-pnr: BOARD=$BOARD, $CCF, $SDC"
+echo "run-pnr: BOARD=$BOARD, $CCF, $SDC, $("$NEXTPNR" --version 2>&1 | grep -o 'Version [^)]*')"
 # shellcheck disable=SC2086  # PNR_OPTS is several options
 "$NEXTPNR" --device CCGM1A1 --json top.json --vopt ccf="$HERE/$CCF" --sdc "$HERE/$SDC" \
   --vopt out=top.txt $PNR_OPTS --seed "$SEED" --report report.json -l nextpnr.log >/dev/null 2>&1

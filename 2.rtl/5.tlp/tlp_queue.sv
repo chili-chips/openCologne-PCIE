@@ -64,7 +64,7 @@ module tlp_queue
   // is a decision (credit, full), and the BRAM ports sit far from that logic
   // (Goran Mahovlic's P6). The fetch sees commit_ptr a clock later too
   // (commit_ptr_q), so a committed word is in the RAM before it is read.
-  tl_qword_t              mem                                            [DEPTH];
+  tl_qmem_t               mem                                                   [DEPTH];
 
   logic      [ADDR_W-1:0] wr_ptr;
   logic      [ADDR_W-1:0] commit_ptr;
@@ -72,10 +72,10 @@ module tlp_queue
   logic      [ADDR_W-1:0] fetch_ptr;
   logic      [ADDR_W-1:0] tlp_cnt;
 
-  tl_qword_t              ram_q;
+  tl_qmem_t               ram_q;
   logic                   ram_q_valid;
-  tl_qword_t              out0;
-  tl_qword_t              out1;
+  tl_qmem_t               out0;
+  tl_qmem_t               out1;
   logic                   out0_valid;
   logic                   out1_valid;
 
@@ -84,6 +84,8 @@ module tlp_queue
   logic                   write_q;
   logic      [ADDR_W-1:0] wr_ptr_q;
   tl_qword_t              word_q;
+  hdr_dw01_t              word_dw01;  // its DW0 and DW1, if it is a TLP's first
+  tl_qmem_t               word_mem;
   logic                   take;
   logic                   commit_now;  // the TLP's last word written now
   logic      [       1:0] held;
@@ -130,9 +132,15 @@ module tlp_queue
     word_q <= wr.word;
   end
 
+  assign word_dw01        = word_q.data;
+  assign word_mem.kind    = tlp_kind(word_dw01.dw0);
+  assign word_mem.credits = 9'(tlp_data_credits(word_dw01.dw0));
+  assign word_mem.last    = word_q.last;
+  assign word_mem.data    = word_q.data;
+
   always_ff @(posedge clk) begin
     if (write_q) begin
-      mem[wr_ptr_q] <= word_q;
+      mem[wr_ptr_q] <= word_mem;
     end
   end
 

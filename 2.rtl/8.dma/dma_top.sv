@@ -330,13 +330,16 @@ module dma_top
 
   // ---- TX ----------------------------------------------------------------------
 
+  logic  pause;  // the DMA's MSI waits, and may go
+  assign pause = msi_req & msi_en & bme;
+
   dma_tx #(
       .MAX_DW (MAX_DW)
   ) u_tx (
       .clk          (clk),
       .rst_n        (rst_n),
       .requester_id (id),
-      .pause        (msi_req & msi_en & bme),
+      .pause        (pause),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),

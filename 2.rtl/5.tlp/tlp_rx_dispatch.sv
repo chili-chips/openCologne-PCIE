@@ -292,7 +292,7 @@ module tlp_rx_dispatch
   assign np_hdr_dw01 = np_rd.head.data;
   assign np_hdr_dw23 = np_rd.next;
 
-  assign p_kind = tlp_kind(p_hdr_dw01.dw0);
+  assign p_kind = p_rd.head.kind;
   assign p_poisoned = p_hdr_dw01.dw0.ep & tlp_has_data(p_hdr_dw01.dw0);
   assign p_bar2 = bar2_hit(p_kind, p_hdr_dw23, tlp_4dw(p_hdr_dw01.dw0), memory_enable, bar2_base);
   assign p_act = tlp_action(
@@ -305,7 +305,7 @@ module tlp_rx_dispatch
       p_hdr_dw01.dw1.msg.msg_code
   );
 
-  assign np_kind = tlp_kind(np_hdr_dw01.dw0);
+  assign np_kind = np_rd.head.kind;
   assign np_poisoned = np_hdr_dw01.dw0.ep & tlp_has_data(np_hdr_dw01.dw0);
   assign np_bar2 = bar2_hit(
       np_kind, np_hdr_dw23, tlp_4dw(np_hdr_dw01.dw0), memory_enable, bar2_base
@@ -401,7 +401,7 @@ module tlp_rx_dispatch
           dw23: p_hdr_dw23,
           kind: p_kind,
           fc_class: tlp_class(p_kind),
-          credits: tlp_data_credits(p_hdr_dw01.dw0),
+          credits: {3'd0, p_rd.head.credits},
           poisoned: p_poisoned,
           four_dw: tlp_4dw(p_hdr_dw01.dw0),
           bar2: p_bar2,
@@ -412,7 +412,7 @@ module tlp_rx_dispatch
           dw23: np_hdr_dw23,
           kind: np_kind,
           fc_class: tlp_class(np_kind),
-          credits: tlp_data_credits(np_hdr_dw01.dw0),
+          credits: {3'd0, np_rd.head.credits},
           poisoned: np_poisoned,
           four_dw: tlp_4dw(np_hdr_dw01.dw0),
           bar2: np_bar2,

@@ -126,7 +126,7 @@ What this means for Linux software:
 - **A kernel driver** could still map BAR2 write-combined: `ioremap_wc()` does not check the Prefetchable bit, and BAR2 is plain RAM, so merged writes do no harm. We have not tried it.
 
 ## Synthesis cost of the DMA (with BAR2_BURSTPIO also on)
-The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTPIO = 1`, the default (2026-12-02; Yosys 0.71+134, nextpnr 0.11.1-127):
+The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTPIO = 1`, the default (2026-12-02; Yosys 0.71+134, nextpnr 0.11.1-127; before the timing cuts of that day, which changed `CPE_LT` with the DMA to 27,952):
 
 | Resource | Without DMA | With DMA | The DMA's cost |
 |---|---|---|---|
@@ -152,7 +152,8 @@ Why 256: it gains 7 points over 128, for half the buffer cost of 512. 512 adds o
 
 | Part | Status |
 |---|---|
-| `PLUS_DMA = 1` by default, after a place and route with it | to do |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 35.01 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| `PLUS_DMA = 1` by default, after a run on the board | to do |
 | A DLL retry buffer for several TLPs: EP → host is at a quarter of the line rate without it ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) | to do |
 | Max_Payload_Size Supported 256 bytes, and 256-byte MemWr taken on RX | to do |
 | Completion Timeout, Byte Count and Requester ID checks, flush on disable | to do |

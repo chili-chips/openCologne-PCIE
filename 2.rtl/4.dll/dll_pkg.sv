@@ -224,6 +224,79 @@ package dll_pkg;
     end
   endfunction
 
+  // lcrc_part of a whole word, with the next word's state step (that word whole,
+  // or half) already in it, for lcrc_pipe: one XOR tree again, as the masks of
+  // the two steps merge into one set of constants
+  function automatic lcrc_crows_t lcrc_crows_then(
+      input lcrc_crows_t first,
+      input lcrc_crows_t then_
+  );
+    lcrc_crows_t rows;
+    lcrc_t       row;
+    lcrc_t       pick;
+    for (int j = 0; j < LCRC_W; j++) begin
+      pick = then_[j];  // a row of its own: Icarus takes no [j][k] here
+      row  = '0;
+      for (int k = 0; k < LCRC_W; k++) begin
+        if (pick[k]) begin
+          row = row ^ first[k];
+        end
+      end
+      rows[j] = row;
+    end
+    return rows;
+  endfunction
+
+  function automatic lcrc_drows_t lcrc_drows_then(
+      input lcrc_drows_t first,
+      input lcrc_crows_t then_
+  );
+    lcrc_drows_t rows;
+    lcrc_data_t  row;
+    lcrc_t       pick;
+    for (int j = 0; j < LCRC_W; j++) begin
+      pick = then_[j];  // a row of its own: Icarus takes no [j][k] here
+      row  = '0;
+      for (int k = 0; k < LCRC_W; k++) begin
+        if (pick[k]) begin
+          row = row ^ first[k];
+        end
+      end
+      rows[j] = row;
+    end
+    return rows;
+  endfunction
+
+  localparam lcrc_drows_t LCRC_D_W_W  = lcrc_drows_then(LCRC_D_W, LCRC_C_W);
+  localparam lcrc_drows_t LCRC_D_W_H  = lcrc_drows_then(LCRC_D_W, LCRC_C_H);
+  localparam lcrc_crows_t LCRC_C_SW_W = lcrc_crows_then(LCRC_C_SW, LCRC_C_W);
+  localparam lcrc_drows_t LCRC_D_SW_W = lcrc_drows_then(LCRC_D_SW, LCRC_C_W);
+  localparam lcrc_crows_t LCRC_C_SW_H = lcrc_crows_then(LCRC_C_SW, LCRC_C_H);
+  localparam lcrc_drows_t LCRC_D_SW_H = lcrc_drows_then(LCRC_D_SW, LCRC_C_H);
+
+  function automatic lcrc_t lcrc_part_then(
+      input pipe_data_t        data,
+      input logic       [15:0] seq_bytes,
+      input logic              seq,
+      input logic              next_half
+  );
+    lcrc_data_t d_w, d_sw;
+    d_w  = lcrc_data_t'(data);
+    d_sw = lcrc_data_t'({data, seq_bytes});
+    if (seq && next_half) begin
+      return lcrc_flat('1, d_sw, LCRC_C_SW_H, LCRC_D_SW_H);
+    end
+    else if (seq) begin
+      return lcrc_flat('1, d_sw, LCRC_C_SW_W, LCRC_D_SW_W);
+    end
+    else if (next_half) begin
+      return lcrc_flat('0, d_w, '0, LCRC_D_W_H);
+    end
+    else begin
+      return lcrc_flat('0, d_w, '0, LCRC_D_W_W);
+    end
+  endfunction
+
   // The state's part of a step without seq: a word, or half a word
   function automatic lcrc_t lcrc_state(input lcrc_t crc, input logic half);
     return half ? lcrc_flat(crc, '0, LCRC_C_H, LCRC_D_H) : lcrc_flat(crc, '0, LCRC_C_W, LCRC_D_W);

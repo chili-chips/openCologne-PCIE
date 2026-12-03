@@ -91,6 +91,7 @@ module tl_top
   logic               app_q_mid_next;
   logic               tx_room;
   tl_beat_t           app_tx;
+  fc_data_t           app_credits;  // its data credits, at a TLP's first word
   logic               app_tx_ready;
   logic               app_tx_mid;
   tl_app_rx_t         app_rx;
@@ -192,6 +193,7 @@ module tl_top
   assign app_tx.first  = ~app_tx_mid;
   assign app_tx.last   = app_q_rd.head.last;
   assign app_tx.data   = app_q_rd.head.data;
+  assign app_credits   = {3'd0, app_q_rd.head.credits};
 
   assign trn_rx.dat    = trn_dw_swap(app_rx.data);
   assign trn_rx.eof    = app_rx.last;
@@ -361,6 +363,8 @@ module tl_top
       .int_src           (int_src),
       .int_ready         (int_ready),
       .app_tx            (app_tx),
+      .app_kind          (app_q_rd.head.kind),
+      .app_credits       (app_credits),
       .app_tx_ready      (app_tx_ready),
       .bus_master_enable (tl_cfg.bus_master_enable),
       .tx_fc             (tx_fc),

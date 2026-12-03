@@ -41,18 +41,20 @@ module tlp_tx_arbiter
   import tl_pkg::*;
   import dll_pkg::*;
 (
-    input  logic           clk,
-    input  logic           rst_n,
-    input  tl_src_t        int_src,
-    output logic           int_ready,
-    input  tl_beat_t       app_tx,
-    output logic           app_tx_ready,
-    input  logic           bus_master_enable,
-    input  fc_tx_t   [2:0] tx_fc,
-    output fc_rel_t        consume,
-    output tl_beat_t       tx,
-    output logic           tx_half,
-    input  logic           tx_ready
+    input  logic            clk,
+    input  logic            rst_n,
+    input  tl_src_t         int_src,
+    output logic            int_ready,
+    input  tl_beat_t        app_tx,
+    input  tlp_kind_e       app_kind,           // the app head's, from the queue
+    input  fc_data_t        app_credits,        // ... its data credits
+    output logic            app_tx_ready,
+    input  logic            bus_master_enable,
+    input  fc_tx_t    [2:0] tx_fc,
+    output fc_rel_t         consume,
+    output tl_beat_t        tx,
+    output logic            tx_half,
+    input  logic            tx_ready
 );
 
   typedef enum logic [1:0] {
@@ -66,20 +68,39 @@ module tlp_tx_arbiter
     SRC_APP = 1'b1
   } src_e;
 
-  function automatic logic credit_ok(input fc_tx_t fc, input fc_data_t need_data);
-    logic     [7:0] hdr_left;
-    fc_data_t       data_left;
-    hdr_left  = fc.limit.hdr - (fc.consumed.hdr + 8'd1);
-    data_left = fc.limit.data - (fc.consumed.data + need_data);
-    return fc.init
-         & (fc.inf_hdr | (hdr_left <= FC_HDR_HALF))
-         & ((need_data == 12'd0) | fc.inf_data | (data_left <= FC_DATA_HALF));
+  // What each class has left, a clock late: one adder behind the head, not two
+  fc_data_t [2:0] data_left;  // limit - consumed
+  logic     [2:0] hdr_ok;  // room for one more header
+  logic           consume_q;  // data_left and hdr_ok do not have the last TLP yet
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      data_left <= '0;
+      hdr_ok    <= '0;
+      consume_q <= 1'b0;
+    end
+    else begin
+      consume_q <= consume.valid;
+      for (int c = 0; c < 3; c++) begin
+        data_left[c] <= tx_fc[c].limit.data - tx_fc[c].consumed.data;
+        hdr_ok[c]    <= tx_fc[c].inf_hdr
+                     | (tx_fc[c].limit.hdr - tx_fc[c].consumed.hdr - 8'd1 <= FC_HDR_HALF);
+      end
+    end
+  end
+
+  // need_data fits, in a class with data_left left; hdr: so does a header
+  function automatic logic credit_ok(
+      input logic     hdr,
+      input logic     inf_data,
+      input fc_data_t left,
+      input fc_data_t need_data
+  );
+    return hdr & ((need_data == 12'd0) | inf_data | (left - need_data <= FC_DATA_HALF));
   endfunction
 
   hdr_dw01_t       app_hdr_dw01;
-  tlp_kind_e       app_kind;
   fc_class_e       app_class;
-  fc_data_t        app_credits;
 
   logic            app_is_req;
   logic            app_allowed;
@@ -110,9 +131,7 @@ module tlp_tx_arbiter
   logic            src_take;
 
   assign app_hdr_dw01 = app_tx.data;
-  assign app_kind = tlp_kind(app_hdr_dw01.dw0);
   assign app_class = tlp_class(app_kind);
-  assign app_credits = tlp_data_credits(app_hdr_dw01.dw0);
 
   assign app_is_req = (app_kind == K_MRD)
                     | (app_kind == K_MRDLK)
@@ -124,7 +143,9 @@ module tlp_tx_arbiter
   assign app_head = app_tx.valid & app_tx.first & app_allowed;
   // the head's credits against each class at once, then its class picks
   for (genvar c = 0; c < 3; c++) begin : g_app_fc
-    assign app_fc_ok[c] = credit_ok(tx_fc[c], app_credits);
+    assign app_fc_ok[c] = credit_ok(
+        tx_fc[c].init & hdr_ok[c], tx_fc[c].inf_data, data_left[c], app_credits
+    );
   end
   assign app_fc_ok[FC_RSVD] = 1'b0;
   assign app_ok = app_head & app_fc_ok[app_class];
@@ -132,16 +153,20 @@ module tlp_tx_arbiter
   // a Completion must not pass a posted request that waits for credits; a
   // posted head that shows up now has no verdict yet, so it blocks too
   assign int_blocked = (int_src.fc_class == FC_CPL) & app_head & (app_class == FC_P) & ~app_ok_q;
-  assign int_ok = int_head
-                & credit_ok(tx_fc[int_src.fc_class], int_src.data_credits)
-                & ~int_blocked;
+  assign int_ok = int_head & credit_ok(
+      tx_fc[int_src.fc_class].init & hdr_ok[int_src.fc_class],
+      tx_fc[int_src.fc_class].inf_data,
+      data_left[int_src.fc_class],
+      int_src.data_credits
+  ) & ~int_blocked;
 
   // The decode and the credit check take a clock: app_ok_q and int_ok_q
   // are last clock's verdict on a head that is still there (the critical
   // path ran from the queue's RAM through the decode, the credit adders and
   // the pick into the FSM: 24.5 levels). A late verdict is safe: a limit
   // only grows, and consumed changes only by our own consume, at the end of
-  // its clock (fc_credit), so the verdict of that clock is dropped. A head
+  // its clock (fc_credit) and is in data_left and hdr_ok a clock later, so
+  // the verdicts of that clock and the next are dropped. A head
   // shows up in WAIT_LOW at the latest, so back-to-back TLPs lose no clock.
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -152,8 +177,8 @@ module tlp_tx_arbiter
       app_half_q    <= 1'b0;
     end
     else begin
-      app_ok_q      <= app_ok & ~consume.valid;
-      int_ok_q      <= int_ok & ~consume.valid;
+      app_ok_q      <= app_ok & ~consume.valid & ~consume_q;
+      int_ok_q      <= int_ok & ~consume.valid & ~consume_q;
       app_class_q   <= app_class;
       app_credits_q <= app_credits;
       app_half_q    <= tlp_last_half(app_hdr_dw01.dw0);
