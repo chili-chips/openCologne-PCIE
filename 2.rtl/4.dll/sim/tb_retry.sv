@@ -20,7 +20,8 @@
 //     4. As 2, and the link drops now and then: both sides start over.
 //   Each TLP must reach the partner's TL once, whole and in order; no TLP is
 //   sent again once its Ack has been in the DLL for a while; a Nak brings the
-//   replay at once; REPLAY_TIMER replays when nothing else does. bash run-retry.sh [--seed N] [--tlps N]
+//   replay at once; REPLAY_TIMER replays when nothing else does. Back in L0,
+//   an UpdateFC of each class with finite credits comes at once (#32). bash run-retry.sh [--seed N] [--tlps N]
 //==========================================================================
 
 // No `timescale: 1ns/10ps from the simulator command line (run-retry.sh)
@@ -183,6 +184,11 @@ module tb_retry;
   int       n_stale = 0;
   longint   nak_when = -1;  // a Nak reached the DLL: the TLP after it must come again
   seq_num_t nak_next;
+  logic     l0_was = 1'b0;
+  logic     fc_want_p = 1'b0;  // back in L0: these UpdateFCs are due
+  logic     fc_want_np = 1'b0;
+  int       fc_wait = 0;
+  int       n_fc = 0;  // ... and came
   int       skp_wait = 0;  // clocks an SKP Ordered Set waits
   int       n_asked = 0;  // clocks the DLL asks for a retraining
 
@@ -288,6 +294,35 @@ module tb_retry;
     if (skp_wait > 45) begin
       fail("no word free for an SKP Ordered Set");
       skp_wait = 0;
+    end
+
+    // back in L0: UpdateFC-P (80h) and UpdateFC-NP (90h), behind a Nak or an Ack
+    // and a largest TLP at most
+    if (l0 && tx_sym.kcode[0] && tx_sym.data[7:0] == 8'h5C) begin
+      if (fc_want_p && tx_sym.data[15:8] == 8'h80) begin
+        fc_want_p = 1'b0;
+        n_fc++;
+      end
+      if (fc_want_np && tx_sym.data[15:8] == 8'h90) begin
+        fc_want_np = 1'b0;
+        n_fc++;
+      end
+    end
+    if (!l0 || dl_state != DL_ACTIVE) begin
+      fc_want_p  = 1'b0;
+      fc_want_np = 1'b0;
+    end
+    else if (!l0_was) begin
+      fc_want_p  = 1'b1;
+      fc_want_np = 1'b1;
+      fc_wait    = 0;
+    end
+    l0_was = l0;
+    if (fc_want_p || fc_want_np) fc_wait++;
+    if (fc_wait > 60 && (fc_want_p || fc_want_np)) begin
+      fail("no UpdateFC once back in L0");
+      fc_want_p  = 1'b0;
+      fc_want_np = 1'b0;
     end
 
     // the DLL's words; while the link retrains the MAC drops them
@@ -455,7 +490,7 @@ module tb_retry;
              seed, n_sent, n_rx, n_flushed, n_drop, n_bad, n_lost, n_dup);
     $display("          %0d Naks, %0d timeouts, %0d REPLAY_NUM rollovers, %0d retrainings, up to %0d in flight", n_nak, n_timeout,
              n_roll, n_retrain, max_flight);
-    if (n_timeout <= 4 || n_nak == 0 || n_dup == 0 || n_drop == 0) fail("a case was not reached");
+    if (n_timeout <= 4 || n_nak == 0 || n_dup == 0 || n_drop == 0 || n_fc == 0) fail("a case was not reached");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

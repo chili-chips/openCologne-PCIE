@@ -509,7 +509,19 @@ module virtual_channel
   logic  updatefc_clear;  // the UpdateFC timer runs only while the link is active
   logic  updatefc_req;
   assign updatefc_clear = ~link_active;
-  assign updatefc_req   = updatefc_counter_flag & link_active;
+  // Back in L0, at once: one under way as the LTSSM left it was cut, and the
+  // next by the timer could be 60 us after the last good one (2.6.1.2: 45, #32)
+  logic  l0_q;
+  assign updatefc_req   = (updatefc_counter_flag | (l0 & ~l0_q)) & link_active;
+
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      l0_q <= 1'b0;
+    end
+    else begin
+      l0_q <= l0;
+    end
+  end
 
   dll_clk_counter #(
       .BIT_WIDTH (14)  // Width of Count Register

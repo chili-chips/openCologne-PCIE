@@ -142,8 +142,8 @@ module virtual_channel_tx
 
   // Sorted after priority: NAK > ACK > UpdateFC > DLLP > TLP. A packet starts
   // only in L0 (l0 is a PCLK late): in Recovery the MAC sends ordered sets and
-  // would drop it, so it stays scheduled until L0 (an UpdateFC lost so:
-  // FC.UPDATE-PERIOD, #9). InitFC1/InitFC2 go out apart from this
+  // would drop it, so it stays scheduled until L0 (#9). One cut as the LTSSM
+  // left L0: updatefc_req, the replay. InitFC1/InitFC2 go out apart from this
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       ack_sending  <= 1'b0;
