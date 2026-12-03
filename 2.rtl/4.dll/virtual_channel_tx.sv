@@ -43,49 +43,52 @@ module virtual_channel_tx
   import pipe_pkg::*;
   import dll_pkg::*;
 (
-    input  logic             clk,
-    input  logic             reset,
-    input  logic             link_inactive,
-    input  logic             l0,                   // the LTSSM in L0: packets go out
+    input logic clk,
+    input logic reset,
+    input logic link_inactive,
+    input logic l0,             // the LTSSM in L0: packets go out
 
-    input  logic       [2:0] virtual_channel,
-    input  fc_dllp_t         tl_dllp,              // from the TL; valid is a pulse
-    input  logic             updatefc_req,         // Periodic UpdateFC schedule (pulse)
+    input logic     [2:0] virtual_channel,
+    input fc_dllp_t       tl_dllp,          // from the TL; valid is a pulse
+    input logic           updatefc_req,     // Periodic UpdateFC schedule (pulse)
 
-    input  logic             initfc1_en,           // Sending InitFC1 sequence
-    input  logic             initfc2_en,           // Sending InitFC2 sequence
-    input  logic             initfc1_req,          // Request one InitFC1 set (pulse)
-    input  logic             initfc2_req,          // Request one InitFC2 set (pulse)
+    input logic initfc1_en,   // Sending InitFC1 sequence
+    input logic initfc2_en,   // Sending InitFC2 sequence
+    input logic initfc1_req,  // Request one InitFC1 set (pulse)
+    input logic initfc2_req,  // Request one InitFC2 set (pulse)
     //input  seq_num_t  nack_sequence_number, // Sequence number for NAK/ACK DLLP
 
-    input  logic             tlp_valid,
-    input  logic             tlp_first,
-    input  logic             tlp_last,
-    input  logic             tlp_last_half,        // only for DATA_BYTES=8
-    input  pipe_data_t       tlp_data,
+    input logic       tlp_valid,
+    input logic       tlp_first,
+    input logic       tlp_last,
+    input logic       tlp_last_half,  // only for DATA_BYTES=8
+    input pipe_data_t tlp_data,
 
-    input  logic             release_flag,
-    input  logic             retransmit_flag,
+    input seq_num_t ackd_seq,         // the last TLP Acked: releases it and those before
+    input logic     retransmit_flag,  // pulse: replay what is after it
+    input logic     skp_due,          // the MAC needs a word without a packet
 
-    input  logic             nak_trigger,          //pulse
-    input  logic             ack_trigger,          //pulse
-    input  seq_num_t         nak_sequence_number,
-    input  seq_num_t         ack_sequence_number,
+    input logic     nak_trigger,          //pulse
+    input logic     ack_trigger,          //pulse
+    input seq_num_t nak_sequence_number,
+    input seq_num_t ack_sequence_number,
 
-    output logic             dllp_initfc1_sent,
-    output logic             dllp_initfc2_sent,
+    output logic dllp_initfc1_sent,
+    output logic dllp_initfc2_sent,
 
-    output logic             retry_buffer_empty,
-    output seq_num_t         next_seq_num,         // NEXT_TRANSMIT_SEQ
-    output logic             tlp_sent_once,        // the buffered TLP has been sent
+    output logic      tlp_can_take,  // for the next clock
+    output seq_num_t  next_seq_num,  // NEXT_TRANSMIT_SEQ: the first TLP never sent
     //output logic                          dllp_sent,
     //output logic                          tlp_sent,
-    output pipe_sym_t        tx_sym
+    output pipe_sym_t tx_sym
 );
 
 
   logic             dllp_sent;
-  logic             tlp_scheduled;
+  logic             tlp_avail;  // a TLP waits in the retry buffer
+  logic             tlp_last_word;
+  logic             tlp_next;  // another one can follow right behind
+  logic             dllp_waits;
 
   logic             ack_sending;
   logic             nak_sending;
@@ -135,6 +138,8 @@ module virtual_channel_tx
     end
   end
 
+  assign dllp_waits = nak_scheduled | ack_scheduled | (|fc_pending) | dllp_scheduled;
+
   // Sorted after priority: NAK > ACK > UpdateFC > DLLP > TLP. A packet starts
   // only in L0 (l0 is a PCLK late): in Recovery the MAC sends ordered sets and
   // would drop it, so it stays scheduled until L0 (an UpdateFC lost so:
@@ -157,8 +162,10 @@ module virtual_channel_tx
         fc_sending   <= 1'b0;
         dllp_sending <= 1'b0;
       end
-      if (tlp_sending && !tlp_scheduled) begin
-        tlp_sending <= 1'b0;
+      // the next TLP right behind this one, if nothing goes before it: a DLLP, or
+      // an SKP Ordered Set, for which the MAC needs one word free (#42)
+      if (tlp_sending && (tlp_last_word || link_inactive)) begin
+        tlp_sending <= tlp_next & l0 & ~dllp_waits & ~skp_due & ~link_inactive;
       end
 
       if (l0 && !(dllp_sending || tlp_sending)) begin
@@ -180,7 +187,7 @@ module virtual_channel_tx
         else if (dllp_scheduled) begin  // dllp that is not update
           dllp_sending <= 1'b1;
         end
-        else if (tlp_scheduled) begin
+        else if (tlp_avail && !link_inactive) begin
           tlp_sending <= 1'b1;
         end
       end
@@ -357,72 +364,31 @@ module virtual_channel_tx
       .tx_sym            (dllp_sym)
   );
 
-  logic release_flag_d;
-  logic retransmit_flag_d;
-
-  always_ff @(posedge clk or posedge reset) begin
-    if (reset) begin
-      release_flag_d    <= 1'b0;
-      retransmit_flag_d <= 1'b0;
-    end
-    else begin
-      release_flag_d    <= release_flag;
-      retransmit_flag_d <= retransmit_flag;
-    end
-  end
-
-  logic empty;
-
-  always_ff @(posedge clk or posedge reset) begin
-    if (reset) begin
-      retry_buffer_empty <= 1'b1;
-    end
-    else begin
-      retry_buffer_empty <= empty;
-    end
-  end
-
   pipe_sym_t tlp_sym;
 
-  seq_num_t  current_seq_num;
-
-  always_ff @(posedge clk or posedge reset) begin
-    if (reset) begin
-      current_seq_num <= 12'b0;
-    end
-    else if (link_inactive) begin
-      current_seq_num <= 12'b0;
-    end
-    else if (empty && tlp_valid && tlp_first) begin
-      current_seq_num <= current_seq_num + 1'b1;
-    end
-  end
-  assign next_seq_num = current_seq_num;
-
   retry_buffer #(
-      .BRAM_ADDR_WIDTH (RETRY_ADDR_WIDTH)
+      .BRAM_ADDR_WIDTH (RETRY_ADDR_WIDTH),
+      .SLOT_W          (RETRY_SLOT_W)
   ) u_retry_buffer (
       .clk   (clk),
       .reset (reset),
+      .flush (link_inactive),
 
       .tlp_valid     (tlp_valid),
       .tlp_first     (tlp_first),
       .tlp_last      (tlp_last),
       .tlp_last_half (tlp_last_half),
       .tlp_in_data   (tlp_data),
+      .can_take      (tlp_can_take),
 
-      .current_seq_num (current_seq_num),
+      .ackd_seq        (ackd_seq),
+      .retransmit_flag (retransmit_flag),
+      .next_seq_num    (next_seq_num),
 
-      .empty (empty),
-      .sent  (tlp_sent_once),
-
-      .release_flag    (release_flag_d),
-      .retransmit_flag (retransmit_flag_d),
-
-      // First word of TLP is sent, stay asserting until the last word is sent
+      .tlp_avail     (tlp_avail),
       .tlp_sending   (tlp_sending),
-      // TLP is scheduled to be sent, stay asserting until the last word is sent
-      .tlp_scheduled (tlp_scheduled),
+      .tlp_last_word (tlp_last_word),
+      .tlp_next      (tlp_next),
       .tlp_out       (tlp_sym)
   );
 

@@ -55,7 +55,7 @@ module virtual_channel
     input  logic            rx_err,                  // ... a Receiver Error in the word (the MAC)
     // TLP data from Transaction Layer
     input  tlp_beat_t       tx_tlp,
-    output logic            tx_tlp_ready,            // Ready if retry buffer is empty
+    output logic            tx_tlp_ready,            // the retry buffer has room for a TLP
     // Transmitted data to Physical Layer
     output pipe_sym_t       tx_sym,
     // Extracted credits data
@@ -63,6 +63,7 @@ module virtual_channel
     // Received TLP data to Transaction Layer
     output tlp_beat_t       rx_tlp,
     output dl_state_e       o_fsm_state,
+    input  logic            skp_due,                 // the MAC needs a word without a packet
     output logic            retrain,                 // to the LTSSM: REPLAY_NUM rolled over
     output dl_err_t         dl_err                   // to the TL: the errors detected
 );
@@ -82,7 +83,6 @@ module virtual_channel
 
   logic                           dllp_initfc1_sent;
   logic                           dllp_initfc2_sent;
-  logic                           retry_buffer_empty;
 
   // Rx side
   logic       [PATTERN_WIDTH-1:0] data_dllp;
@@ -128,7 +128,7 @@ module virtual_channel
   logic                           acknak_valid;  // the Ack/Nak names a TLP sent
   logic                           acks_tlp;  // it acknowledges the TLP: release
   logic                           nak_replay;  // a Nak that asks for a replay
-  logic                           tx_sent_once;  // the buffered TLP has been sent
+  logic                           tlp_can_take;  // the retry buffer has room
   logic       [             10:0] replay_timer;  // REPLAY_TIMER, in PCLKs
   logic                           replay_timeout;  // it expired: replay
   logic       [              1:0] replay_num;  // REPLAY_NUM
@@ -144,11 +144,10 @@ module virtual_channel
   // Define cycle time based on data width
   localparam int CYCLE_TIME = 4 * DATA_BYTES;  // PCLK period in ns at 2.5 GT/s
   // REPLAY_TIMER limit (PCIe 2.1, Table 3-4): x1, Max_Payload_Size 128 B,
-  // 2.5 GT/s: 711 Symbol Times, tolerance -0% / +100%. We count 2 x 711, in
-  // whole PCLKs of DATA_BYTES Symbols, from the TLP entering the retry buffer:
-  // after its last Symbol (at most 163 later) that leaves about 1050 to 1420,
-  // within the tolerance, and a slow Ack does not cause a replay
-  localparam int REPLAY_SYMBOLS = 2 * 711;
+  // 2.5 GT/s: 711 Symbol Times, tolerance -0% / +100%, from a TLP's last
+  // Symbol. We count 1100: a TLP under way at the expiry (163 at most) goes
+  // out first, and the replay still starts within the tolerance
+  localparam int REPLAY_SYMBOLS = 1100;
   localparam logic [10:0] REPLAY_CYCLE_CNT = 11'(REPLAY_SYMBOLS / DATA_BYTES - 1);
   // 34 us and 30 us in PCLK cycles
   localparam logic [13:0] INIT_CYCLE_CNT = 14'(34000 / CYCLE_TIME - 1);
@@ -351,16 +350,15 @@ module virtual_channel
   end
 
   // The Ack/Nak against the TLPs sent: AckNak_Seq_Num from ACKD_SEQ (the last
-  // Acked) to NEXT_TRANSMIT_SEQ - 1 (the last sent) names a TLP sent. A TLP
-  // still being stored is not sent yet (tx_sent_once)
+  // Acked) to NEXT_TRANSMIT_SEQ - 1 (the last sent) names a TLP sent
   assign ack_ahead = acknak_seq_num - ackd_seq;
-  assign unacked = tx_sent_once ? (next_seq_num - ackd_seq - 1'b1) : 12'b0;
+  assign unacked = next_seq_num - ackd_seq - 1'b1;
   assign acknak_valid = (ack_ahead <= unacked);
   // An Ack or a Nak that names a TLP after ACKD_SEQ acknowledges it (3.5.2.1:
   // a Nak does too, for the TLPs up to its number): release it
   assign acks_tlp = (ack_received_flag | nak_received_flag) & (ack_ahead != 12'b0) & acknak_valid;
-  // A Nak of ACKD_SEQ itself: replay what is after it
-  assign nak_replay = nak_received_flag & (ack_ahead == 12'b0) & (unacked != 12'b0);
+  // A Nak also asks to replay the TLPs sent after the one it names
+  assign nak_replay = nak_received_flag & acknak_valid & (ack_ahead != unacked);
   // An Ack or a Nak ahead of the last TLP sent, ((NEXT_TRANSMIT_SEQ - 1) -
   // AckNak_Seq_Num) mod 4096 > 2048: a Data Link Protocol Error (3.5.2.1,
   // Figure 3-16). One before ACKD_SEQ is an old one: discarded, no error
@@ -384,22 +382,19 @@ module virtual_channel
       tlp_released_flag   <= 1'b0;
       tlp_retransmit_flag <= 1'b0;
     end
-    else if (acks_tlp) begin
-      ackd_seq            <= acknak_seq_num;  // Update acknowledged sequence number
-      tlp_released_flag   <= 1'b1;
-      tlp_retransmit_flag <= 1'b0;
-    end
     else begin
-      tlp_released_flag   <= 1'b0;
+      if (acks_tlp) begin
+        ackd_seq <= acknak_seq_num;  // the retry buffer releases up to it
+      end
+      tlp_released_flag   <= acks_tlp;
       tlp_retransmit_flag <= replay_go;
     end
   end
 
-  // REPLAY_TIMER (PCIe 2.1, 3.5.2.1). At most one TLP is outstanding
-  // (tx_tlp_ready waits for an empty retry buffer), so the timer runs while
-  // the retry buffer holds a TLP. It restarts on a replay and on an Ack that
-  // releases the TLP, is held at 0 while the buffer is empty, and holds its
-  // value while the LTSSM retrains (not in L0). On expiry, a replay
+  // REPLAY_TIMER (PCIe 2.1, 3.5.2.1): runs while a TLP sent is not Acked, from
+  // the last word of the first one. It restarts on a replay and on an Ack that
+  // releases a TLP, and holds its value while the LTSSM retrains (not in L0).
+  // On expiry, a replay
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       replay_timer   <= '0;
@@ -407,7 +402,7 @@ module virtual_channel
     end
     else begin
       replay_timeout <= 1'b0;
-      if (!link_active || retry_buffer_empty || tlp_released_flag || tlp_retransmit_flag) begin
+      if (!link_active || (unacked == 12'b0) || tlp_released_flag || tlp_retransmit_flag) begin
         replay_timer <= '0;
       end
       else if (l0) begin
@@ -423,7 +418,8 @@ module virtual_channel
   end
 
   // REPLAY_NUM (3.5.2.1): every replay, by Nak or by REPLAY_TIMER, counts;
-  // an Ack that releases the TLP clears it. When it rolls over from 3 to 0,
+  // an Ack or Nak that releases a TLP clears it, before its own replay counts.
+  // When it rolls over from 3 to 0,
   // the replay waits: retrain asks the LTSSM for Recovery, held until the
   // LTSSM leaves L0, and the replay starts once it is back in L0. A replay
   // asked while the link is not in L0 (the partner retraining) waits for L0
@@ -449,9 +445,11 @@ module virtual_channel
       if (!l0) begin
         retrain <= 1'b0;  // the LTSSM has left L0
       end
-      if (tlp_released_flag) begin
-        replay_num   <= '0;
-        retrain      <= 1'b0;  // Acked meanwhile: nothing left to replay
+      if (acks_tlp) begin
+        replay_num <= '0;
+      end
+      if (acks_tlp && (ack_ahead == unacked)) begin  // all Acked: nothing left to replay
+        retrain      <= 1'b0;
         retrain_wait <= 1'b0;
       end
       else if (retrain_wait) begin
@@ -461,12 +459,12 @@ module virtual_channel
         end
       end
       else if (nak_replay || replay_timeout) begin
-        replay_num      <= replay_num + 1'b1;
-        replay_rollover <= (replay_num == 2'd3);
+        replay_num      <= acks_tlp ? 2'd1 : replay_num + 1'b1;
+        replay_rollover <= (replay_num == 2'd3) & ~acks_tlp;
         if (!l0) begin  // the partner retrains: replay once back in L0
           retrain_wait <= 1'b1;
         end
-        else if (replay_num == 2'd3) begin
+        else if ((replay_num == 2'd3) && !acks_tlp) begin
           retrain      <= 1'b1;
           retrain_wait <= 1'b1;
         end
@@ -539,7 +537,8 @@ module virtual_channel
       .tlp_last_half (tx_tlp.half),
       .tlp_data      (tx_tlp.data),
 
-      .release_flag    (tlp_released_flag),
+      .ackd_seq        (ackd_seq),
+      .skp_due         (skp_due),
       .retransmit_flag (tlp_retransmit_flag),
 
       .nak_trigger         (nak_trigger),
@@ -550,12 +549,11 @@ module virtual_channel
       .dllp_initfc1_sent (dllp_initfc1_sent),
       .dllp_initfc2_sent (dllp_initfc2_sent),
 
-      .retry_buffer_empty (retry_buffer_empty),
-      .next_seq_num       (next_seq_num),
-      .tlp_sent_once      (tx_sent_once),
+      .next_seq_num (next_seq_num),
+      .tlp_can_take (tlp_can_take),
       //.dllp_sent(dllp_sent),
       //.tlp_sent(tlp_sent),
-      .tx_sym             (tx_sym_c)
+      .tx_sym       (tx_sym_c)
   );
 
   always_ff @(posedge clk or posedge reset) begin
@@ -563,8 +561,8 @@ module virtual_channel
       tx_tlp_ready <= 1'b0;
     end
     else begin
-      // ready when retry buffer is empty and FSM is in active state
-      tx_tlp_ready <= retry_buffer_empty & (fsm_state == DL_ACTIVE);
+      // the retry buffer has room, no TLP comes in, and the FSM is in active state
+      tx_tlp_ready <= tlp_can_take & (fsm_state == DL_ACTIVE);
     end
   end
 

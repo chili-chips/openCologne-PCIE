@@ -102,6 +102,7 @@ dll_if tl ();
     assign mac.ltssm_state = phy_linkup ? mac_pkg::L0 : mac_pkg::DETECT_QUIET;
     assign mac.rx.data = phy_rx_data;
     assign mac.rx.kcode = phy_rx_data_k;
+    assign mac.skp_due = 1'b0;  // no MAC, no SKP Ordered Sets
     assign mac.rx_err = 1'b0;  // the symbols as sent: no PHY, no Receiver Error
     assign tl.tx_tlp.data = tl_tx_data;
     assign tl.tx_tlp.valid = tl_tx_tlp_valid;
@@ -175,17 +176,19 @@ dll_if tl ();
         end
     endtask
 
-    // Wait until DLL is ready to take data from TL again
-    // Ready when retry buffer is empty
+    // Wait until DLL is ready to take data from TL again, the TLPs before
+    // Acked: this test sends one at a time
+    wire retry_empty = dut.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.empty;
+
     task wait_tl_tx_ready;
         integer timeout;
         begin
             timeout = 0;
-            while (!tl_tx_tlp_ready && timeout < 2000) begin
+            while (!(tl_tx_tlp_ready && retry_empty) && timeout < 2000) begin
                 @(posedge phy_clk);
                 timeout = timeout + 1;
             end
-            if (!tl_tx_tlp_ready) begin
+            if (!(tl_tx_tlp_ready && retry_empty)) begin
                 errors = errors + 1;
                 $display("[%0t] ERROR: wait_tl_tx_ready: tl_tx_tlp_ready never asserted (timeout, data in retry buffer was not sent out to the physical layer)", $time);
             end
@@ -214,11 +217,11 @@ dll_if tl ();
         begin
             timeout = 0;
             // check if retry buffer is empty
-            while (!tl_tx_tlp_ready && timeout < 2000) begin
+            while (!(tl_tx_tlp_ready && retry_empty) && timeout < 2000) begin
                 @(posedge phy_clk);
                 timeout = timeout + 1;
             end
-            if (!tl_tx_tlp_ready) begin
+            if (!(tl_tx_tlp_ready && retry_empty)) begin
                 errors = errors + 1;
                 $display("[%0t] ERROR: send_tlp: retry buffer not empty before send (timeout)", $time);
             end

@@ -37,188 +37,125 @@
 //              https://opensource.org/license/bsd-3-clause
 //==========================================================================
 
+// The retry buffer (PCIe 2.1 3.5.2.1): a ring in block RAM for up to
+// 2^SLOT_W - 3 TLPs, each kept until the partner's Ack (#42).
+//
+//   - Store: a TLP comes from the TL word by word; STP and its sequence
+//     number go ahead, the LCRC and END behind, so the RAM holds the bytes as
+//     they go out. The TLPs lie one behind the other. A word's last and half
+//     marks (where END is) use the RAM's spare bits.
+//   - Send: from the RAM, a word a clock, the next TLP right behind if it is
+//     stored and the sender (virtual_channel_tx) has nothing else to send.
+//   - Release: by ackd_seq alone. start[] has each TLP's first word, by the
+//     low bits of its sequence number, so the ring's oldest word is the start
+//     of TLP ackd_seq + 1.
+//   - Replay: sending goes back to that same word, after the TLP in flight.
+//     An Ack that overtakes a replay moves it on the same way: a TLP already
+//     Acked is not sent again.
+//   - flush: the link went down, the ring and the sequence numbers start over
+//     (3.5.2.1; #32)
 module retry_buffer
   import pipe_pkg::*;
   import dll_pkg::*;
 #(
     parameter  int BRAM_ADDR_WIDTH = 9,
+    parameter  int SLOT_W          = 4,
     localparam int DEPTH           = 1 << BRAM_ADDR_WIDTH,
     localparam int LFSR_WIDTH      = LCRC_W
 ) (
     input  logic       clk,
     input  logic       reset,
+    input  logic       flush,
 
+    // from the TL: can_take is for the next clock, low while a TLP comes in
     input  logic       tlp_valid,
     input  logic       tlp_first,
     input  logic       tlp_last,
-    input  logic       tlp_last_half,    // only for DATA_BYTES=8
+    input  logic       tlp_last_half,    // only the low half of the last word is TLP
     input  pipe_data_t tlp_in_data,
+    output logic       can_take,
 
-    input  seq_num_t   current_seq_num,  // Sequence number of the TLP being sent
+    input  seq_num_t   ackd_seq,         // the last TLP Acked
+    input  logic       retransmit_flag,  // pulse: replay what is after it
+    output seq_num_t   next_seq_num,     // NEXT_TRANSMIT_SEQ: the first TLP never sent
 
-    output logic       empty,
-    output logic       sent,             // the TLP has been sent at least once
-
-    input  logic       release_flag,
-    input  logic       retransmit_flag,
-
+    // to the sender: while tlp_sending, tlp_out is a word a clock
+    output logic       tlp_avail,        // a TLP can start
     input  logic       tlp_sending,
-    output logic       tlp_scheduled,
+    output logic       tlp_last_word,    // tlp_out is a TLP's last word
+    output logic       tlp_next,         // ... and another one can follow right behind
     output pipe_sym_t  tlp_out
 );
 
+  if (DATA_BYTES != 8) begin : g_width
+    $fatal(1, "retry_buffer: 64-bit words only");
+  end
+
   typedef logic [BRAM_ADDR_WIDTH-1:0] bram_addr_t;
+  typedef logic [SLOT_W-1:0] slot_t;
 
-  // K characters
+  typedef struct packed {
+    logic       last;  // [65]   the TLP's last word
+    logic       half;  // [64]   ... END in its low half
+    pipe_data_t data;  // [63:0]
+  } word_t;
 
-  // GateMate block RAM has no read-first mode, so a read that meets a write
-  // of the same word reads X here, as it does in the RAM: Yosys then needs
-  // no read-first logic, and simulation matches the hardware (4.build/
-  // README.md, "Block RAM without read-first"). They meet only while a TLP
-  // is stored, where the read is not used (a_buffer_rw below).
-  pipe_data_t buffer    [DEPTH];
-
-  bram_addr_t write_ptr;
-  bram_addr_t read_ptr;
-  bram_addr_t word_cnt;
-  bram_addr_t read_cnt;
-
-
-  logic  last_half;
-  assign last_half = (DATA_BYTES == 8) & tlp_last & tlp_last_half;
-  logic  stored_last_half;
-
-  typedef enum logic [2:0] {
-    IDLE        = 3'd0,
-    STORE_TLP   = 3'd1,
-    STORE_CRC   = 3'd2,  // not used
-    PRE_WRITE   = 3'd3,
-    WRITE_START = 3'd4,
-    SEND_TLP    = 3'd5,
-    TLP_SENT    = 3'd6
-  } state_e;
-  state_e state;
-
-  assign empty = (state == IDLE);
-
-  // A release or a retransmit is a one-clock pulse, but the FSM takes a
-  // release only in WRITE_START and TLP_SENT, a retransmit only in TLP_SENT:
-  // one that comes in another state (an Ack crossing a replay, a Nak during
-  // one) waits here until it can be taken. Both count only for a TLP sent at
-  // least once: an Ack cannot name one still being stored
-  logic  sent_once;  // sent: TLP_SENT reached since the TLP was stored
-  logic  release_pend;  // a release waiting for WRITE_START or TLP_SENT
-  logic  retrans_pend;  // a retransmit waiting for TLP_SENT
-  logic  sent_now;  // sent_once, or TLP_SENT reached this clock
-  logic  release_req;
-  logic  retrans_req;
-  assign sent_now    = sent_once | (state == TLP_SENT);
-  assign sent        = sent_now;
-  assign release_req = (release_flag | release_pend) & sent_now;
-  assign retrans_req = (retransmit_flag | retrans_pend) & sent_now;
-
-  // Block RAM: one write port, one registered read port. The read address
-  // is read_ptr's next value, so mem_rdata is buffer[read_ptr], as
-  // the combinational read had it
-  logic       mem_we;
-  bram_addr_t mem_waddr;
-  pipe_data_t mem_wdata;
-  bram_addr_t mem_raddr;
-  pipe_data_t mem_rdata;
-
-  always_ff @(posedge clk) begin
-    if (mem_we) begin
-      buffer[mem_waddr] <= mem_wdata;
-    end
-    mem_rdata <= (mem_we & (mem_waddr == mem_raddr)) ? 'x : buffer[mem_raddr];
+  // A largest TLP in words: STP and sequence number, a 4-DW header, 256 bytes,
+  // the LCRC and END. The slots bound the ring: a TLP is taken while fewer
+  // than MAX_TLPS are stored, a count a clock old, so one more can come in.
+  // All of them fit, whatever their size (checked here, at elaboration)
+  localparam int TLP_MAX_WORDS = (3 + 16 + 256 + 5 + 7) / 8;
+  localparam int MAX_TLPS      = (1 << SLOT_W) - 3;
+  if ((MAX_TLPS + 1) * TLP_MAX_WORDS >= DEPTH) begin : g_depth
+    $fatal(1, "retry_buffer: %0d TLPs of %0d words do not fit", MAX_TLPS + 1, TLP_MAX_WORDS);
   end
 
-`ifndef SYNTHESIS
-  // a_buffer_rw: mem_rdata is used in WRITE_START and SEND_TLP only, so a
-  // read that meets a write is harmless while a TLP is stored, but for the
-  // prefetch of word 0 with its last word (a TLP is at least 3 words, so
-  // that word is never word 0)
-  always @(posedge clk) begin : a_buffer_rw
-    if (mem_we && (mem_waddr == mem_raddr) &&
-        !(((state == IDLE) || (state == STORE_TLP)) && !tlp_last)) begin
-      $error("retry_buffer: read and write of word %0d meet in state %0d", mem_waddr, state);
-    end
-  end
-`endif
+  // ---- Store -----------------------------------------------------------------
 
-  always_comb begin
-    mem_raddr = read_ptr;
-    unique case (state)
-      IDLE:
-      if (tlp_valid && tlp_first && tlp_last) begin
-        mem_raddr = 0;
-      end
-      STORE_TLP:
-      if (tlp_valid && tlp_last) begin
-        mem_raddr = 0;
-      end
-      WRITE_START:
-      if (!release_req && tlp_sending) begin
-        mem_raddr = 1;
-      end
-      SEND_TLP:
-      if (read_cnt != word_cnt - 1) begin
-        mem_raddr = read_ptr + 1'b1;
-      end
-      TLP_SENT:
-      if (!release_req && retrans_req) begin
-        mem_raddr = 0;
-      end
-      default: ;
-    endcase
-  end
+  seq_num_t          store_seq;  // the next TLP to store
+  seq_num_t          done_seq;  // the next one after those stored whole
+  bram_addr_t        wp;  // the next word to write
+  bram_addr_t        start                                                       [1 << SLOT_W];
+  logic              in_tlp;
+  logic              tlp_begin;
+  logic              tlp_beat;
+  logic              tlp_end;
+  logic              last_half;
+  logic              stored_last_half;
+  logic              tail_we0;  // the clock after the last word
+  logic              tail_we1;  // the one after that, for a half word end
+  logic              tail_end;  // the TLP's last word is written now
+  logic       [23:0] carry;
+  logic       [55:0] tail_bytes;  // the TLP bytes of the word the LCRC starts in
 
-  assign tlp_out.data = ((state == WRITE_START) | (state == SEND_TLP))
-                      ? mem_rdata
-                      : {DATA_WIDTH{1'b0}};
+  assign tlp_begin = tlp_valid & tlp_first & ~in_tlp;
+  assign tlp_beat  = tlp_begin | (tlp_valid & in_tlp);
+  assign tlp_end   = tlp_beat & tlp_last;
+  assign last_half = tlp_last & tlp_last_half;
+  assign tail_end  = stored_last_half ? tail_we1 : tail_we0;
 
-  // K flags: STP in byte 0 of the first word, END in the last byte of the last
-  // word, or in the middle of it when its upper half is empty
-  pipe_flags_t end_k;
-  assign end_k = stored_last_half
-               ? {{(DATA_BYTES/2){1'b0}}, 1'b1, {(DATA_BYTES/2-1){1'b0}}}
-               : {1'b1, {(DATA_BYTES-1){1'b0}}};
-  assign tlp_out.kcode = (state == WRITE_START) ? {{(DATA_BYTES-1){1'b0}}, 1'b1}
-                        : ((state == SEND_TLP) & (read_cnt == word_cnt - 1)) ? end_k
-                        : {DATA_BYTES{1'b0}};
-
-  // STP and the sequence number, ahead of the TLP; the LCRC covers the
-  // sequence number
+  // STP and the sequence number, ahead of the TLP; the LCRC covers the number
   tlp_prefix_t stp_prefix;
   always_comb begin
     stp_prefix        = '0;
     stp_prefix.stp    = K_STP;
-    stp_prefix.seq_hi = current_seq_num[11:8];
-    stp_prefix.seq_lo = current_seq_num[7:0];
+    stp_prefix.seq_hi = store_seq[11:8];
+    stp_prefix.seq_lo = store_seq[7:0];
   end
 
-  // CRC also takes sequence number into account
-  // Feed sequence number first
-  logic  crc_en;
-  // enabled when sequence number and TLP available
-  assign crc_en = tlp_valid & ((state == IDLE & tlp_first) | state == STORE_TLP);
-
+  logic [          15:0] seq_bytes;  // byte 0 in [7:0]
   logic [LFSR_WIDTH-1:0] crc_state;  // the words through the clock before (lcrc_pipe)
+  logic [LFSR_WIDTH-1:0] crc_computed;
+  logic [          31:0] lcrc_on_wire;  // byte 0 in [7:0]
 
-  logic  seq_crc_en;  // the sequence number enters the LCRC with the first TLP word
-  assign seq_crc_en = (state == IDLE & tlp_first) & tlp_valid;
+  assign seq_bytes = {stp_prefix.seq_lo, stp_prefix.rsvd, stp_prefix.seq_hi};
 
-  // the sequence number's two bytes, byte 0 in [7:0]
-  logic [15:0] seq_bytes;
-  assign       seq_bytes = {stp_prefix.seq_lo, stp_prefix.rsvd, stp_prefix.seq_hi};
-
-  // two stages; the half-word end of a TLP: the upper DW is no part of the
-  // CRC. The last TLP word is in crc_state one clock after it
+  // the last TLP word is in crc_state one clock after it
   lcrc_pipe u_lcrc (
       .clk       (clk),
       .reset     (reset),
-      .en        (crc_en),
-      .seq       (seq_crc_en),
+      .en        (tlp_beat),
+      .seq       (tlp_begin),
       .half      (last_half),
       .data      (tlp_in_data),
       .seq_bytes (seq_bytes),
@@ -226,255 +163,243 @@ module retry_buffer
       .crc_next  (  /*LINT:OK*/)
   );
 
-  logic [LFSR_WIDTH-1:0] crc_computed;
-  genvar m;
-  generate
-    for (m = 0; m < 8; m = m + 1) begin : g_compute_lcrc
-      assign crc_computed[m]    = ~crc_state[7-m];
-      assign crc_computed[m+8]  = ~crc_state[15-m];
-      assign crc_computed[m+16] = ~crc_state[23-m];
-      assign crc_computed[m+24] = ~crc_state[31-m];
-    end
-  endgenerate
+  for (genvar m = 0; m < 8; m++) begin : g_compute_lcrc
+    assign crc_computed[m]    = ~crc_state[7-m];
+    assign crc_computed[m+8]  = ~crc_state[15-m];
+    assign crc_computed[m+16] = ~crc_state[23-m];
+    assign crc_computed[m+24] = ~crc_state[31-m];
+  end
+  assign lcrc_on_wire = lcrc_wire(crc_computed);
 
-  // Write port: one whole word a clock. A TLP word straddles two buffer
-  // words (STP and the sequence number come first), so the part that starts
-  // the next word waits in carry until the next TLP word completes it. The
-  // words with the LCRC go in once crc_state has the last TLP word, its TLP
-  // bytes waiting in tail_bytes: one clock after it at write_ptr - 1
-  // (write_ptr - 2 for a half-word end), then (a half-word end, or 32-bit)
-  // one clock later at write_ptr - 1 (write_ptr, 32-bit). Nothing reads them
-  // before.
-  logic        tlp_beat;
-  assign       tlp_beat = tlp_valid & ((state == IDLE & tlp_first) | state == STORE_TLP);
-  logic [23:0] carry;
-  logic [55:0] tail_bytes;  // the TLP bytes of tail word 0
-  logic        tail_we0;
-  logic        tail_we1;
+  // Write port: one whole word a clock. STP and the sequence number come
+  // first, so a TLP word straddles two RAM words: its last 3 bytes wait in
+  // carry for the next one. The words with the LCRC go in once crc_state has
+  // the last TLP word, the bytes before it waiting in tail_bytes: one word a
+  // clock after it, and for a half word end one more the clock after that
+  logic  mem_we;
+  word_t mem_wdata;
 
-  always_ff @(posedge clk or posedge reset) begin
-    if (reset) begin
-      tail_we0 <= 1'b0;
-      tail_we1 <= 1'b0;
+  always_comb begin
+    mem_we    = 1'b0;
+    mem_wdata = '0;
+    if (tlp_begin) begin
+      mem_we         = 1'b1;
+      mem_wdata.data = {tlp_in_data[39:0], stp_prefix};
     end
-    else begin
-      tail_we0 <= tlp_beat & tlp_last;
-      tail_we1 <= tail_we0 & ((DATA_WIDTH == 32) | stored_last_half);
+    else if (tlp_beat) begin
+      mem_we         = ~last_half;  // half a word waits in tail_bytes for the LCRC
+      mem_wdata.data = {tlp_in_data[39:0], carry};
+    end
+    else if (tail_we0 && stored_last_half) begin
+      mem_we         = 1'b1;
+      mem_wdata.data = {lcrc_on_wire[7:0], tail_bytes};
+    end
+    else if (tail_we0) begin
+      mem_we         = 1'b1;
+      mem_wdata.last = 1'b1;
+      mem_wdata.data = {K_END, lcrc_on_wire, tail_bytes[23:0]};
+    end
+    else if (tail_we1) begin
+      mem_we         = 1'b1;
+      mem_wdata.last = 1'b1;
+      mem_wdata.half = 1'b1;
+      mem_wdata.data = {32'b0, K_END, lcrc_on_wire[31:8]};
     end
   end
 
-  logic [31:0] lcrc_on_wire;  // byte 0 in [7:0]
-  assign       lcrc_on_wire = lcrc_wire(crc_computed);
-
-  generate
-    if (DATA_WIDTH == 64) begin : g_64
-      always_ff @(posedge clk) begin
-        if (tlp_beat) begin
-          carry <= tlp_in_data[63:40];
-          if (state == STORE_TLP && last_half) begin
-            tail_bytes <= {tlp_in_data[31:0], carry};
-          end
-          else begin
-            tail_bytes <= {32'b0, tlp_in_data[63:40]};
-          end
-        end
-      end
-
-      always_comb begin
-        mem_we    = 1'b0;
-        mem_waddr = write_ptr - 1'b1;
-        mem_wdata = {tlp_in_data[39:0], carry};
-        if ((state == IDLE && tlp_first) && tlp_valid) begin
-          mem_we    = 1'b1;
-          mem_waddr = 0;
-          mem_wdata = {tlp_in_data[39:0], stp_prefix};
-        end
-        else if (state == STORE_TLP && tlp_valid) begin
-          mem_we = ~last_half;  // a half word waits in tail_bytes for the LCRC
-        end
-        else if (tail_we0 && stored_last_half) begin
-          mem_we    = 1'b1;
-          mem_waddr = write_ptr - bram_addr_t'(2);
-          mem_wdata = {lcrc_on_wire[7:0], tail_bytes};
-        end
-        else if (tail_we0) begin
-          mem_we    = 1'b1;
-          mem_wdata = {K_END, lcrc_on_wire, tail_bytes[23:0]};
-        end
-        else if (tail_we1) begin
-          mem_we    = 1'b1;
-          mem_wdata = {32'b0, K_END, lcrc_on_wire[31:8]};
-        end
-      end
-    end
-    else if (DATA_WIDTH == 32) begin : g_32
-      always_ff @(posedge clk) begin
-        if (tlp_beat) begin
-          carry      <= tlp_in_data[31:8];
-          tail_bytes <= {32'b0, tlp_in_data[31:8]};
-        end
-      end
-
-      always_comb begin
-        mem_we    = 1'b0;
-        mem_waddr = write_ptr - 1'b1;
-        mem_wdata = {tlp_in_data[7:0], carry};
-        if ((state == IDLE && tlp_first) && tlp_valid) begin
-          mem_we    = 1'b1;
-          mem_waddr = 0;
-          mem_wdata = {tlp_in_data[7:0], stp_prefix};
-        end
-        else if (state == STORE_TLP && tlp_valid) begin
-          mem_we = 1'b1;
-        end
-        else if (tail_we0) begin
-          mem_we    = 1'b1;
-          mem_wdata = {lcrc_on_wire[7:0], tail_bytes[23:0]};
-        end
-        else if (tail_we1) begin
-          mem_we    = 1'b1;
-          mem_waddr = write_ptr;
-          mem_wdata = {K_END, lcrc_on_wire[31:8]};
-        end
-      end
-    end
-  endgenerate
-
-  // The held requests (see sent_once above). A release ends the TLP, its
-  // retransmit with it; each is taken in its state and dropped when empty
-  always_ff @(posedge clk or posedge reset) begin
-    if (reset) begin
-      sent_once    <= 1'b0;
-      release_pend <= 1'b0;
-      retrans_pend <= 1'b0;
-    end
-    else begin
-      if (state == IDLE) begin
-        sent_once <= 1'b0;
-      end
-      else if (state == TLP_SENT) begin
-        sent_once <= 1'b1;
-      end
-      release_pend <= release_req & (state != WRITE_START) & (state != TLP_SENT);
-      retrans_pend <= retrans_req & ~release_req & (state != TLP_SENT);
+  always_ff @(posedge clk) begin
+    if (tlp_beat) begin
+      carry      <= tlp_in_data[63:40];
+      tail_bytes <= last_half ? {tlp_in_data[31:0], carry} : {32'b0, tlp_in_data[63:40]};
     end
   end
 
-  // FSM
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
-      state            <= IDLE;
-      write_ptr        <= 0;
-      read_ptr         <= 0;
-      read_cnt         <= 0;
-      word_cnt         <= 0;
-      tlp_scheduled    <= 1'b0;
+      in_tlp           <= 1'b0;
       stored_last_half <= 1'b0;
+      tail_we0         <= 1'b0;
+      tail_we1         <= 1'b0;
+      store_seq        <= '0;
+      done_seq         <= '0;
+      wp               <= '0;
+      for (int i = 0; i < (1 << SLOT_W); i++) begin
+        start[i] <= '0;
+      end
+    end
+    else if (flush) begin
+      in_tlp    <= 1'b0;
+      tail_we0  <= 1'b0;
+      tail_we1  <= 1'b0;
+      store_seq <= '0;
+      done_seq  <= '0;
+      wp        <= '0;
+      start[0]  <= '0;
     end
     else begin
-      unique case (state)
-
-        IDLE: begin
-          if (tlp_valid && tlp_first) begin
-            write_ptr        <= 2;
-            stored_last_half <= 1'b0;
-            if (tlp_last) begin  // First is last
-              read_ptr <= 0;
-              state    <= PRE_WRITE;
-              // 32-bit datapath needs two extra words in total (one already added at the beginning)
-              word_cnt <= (DATA_WIDTH == 32) ? 3 : 2;
-            end
-            else begin
-              state    <= STORE_TLP;
-              word_cnt <= 2;
-            end
-          end
-        end
-
-        STORE_TLP: begin
-          if (tlp_valid) begin
-            write_ptr <= write_ptr + 1;
-            word_cnt  <= word_cnt + 1;
-            if (tlp_last) begin
-              read_ptr <= 0;
-              state    <= PRE_WRITE;
-              // 32-bit datapath needs two extra words in total (one already added at the beginning)
-              if (DATA_WIDTH == 32) begin
-                word_cnt <= word_cnt + 1;
-              end
-
-              stored_last_half <= last_half;
-            end
-          end
-        end
-
-        PRE_WRITE: begin
-          state <= WRITE_START;
-        end
-
-        WRITE_START: begin
-          tlp_scheduled <= 1'b1;
-
-          // Release the packet
-          if (release_req) begin
-            tlp_scheduled <= 1'b0;
-            write_ptr     <= 0;
-            word_cnt      <= 0;
-            state         <= IDLE;
-            // We want to wait for the TLP to be allowed to be sent before moving to next state
-          end
-          else if (tlp_sending) begin
-            read_ptr <= 1;
-            read_cnt <= 1;
-            if (word_cnt == 1) begin
-              tlp_scheduled <= 1'b0;
-              state         <= TLP_SENT;
-            end
-            else begin
-              state <= SEND_TLP;
-            end
-          end
-        end
-
-        SEND_TLP: begin
-          if (read_cnt == word_cnt - 1) begin
-            tlp_scheduled <= 1'b0;
-            read_cnt      <= 0;
-            state         <= TLP_SENT;
-          end
-          else begin
-            read_ptr <= read_ptr + 1;
-            read_cnt <= read_cnt + 1;
-          end
-        end
-
-        TLP_SENT: begin
-          tlp_scheduled <= 1'b0;
-
-          // Release the packet
-          // Buffer is then empty
-          if (release_req) begin
-            write_ptr <= 0;
-            word_cnt  <= 0;
-            state     <= IDLE;
-          end
-          // Retransmit the packet (REPLAY_NUM is counted in virtual_channel)
-          else if (retrans_req) begin
-            read_ptr <= 0;
-            state    <= PRE_WRITE;
-          end
-        end
-
-        default: state <= IDLE;
-      endcase
+      tail_we0 <= tlp_end;
+      tail_we1 <= tail_we0 & stored_last_half;
+      if (tlp_beat) begin
+        in_tlp <= ~tlp_last;
+      end
+      if (tlp_begin) begin
+        store_seq <= store_seq + 1'b1;
+      end
+      if (tlp_end) begin
+        stored_last_half <= last_half;
+      end
+      if (mem_we) begin
+        wp <= wp + 1'b1;
+      end
+      if (tail_end) begin
+        done_seq                  <= store_seq;
+        start[slot_t'(store_seq)] <= wp + 1'b1;  // where the next TLP will be
+      end
     end
   end
+
+  // ---- Release and room --------------------------------------------------------
+
+  seq_num_t   rel_seq;  // the oldest TLP not Acked
+  bram_addr_t rel_ptr;  // its first word
+  logic       room;
+
+  assign rel_seq  = ackd_seq + 1'b1;
+  assign rel_ptr  = start[slot_t'(rel_seq)];
+  assign can_take = room & ~(tlp_beat ? ~tlp_last : in_tlp);
+
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      room <= 1'b0;
+    end
+    else begin
+      room <= ((store_seq - rel_seq) < seq_num_t'(MAX_TLPS));
+    end
+  end
+
+  // ---- Send ----------------------------------------------------------------------
+
+  word_t      mem_rdata;  // the word at rp
+  bram_addr_t mem_raddr;
+  bram_addr_t rp;
+  seq_num_t   tx_seq;  // the TLP at rp, or the next to send
+  logic       at_first;  // rp is at its first word
+  logic       fetched;  // mem_rdata is the word at rp
+  logic       replay_pend;  // go back to the oldest TLP not Acked
+  logic       overtaken;  // TLP tx_seq is Acked already: a replay an Ack overtook
+  logic       jump;
+
+  assign overtaken = (rel_seq != tx_seq) & ((rel_seq - tx_seq) < SEQ_HALF);
+  assign jump = ~tlp_sending & (replay_pend | overtaken);
+  assign mem_raddr = tlp_sending ? rp + 1'b1 : rp;
+
+  assign tlp_avail = fetched & ~retransmit_flag & ~replay_pend & ~overtaken & (tx_seq != done_seq);
+  assign tlp_last_word = mem_rdata.last;
+  assign tlp_next = ~retransmit_flag & ~replay_pend & ~overtaken & ((tx_seq + 1'b1) != done_seq);
+
+  // GateMate block RAM has no read-first mode, so a read that meets a write
+  // of the same word reads X here, as it does in the RAM: Yosys then needs
+  // no read-first logic, and simulation matches the hardware (4.build/
+  // README.md, "Block RAM without read-first"). They meet only at the end of
+  // the ring, where the word read is not used yet (a_buffer_rw below)
+  word_t buffer[DEPTH];
+
+  always_ff @(posedge clk) begin
+    if (mem_we) begin
+      buffer[wp] <= mem_wdata;
+    end
+    mem_rdata <= (mem_we & (wp == mem_raddr)) ? 'x : buffer[mem_raddr];
+  end
+
+  // K flags: STP in byte 0 of the first word, END in the last byte of the last
+  // word, or in the middle of it when its upper half is empty
+  always_comb begin
+    tlp_out.data     = mem_rdata.data;
+    tlp_out.kcode    = '0;
+    tlp_out.kcode[0] = at_first;
+    tlp_out.kcode[3] = mem_rdata.last & mem_rdata.half;
+    tlp_out.kcode[7] = mem_rdata.last & ~mem_rdata.half;
+  end
+
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      rp           <= '0;
+      tx_seq       <= '0;
+      next_seq_num <= '0;
+      at_first     <= 1'b1;
+      fetched      <= 1'b0;
+      replay_pend  <= 1'b0;
+    end
+    else if (flush) begin
+      rp           <= '0;
+      tx_seq       <= '0;
+      next_seq_num <= '0;
+      at_first     <= 1'b1;
+      fetched      <= 1'b0;
+      replay_pend  <= 1'b0;
+    end
+    else begin
+      fetched <= 1'b1;
+      if (retransmit_flag) begin
+        replay_pend <= 1'b1;
+      end
+      if (tlp_sending) begin
+        rp       <= rp + 1'b1;
+        at_first <= mem_rdata.last;
+        if (mem_rdata.last) begin
+          tx_seq <= tx_seq + 1'b1;
+          if (tx_seq == next_seq_num) begin  // sent for the first time
+            next_seq_num <= next_seq_num + 1'b1;
+          end
+        end
+      end
+      else if (jump) begin
+        rp          <= rel_ptr;
+        tx_seq      <= rel_seq;
+        fetched     <= 1'b0;
+        replay_pend <= retransmit_flag;
+      end
+    end
+  end
+
+`ifndef SYNTHESIS
+  logic  empty;  // every TLP stored is Acked (the benches and ep_sva read it too)
+  assign empty = (store_seq == rel_seq);
+
+  logic rw_met;  // mem_rdata came from a read that met a write
+  always @(posedge clk) begin : a_buffer_rw
+    rw_met <= mem_we & (wp == mem_raddr);
+    if (!reset && !flush && rw_met && tlp_sending) begin
+      $error("retry_buffer: word %0d is sent, but was read as it was written", rp);
+    end
+  end
+
+  always @(posedge clk) begin : a_store
+    if (!reset && !flush) begin
+      if (tlp_begin && (tail_we0 || tail_we1)) begin
+        $error("retry_buffer: a TLP begins before the LCRC of the one before is stored");
+      end
+      if (tail_end && (seq_num_t'(store_seq - rel_seq) > seq_num_t'((1 << SLOT_W) - 1))) begin
+        $error("retry_buffer: more than %0d TLPs stored", (1 << SLOT_W) - 1);
+      end
+      if (mem_we && !empty && (bram_addr_t'(wp + 1'b1) == rel_ptr)) begin
+        $error("retry_buffer: the ring is full, TLP %0d would be overwritten", rel_seq);
+      end
+    end
+  end
+
+  always @(posedge clk) begin : a_send
+    if (!reset && !flush && tlp_sending && at_first && (tx_seq == done_seq)) begin
+      $error("retry_buffer: TLP %0d is sent before it is stored", tx_seq);
+    end
+  end
+`endif
 
 endmodule
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
-// Version:     1.0
-// Date:        Jul 11, 2026
+// Version:     2.0
+// Date:        Dec 3, 2026
 // -----------------------------------------------------------------------------

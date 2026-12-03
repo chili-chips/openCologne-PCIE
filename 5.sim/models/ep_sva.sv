@@ -17,13 +17,13 @@
 //     SKP-MUX the SKP word the MAC's SKP generator sends (and took off its
 //             queue) reaches the PIPE: no data, OS or IDLE in that cycle,
 //             which ccfpga_tx_MAC's output mux puts first (#6)
-//     REPLAY  a TLP in the retry buffer is Acked (the buffer empties) or
-//             replayed within the REPLAY_TIMER limit: 711 Symbol Times at
+//     REPLAY  while TLPs sent are not Acked, an Ack releases one or a replay
+//             starts within the REPLAY_TIMER limit: 711 Symbol Times at
 //             2.5 GT/s x1 and 128 bytes, +100% (3.5.2.1, Table 3-4), plus
 //             the TLP itself; the timer counts in L0 only (#3)
-//     RELEASE an Ack that releases the TLP empties the retry buffer within
-//             RELEASE_MAX PCLK, even when it comes during a replay: a lost
-//             release replays an Acked TLP for ever (#3)
+//     RELEASE RELEASE_MAX PCLK after an Ack came in, no TLP up to it starts
+//             any more, even when it came during a replay: a lost release
+//             replays an Acked TLP for ever (#3, #42)
 //     FCINIT  when the DLL enters DL_Active, the TL holds the TX credit
 //             limits of P, NP and Cpl, taken in DL_Init: the DLL leaves
 //             FC_INIT1 only with an InitFC of each type (3.2.1, 3.3.1)
@@ -54,9 +54,12 @@ module ep_sva (
     input logic [ 7:0] tx_datak,
     input logic skp_gen,    // ccfpga_tx_MAC: the SKP generator's word, and the
     input logic tx_other,   // data, OS or IDLE its output mux puts first
-    input logic buf_empty,  // the DLL's retry buffer
+    input logic all_acked,  // every TLP the DLL sent is Acked
     input logic replay,     // the DLL replays the buffer
-    input logic released,   // the DLL releases the buffer (an Ack of its TLP)
+    input logic released,   // an Ack or Nak releases TLPs
+    input logic tlp_start,  // a TLP starts
+    input logic [11:0] tlp_seq,   // ... its sequence number
+    input logic [11:0] ackd_seq,  // the last one Acked
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
     input logic rx_stp_busy,    // an STP tlp_rx_buffer has no room for
     input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
@@ -93,19 +96,26 @@ module ep_sva (
 
   a_replay :
   assert property (@(posedge pclk) disable iff (!rst_n || !l0 || !dl_active)
-      ($fell(buf_empty) || $rose(replay) || ($rose(l0) && !buf_empty)) |->
-      ##[1:REPLAY_MAX] (buf_empty || $rose(replay)))
+      ($fell(all_acked) || ((released || $rose(replay) || $rose(l0)) && !all_acked)) |->
+      ##[1:REPLAY_MAX] (all_acked || released || $rose(replay)))
   else $error("**** SVA #3: a TLP in the EP's retry buffer neither Acked nor replayed in %0d PCLK in L0",
               REPLAY_MAX);
 
-  // a release held through a replay of the largest TLP (128 B, 20 PCLK) and
-  // its start; double that
-  localparam int RELEASE_MAX = 64;  // PCLK
+  // an Ack may meet a TLP that starts; after that, TLP ackd_seq and those
+  // before it are gone
+  localparam int RELEASE_MAX = 4;  // PCLK
+  logic [11:0] ackd_old;  // ackd_seq RELEASE_MAX PCLK ago
+  logic [RELEASE_MAX-1:0][11:0] ackd_hist;
+  assign ackd_old = ackd_hist[RELEASE_MAX-1];
+  always_ff @(posedge pclk) begin
+    if (!rst_n || !dl_active) ackd_hist <= '1;  // none Acked
+    else ackd_hist <= {ackd_hist[RELEASE_MAX-2:0], ackd_seq};
+  end
 
   a_release :
   assert property (@(posedge pclk) disable iff (!rst_n || !dl_active)
-      released |-> ##[1:RELEASE_MAX] buf_empty)
-  else $error("**** SVA #3: an Ack released the EP's retry buffer, but it is not empty after %0d PCLK",
+      tlp_start |-> (12'(ackd_old - tlp_seq) >= 12'd2048))
+  else $error("**** SVA #3: the EP sends TLP %0d again, %0d is Acked since %0d PCLK or more", tlp_seq, ackd_old,
               RELEASE_MAX);
 
   a_fc_init :
@@ -227,9 +237,12 @@ bind pcie_core ep_sva sva (
     .tx_datak (pipe.tx.kcode),
     .skp_gen  (u_mac.u_tx_mac.sending_skp),
     .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.sending_os || u_mac.u_tx_mac.sending_idle),
-    .buf_empty(u_dll.g_vc[0].u_vc.retry_buffer_empty),
+    .all_acked(u_dll.g_vc[0].u_vc.unacked == 12'd0),
     .replay   (u_dll.g_vc[0].u_vc.tlp_retransmit_flag),
     .released (u_dll.g_vc[0].u_vc.tlp_released_flag),
+    .tlp_start(u_dll.g_vc[0].u_vc.u_vc_tx.tlp_sending && u_dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.at_first),
+    .tlp_seq  (u_dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.tx_seq),
+    .ackd_seq (u_dll.g_vc[0].u_vc.ackd_seq),
     .fc_init  ({u_tl.u_fc_credit.tx_fc[2].init, u_tl.u_fc_credit.tx_fc[1].init,
                 u_tl.u_fc_credit.tx_fc[0].init}),
     // an STP the ring had no room for

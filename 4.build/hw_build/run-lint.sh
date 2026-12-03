@@ -413,6 +413,7 @@ tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
 tb_dll_phy:
 tb_dll_wavecrux:
 tb_rx_ring:
+tb_retry:
 tb_tl_top:
 tb_pio_bar2:
 tb_soc:

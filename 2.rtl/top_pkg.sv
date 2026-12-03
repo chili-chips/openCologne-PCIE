@@ -86,7 +86,8 @@ package top_pkg;
   // ---- Buffers --------------------------------------------------------------------
 
   localparam int DLL_VC_COUNT = 1;  // virtual channels: VC0 only
-  localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit
+  localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit, and
+  localparam int RETRY_SLOT_W = 4;  // up to 2^N - 3 TLPs in it, sent and not Acked yet
   localparam int RX_BUF_ADDR_WIDTH = 9;  // DLL RX TLP buffer, 2^N x 64 bit
   localparam int TL_P_ADDR_W = 7;  // TL posted/completion queue, 2^N x 64 bit
   localparam int TL_NP_ADDR_W = 6;  // TL non-posted queue, 2^N x 64 bit

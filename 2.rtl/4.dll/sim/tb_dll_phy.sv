@@ -380,15 +380,22 @@ module tb_dll_phy
       end
    endtask
 
+   // ready, and every TLP before Acked: the tests look at one TLP at a time
+   // (several in flight: tb_retry)
+   function automatic logic tx_idle(input integer s);
+      return tx_ready[s] && ((s == EP) ? ep.dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.empty
+                                       : rc.dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.empty);
+   endfunction
+
    task wait_tx_ready(input integer s);
       integer t;
       begin
          t = 0;
-         while (!tx_ready[s] && t < 8000) begin
+         while (!tx_idle(s) && t < 8000) begin
             tick(s);
             t = t + 1;
          end
-         if (!tx_ready[s]) begin
+         if (!tx_idle(s)) begin
             errors = errors + 1;
             $display("[%10.1f ns] ERROR: %s tl_tx_tlp_ready never asserted", $realtime / 1ns, s == EP ? "EP" : "RC");
          end
@@ -642,7 +649,7 @@ module tb_dll_phy
          send_tlp(EP, n, 1'b0);
          check_tlp_rx(RC, n, 1'b0, 8000);
          bad_t = 0;
-         while (!tx_ready[EP] && bad_t < 400) begin  // released, or 2 replay periods
+         while (!tx_idle(EP) && bad_t < 400) begin  // released, or 2 replay periods
             tick(EP);
             bad_t = bad_t + 1;
          end
