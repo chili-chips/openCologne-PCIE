@@ -170,7 +170,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - The retry buffer replays on a NAK, or when `REPLAY_TIMER` expires (3.5.2.1): no Ack that releases the TLP for 2 × 711 Symbol Times, counted in L0 only, from the TLP entering the buffer; after its last Symbol that leaves 1050 to 1420, within Table 3-4's 711 −0% / +100% (x1, 128 B). At most one TLP is outstanding, so the timer runs while the buffer holds it.
 - `REPLAY_NUM` counts the replays, cleared by an Ack that releases the TLP. When it rolls over from 3 to 0, the DLL asks the LTSSM for Recovery (`mac.retrain`, L0 to Recovery as 4.2.6.5 allows) and replays once the link is back in L0. A replay asked while the partner retrains waits for L0 too.
 - A release or replay that comes while the buffer cannot take it (an Ack crossing a replay) waits in the buffer until it can; a lost release would replay an Acked TLP for ever (5.sim SVA `a_release`).
-- The first version offers a retry buffer of **size one**, in block RAM; a later version may move to **size two**, implemented as a ping-pong scheme.
+- The retry buffer is of **size one**, in block RAM: each TLP waits for the Ack of the one before, so EP → host runs at about a quarter of the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)). Planned: a ring for several TLPs, in the same block RAM ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)).
 
 ## Errors to the TL
 `tl.dl_err` (`dl_err_t`) gives the TL a one-PCLK pulse per error; the TL logs and signals them (6.2.5, [5.tlp](../5.tlp/README.md#error-handling)):

@@ -233,6 +233,9 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | DMA | 🟠 | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs LitePCIe's driver and `dma_test` on it ([DMA](#dma-the-ep-moves-the-data)) |
 | Max_Payload_Size | 🟠 | 128 bytes ✅; 256 bytes with the DMA, to do ([why 256](8.dma/README.md#max_payload_size-why-256-bytes)). The DMA splits its MemWr at the MPS the host sets: 128 or 256 |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
+| BARs | ✅ | 32-bit, non-prefetchable: BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`. 64-bit ❌, not planned; so no prefetchable BAR either, as that one must support 64-bit addressing (7.5.2.1) |
+| PIO accesses | ✅ | 4 bytes, 8 bytes, and bursts up to a full TLP (Max_Payload_Size). This is data width; a BAR's 32 or 64 bits is address width ([the difference](8.dma/README.md#8-byte-accesses-and-32-bit-bars-data-width-is-not-address-width)) |
+| Memory request headers | ✅ | 3 DW and 4 DW. A 4-DW one must have Address[63:32] = 0 to hit our 32-bit BARs |
 | Bus and Device Number capture | ✅ | on every Type 0 configuration write to function 0; Completer ID and Requester ID |
 | Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse |
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
@@ -305,7 +308,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 ---
 # Burst PIO: BAR2 in hardware
 
-BAR0 goes through the firmware: every request is a trip through the CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that [`pio_bar2`](5.tlp/pio_bar2.sv) answers in hardware, one 64-bit beat a clock, with no CPU at all. A host that sends bursts moves up to 128 bytes in one TLP, and gets reads back in a few clocks.
+BAR0 goes through our firmware: every request is a trip through the EP's CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that [`pio_bar2`](5.tlp/pio_bar2.sv) answers in hardware, one 64-bit beat a clock, without our EP's CPU. The host's CPU still moves the data: that is what makes it PIO.
 
 **Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit; BAR2 requests stop here, everything else passes on to the SOC unchanged:
 
@@ -336,6 +339,17 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 | Block bench, [`5.tlp/sim/run-pio.sh`](5.tlp/sim/run-pio.sh) | thousands of random BAR2 MemWr and MemRd (3-DW and 4-DW headers, Byte Enables, up to 128 DW) and every CplD's header and data against a reference memory; the SOC's TLPs alongside, under random back-pressure |
 | Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker, across the first 4 KB of each BAR ([`a7rc_ep.h`](../5.sim/usercode/a7rc_ep.h)) |
 | Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
+
+**How fast: it depends on the host.** The hardware takes and sends full 128-byte TLPs, on par with the DMA, so it is almost a poor man's DMA. But the host has to fill them:
+
+| Who sends the TLPs | Data per TLP | Host → EP | EP → host |
+|---|---|---|---|
+| Hardware, back to back | 128 bytes | 177 MB/s | 51 MB/s |
+| Linux CPU, write-combined (possible) | 64 bytes | 165 MB/s | 24 MB/s |
+| Linux CPU, plain loads and stores | 8 bytes at most | 41 MB/s | 4 MB/s |
+| Embedded eduBOS5, builds them in software | 128 bytes | 13.5 MB/s | 6.1 MB/s |
+
+Firmware PIO, Burst PIO and DMA side by side, and which one to use: [Access Types](../README.md#access-types).
 
 **Next: [DMA](#dma-the-ep-moves-the-data).** Burst PIO waits for the host to move the data. With DMA the EP moves it itself.
 

@@ -236,6 +236,7 @@ ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_
 | Error Messages coalesce: while one of a kind waits to be sent, more errors of that kind send no more (Figure 6-2: one per error) | 6.2.5 | |
 | No ASPM: Link Capabilities ASPM Support 00b, Reserved in Base 2.1 (L0s support required), No ASPM Support from Base 3.0 | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | PM_Enter_L1 is never sent: D3hot does not take the link to L1 | 5.3.2.1 | |
+| BAR2 is 32-bit and non-prefetchable, by choice. It is plain RAM, so it should be prefetchable, and a prefetchable BAR must support 64-bit addressing ([why not](../8.dma/README.md#why-bar2-is-not-prefetchable)) | 7.5.2.1 | |
 
 ## Simulation
 [`sim/tb_tl_top.sv`](sim/tb_tl_top.sv) tests `tl_top` with `trn_bridge` above it, as in `pcie_core`, through their interfaces. The test bench plays:

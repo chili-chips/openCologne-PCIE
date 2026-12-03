@@ -69,7 +69,7 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 
 | Area | Scope |
 |---|---|
-| Application | **PIO** reads and writes, plus one MSI. DMA comes next ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). |
+| Application | **PIO** reads and writes, plus one MSI. **DMA** is built and simulated, off by default until it meets timing ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The difference: [Access Types](#access-types). |
 | Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
 | Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
 | Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
@@ -81,6 +81,127 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 ### References:
 
 - **[PCIE Primer](http://www.anita-simulators.org.uk/wyvernsemi/articles/pci_express.pdf) by Simon Southwell**
+
+--------------------
+
+# Access Types
+
+There are two ways to move data over PCIE:
+
+- **PIO** (programmed I/O): the host's CPU moves the data. It writes to, and reads from, a window of our EP, a BAR.
+- **DMA** (direct memory access): our EP moves the data. It reads and writes the host's memory itself, and tells the host with an interrupt (MSI) when a block is done.
+
+Our core has two kinds of PIO, which differ in what answers inside the EP. That makes three access types:
+
+| Access type | Who moves the data | What answers in our EP | Good for |
+|---|---|---|---|
+| **Firmware PIO** (BAR0) | the host's CPU | firmware, on our small RISC-V CPU | control, status, a few bytes |
+| **Burst PIO** (BAR2) | the host's CPU | hardware, a 64 KB block RAM | small blocks; large ones if the host can send full packets |
+| **DMA** | our EP | hardware | large blocks, with any host |
+
+**Full packets are what makes an access fast.** Each PCIE packet (TLP) carries up to 128 bytes of data here, plus 20 to 24 bytes of overhead whatever it carries. Who builds the packet decides how full it is:
+
+| Who sends the packets | Data per packet | Why |
+|---|---|---|
+| **Linux CPU**: a PC, a Raspberry Pi | 4 or 8 bytes | each load or store instruction becomes a packet of its own. Up to 64 bytes is possible, with a kernel driver that maps BAR2 write-combined |
+| **Embedded CPU** whose own software builds them, such as the eduBOS5 in [openPCIE](https://github.com/chili-chips/openPCIE)'s Root Complex | up to 128 bytes | the software fills the packet, one 4-byte word at a time, then sends it |
+| **Hardware** in the host | up to 128 bytes | it sends full packets back to back |
+| **Our EP**, with DMA | up to 128 bytes | the same, and any host will do |
+
+So Burst PIO is almost a poor man's DMA. Our hardware takes full packets as fast as the line brings them, but the host has to send them.
+
+**Which one to use:**
+
+| Your host | Control, status, up to a packet | Many packets |
+|---|---|---|
+| Linux | PIO: Firmware PIO, or Burst PIO for speed | **DMA** |
+| Embedded CPU, builds its own packets | PIO, with full packets where it can | **DMA** if its CPU should be free, else Burst PIO |
+| Hardware that sends full packets | PIO | **Burst PIO**: on par with DMA, and nothing to set up |
+
+> The DMA is off by default (`PLUS_DMA = 0`) until it meets timing. Until then a Linux host has Burst PIO.
+
+More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma/README.md), [firmware](3.sw/README.md).
+
+--------------------
+
+# Access Performance for our core
+
+<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.24 with 4 bytes, 0.67 and 0.46 with 8; Burst PIO 20 and 2.1 with 4, 41 and 4.0 with 8, 165 and 24 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 177 and 51. DMA: 166 and 42" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
+
+- **On Linux, DMA is 4 times faster towards the EP than the usual 8-byte PIO, and 10 times faster towards the host.** It also leaves the CPU free.
+- **Write-combined 64-byte PIO can match it, but only towards the EP**, and the CPU still moves every byte.
+- **DMA is for long transfers.** For a packet or less, use PIO ([when DMA pays off](#one-packet-or-many-when-dma-pays-off)).
+- **With full packets back to back, Burst PIO and DMA are on par.** Both are hardware on the same link.
+- **EP → host has room to grow:** our DLL sends one packet, then waits for its Ack. With several under way, the line carries about 210 MB/s ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)).
+
+The same in time, to move 1 MB (10^6 bytes), worked out from the rates above:
+
+### What 1 MB takes on a Linux host
+
+| Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
+|---|---|---|---|---|
+| Firmware PIO | 4 bytes | 2.0 s | 4.1 s | busy |
+| Firmware PIO | 8 bytes | 1.5 s | 2.2 s | busy |
+| Burst PIO | 4 bytes | 50 ms | 470 ms | busy |
+| Burst PIO | 8 bytes | 24 ms | 250 ms | busy |
+| Burst PIO, write-combined | 64 bytes, possible | 6 ms | 42 ms | busy |
+| **DMA** | **128 bytes** | **6 ms** | **24 ms** | **free** |
+
+> **64-byte PIO** is what our EP takes, not what Linux does by default. It needs a kernel driver that maps BAR2 with `ioremap_wc()`; the reads need streaming loads too. We have not tried it on a host ([why not from user space](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable)).
+
+### What 1 MB takes on our embedded eduBOS5
+
+Here the host is [openPCIE](https://github.com/chili-chips/openPCIE)'s Root Complex: a soft RISC-V CPU, eduBOS5 at 62.5 MHz, whose firmware builds each packet.
+
+| Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
+|---|---|---|---|---|
+| PIO | 4 bytes | 260 ms | 1.2 s | busy |
+| PIO | 128 bytes, a full packet | 74 ms | 160 ms | busy |
+
+> From openPCIE's [own simulation](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests), at Gen2 and with another endpoint. The CPU is the limit, not the link, so we expect about the same with our BAR2. A full packet is 128 bytes: 256 needs Max_Payload_Size 256, which is [planned](2.rtl/8.dma/README.md#max_payload_size-why-256-bytes).
+
+### What 1 MB takes for hardware PIO bursts
+
+Here hardware in the host sends full packets back to back, so nothing waits for a CPU. This is the most our Burst PIO can do.
+
+| Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
+|---|---|---|---|---|
+| Burst PIO | 128 bytes, a full packet | 5.6 ms | 20 ms | free, if the host has such hardware |
+| DMA, to compare | 128 bytes, a full packet | 6 ms | 24 ms | free |
+
+### One packet or many: when DMA pays off
+
+The tables above are for a long transfer. A short one looks different: DMA has to be set up first, and the host has to learn that it is done. The time for **one transfer**, from the host's first access until it knows the data has arrived, in µs:
+
+**Host → EP**
+
+| Method | 8 bytes | 128 bytes: one full packet | 1 KB: 8 packets | 4 KB: 32 packets | 64 KB: 512 packets |
+|---|---|---|---|---|---|
+| Linux, Burst PIO, 8 bytes a packet | **2.1** | 5.0 | 26 | 101 | 1,600 |
+| Linux, Burst PIO, write-combined, 64 bytes (possible) | | **3.1** | **8.5** | **27** | **400** |
+| eduBOS5, 128 bytes a packet | | 9.5 | 76 | 300 | 4,900 |
+| DMA | 5.9 | 8.0 | 13 | 32 | **400** |
+
+**EP → host**
+
+| Method | 8 bytes | 128 bytes: one full packet | 1 KB: 8 packets | 4 KB: 32 packets | 64 KB: 512 packets |
+|---|---|---|---|---|---|
+| Linux, Burst PIO, 8 bytes a packet | **2.0** | 32 | 255 | 1,020 | 16,000 |
+| Linux, Burst PIO, streaming loads, 64 bytes (possible) | | **5.3** | 42 | 170 | 2,700 |
+| eduBOS5, 128 bytes a packet | | 21 | 170 | 670 | 11,000 |
+| DMA | 5.2 | 6.7 | **25** | **85** | **1,500** |
+
+> **What the DMA rows include:** three register writes for the descriptor, the data, the interrupt, and the handler's one register read. **What they do not:** the one-time set-up of the engine, and the host's software: the driver call, the interrupt's latency, filling or copying the buffer. On Linux those add microseconds to tens of microseconds to every transfer. Bold: the fastest, or level with it.
+
+**The moral of the story: DMA is not for short transfers.**
+
+- **For a packet or less, DMA is the wrong tool.** Its set-up and interrupt take longer than the data itself. Towards the EP it is slower than PIO even on raw time. Towards the host it beats only plain 8-byte loads, by some 25 µs for a full packet, and the host's software can easily eat that up. Use PIO for registers, commands, status and short messages.
+- **DMA shines when there are many packets.** One set-up then pays for all of them, each packet is full, and the CPU does other work meanwhile. Against a Linux CPU's 8-byte PIO it breaks even at a few hundred bytes towards the EP, and at a few tens of bytes towards the host. With the host's software added, expect that point in the range of a few hundred bytes to a few KB.
+- **Where PIO can send large packets too, the gain is the free CPU.** Write-combined writes are as fast as the DMA at every size. The CPU just has nothing left over for other work.
+
+> Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Not yet measured on a board.
+
+The exact numbers, how they were measured and what limits them: [8.dma](2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart).
 
 --------------------
 
@@ -287,8 +408,12 @@ See [7.litex/README.md](7.litex/README.md)
 
 - 🟠 [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible: its Linux driver and `dma_test` unchanged
 > - ✅ MSI, Bus Master Enable, MPS and MRRS to the core
-> - 🟠 Tags and Completion reassembly
-> - ⬜ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
+> - ✅ Tags and Completion reassembly
+> - ✅ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
+> - ✅ Co-simulation: LitePCIe's driver and `dma_test`, end to end
+> - ⬜ Timing closure with the DMA in
+> - ⬜ DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42))
+> - ⬜ Board test with LitePCIe's driver
 
 - 🟠 Implement it all in GateMate, pushing through PNR and timing closure
 > - 🟠 Work with nextpnr/ProjectPeppercorn developers to identify and resolve issues

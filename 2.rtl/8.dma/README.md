@@ -66,8 +66,67 @@ IRQs: Reader bit 0, Writer bit 1.
 
 Addresses are 32-bit (3-DW headers, `DMA_ADDR_WIDTH 32`), 8-byte aligned.
 
+## Performance: the numbers behind the chart
+What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Access Performance](../../README.md#access-performance-for-our-core). Here are the exact numbers, how they were measured, and what limits them.
+
+| Who sends the packets | Method | Data per packet | Host → EP, MB/s | EP → host, MB/s |
+|---|---|---|---|---|
+| **Linux CPU** | Firmware PIO | 4 bytes | 0.50 | 0.24 |
+| | Firmware PIO | 8 bytes | 0.67 | 0.46 |
+| | Burst PIO | 4 bytes | 20 | 2.1 |
+| | Burst PIO | 8 bytes | 41 | 4.0 |
+| | Firmware PIO, write-combined | 64 bytes, possible | 2.9 | 2.8 |
+| | Burst PIO, write-combined | 64 bytes, possible | 165 | 24 |
+| **Embedded CPU** (eduBOS5, from openPCIE) | PIO | 4 bytes | 3.8 | 0.8 |
+| | PIO | 128 bytes | 13.5 | 6.1 |
+| **Hardware**, back to back | Firmware PIO | 128 bytes | 4.2 | 5.9 |
+| | Burst PIO | 128 bytes | 177 | 51 |
+| **Our EP** | **DMA** | 128 bytes | **166** | **42** |
+
+### How it was measured
+Co-simulation of our RTL against the RC model, 2026-12-02: Gen1 x1, Max_Payload_Size 128, Max_Read_Request_Size 512. MB/s of data, without the overhead. Nothing here is measured on a board yet.
+
+- **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
+- **Hardware:** 128-byte writes back to back; 512-byte reads, 8 outstanding. This is our EP's limit.
+- **Embedded CPU:** not our measurement. openPCIE's [own](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests): eduBOS5 at 62.5 MHz as the Root Complex, Gen2, another endpoint. Its firmware fills each packet, which is what takes the time.
+- **DMA:** 8 KB buffers, as `dma_test`. Host → EP is the Reader alone; EP → host is the Writer in loopback, with the Reader running at the same time.
+
+- **One transfer, short or long** ([the table](../../README.md#one-packet-or-many-when-dma-pays-off)): from the host's first access until it knows the data has arrived. PIO writes end with a 4-byte read of the same BAR, which comes back behind them; PIO reads go one at a time. DMA: the engine is already on, with an empty table. The clock runs over the descriptor's three register writes, the data, the MSI, and the handler's read of the MSI vector. Towards the host, the data already waits in the EP. The 64 KB PIO figures and the eduBOS5 rows are worked out from the rates.
+
+### What limits it
+- **EP → host: our DLL, not the DMA or Burst PIO** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Its retry buffer holds one TLP ([4.dll](../4.dll/README.md#retry-buffer)), so each TLP waits for the host's Ack of the one before: 78 PCLKs (2.5 µs) for 128 bytes, against about 19 on the line. With several TLPs in the buffer the line's limit is about 210 MB/s. The DMA's 42 is the DLL's 51 with one read request to every 4 writes, as both directions ran.
+- **Host → EP: the read size the host allows** (Max_Read_Request_Size). The Reader alone, 4 KB buffers: 62 MB/s at 128 bytes, 117 at 256, 169 at 512.
+
+### 8-byte accesses and 32-bit BARs: data width is not address width
+Two different things in PCIe are called "64-bit":
+
+| | What is 64 bits wide | In the TLP | Our EP |
+|---|---|---|---|
+| A 64-bit **access** | the data of one CPU load or store: 8 bytes | `Length` = 2 DW | ✅ |
+| A 64-bit **BAR** | the address of the window: it may sit above 4 GB | above 4 GB, a 4-DW header with `Address[63:32]` | ❌ 32-bit BARs only |
+
+A BAR only answers "is this address mine?". How much data follows is up to `Length`. So the same 32-bit BAR takes 4 bytes, 8 bytes or a full 128-byte TLP. That is why the tables here say 4 and 8 bytes, not 32 and 64 bits.
+
+### Why BAR2 is not prefetchable
+**In short:** it would speed up mainly one case, writes from a Linux CPU. The DMA is as fast there, frees the CPU, and is faster for reads too.
+
+The Prefetchable bit tells the host that reads have no side effects and that writes may be merged. Linux then offers a write-combined mapping (`resource2_wc`): the CPU gathers neighbouring stores into one larger write, typically up to 64 bytes on x86.
+
+| | With a prefetchable BAR2 | What we offer instead |
+|---|---|---|
+| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 165 MB/s in simulation, against 41. The CPU still moves the data | **DMA:** 166 MB/s, and the CPU is free |
+| Linux CPU, reads | little gain: ordinary loads stay small, one at a time | **DMA:** the EP writes the data into host memory, so the CPU has no slow reads to wait for |
+| Embedded CPU that builds its TLPs itself | nothing: the bit is about merging loads and stores | **Burst PIO:** 128 bytes a TLP already |
+
+It would also need a 64-bit BAR (Base 2.1, 7.5.2.1), and with it a 32-bit address compare in the TL's receive path, where timing has no margin.
+
+What this means for Linux software:
+
+- **A program in user space** has no `resource2_wc`, so it stays at 4 or 8 bytes a TLP.
+- **A kernel driver** could still map BAR2 write-combined: `ioremap_wc()` does not check the Prefetchable bit, and BAR2 is plain RAM, so merged writes do no harm. We have not tried it.
+
 ## Synthesis cost of the DMA (with BAR2_BURSTPIO also on)
-The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTPIO = 1` (2026-12-02; Yosys 0.71+134, nextpnr 0.11.1-127):
+The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTPIO = 1`, the default (2026-12-02; Yosys 0.71+134, nextpnr 0.11.1-127):
 
 | Resource | Without DMA | With DMA | The DMA's cost |
 |---|---|---|---|
@@ -79,9 +138,9 @@ The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTP
 | Yosys: adder bits (`CC_ADDF`) | 1,790 | 2,465 | +675 (+38%) |
 
 ## Max_Payload_Size: why 256 bytes
-LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here:
+LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here. These are limits of the line; today the DLL's one-TLP retry buffer keeps DMA writes at about 42 MB/s ([Performance](#performance-the-numbers-behind-the-chart)):
 
-| MPS | Line efficiency | DMA write rate | What our RX side must take |
+| MPS | Line efficiency | Line limit, DMA writes | What our RX side must take |
 |---|---|---|---|
 | 128 B (today) | 84% | ~210 MB/s | 128-byte MemWr |
 | **256 B** | **91%** | **~228 MB/s** | 256-byte MemWr |
@@ -94,6 +153,7 @@ Why 256: it gains 7 points over 128, for half the buffer cost of 512. 512 adds o
 | Part | Status |
 |---|---|
 | `PLUS_DMA = 1` by default, after a place and route with it | to do |
+| A DLL retry buffer for several TLPs: EP → host is at a quarter of the line rate without it ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) | to do |
 | Max_Payload_Size Supported 256 bytes, and 256-byte MemWr taken on RX | to do |
 | Completion Timeout, Byte Count and Requester ID checks, flush on disable | to do |
 | Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | to do |
