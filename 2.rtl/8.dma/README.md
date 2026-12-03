@@ -66,6 +66,18 @@ IRQs: Reader bit 0, Writer bit 1.
 
 Addresses are 32-bit (3-DW headers, `DMA_ADDR_WIDTH 32`), 8-byte aligned.
 
+## Synthesis cost of the DMA (with BAR2_BURSTPIO also on)
+The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTPIO = 1` (2026-12-02; Yosys 0.71+134, nextpnr 0.11.1-127):
+
+| Resource | Without DMA | With DMA | The DMA's cost |
+|---|---|---|---|
+| `CPE_LT`, of 40,960 | 23,599 (57%) | 28,509 (69%) | +4,910 (+21%) |
+| `CPE_FF`, of 40,960 | 6,890 (16%) | 8,205 (20%) | +1,315 (+19%) |
+| `RAM_HALF` (20 Kbit), of 64 | 46 (71%) | 54 (84%) | +8 (+17%) |
+| Yosys: LUTs (`CC_LUT1`, `CC_LUT2`, `CC_L2T4`, `CC_L2T5`) | 9,942 | 11,314 | +1,372 (+14%) |
+| Yosys: multiplexers (`CC_MX2`, `CC_MX4`) | 3,102 | 4,546 | +1,444 (+47%) |
+| Yosys: adder bits (`CC_ADDF`) | 1,790 | 2,465 | +675 (+38%) |
+
 ## Max_Payload_Size: why 256 bytes
 LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here:
 
