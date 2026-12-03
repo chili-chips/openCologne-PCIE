@@ -318,18 +318,18 @@ package dll_pkg;
     logic [7:0] stp;     // [7:0]  byte 0: STP
   } tlp_prefix_t;
 
-  localparam int       TLP_PREFIX_BYTES = $bits(tlp_prefix_t) / 8;
+  localparam int TLP_PREFIX_BYTES = $bits(tlp_prefix_t) / 8;
 
   // The credits InitFC1 and InitFC2 advertise: the TL's receive buffers, used by
   // the DLL (InitFC) and the TL (flow control); 0 = infinite
-  localparam fc_hdr_t  INIT_PH          = 8'd8;
-  localparam fc_data_t INIT_PD          = 12'd32;
+  localparam fc_hdr_t INIT_PH = 8'd8;
+  localparam fc_data_t INIT_PD = 12'd64;  // 4 MemWr of 256 bytes (Max_Payload_Size)
 
-  localparam fc_hdr_t  INIT_NPH         = 8'd8;
-  localparam fc_data_t INIT_NPD         = 12'd8;
+  localparam fc_hdr_t INIT_NPH = 8'd8;
+  localparam fc_data_t INIT_NPD = 12'd8;
 
-  localparam fc_hdr_t  INIT_CPLH        = 8'd0;
-  localparam fc_data_t INIT_CPLD        = 12'd0;
+  localparam fc_hdr_t INIT_CPLH = 8'd0;
+  localparam fc_data_t INIT_CPLD = 12'd0;
 
   // Flow-control credit class
   typedef enum logic [1:0] {

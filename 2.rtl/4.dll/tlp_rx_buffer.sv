@@ -82,8 +82,9 @@ module tlp_rx_buffer
   // rewound, so the ring holds good TLPs only, back to back.
   localparam int ROOM   = 64;                  // words an STP needs free: over a largest TLP
   // TLPs checked and not yet forwarded. The reader is as fast as the line, so
-  // the queue holds what arrives while the longest TLP goes out: about 20
-  // words, 2-word TLPs (MemRd) behind it. 4 overflowed on that (SVA #4)
+  // the queue holds what arrives while the longest TLP goes out: 36 words at
+  // Max_Payload_Size 256, with the smallest behind it, 2.5 words each on the
+  // line: 14 (tb_rx_ring, step 5). 4 overflowed at 128 (SVA #4)
   localparam int DESC_N = 16;
   localparam int DCW    = $clog2(DESC_N) + 1;  // desc_cnt: 0 .. DESC_N
 

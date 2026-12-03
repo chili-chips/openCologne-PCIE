@@ -54,10 +54,15 @@ module tb_pio_bar2
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(tx_tuser_t))) s_axis_tx ();
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(rx_tuser_t))) m_axis_rx ();
 
+  pcie_size_e max_payload = SZ_128B;  // then 256
+  int         mps_dw;
+  assign mps_dw = (max_payload == SZ_256B) ? 64 : 32;
+
   pio_bar2 dut (
       .clk          (clk),
       .rst_n        (rst_n),
       .completer_id (CPL_ID),
+      .max_payload  (max_payload),
       .rx_tl        (rx_tl),
       .rx_br        (rx_br),
       .tx_tl        (tx_tl),
@@ -194,10 +199,10 @@ module tb_pio_bar2
     d.push_back(h_req(tag, lbe, fbe));
     if (four) d.push_back(32'h0);
     d.push_back(BAR2 + 32'(dwa * 4));
-    // the CplDs it must give: one per 128-byte block
+    // the CplDs it must give: one per block of Max_Payload_Size
     while (dw < len) begin
       int a = dwa + dw;
-      int n = 32 - (a % 32);
+      int n = mps_dw - (a % mps_dw);
       dws_t c;
       dw1_cpl_t h1;
       dw2_cpl_t h2;
@@ -237,7 +242,7 @@ module tb_pio_bar2
   // ---- random BAR2 request inside one 4 KB page --------------------------------
 
   task automatic rand_req(input logic rd);
-    int          max_len = rd ? 128 : 32;
+    int          max_len = rd ? 128 : mps_dw;
     int          dwa = $urandom % MEM_DWS;
     int          room = 1024 - (dwa % 1024);
     int          len = 1 + $urandom % max_len;
@@ -399,30 +404,35 @@ module tb_pio_bar2
     $display("=== fill BAR2: %0d KB, 32-DW MemWr ===", MEM_DWS / 256);
     for (int a = 0; a < MEM_DWS; a += 32) mem_wr(a, 32, 4'hF, 4'hF, 1'b0);
 
-    $display("=== %0d random requests, SOC TLPs alongside (seed %0d) ===", n_ops, seed);
-    tx_src_on = 1'b1;
-    for (int i = 0; i < n_ops; i++) begin
-      automatic int k = $urandom % 20;
-      if (k < 8) rand_req(1'b0);
-      else if (k < 15) rand_req(1'b1);
-      else other_rx();
-    end
-    tx_src_on = 1'b0;
+    for (int m = 0; m < 2; m++) begin
+      max_payload = (m == 0) ? SZ_128B : SZ_256B;
+      @(posedge clk);
+      #1ns;
+      $display("=== %0d random requests, SOC TLPs alongside (seed %0d), MPS %0d ===", n_ops, seed, 4 * mps_dw);
+      tx_src_on = 1'b1;
+      for (int i = 0; i < n_ops; i++) begin
+        automatic int k = $urandom % 20;
+        if (k < 8) rand_req(1'b0);
+        else if (k < 15) rand_req(1'b1);
+        else other_rx();
+      end
+      tx_src_on = 1'b0;
 
-    // drain
-    fork
-      begin
-        wait (exp_cpl.size() == 0 && exp_rx_beats.size() == 0 && exp_tx.size() == 0
-              && !s_axis_tx.tvalid);
-        repeat (20) @(posedge clk);
-      end
-      begin
-        repeat (200000) @(posedge clk);
-        fail($sformatf("timeout: %0d CplDs, %0d RX beats, %0d SOC TLPs left", exp_cpl.size(),
-                       exp_rx_beats.size(), exp_tx.size()));
-      end
-    join_any
-    disable fork;
+      // drain
+      fork
+        begin
+          wait (exp_cpl.size() == 0 && exp_rx_beats.size() == 0 && exp_tx.size() == 0
+                && !s_axis_tx.tvalid);
+          repeat (20) @(posedge clk);
+        end
+        begin
+          repeat (200000) @(posedge clk);
+          fail($sformatf("timeout: %0d CplDs, %0d RX beats, %0d SOC TLPs left", exp_cpl.size(),
+                         exp_rx_beats.size(), exp_tx.size()));
+        end
+      join_any
+      disable fork;
+    end
 
     $display("MemWr %0d, MemRd %0d, CplD %0d, other RX TLPs %0d, SOC TLPs %0d", n_wr, n_rd, n_cpl,
              n_rx, n_tx);

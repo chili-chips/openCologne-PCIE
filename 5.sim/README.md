@@ -173,7 +173,8 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 | `RETIME` | `1` (default), `0` | the host's serial receiver: for a partner on its own clock (openPCIE_BFM `RX_RETIME`), or `0`, sampling on its own clock (slips at any offset) | |
 | `CDR` | `FAST` (default), `ACCURATE` | the SerDes BFM's receiver on our PHY's paths; `ACCURATE` tracks a frequency offset | both pass at 0 ppm |
 | `BURST_ROUNDS` | `1` (default), any | R rounds of the burst, each but the last read back | |
-| `ACK` | profile (default), any | the host's Ack delay in symbol times (92 at x1); a slow host past the Ack latency limit, as the CM5 (1000): the EP must replay | |
+| `ACK` | profile (default), any | the host's Ack delay in symbol times (92 at x1); a slow host past the Ack latency limit, as the CM5 (1000); past the EP's replay timer (1400, at MPS 256 2480), it must replay | |
+| `MPS` | by seed: 256 odd, 128 even | the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP supports | |
 | `START_US` | by seed (default), any | the host idle so many µs after reset before it trains, so the EP waits in Detect; by seed 0 to 100 µs, none for seed 1 | |
 | `BURST` | `64` (default), any | the tester's posted burst: N 1-DW writes back to back, then read back; `0` skips it; read at run time. Its throughput is a `===> Probe:` line | |
 | `MIX` | `64` (default), any | the tester's random mix: N writes and reads, read at run time (no rebuild); sustained load, as the hardware BAR0 test | `MIX=1000` passes with the EP model |
@@ -255,7 +256,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 |---|---|---|
 | `a_skp` | in L0, no SKP Ordered Set on the PIPE for 1538 + 128 + 28 Symbol Times (4.2.7.1) | [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed: a guard now |
 | `a_skp_mux` | the MAC's SKP generator sends its SKP word in a cycle its output mux gives to data, an OS or IDLE: the SKP is lost | [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed: a guard now |
-| `a_replay` | TLPs sent are not Acked, and for the REPLAY_TIMER limit, 2 × 711 Symbol Times (3.5.2.1) in L0, no Ack releases one and no replay starts | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
+| `a_replay`, `a_replay_256` | TLPs sent are not Acked, and for the REPLAY_TIMER limit, 2 × 711 Symbol Times at Max_Payload_Size 128 and 2 × 1248 at 256 (3.5.2.1) in L0, no Ack releases one and no replay starts | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | `a_release` | a TLP goes out again 4 PCLK or more after its Ack came in | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3), [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42) |
 | `a_fc_init` | the DLL enters DL_Active, but the TL does not hold the InitFC credit limits of P, NP and Cpl (3.2.1) | none: fixed, the TL runs on `mac_rst_n` |
 | `a_rx_stp_busy` | an STP the DLL's RX ring (`tlp_rx_buffer`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |

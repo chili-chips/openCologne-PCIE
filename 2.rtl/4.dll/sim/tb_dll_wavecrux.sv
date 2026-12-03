@@ -104,6 +104,7 @@ dll_if tl ();
     assign mac.rx.kcode = phy_rx_data_k;
     assign mac.skp_due = 1'b0;  // no MAC, no SKP Ordered Sets
     assign mac.rx_err = 1'b0;  // the symbols as sent: no PHY, no Receiver Error
+    assign tl.mps_256 = 1'b0;  // Max_Payload_Size 128
     assign tl.tx_tlp.data = tl_tx_data;
     assign tl.tx_tlp.valid = tl_tx_tlp_valid;
     assign tl.tx_tlp.first = tl_tx_tlp_first;

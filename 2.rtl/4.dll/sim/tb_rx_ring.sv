@@ -43,6 +43,9 @@
 //     2. A TLP with a bad LCRC, then at once its replay: one Nak, then the
 //        replay comes out and is Acked.
 //     3. A nullified TLP (EDB, inverted LCRC), then the TLP: no Nak (#29).
+//     4. EDB with a good LCRC: a bad TLP.
+//     5. Max_Payload_Size 256: a TLP of 36 words, then MemRds (2 words, one
+//        every 2.5 on the line) while it goes out: none may lack room.
 //   The LCRC of each TLP comes from a second lcrc_pipe, fed the same words
 //   beforehand. bash run-rx-ring.sh
 //==========================================================================
@@ -53,7 +56,8 @@ module tb_rx_ring;
   import pipe_pkg::*;
   import dll_pkg::*;
 
-  localparam int MAXW = 8;  // words of a test TLP
+  localparam int MAXW = 36;  // words of a test TLP: 256 bytes and a 4-DW header
+  localparam int NT = 40;  // test TLPs
 
   logic       clk = 1'b0;
   logic       reset = 1'b1;
@@ -127,10 +131,10 @@ module tb_rx_ring;
   endfunction
 
   // the test TLPs
-  pipe_data_t words[16][MAXW];
-  int         len  [16];
-  seq_num_t   sq   [16];
-  logic [31:0] crc [16];
+  pipe_data_t words[NT][MAXW];
+  int         len  [NT];
+  seq_num_t   sq   [NT];
+  logic [31:0] crc [NT];
 
   task automatic ref_crc(input int t);
     @(negedge clk);
@@ -252,6 +256,25 @@ module tb_rx_ring;
     if (acks != 1) begin errors++; $display("ERROR: %0d Acks, expected 1", acks); end
     if (next_rcv_seq != 11) begin errors++; $display("ERROR: next_rcv_seq %0d, expected 11", next_rcv_seq); end
     if (bads != 1) begin errors++; $display("ERROR: %0d Bad TLPs, expected 1", bads); end
+
+    $display("=== 5: a 256-byte TLP, MemRds right behind it ===");
+    got = 0; naks = 0; acks = 0; bads = 0;
+    for (int t = 14; t < NT; t++) begin
+      len[t] = (t == 14) ? 36 : 2;
+      sq[t]  = seq_num_t'(11 + t - 14);
+      for (int w = 0; w < MAXW; w++) words[t][w] = {16'(t), 16'(w), 32'hFACE_0000 + 32'(t * 64 + w)};
+      ref_crc(t);
+      expect_tlp.push_back(t);
+    end
+    for (int t = 14; t < NT; t++) begin
+      drive(t, t, 1'b0);
+      // drive() waits for a negedge first: the next STP a word later at the soonest
+      if (t % 2 != 0) @(negedge clk);
+    end
+    repeat (80) @(negedge clk);
+    if (got != NT - 14) begin errors++; $display("ERROR: %0d of %0d TLPs out", got, NT - 14); end
+    if (naks != 0) begin errors++; $display("ERROR: %0d Naks, expected none", naks); end
+    if (acks != NT - 14) begin errors++; $display("ERROR: %0d Acks, expected %0d", acks, NT - 14); end
 
     $display("  SUMMARY: %0d errors", errors);
     if (errors == 0) $display("  TEST PASSED");

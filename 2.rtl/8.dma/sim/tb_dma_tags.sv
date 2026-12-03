@@ -142,7 +142,7 @@ module tb_dma_tags
         p.addr        = mrd_addr;
         p.dw          = mrd_dw;
         p.sent        = 0;
-        p.rcb         = ($urandom % 2) ? 128 : 64;
+        p.rcb         = 64 << ($urandom % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
         p.fail        = r.fail;
         pend[mrd_tag] = p;
         issued++;

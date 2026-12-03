@@ -228,10 +228,10 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Feature | Support | Notes |
 |---|---|---|
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
-| Singular PIO (RISC-V) | ✅ | MemWr and MemRd of 1 to 32 DW (Max_Payload_Size, 128 bytes) to BAR0, served by the firmware; a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
-| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs split at 128 bytes |
+| Singular PIO (RISC-V) | ✅ | MemWr of up to Max_Payload_Size (128 or 256 bytes) and MemRd to BAR0, served by the firmware; a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
+| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
 | DMA | 🟠 | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs LitePCIe's driver and `dma_test` on it ([DMA](#dma-the-ep-moves-the-data)) |
-| Max_Payload_Size | 🟠 | 128 bytes ✅; 256 bytes with the DMA, to do ([why 256](8.dma/README.md#max_payload_size-why-256-bytes)). The DMA splits its MemWr at the MPS the host sets: 128 or 256 |
+| Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
 | BARs | ✅ | 32-bit, non-prefetchable: BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`. 64-bit ❌, not planned; so no prefetchable BAR either, as that one must support 64-bit addressing (7.5.2.1) |
 | PIO accesses | ✅ | 4 bytes, 8 bytes, and bursts up to a full TLP (Max_Payload_Size). This is data width; a BAR's 32 or 64 bits is address width ([the difference](8.dma/README.md#8-byte-accesses-and-32-bit-bars-data-width-is-not-address-width)) |
@@ -253,7 +253,7 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 |---|---|---|
 | Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable, `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes |
 | PCI Power Management | ✅ | D0 and D3hot |
-| PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size 128 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
+| PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size Supported 256 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
 | MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
 | AER, other extended capabilities | ❌ | |
 
@@ -272,7 +272,7 @@ The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware m
 
 **Handshake:** the firmware polls.
 
-- **Rx:** the SOC writes each TLP into its RX ring (`rx_payload`, 1024 DWORDs), header first, at link speed. Only while the ring is full is `tready` low; the next TLP then waits in the TL's queues (posted/completion 128 × 64 bit, non-posted 64 × 64 bit, 8 header credits each), its credits held, so nothing is lost. `rx.valid` reads 1 while the oldest TLP, the head, is there; the firmware reads it, answers, and writes 1 to `rx.valid` to free it.
+- **Rx:** the SOC writes each TLP into its RX ring (`rx_payload`, 1024 DWORDs), header first, at link speed. Only while the ring is full is `tready` low; the next TLP then waits in the TL's queues (posted/completion 512 × 64 bit, non-posted 64 × 64 bit, 8 header credits each), its credits held, so nothing is lost. `rx.valid` reads 1 while the oldest TLP, the head, is there; the firmware reads it, answers, and writes 1 to `rx.valid` to free it.
 - **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (511 × 64 bit, 28 largest TLPs) holds the FSM, so it also waits for room.
 
 <div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the TLPs into tx_payload, and the tx.send write starts the Tx FSM"></div>
@@ -319,7 +319,7 @@ TL <--trn_tx-- pio_bar2 <-- trn_bridge <-- SOC     pio_bar2's CplDs, or the SOC'
 
 **MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM is two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.
 
-**MemRd.** One CplD per 128-byte block the read touches (an Endpoint's Read Completion Boundary), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
+**MemRd.** One CplD per block of Max_Payload_Size the read touches (128 or 256 bytes; an Endpoint's Read Completion Boundary is 128), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so `pio_bar2` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room: the SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
 
@@ -340,11 +340,12 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 | Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker, across the first 4 KB of each BAR ([`a7rc_ep.h`](../5.sim/usercode/a7rc_ep.h)) |
 | Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
 
-**How fast: it depends on the host.** The hardware takes and sends full 128-byte TLPs, on par with the DMA, so it is almost a poor man's DMA. But the host has to fill them:
+**How fast: it depends on the host.** The hardware takes and sends full TLPs, 128 or 256 bytes, on par with the DMA, so it is almost a poor man's DMA. But the host has to fill them:
 
 | Who sends the TLPs | Data per TLP | Host → EP | EP → host |
 |---|---|---|---|
-| Hardware, back to back | 128 bytes | 177 MB/s | 185 MB/s |
+| Hardware, back to back | 256 bytes | 219 MB/s | 203 MB/s |
+| Hardware, back to back | 128 bytes | 198 MB/s | 185 MB/s |
 | Linux CPU, write-combined (possible) | 64 bytes | 165 MB/s | 24 MB/s |
 | Linux CPU, plain loads and stores | 8 bytes at most | 41 MB/s | 4 MB/s |
 | Embedded eduBOS5, builds them in software | 128 bytes | 13.5 MB/s | 6.1 MB/s |
@@ -382,8 +383,8 @@ A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [f
 3. **DMA** (`PLUS_DMA`), with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
    - The EP becomes a Requester: a DMA engine issues MemWr and MemRd to host memory, once Bus Master Enable is set.
    - It needs tags and outstanding-request tracking, Completion reassembly and timeouts, and Tx arbitration with the PIO path.
-   - Max_Payload_Size Supported 128 → 256 bytes ([why](8.dma/README.md#max_payload_size-why-256-bytes)).
-   - We port LitePCIe's DMA to SystemVerilog ourselves; the core goes into LiteX as a LitePCIe PHY later ([DMA](8.dma/README.md#max_payload_size-why-256-bytes)).
+   - ✅ Max_Payload_Size Supported 128 → 256 bytes ([why](8.dma/README.md#max_payload_size-128-or-256-bytes)).
+   - We port LitePCIe's DMA to SystemVerilog ourselves; the core goes into LiteX as a LitePCIe PHY later ([DMA](8.dma/README.md#max_payload_size-128-or-256-bytes)).
 4. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
    - First, the GateMate SerDes must run reliably at 5 Gbps: it has trouble there today ([1.pcb](../1.pcb/README.md)).
    - The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and CC's PIPE logic would also need.

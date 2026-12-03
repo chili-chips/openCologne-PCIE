@@ -26,6 +26,8 @@ module tb_dma_loop
 
   localparam int CLK_PERIOD = 10;
   localparam int MAX_DW = 128;
+  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
+  localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int LW = $clog2(256 + 1);
   localparam logic [31:0] TX_BASE = 32'h1000_0000;  // host buffers the Reader reads
@@ -170,7 +172,7 @@ module tb_dma_loop
     else begin
       if (($urandom % 2) == 0) begin
         automatic int f = int'(tx_tl.free_words) + (($urandom % 2) ? 1 : -1);
-        tx_tl.free_words <= trn_words_t'((f < 0) ? 0 : (f > 60) ? 60 : f);
+        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
       if (tx_tl.vld && tx_tl.rdy) begin
         got.push_back(tx_tl.dat[63:32]);

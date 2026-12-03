@@ -89,6 +89,7 @@ module dll_top
           .virtual_channel_number (i[2:0]),
 
           .tx_dllp (tl.tx_dllp),
+          .mps_256 (tl.mps_256),
 
           .rx_sym (mac.rx),
           .rx_err (mac.rx_err),

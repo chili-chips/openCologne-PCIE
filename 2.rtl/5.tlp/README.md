@@ -73,7 +73,7 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
   - `trn_bridge` turns them into `m_axis_rx`: `tdata`, `tvalid`, `tlast`. The SOC reads no more, so `tkeep` is `8'hFF` and `tuser` 0.
 - **TRN TX** (`trn_tx_if`) takes the SOC's TLPs, from `s_axis_tx` through `trn_bridge`, into the TX buffer; a TLP leaves whole, when the arbiter sends it.
   - The buffer is a FIFO of 2^`TRN_TX_ADDR_W` - 1 = 511 beats (`trn_pkg`): one 40K block RAM, 512 x 80 bit, which a 65-bit beat needs at any depth. `free_words` is its free space; a beat's place frees when the TL reads it out for the DLL.
-  - As on `PCIE_2_1`, `trn_bridge` does not wait for `rdy` inside a TLP: it throttles `s_axis_tx` between TLPs while `free_words` is below a largest TLP plus 4 (18 beats: a 4-DW header and a 128-byte payload), so a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
+  - As on `PCIE_2_1`, `trn_bridge` does not wait for `rdy` inside a TLP: it throttles `s_axis_tx` between TLPs while `free_words` is below a largest TLP plus 4 (34 beats: a 4-DW header and a payload of `PCIE_MPS_BYTES`, 256), so a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
   - `rdy` is high in DL_Active, except between TLPs while a largest TLP would not fit. As on `PCIE_2_1` (UG477, Destination Throttling of the Transmit Datapath), a TLP the TL has begun to take is taken whole, so a source waiting for `rdy` instead of watching `free_words` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
   - SOC memory and I/O requests wait in the buffer until Bus Master Enable is set.
@@ -121,10 +121,10 @@ Localparams, not module parameters: `tl_top` has none. Each row says where it li
 | `BAR2_SIZE_BITS`   | `16`           | BAR2 size, and its block RAM, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
 | `PLUS_DMA`         | `1'b0`         | DMA in hardware, not there yet: 1 stops elaboration (`top_pkg`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | `INIT_PH`          | `8'd8`         | Posted header credits advertised (`dll_pkg`)         |
-| `INIT_PD`          | `12'd32`       | Posted data credits advertised (`dll_pkg`)           |
+| `INIT_PD`          | `12'd64`       | Posted data credits advertised (`dll_pkg`): 4 MemWr of 256 bytes |
 | `INIT_NPH`         | `8'd8`         | Non-posted header credits advertised (`dll_pkg`)     |
 | `INIT_NPD`         | `12'd8`        | Non-posted data credits advertised (`dll_pkg`)       |
-| `TL_P_ADDR_W`      | `7`            | Posted/completion queue depth, `2^n` words (`top_pkg`) |
+| `TL_P_ADDR_W`      | `9`            | Posted/completion queue depth, `2^n` words (`top_pkg`): the posted credits and all of the DMA's Completions fit |
 | `TL_NP_ADDR_W`     | `6`            | Non-posted queue depth, `2^n` words (`top_pkg`)      |
 | `ASPM_SUPPORT`     | `ASPM_NONE`    | Link Capabilities ASPM Support: none, as the MAC has no L0s or L1 (`config_space`, as are the rows below) |
 | `L0S_EXIT_LATENCY` | `3'b111`       | Link Capabilities L0s Exit Latency                   |
@@ -204,7 +204,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 | BAR2                     | with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable memory, `2^BAR2_SIZE_BITS` bytes; else reads 0 |
 | PMCSR                    | D0 and D3hot; writes of D1/D2 are ignored; No_Soft_Reset set                            |
 | PCI Express Capabilities | Version 2, PCI Express Endpoint                                                         |
-| Device Capabilities      | Max_Payload_Size 128 bytes, Role-Based Error Reporting, Captured Slot Power Limit       |
+| Device Capabilities      | Max_Payload_Size 256 bytes, Role-Based Error Reporting, Captured Slot Power Limit       |
 | Device Control           | Error reporting enables, Relaxed Ordering, Max_Payload_Size, No Snoop, Max_Read_Request_Size |
 | Device Status            | Correctable, Non-Fatal, Fatal and Unsupported Request Detected are RW1C                 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
@@ -284,12 +284,12 @@ bash run-pio.sh --seed 7 --ops 10000
 | 15   | TLP with digest                                                                           |
 | 16   | Completions forwarded to the SOC, a poisoned CplD too (`trn_rerrfwd` 0, not supported)    |
 | 17   | D3hot disables Memory Space                                                                |
-| 18   | SOC requests wait in the TX buffer until Bus Master Enable; of 30 largest MWrs (18 beats), 28 enter, `free_words` drops to 9 and `trn_bridge` holds the SOC back; all 30 go out in order |
+| 18   | SOC requests wait in the TX buffer until Bus Master Enable; of 30 MWrs of 128 bytes (18 beats), 27 enter, `free_words` drops to 27 and `trn_bridge` holds the SOC back; all 30 go out in order |
 | 19   | 80 random memory writes and reads with random back-pressure from the SOC, credits respected as the DLL would |
 | 20   | DL_Down resets the TL, transmit stops at the completion credit limit and resumes after UpdateFC |
 | 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
 | 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR# |
-| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it |
+| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
 

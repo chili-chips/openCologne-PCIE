@@ -19,7 +19,7 @@
 //             which ccfpga_tx_MAC's output mux puts first (#6)
 //     REPLAY  while TLPs sent are not Acked, an Ack releases one or a replay
 //             starts within the REPLAY_TIMER limit: 711 Symbol Times at
-//             2.5 GT/s x1 and 128 bytes, +100% (3.5.2.1, Table 3-4), plus
+//             2.5 GT/s x1 and 128 bytes, 1248 at 256, +100% (3.5.2.1, Table 3-4), plus
 //             the TLP itself; the timer counts in L0 only (#3)
 //     RELEASE RELEASE_MAX PCLK after an Ack came in, no TLP up to it starts
 //             any more, even when it came during a replay: a lost release
@@ -54,6 +54,7 @@ module ep_sva (
     input logic [ 7:0] tx_datak,
     input logic skp_gen,    // ccfpga_tx_MAC: the SKP generator's word, and the
     input logic tx_other,   // data, OS or IDLE its output mux puts first
+    input logic mps_256,    // the host set Max_Payload_Size 256, not 128
     input logic all_acked,  // every TLP the DLL sent is Acked
     input logic replay,     // the DLL replays the buffer
     input logic released,   // an Ack or Nak releases TLPs
@@ -75,7 +76,8 @@ module ep_sva (
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
-  localparam int REPLAY_MAX = (2 * 711 + 128 + 28 + 7) / 8;  // PCLK
+  localparam int REPLAY_MAX = (2 * 711 + 128 + 28 + 7) / 8;  // PCLK, at Max_Payload_Size 128
+  localparam int REPLAY_MAX_256 = (2 * 1248 + 256 + 28 + 7) / 8;  // at 256
 
   // An SKP symbol (K28.0) in the word
   logic skp;
@@ -95,11 +97,18 @@ module ep_sva (
   else $error("**** SVA #6: the MAC dropped an SKP Ordered Set: data, OS or IDLE in its cycle");
 
   a_replay :
-  assert property (@(posedge pclk) disable iff (!rst_n || !l0 || !dl_active)
+  assert property (@(posedge pclk) disable iff (!rst_n || !l0 || !dl_active || mps_256)
       ($fell(all_acked) || ((released || $rose(replay) || $rose(l0)) && !all_acked)) |->
       ##[1:REPLAY_MAX] (all_acked || released || $rose(replay)))
   else $error("**** SVA #3: a TLP in the EP's retry buffer neither Acked nor replayed in %0d PCLK in L0",
               REPLAY_MAX);
+
+  a_replay_256 :
+  assert property (@(posedge pclk) disable iff (!rst_n || !l0 || !dl_active || !mps_256)
+      ($fell(all_acked) || ((released || $rose(replay) || $rose(l0)) && !all_acked)) |->
+      ##[1:REPLAY_MAX_256] (all_acked || released || $rose(replay)))
+  else $error("**** SVA #3: a TLP in the EP's retry buffer neither Acked nor replayed in %0d PCLK in L0",
+              REPLAY_MAX_256);
 
   // an Ack may meet a TLP that starts; after that, TLP ackd_seq and those
   // before it are gone
@@ -237,6 +246,7 @@ bind pcie_core ep_sva sva (
     .tx_datak (pipe.tx.kcode),
     .skp_gen  (u_mac.u_tx_mac.sending_skp),
     .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.sending_os || u_mac.u_tx_mac.sending_idle),
+    .mps_256  (dll.mps_256),
     .all_acked(u_dll.g_vc[0].u_vc.unacked == 12'd0),
     .replay   (u_dll.g_vc[0].u_vc.tlp_retransmit_flag),
     .released (u_dll.g_vc[0].u_vc.tlp_released_flag),

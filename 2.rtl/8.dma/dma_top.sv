@@ -52,7 +52,7 @@
 //     the Reader's stream into the Writer. With 0 the Reader's data is
 //     dropped and the Writer gets none: no user streams here yet.
 //   - MPS and MRRS from Device Control, clamped to what the buffers hold:
-//     MPS 256 bytes (the Writer), MRRS 512 bytes (a dma_tags buffer).
+//     MPS PCIE_MPS_BYTES (the Writer), MRRS 512 bytes (a dma_tags buffer).
 //   - MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
 //     cfg_if.int_req. While it waits (MSI and Bus Master Enable on), dma_tx
 //     starts no new MRd or MemWr: the TL sends an MSI only once its user TX
@@ -60,12 +60,13 @@
 //==========================================================================
 
 module dma_top
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
 #(
     parameter  int TAGS    = 4,                  // reads outstanding
     parameter  int MAX_DW  = 128,                // largest MRd: MRRS 512 bytes
-    parameter  int MPS_MAX = 256,                // largest MemWr, bytes
+    parameter  int MPS_MAX = PCIE_MPS_BYTES,     // largest MemWr, bytes
     localparam int CW      = $clog2(MAX_DW) + 1
 ) (
     input  logic       clk,

@@ -43,18 +43,19 @@ module tlp_queue
 #(
     parameter int ADDR_W = 7
 ) (
-    input  logic                 clk,
-    input  logic                 rst_n,
-    input  logic                 memory_enable,  // the BARs, for the hits decoded on the way in
-    input  logic    [      31:0] bar0_base,
-    input  logic    [      31:0] bar2_base,      // 0 without PLUS_BAR2_BURSTPIO
-    input  tl_qwr_t              wr,
-    output logic                 wr_full,
-    output logic    [ADDR_W-1:0] free,           // words the RAM can still take
-    output logic                 commit,         // a TLP committed, a clock after its last word
-    input  logic                 pop,
-    output tl_qrd_t              rd,
-    output logic                 done
+    input logic clk,
+    input logic rst_n,
+    input logic memory_enable,  // the BARs, for the hits decoded on the way in
+    input logic [31:0] bar0_base,
+    input logic [31:0] bar2_base,  // 0 without PLUS_BAR2_BURSTPIO
+    input tl_qwr_t wr,
+    output logic wr_full,
+    output logic [ADDR_W-1:0] free,  // words the RAM can still take
+    output logic commit,  // a TLP committed, a clock after its last word
+    output logic empty,  // no word stored, or on its way to rd: also none of a TLP coming in
+    input logic pop,
+    output tl_qrd_t rd,
+    output logic done
 );
 
   localparam int          DEPTH     = 1 << ADDR_W;
@@ -125,6 +126,7 @@ module tlp_queue
 
   assign wr_full = (wr_ptr_next == fetch_ptr);
   assign free = fetch_ptr - wr_ptr - 1'b1;
+  assign empty = (fetch_ptr == wr_ptr) & ~ram_q_valid & ~out0_valid;
   assign rd.valid = out0_valid;
   assign rd.avail = (tlp_cnt != '0) & out0_valid & (out1_valid | out0.last);
   assign rd.head = out0;

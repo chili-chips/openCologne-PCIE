@@ -87,6 +87,7 @@ module tl_top
   tl_qrd_t            app_q_rd;
   trn_words_t         app_q_free;
   trn_words_t         app_q_free_next;
+  logic               app_q_empty;
   logic               app_q_mid;
   logic               app_q_mid_next;
   logic               tx_room;
@@ -157,6 +158,7 @@ module tl_top
   assign dll.tx_tlp.valid   = tx.valid;
   assign dll.tx_tlp.first   = tx.first;
   assign dll.tx_tlp.last    = tx.last;
+  assign dll.mps_256        = (tl_cfg.dev_control.max_payload != SZ_128B);
 
   assign app_q_wr.en        = trn_tx.vld & trn_tx.rdy;
   assign app_q_wr.drop      = 1'b0;
@@ -208,8 +210,9 @@ module tl_top
   assign cfg.command   = tl_cfg.command;
   assign cfg.dcommand  = tl_cfg.dev_control;
 
-  // no TLP of the user waits in the TX queue, or is half sent: an MSI may go
-  assign app_idle      = ~app_q_rd.valid & ~app_tx_mid;
+  // no TLP of the user in the TX queue, from its first word in to its last one
+  // sent: an MSI may go, and passes no data handed over before it (2.4.1)
+  assign app_idle      = app_q_empty & ~app_tx_mid;
 
   tlp_rx_handler u_rx_handler (
       .clk              (clk),
@@ -239,6 +242,7 @@ module tl_top
       .wr_full       (p_full),
       .free          (  /*LINT:OK*/),
       .commit        (p_commit),
+      .empty         (  /*LINT:OK*/),
       .pop           (p_pop),
       .rd            (p_rd),
       .done          (p_done)
@@ -256,6 +260,7 @@ module tl_top
       .wr_full       (np_full),
       .free          (  /*LINT:OK*/),
       .commit        (np_commit),
+      .empty         (  /*LINT:OK*/),
       .pop           (np_pop),
       .rd            (np_rd),
       .done          (np_done)
@@ -273,6 +278,7 @@ module tl_top
       .wr_full       (  /*LINT:OK*/),
       .free          (app_q_free),
       .commit        (  /*LINT:OK*/),
+      .empty         (app_q_empty),
       .pop           (app_tx_ready),
       .rd            (app_q_rd),
       .done          (  /*LINT:OK*/)

@@ -64,6 +64,7 @@ module virtual_channel
     output tlp_beat_t       rx_tlp,
     output dl_state_e       o_fsm_state,
     input  logic            skp_due,                 // the MAC needs a word without a packet
+    input  logic            mps_256,                 // Max_Payload_Size 256, not 128
     output logic            retrain,                 // to the LTSSM: REPLAY_NUM rolled over
     output dl_err_t         dl_err                   // to the TL: the errors detected
 );
@@ -142,15 +143,19 @@ module virtual_channel
 
   // Parameters
   // Define cycle time based on data width
-  localparam int CYCLE_TIME = 4 * DATA_BYTES;  // PCLK period in ns at 2.5 GT/s
-  // REPLAY_TIMER limit (PCIe 2.1, Table 3-4): x1, Max_Payload_Size 128 B,
-  // 2.5 GT/s: 711 Symbol Times, tolerance -0% / +100%, from a TLP's last
-  // Symbol. We count 1100: a TLP under way at the expiry (163 at most) goes
-  // out first, and the replay still starts within the tolerance
-  localparam int REPLAY_SYMBOLS = 1100;
-  localparam logic [10:0] REPLAY_CYCLE_CNT = 11'(REPLAY_SYMBOLS / DATA_BYTES - 1);
+  localparam int CYCLE_TIME         = 4 * DATA_BYTES;  // PCLK period in ns at 2.5 GT/s
+  // REPLAY_TIMER limit (PCIe 2.1, Table 3-4), x1, 2.5 GT/s, from a TLP's last
+  // Symbol: 711 Symbol Times at Max_Payload_Size 128, 1248 at 256, tolerance
+  // -0% / +100%. We count nearly twice that, so that a host with slow Acks (a
+  // Raspberry Pi CM5: about 1000) causes no replays
+  localparam int REPLAY_SYMBOLS_128 = 1400;
+  localparam int REPLAY_SYMBOLS_256 = 2480;
+  logic [10:0] replay_limit;  // in PCLKs; the host sets it once, at configuration
+  assign replay_limit = mps_256
+                      ? 11'(REPLAY_SYMBOLS_256 / DATA_BYTES - 1)
+                      : 11'(REPLAY_SYMBOLS_128 / DATA_BYTES - 1);
   // 34 us and 30 us in PCLK cycles
-  localparam logic [13:0] INIT_CYCLE_CNT = 14'(34000 / CYCLE_TIME - 1);
+  localparam logic [13:0] INIT_CYCLE_CNT     = 14'(34000 / CYCLE_TIME - 1);
   localparam logic [13:0] UPDATEFC_CYCLE_CNT = 14'(30000 / CYCLE_TIME - 1);
   logic      init_counter_flag;
   logic      updatefc_counter_flag;
@@ -406,7 +411,7 @@ module virtual_channel
         replay_timer <= '0;
       end
       else if (l0) begin
-        if (replay_timer == REPLAY_CYCLE_CNT) begin
+        if (replay_timer == replay_limit) begin
           replay_timer   <= '0;
           replay_timeout <= 1'b1;
         end

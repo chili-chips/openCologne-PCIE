@@ -128,6 +128,7 @@ assign pipe.reset_n = pipe_reset_n;
       .tl (dll2tl)
 
 );
+   assign dll2tl.mps_256 = 1'b0;  // Max_Payload_Size 128
    assign dll2tl.tx_tlp.data = tl_tx_data;
    assign dll2tl.tx_tlp.valid = tl_tx_tlp_valid;
    assign dll2tl.tx_tlp.first = tl_tx_tlp_first;

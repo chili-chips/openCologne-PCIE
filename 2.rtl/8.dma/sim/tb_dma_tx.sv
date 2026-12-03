@@ -27,6 +27,8 @@ module tb_dma_tx
   localparam int MAX_DW = 128;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int FREE_MIN = TRN_TLP_MAX_BEATS + 4;
+  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
+  localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
 
   int unsigned seed = 1;
@@ -252,7 +254,7 @@ module tb_dma_tx
       // free_words: a random walk around the thresholds, a step a clock at most
       if (($urandom % 2) == 0) begin
         automatic int f = int'(tx_tl.free_words) + (($urandom % 2) ? 1 : -1);
-        tx_tl.free_words <= trn_words_t'((f < 0) ? 0 : (f > 60) ? 60 : f);
+        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
       // pause: long stretches, now and then
       if (($urandom % 64) == 0) pause <= ~pause;

@@ -42,6 +42,7 @@
 // TRN carries header DW0 in [63:32]; the TL and AXI-Stream carry it in [31:0].
 
 package trn_pkg;
+  import top_pkg::*;  // PCIE_MPS_BYTES
 
   // TRN / AXI-Stream widths of this design: declared and sized here, used
   // everywhere else (interface instances and modules)
@@ -55,9 +56,9 @@ package trn_pkg;
   // depth up to 512, so 9 costs no more than a shallower buffer
   localparam int TRN_TX_ADDR_W     = 9;
 
-  // the largest TLP, in beats: a 4-DW header and a 128-byte payload
-  // (Max_Payload_Size), 18 beats, 144 bytes
-  localparam int TRN_TLP_MAX_BEATS = (4 + 128 / 4) * 32 / TRN_DATA_W;
+  // the largest TLP, in beats: a 4-DW header and a payload of Max_Payload_Size
+  // Supported; 34 beats, 272 bytes
+  localparam int TRN_TLP_MAX_BEATS = (4 + PCIE_MPS_BYTES / 4) * 32 / TRN_DATA_W;
 
   // free beats in the TX buffer, 0 to 2^TRN_TX_ADDR_W - 1
   typedef logic [TRN_TX_ADDR_W-1:0] trn_words_t;

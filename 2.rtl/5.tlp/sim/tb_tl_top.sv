@@ -1129,7 +1129,7 @@ module tb_tl_top
         cfg_read(10'h024, rd_val);
         check("MSI cap id/next, 64-bit, 1 vector, off", rd_val, 32'h0080_0005);
         cfg_read(10'h015, rd_val);
-        check("DevCap MPS", rd_val[2:0], 3'b000);
+        check("DevCap MPS", rd_val[2:0], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
         check("DevCap RBER", rd_val[15], 1'b1);
         cfg_read(10'h016, rd_val);
         check("DevCtl reset value", rd_val[15:0], 16'h2810);
@@ -1259,6 +1259,19 @@ module tb_tl_top
         tlp_ndw   = 3;
         rx_send;
         expect_msg(8'h33, 3'b000, 16'h0300);
+        // over Max_Payload_Size 128: Malformed; the same MWr at 256: to the SOC
+        mem_wr(BAR0 + 32'h400, 64, 32'h2560_0000);
+        expect_msg(8'h33, 3'b000, 16'h0300);
+        cfg_write(10'h016, 4'b0101, 32'h0004_0020);
+        base_app = app_wr;
+        mem_wr(BAR0 + 32'h400, 64, 32'h2560_0000);
+        wait_app(base_app + 1, 500);
+        check("256-byte MWr delivered", app_wr, base_app + 1);
+        wait_cycles(100);
+        check("256-byte MWr, first DW", app_mem[10'h100], 32'h2560_0000);
+        check("256-byte MWr, last DW", app_mem[10'h13F], 32'h649F_3F3F);
+        cfg_read(10'h016, rd_val);
+        check("DevSta after the 256-byte MWr", rd_val[19:16], 4'b0000);
         cfg_write(10'h016, 4'b0101, 32'h0004_0000);
 
         $display("=== Step 9: messages ===");
@@ -1384,14 +1397,15 @@ module tb_tl_top
 
         $display("=== Step 18: application request needs Bus Master Enable ===");
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
-        // the largest MWrs (32 DW, 18 beats) until the TX buffer is full: 28
-        // fit in its 511 beats, and trn_bridge holds the 29th. 9 stay free: 7,
-        // and the 2 words tlp_queue holds ahead in registers
+        // 32-DW MWrs (18 beats) until the TX buffer is full: trn_bridge starts one
+        // with 38 of its 511 beats free (a largest TLP, 34, and 4), so 27 go in,
+        // and it holds the 28th. 27 stay free: 25, and the 2 words tlp_queue
+        // holds ahead in registers
         for (m = 0; m < 30; m = m + 1) begin
             atx_mwr32(32'h8000_0000 + 128 * m, 32'h0000_0042 + m, 32'h4200_0000);
         end
         expect_no_tx(800);
-        check("TX buffer full: free_words", trn_tx.free_words, 9'd9);
+        check("TX buffer full: free_words", trn_tx.free_words, 9'd27);
         check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
         check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
         rx_dllp(DLLP_UPDATEFC, FC_P, 8'd72, 12'd768);  // posted credits for the 30 MWrs
@@ -1406,7 +1420,7 @@ module tb_tl_top
         check("application MWrs sent in order after BME", seen_mwr, 30);
         check("completion of the Command write", seen_cpl, 1);
         check("TX buffer empty again: free_words", trn_tx.free_words, 9'd511);
-        check("TX buffer empty again: trn_compat tbuf_av", trn_tbuf_av, 6'd28);
+        check("TX buffer empty again: trn_compat tbuf_av", trn_tbuf_av, 6'd15);
 
         $display("=== Step 19: random traffic with application back-pressure ===");
         for (n = 0; n < 1024; n = n + 1) shadow[n] = app_mem[n];
@@ -1646,6 +1660,22 @@ module tb_tl_top
         tx_wait(2000, got);
         check("then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
         check("int_rdy per MSI", msi_rdys, 4);
+        // the same with the request right behind the MWr's last beat, 0 to 9 clocks
+        // later: the MWr is in the queue, not at its output yet
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.tx_fc[FC_P].consumed.hdr + 8'd64,
+                dut.tx_fc[FC_P].consumed.data + 12'd200);
+        for (n = 0; n < 10; n = n + 1) begin
+            wait_cycles(100);
+            atx_mwr32(32'h8000_0200, 32'h5A5A_0100 + n, 32'h5B00_0000);
+            do @(posedge clk); while (!(trn_tx.vld && trn_tx.eof && trn_tx.rdy));
+            repeat (n) @(posedge clk);
+            #1ns;
+            msi_req = 1'b1;
+            tx_wait(2000, got);
+            check("MSI right behind the SOC's MWr: the MWr first", t1[63:32], 32'h5A5A_0100 + n);
+            tx_wait(2000, got);
+            check("MSI right behind the SOC's MWr: then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
+        end
         cfg_write(10'h024, 4'b0100, 32'h0000_0000);    // MSI off
 
         wait_cycles(20);

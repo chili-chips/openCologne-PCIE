@@ -165,6 +165,7 @@ module config_space
     dev_cap.role_based_err   = 1'b1;
     dev_cap.l1_accept_lat    = L1_ACCEPT_LAT;
     dev_cap.l0s_accept_lat   = L0S_ACCEPT_LAT;
+    dev_cap.max_payload      = (PCIE_MPS_BYTES == 256) ? SZ_256B : SZ_128B;
   end
 
   always_comb begin

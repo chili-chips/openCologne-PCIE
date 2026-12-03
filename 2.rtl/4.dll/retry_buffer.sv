@@ -57,6 +57,7 @@
 module retry_buffer
   import pipe_pkg::*;
   import dll_pkg::*;
+  import top_pkg::*;
 #(
     parameter  int BRAM_ADDR_WIDTH = 9,
     parameter  int SLOT_W          = 4,
@@ -100,11 +101,11 @@ module retry_buffer
     pipe_data_t data;  // [63:0]
   } word_t;
 
-  // A largest TLP in words: STP and sequence number, a 4-DW header, 256 bytes,
+  // A largest TLP in words: STP and sequence number, a 4-DW header, PCIE_MPS_BYTES,
   // the LCRC and END. The slots bound the ring: a TLP is taken while fewer
   // than MAX_TLPS are stored, a count a clock old, so one more can come in.
   // All of them fit, whatever their size (checked here, at elaboration)
-  localparam int TLP_MAX_WORDS = (3 + 16 + 256 + 5 + 7) / 8;
+  localparam int TLP_MAX_WORDS = (3 + 16 + PCIE_MPS_BYTES + 5 + 7) / 8;
   localparam int MAX_TLPS      = (1 << SLOT_W) - 3;
   if ((MAX_TLPS + 1) * TLP_MAX_WORDS >= DEPTH) begin : g_depth
     $fatal(1, "retry_buffer: %0d TLPs of %0d words do not fit", MAX_TLPS + 1, TLP_MAX_WORDS);

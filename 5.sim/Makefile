@@ -155,7 +155,8 @@ IDLE_TO       ?= 0
 export A7RC_IDLE_TO = $(IDLE_TO)
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
-# slow host, as the CM5 (1000), past the Ack latency limit: the EP must replay
+# slow host, as the CM5 (1000), past the Ack latency limit; past the EP's replay
+# timer (1400, at MPS 256 2480), it must replay
 BURST_ROUNDS  ?= 1
 export A7RC_BURST_ROUNDS = $(BURST_ROUNDS)
 # START_US: the host idle so many us before it trains (default: by SEED, 0 to
@@ -164,6 +165,10 @@ ACK           ?=
 START_US      ?=
 export A7RC_START_US = $(START_US)
 export A7RC_ACK_TICKS = $(ACK)
+# MPS: the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP
+# supports (default: 256 for odd seeds, 128 for even ones)
+MPS           ?=
+export A7RC_MPS = $(MPS)
 # SIM_FAULT (EP=model): none (default), or the EP model misbehaves, to drive
 # the RC model's error paths: crs (CRS to the first 3 Configuration
 # Requests), nocpl (no Completion for the request after the BAR0 write), late

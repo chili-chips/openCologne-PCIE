@@ -77,6 +77,10 @@ package top_pkg;
   localparam logic [15:0] PCIE_SUBSYS_VENDOR_ID = 16'h0000;
   localparam logic [15:0] PCIE_SUBSYS_ID = 16'hCABA;
 
+  // Max_Payload_Size Supported, bytes: 128 or 256. The host sets the size in use,
+  // at most this (Device Control); the buffers below hold this one
+  localparam int PCIE_MPS_BYTES = 256;
+
   // BAR sizes, 2^N bytes; 32-bit, non-prefetchable memory BARs. BAR0: the
   // firmware's PIO window (4 KB of SOC RAM, aliased over the BAR). At 64 KB
   // a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
@@ -89,7 +93,11 @@ package top_pkg;
   localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit, and
   localparam int RETRY_SLOT_W = 4;  // up to 2^N - 3 TLPs in it, sent and not Acked yet
   localparam int RX_BUF_ADDR_WIDTH = 9;  // DLL RX TLP buffer, 2^N x 64 bit
-  localparam int TL_P_ADDR_W = 7;  // TL posted/completion queue, 2^N x 64 bit
+  // TL posted/completion queue, 2^N x 64 bit. 9 takes the same block RAM as 7,
+  // and holds all that can come: the posted credits (dll_pkg INIT_PH, INIT_PD:
+  // 144 words) and the Completions of the DMA's reads, which have infinite
+  // credits (4 x 512 bytes, at worst 64 a CplD: 320 words)
+  localparam int TL_P_ADDR_W = 9;
   localparam int TL_NP_ADDR_W = 6;  // TL non-posted queue, 2^N x 64 bit
 
   // ---- MAC --------------------------------------------------------------------------

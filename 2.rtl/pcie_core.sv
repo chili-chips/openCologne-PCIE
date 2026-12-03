@@ -192,6 +192,7 @@ module pcie_core
         .clk          (pipe.pclk),
         .rst_n        (core_rst_n),
         .completer_id (cfg.id),
+        .max_payload  (cfg_tl.dcommand.max_payload),
         .rx_tl        (dm_rx),
         .rx_br        (br_rx),
         .tx_tl        (dm_tx),

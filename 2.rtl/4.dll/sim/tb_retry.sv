@@ -65,6 +65,7 @@ module tb_retry;
       .rx_tlp                 (/*LINT:OK*/),
       .o_fsm_state            (dl_state),
       .skp_due                (skp_due),
+      .mps_256                (seed[0]),
       .retrain                (retrain),
       .dl_err                 (dl_err)
   );

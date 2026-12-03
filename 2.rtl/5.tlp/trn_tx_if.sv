@@ -59,7 +59,7 @@ interface trn_tx_if
                            // 2^TRN_TX_ADDR_W - 1 (511). A beat's place frees
                            // when the TL reads it out for the DLL. trn_bridge
                            // pauses the SOC between TLPs while it is below a
-                           // largest TLP (TRN_TLP_MAX_BEATS, 18) plus 4
+                           // largest TLP (TRN_TLP_MAX_BEATS, 34) plus 4
 
   modport src(output dat, sof, eof, vld, input rdy, free_words);  // trn_bridge
   modport dst(input dat, sof, eof, vld, output rdy, free_words);  // the TL
