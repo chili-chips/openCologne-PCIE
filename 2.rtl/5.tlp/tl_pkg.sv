@@ -386,9 +386,12 @@ package tl_pkg;
   } tl_qword_t;
 
   // A queue's RAM word: the word, and what its header says, decoded on the way
-  // in (a TLP's first word; the rest: no meaning). A 64-bit wide block RAM has
-  // 80 bits, so these are free, and the reader starts from the answer (#15)
+  // in (kind and credits in a TLP's first word, the BAR hits in its second; the
+  // rest: no meaning). A 64-bit wide block RAM has 80 bits, so these are free,
+  // and the reader starts from the answer (#15)
   typedef struct packed {
+    logic                  bar2;     // [79]   DW2 and DW3 are an address in BAR2
+    logic                  bar0;     // [78]   ... in BAR0
     tlp_kind_e             kind;     // [77:74]
     logic [8:0]            credits;  // [73:65] data credits, at most 256
     logic                  last;     // [64]
@@ -402,10 +405,12 @@ package tl_pkg;
   } tl_qwr_t;
 
   typedef struct packed {
-    logic                  avail;  // [143]
-    logic                  valid;  // [142]
-    tl_qmem_t              head;   // [141:64]
-    logic [TRN_DATA_W-1:0] next;   // [63:0]
+    logic                  avail;      // [147]
+    logic                  valid;      // [146]
+    tl_qmem_t              head;       // [145:66]
+    logic                  next_bar2;  // [65]
+    logic                  next_bar0;  // [64]
+    logic [TRN_DATA_W-1:0] next;       // [63:0]
   } tl_qrd_t;
 
   typedef struct packed {

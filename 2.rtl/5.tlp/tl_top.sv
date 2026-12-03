@@ -230,43 +230,52 @@ module tl_top
   tlp_queue #(
       .ADDR_W (TL_P_ADDR_W)
   ) u_p_queue (
-      .clk     (clk),
-      .rst_n   (dl_up),
-      .wr      (p_wr),
-      .wr_full (p_full),
-      .free    (  /*LINT:OK*/),
-      .commit  (p_commit),
-      .pop     (p_pop),
-      .rd      (p_rd),
-      .done    (p_done)
+      .clk           (clk),
+      .rst_n         (dl_up),
+      .memory_enable (tl_cfg.memory_enable),
+      .bar0_base     (tl_cfg.bar0_base),
+      .bar2_base     (tl_cfg.bar2_base),
+      .wr            (p_wr),
+      .wr_full       (p_full),
+      .free          (  /*LINT:OK*/),
+      .commit        (p_commit),
+      .pop           (p_pop),
+      .rd            (p_rd),
+      .done          (p_done)
   );
 
   tlp_queue #(
       .ADDR_W (TL_NP_ADDR_W)
   ) u_np_queue (
-      .clk     (clk),
-      .rst_n   (dl_up),
-      .wr      (np_wr),
-      .wr_full (np_full),
-      .free    (  /*LINT:OK*/),
-      .commit  (np_commit),
-      .pop     (np_pop),
-      .rd      (np_rd),
-      .done    (np_done)
+      .clk           (clk),
+      .rst_n         (dl_up),
+      .memory_enable (tl_cfg.memory_enable),
+      .bar0_base     (tl_cfg.bar0_base),
+      .bar2_base     (tl_cfg.bar2_base),
+      .wr            (np_wr),
+      .wr_full       (np_full),
+      .free          (  /*LINT:OK*/),
+      .commit        (np_commit),
+      .pop           (np_pop),
+      .rd            (np_rd),
+      .done          (np_done)
   );
 
   tlp_queue #(
       .ADDR_W (TRN_TX_ADDR_W)
   ) u_app_queue (
-      .clk     (clk),
-      .rst_n   (dl_up),
-      .wr      (app_q_wr),
-      .wr_full (  /*LINT:OK*/),
-      .free    (app_q_free),
-      .commit  (  /*LINT:OK*/),
-      .pop     (app_tx_ready),
-      .rd      (app_q_rd),
-      .done    (  /*LINT:OK*/)
+      .clk           (clk),
+      .rst_n         (dl_up),
+      .memory_enable (1'b0),           // TLPs to the host: no BARs
+      .bar0_base     ('0),
+      .bar2_base     ('0),
+      .wr            (app_q_wr),
+      .wr_full       (  /*LINT:OK*/),
+      .free          (app_q_free),
+      .commit        (  /*LINT:OK*/),
+      .pop           (app_tx_ready),
+      .rd            (app_q_rd),
+      .done          (  /*LINT:OK*/)
   );
 
   tlp_order u_order (
@@ -289,9 +298,6 @@ module tl_top
       .np_pop        (np_pop),
       .app_rx        (app_rx),
       .app_rx_ready  (trn_rx.rdy),
-      .memory_enable (tl_cfg.memory_enable),
-      .bar0_base     (tl_cfg.bar0_base),
-      .bar2_base     (tl_cfg.bar2_base),
       .cfg_acc       (cfg_acc),
       .cfg_rdata     (cfg_rdata),
       .id            (id),

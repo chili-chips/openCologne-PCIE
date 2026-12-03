@@ -91,6 +91,8 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 | 2026-12-02 | Burst PIO and MSI; OSS CAD Suite's nextpnr `gc54af70b` | 23,599 (57%) | 6,890 (16%) | 46 / 64 | 31.34 MHz, mean of 6 seeds; 4 pass | routes; meets 31.25 MHz on 4 of 6 seeds |
 | 2026-12-02 | the same, **with the DMA** (`PLUS_DMA = 1`) | 28,509 (69%) | 8,205 (20%) | 54 / 64 | 28.27 MHz, mean of 5 seeds; none passes, a 6th does not route | fails setup |
 | 2026-12-02 | **with the DMA**: the cuts below, nextpnr `2b23279` | 27,952 (68%) | 8,632 (21%) | 54 / 64 | **35.01 MHz, mean of 12 seeds; all pass, 31.88 to 37.48** | **meets 31.25 MHz on every seed** |
+| 2026-12-03 | **with the DMA** and the retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)); two more cuts | 28,492 (69%) | 8,866 (21%) | 54 / 64 | **37.05 MHz, mean of 11 seeds; all pass, 35.61 to 39.24**; a 12th does not route | **meets 31.25 MHz on 11 of 12 seeds** |
+| 2026-12-03 | the same RTL, the default build (`PLUS_DMA = 0`) | 23,825 (58%) | 7,226 (17%) | 46 / 64 | 38.29 MHz, mean of 6 seeds; all pass, 37.31 to 39.33 | meets 31.25 MHz on every seed |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 
@@ -110,7 +112,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
-> - **It meets timing, with the DMA in:** 35.01 MHz on average over 12 seeds, the worst 31.88, against 31.25 MHz (2026-12-02, [nextpnr master](#nextpnr-built-from-master)). With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
+> - **It meets timing, with the DMA in:** 37.05 MHz on average over 11 seeds, the worst 35.61, against 31.25 MHz (2026-12-03, [nextpnr master](#nextpnr-built-from-master)). A 12th seed does not route: router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
 > - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
 > - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).
@@ -160,6 +162,8 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 | 2026-12-02 | `dma_csr` one register a clock, `dma_rx_split` from flops | 30.68 MHz | +2.41 | `██████████` 98%: 1 of 6 passes |
 | 2026-12-02 | LTSSM flags not behind a state mux, `packet_handler` without an `int` division; nextpnr `2b23279` | 33.74 MHz | **+3.06** | `██████████` 108%: 12 of 12 pass, worst 31.62 |
 | 2026-12-02 | LCRC's next step done ahead, TL header decoded into the queue RAM's spare bits, TL credits left in registers, flat scramble bits | **35.01 MHz** | +1.27 | `██████████` 112%: 12 of 12 pass, worst 31.88 |
+| 2026-12-03 | the retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) | 33.43 MHz | −1.58 | `██████████` 107%: 11 of 12 pass, worst 31.11 |
+| 2026-12-03 | BAR hits decoded into the queue RAM's spare bits, the DMA splitter's remainder in a register | **37.05 MHz** | **+3.62** | `██████████` 119%: 11 of 12 pass, worst 35.61; seed 2 does not route |
 
 From 2026-11-30 the figure is a mean over seeds, the static placer and router2: 3 seeds on the EVB pins, then 6 on the ULX5M-M2's. One netlist spans up to 5 MHz between seeds, so a single seed says little; the closure criterion is a 6-seed mean of at least 30.5 MHz (met since `1cecc60`). For a bitstream, pick a seed that passes. The 2026-11-26 rows are tool gains on the 2026-11-25 netlist. The 2026-11-27 netlist before the ring is 12% smaller, yet 5 MHz slower; the cause is not isolated yet. Router2 gave 18.07 MHz on it, so the cuts are worth +4.6 MHz on router2.
 

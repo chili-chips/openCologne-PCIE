@@ -38,22 +38,44 @@
 //==========================================================================
 
 module tlp_queue
+  import top_pkg::*;
   import tl_pkg::*;
 #(
     parameter int ADDR_W = 7
 ) (
     input  logic                 clk,
     input  logic                 rst_n,
+    input  logic                 memory_enable,  // the BARs, for the hits decoded on the way in
+    input  logic    [      31:0] bar0_base,
+    input  logic    [      31:0] bar2_base,      // 0 without PLUS_BAR2_BURSTPIO
     input  tl_qwr_t              wr,
     output logic                 wr_full,
-    output logic    [ADDR_W-1:0] free,     // words the RAM can still take
-    output logic                 commit,   // a TLP committed, a clock after its last word
+    output logic    [ADDR_W-1:0] free,           // words the RAM can still take
+    output logic                 commit,         // a TLP committed, a clock after its last word
     input  logic                 pop,
     output tl_qrd_t              rd,
     output logic                 done
 );
 
-  localparam int DEPTH = 1 << ADDR_W;
+  localparam int          DEPTH     = 1 << ADDR_W;
+
+  localparam logic [31:0] BAR0_MASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR2_MASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
+
+  // A memory request inside the BAR at base, mask its size
+  function automatic logic bar_hit(
+      input hdr_dw23_t        addr_hdr_dw23,
+      input logic             four_dw,
+      input logic             mem_en,
+      input logic      [31:0] base,
+      input logic      [31:0] mask
+  );
+    logic [31:0] addr_lo;
+    addr_lo = four_dw ? addr_hdr_dw23.dw3.addr_lo : addr_hdr_dw23.dw2.addr_lo;
+    return mem_en
+         & (~four_dw | (addr_hdr_dw23.dw2.addr_hi == '0))
+         & (((addr_lo ^ base) & mask) == 32'h0000_0000);
+  endfunction
 
   // GateMate block RAM has no read-first mode, so a read that meets a write
   // of the same word reads X here, as it does in the RAM: Yosys then needs
@@ -84,6 +106,7 @@ module tlp_queue
   logic                   write_q;
   logic      [ADDR_W-1:0] wr_ptr_q;
   tl_qword_t              word_q;
+  logic                   four_dw;  // the word before has a 4-DW header's DW0
   hdr_dw01_t              word_dw01;  // its DW0 and DW1, if it is a TLP's first
   tl_qmem_t               word_mem;
   logic                   take;
@@ -92,20 +115,22 @@ module tlp_queue
   logic                   fetch;
 
   assign wr_ptr_next = wr_ptr + 1'b1;
-  assign write       = wr.en & ~wr.drop & ~wr_full;
-  assign commit_now  = write & wr.word.last;
-  assign take        = pop & out0_valid;
-  assign done        = take & out0.last;
+  assign write = wr.en & ~wr.drop & ~wr_full;
+  assign commit_now = write & wr.word.last;
+  assign take = pop & out0_valid;
+  assign done = take & out0.last;
 
-  assign held        = {1'b0, out0_valid} + {1'b0, out1_valid} + {1'b0, ram_q_valid} - {1'b0, take};
-  assign fetch       = (fetch_ptr != commit_ptr_q) & (held < 2'd2);
+  assign held = {1'b0, out0_valid} + {1'b0, out1_valid} + {1'b0, ram_q_valid} - {1'b0, take};
+  assign fetch = (fetch_ptr != commit_ptr_q) & (held < 2'd2);
 
-  assign wr_full     = (wr_ptr_next == fetch_ptr);
-  assign free        = fetch_ptr - wr_ptr - 1'b1;
-  assign rd.valid    = out0_valid;
-  assign rd.avail    = (tlp_cnt != '0) & out0_valid & (out1_valid | out0.last);
-  assign rd.head     = out0;
-  assign rd.next     = out1.data;
+  assign wr_full = (wr_ptr_next == fetch_ptr);
+  assign free = fetch_ptr - wr_ptr - 1'b1;
+  assign rd.valid = out0_valid;
+  assign rd.avail = (tlp_cnt != '0) & out0_valid & (out1_valid | out0.last);
+  assign rd.head = out0;
+  assign rd.next = out1.data;
+  assign rd.next_bar0 = out1.bar0;
+  assign rd.next_bar2 = out1.bar2;
 
 `ifndef SYNTHESIS
   always @(posedge clk) begin : a_mem_rw
@@ -118,6 +143,7 @@ module tlp_queue
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       write_q      <= 1'b0;
+      four_dw      <= 1'b0;
       wr_ptr_q     <= '0;
       commit_ptr_q <= '0;
     end
@@ -125,6 +151,9 @@ module tlp_queue
       write_q      <= write;
       wr_ptr_q     <= wr_ptr;
       commit_ptr_q <= commit_ptr;
+      if (write_q) begin
+        four_dw <= tlp_4dw(word_dw01.dw0);
+      end
     end
   end
 
@@ -132,11 +161,17 @@ module tlp_queue
     word_q <= wr.word;
   end
 
-  assign word_dw01        = word_q.data;
-  assign word_mem.kind    = tlp_kind(word_dw01.dw0);
+  assign word_dw01 = word_q.data;
+  assign word_mem.kind = tlp_kind(word_dw01.dw0);
   assign word_mem.credits = 9'(tlp_data_credits(word_dw01.dw0));
-  assign word_mem.last    = word_q.last;
-  assign word_mem.data    = word_q.data;
+  assign word_mem.last = word_q.last;
+  // the word as DW2 and DW3: only a TLP's second word is read so. The host
+  // sends no request to a BAR before its write of the BAR, or of Command, has
+  // completed, so these are settled
+  assign word_mem.bar0 = bar_hit(word_q.data, four_dw, memory_enable, bar0_base, BAR0_MASK);
+  assign word_mem.bar2 = PLUS_BAR2_BURSTPIO
+                       & bar_hit(word_q.data, four_dw, memory_enable, bar2_base, BAR2_MASK);
+  assign word_mem.data = word_q.data;
 
   always_ff @(posedge clk) begin
     if (write_q) begin

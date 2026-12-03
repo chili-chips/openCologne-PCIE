@@ -5,6 +5,7 @@
 | `tb_dll_wavecrux.sv` | a fork of gatemate-pipe's `tb_dll_logic.v` with real TLP headers, makes the WaveCrux pictures | see [../README.md](../README.md#viewing-the-dll-in-wavecrux) |
 | `tb_dll_phy.sv` | the DLL over a real PHY: two link partners over a serial link | `bash run-dll-phy.sh` |
 | `tb_rx_ring.sv` | `tlp_rx_buffer` (the DLL's RX ring) alone: 8 TLPs back to back, a bad LCRC and its replay, a nullified TLP; each TLP must reach the TL whole, in order, Acked once ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) | `bash run-rx-ring.sh`, under a second |
+| `tb_retry.sv` | the DLL's transmit side with several TLPs in flight ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): line rate first, then a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, gives no answer at all (`REPLAY_NUM` rolls over), retrains and drops the link; each TLP must arrive once, whole and in order, and an SKP ordered set must find its word | `bash run-retry.sh [--seed N] [--tlps N]`, a second to run |
 
 ## DLL over the PHY: `run-dll-phy.sh`
 

@@ -102,6 +102,7 @@ module dll_top
 
           .rx_tlp      (tl.rx_tlp),
           .o_fsm_state (vc_state[i]),
+          .skp_due     (mac.skp_due),
           .retrain     (vc_retrain[i]),
           .dl_err      (vc_err[i])
       );

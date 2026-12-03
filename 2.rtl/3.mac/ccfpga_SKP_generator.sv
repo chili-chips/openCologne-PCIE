@@ -18,12 +18,13 @@ module ccfpga_SKP_generator
 ) (
     input  logic      i_clk,
     input  logic      i_reset,
-    input  logic      i_l0,            // the LTSSM in L0: Idle data may fill an SKP word
-    input  logic      i_sending_data,
-    input  logic      i_os_busy,       // an ordered set goes on in the next word
+    input  logic      i_l0,          // the LTSSM in L0: Idle data may fill an SKP word
+    input  logic      i_data_next,   // a data word goes out next
+    input  logic      i_os_busy,     // an ordered set goes on in the next word
 
     output pipe_sym_t o_tx_sym,
-    output logic      o_skp_go,        // an SKP word goes out next: no OS or IDLE may start (#7)
+    output logic      o_skp_go,      // an SKP word goes out next: no OS or IDLE may start (#7)
+    output logic      o_skp_due,     // a SKP waits for a word without data (#42)
     output logic      o_sending_skp
 );
 
@@ -176,9 +177,10 @@ module ccfpga_SKP_generator
   // #7): send_OS and send_IDLE do not start while it goes. Data words wait
   // for no SKP: the SKP waits for them (#6)
   assign skp_send_enable = ((number_of_queued_skp != 4'b0) | skp_count_inc)
-                         & ~i_sending_data
+                         & ~i_data_next
                          & ~i_os_busy;
   assign o_skp_go = skp_send_enable;
+  assign o_skp_due = (number_of_queued_skp != 4'b0);
 
 endmodule
 

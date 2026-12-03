@@ -44,7 +44,7 @@
 //     last beat that holds only one DW (tx_tlp.half). The DLL adds the
 //     sequence number and LCRC on the way out and keeps each TLP in its
 //     retry buffer until the link partner acknowledges it (tx_tlp_ready low
-//     while the buffer is full); on the way in it checks and strips them.
+//     while the buffer is full, and while a TLP comes in); on the way in it checks and strips them.
 //   - Flow-control credits, as DLLP fields: the TL tells the DLL which
 //     InitFC/UpdateFC to send, and the DLL hands over the ones it receives.
 //     A TLP may only be sent when the receiver has advertised room for it.

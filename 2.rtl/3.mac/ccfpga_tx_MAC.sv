@@ -47,6 +47,7 @@ module ccfpga_tx_MAC
     output pipe_flags_t o_tx_com,   // ... per symbol: COM, decoded a clock early (scrambler)
     output pipe_flags_t o_tx_skp,   // ... per symbol: SKP
     output scr_sel_t    o_tx_sel,   // ... scr_sel() of COM and SKP, for the scrambler (#15)
+    output logic        o_skp_due,  // a SKP waits for a word without data (#42)
     output logic        o_tx_is_ts  // ... an ordered set's word: not scrambled (#7)
 );
 
@@ -97,12 +98,11 @@ module ccfpga_tx_MAC
       .o_os_busy    (os_busy)
   );
 
-  logic sending_data;  // Sending Data indication
-  logic data_next;  // ... after the next edge
-  logic skp_hold;  // a SKP waits for a data word going out now or next (#6)
-
-  assign skp_hold = sending_data | data_next;
-  logic  sending_skp;  // Sending SKP indication
+  logic      sending_data;  // Sending Data indication
+  // a data word goes out after the next edge: a SKP must not go there (#6). One
+  // word between two packets is enough for it (#42)
+  logic      data_next;
+  logic      sending_skp;  // Sending SKP indication
 
   // Send IDLE module
   pipe_sym_t tx_sym_idle;
@@ -138,14 +138,15 @@ module ccfpga_tx_MAC
   ccfpga_SKP_generator #(
       .SKP_WIDTH (32)
   ) u_skp_generator (
-      .i_clk          (i_clk),
-      .i_reset        (i_reset),
-      .i_l0           (i_l0_enabled),
-      .i_sending_data (skp_hold),
-      .i_os_busy      (os_busy),
+      .i_clk       (i_clk),
+      .i_reset     (i_reset),
+      .i_l0        (i_l0_enabled),
+      .i_data_next (data_next),
+      .i_os_busy   (os_busy),
 
       .o_tx_sym      (tx_sym_skp),
       .o_skp_go      (skp_go),
+      .o_skp_due     (o_skp_due),
       .o_sending_skp (sending_skp)
   );
 

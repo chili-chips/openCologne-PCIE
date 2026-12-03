@@ -196,7 +196,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 | Framing: STP ... END (TLP), SDP ... END (DLLP) | ✅ | |
 | LCRC (32-bit), DLLP CRC (16-bit) | ✅ | |
 | Sequence numbers, duplicates | ✅ | a duplicate TLP is Acked and dropped |
-| Retry buffer | ✅ | one TLP, in block RAM |
+| Retry buffer | ✅ | a ring in block RAM: up to 13 TLPs, sent back to back ahead of their Acks ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) |
 | Back-to-back TLPs | ✅ | an RX ring: an STP right after an END is taken ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)) |
 | Nullified TLPs | ✅ | a TLP ended with EDB and its inverted LCRC is dropped, no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) |
 | Replay on Nak | ✅ | |
@@ -344,7 +344,7 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 
 | Who sends the TLPs | Data per TLP | Host → EP | EP → host |
 |---|---|---|---|
-| Hardware, back to back | 128 bytes | 177 MB/s | 51 MB/s |
+| Hardware, back to back | 128 bytes | 177 MB/s | 185 MB/s |
 | Linux CPU, write-combined (possible) | 64 bytes | 165 MB/s | 24 MB/s |
 | Linux CPU, plain loads and stores | 8 bytes at most | 41 MB/s | 4 MB/s |
 | Embedded eduBOS5, builds them in software | 128 bytes | 13.5 MB/s | 6.1 MB/s |
@@ -500,6 +500,7 @@ These test benches cover the EP, layer by layer, each checking its layer against
 | PIPE + PHY | [`1.phy/3.sim`](1.phy/3.sim) `run-phy.sh pipe64` | Cologne Chip's PIPE logic over the opensource SerDes BFM, 64-bit | the vendor's PIPE test case | Icarus | no | passes |
 | | `run-phy.sh equiv` | the opensource SerDes BFM | itself, looped back; the vendor model with `--ref` (NDA, not in the repo) | Icarus | no | passes: 400 words, 0 mismatches |
 | DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, end to end on the serial line | a second copy of the same stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a DLLP with a bad CRC dropped, UpdateFC | Icarus | no | passes, also with `--inject=stp` or `end` (2026-11-29, [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
+| DLL, several TLPs in flight | [`4.dll/sim`](4.dll/sim) `run-retry.sh` | `virtual_channel`, between a TL that sends whenever it may and the link | a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, retrains and drops the link; each TLP must arrive once, whole and in order | Verilator | no | passes (2026-12-03, [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) |
 | TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a test bench in the roles of the DLL, the host and a PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
 | BAR2 Burst PIO | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `pio_bar2` with `trn_bridge`, at TRN and AXI-Stream | a TL model and a reference memory: random BAR2 MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
 | MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, MSI, faults; [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model)) | Verilator or Icarus (`EP=rtl`: Verilator) | 1.9.3: RC (host), EP (model) | the EP model and our EP pass, tester and `A7RC=1`; 100 seeds on the EP model |

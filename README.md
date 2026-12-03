@@ -126,13 +126,13 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 
 # Access Performance for our core
 
-<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.24 with 4 bytes, 0.67 and 0.46 with 8; Burst PIO 20 and 2.1 with 4, 41 and 4.0 with 8, 165 and 24 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 177 and 51. DMA: 166 and 42" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
+<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.24 with 4 bytes, 0.67 and 0.46 with 8; Burst PIO 20 and 2.1 with 4, 41 and 4.0 with 8, 165 and 24 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 177 and 185. DMA: 166 and 137" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
 
-- **On Linux, DMA is 4 times faster towards the EP than the usual 8-byte PIO, and 10 times faster towards the host.** It also leaves the CPU free.
+- **On Linux, DMA is 4 times faster towards the EP than the usual 8-byte PIO, and over 30 times faster towards the host.** It also leaves the CPU free.
 - **Write-combined 64-byte PIO can match it, but only towards the EP**, and the CPU still moves every byte.
 - **DMA is for long transfers.** For a packet or less, use PIO ([when DMA pays off](#one-packet-or-many-when-dma-pays-off)).
-- **With full packets back to back, Burst PIO and DMA are on par.** Both are hardware on the same link.
-- **EP → host has room to grow:** our DLL sends one packet, then waits for its Ack. With several under way, the line carries about 210 MB/s ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)).
+- **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
+- **EP → host runs at about the same speed as host → EP** since 2026-12-03: our DLL now sends up to 13 packets ahead of their Acks, not one at a time ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Before that, Burst PIO was at 51 MB/s and DMA at 42.
 
 The same in time, to move 1 MB (10^6 bytes), worked out from the rates above:
 
@@ -145,7 +145,7 @@ The same in time, to move 1 MB (10^6 bytes), worked out from the rates above:
 | Burst PIO | 4 bytes | 50 ms | 470 ms | busy |
 | Burst PIO | 8 bytes | 24 ms | 250 ms | busy |
 | Burst PIO, write-combined | 64 bytes, possible | 6 ms | 42 ms | busy |
-| **DMA** | **128 bytes** | **6 ms** | **24 ms** | **free** |
+| **DMA** | **128 bytes** | **6 ms** | **7 ms** | **free** |
 
 > **64-byte PIO** is what our EP takes, not what Linux does by default. It needs a kernel driver that maps BAR2 with `ioremap_wc()`; the reads need streaming loads too. We have not tried it on a host ([why not from user space](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable)).
 
@@ -166,8 +166,8 @@ Here hardware in the host sends full packets back to back, so nothing waits for 
 
 | Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
 |---|---|---|---|---|
-| Burst PIO | 128 bytes, a full packet | 5.6 ms | 20 ms | free, if the host has such hardware |
-| DMA, to compare | 128 bytes, a full packet | 6 ms | 24 ms | free |
+| Burst PIO | 128 bytes, a full packet | 5.6 ms | 5.4 ms | free, if the host has such hardware |
+| DMA, to compare | 128 bytes, a full packet | 6 ms | 7 ms | free |
 
 ### One packet or many: when DMA pays off
 
@@ -187,15 +187,15 @@ The tables above are for a long transfer. A short one looks different: DMA has t
 | Method | 8 bytes | 128 bytes: one full packet | 1 KB: 8 packets | 4 KB: 32 packets | 64 KB: 512 packets |
 |---|---|---|---|---|---|
 | Linux, Burst PIO, 8 bytes a packet | **2.0** | 32 | 255 | 1,020 | 16,000 |
-| Linux, Burst PIO, streaming loads, 64 bytes (possible) | | **5.3** | 42 | 170 | 2,700 |
+| Linux, Burst PIO, streaming loads, 64 bytes (possible) | | 5.4 | 43 | 170 | 2,700 |
 | eduBOS5, 128 bytes a packet | | 21 | 170 | 670 | 11,000 |
-| DMA | 5.2 | 6.7 | **25** | **85** | **1,500** |
+| DMA | 4.1 | **4.6** | **11** | **33** | **470** |
 
 > **What the DMA rows include:** three register writes for the descriptor, the data, the interrupt, and the handler's one register read. **What they do not:** the one-time set-up of the engine, and the host's software: the driver call, the interrupt's latency, filling or copying the buffer. On Linux those add microseconds to tens of microseconds to every transfer. Bold: the fastest, or level with it.
 
 **The moral of the story: DMA is not for short transfers.**
 
-- **For a packet or less, DMA is the wrong tool.** Its set-up and interrupt take longer than the data itself. Towards the EP it is slower than PIO even on raw time. Towards the host it beats only plain 8-byte loads, by some 25 µs for a full packet, and the host's software can easily eat that up. Use PIO for registers, commands, status and short messages.
+- **For a packet or less, DMA is the wrong tool.** Its set-up and interrupt take longer than the data itself. Towards the EP it is slower than PIO even on raw time. Towards the host it is ahead from a few tens of bytes on, by some 28 µs for a full packet against plain 8-byte loads, but the host's software can easily eat that up. Use PIO for registers, commands, status and short messages.
 - **DMA shines when there are many packets.** One set-up then pays for all of them, each packet is full, and the CPU does other work meanwhile. Against a Linux CPU's 8-byte PIO it breaks even at a few hundred bytes towards the EP, and at a few tens of bytes towards the host. With the host's software added, expect that point in the range of a few hundred bytes to a few KB.
 - **Where PIO can send large packets too, the gain is the free CPU.** Write-combined writes are as fast as the DMA at every size. The CPU just has nothing left over for other work.
 
@@ -412,7 +412,7 @@ See [7.litex/README.md](7.litex/README.md)
 > - ✅ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
 > - ✅ Co-simulation: LitePCIe's driver and `dma_test`, end to end
 > - ✅ Timing closure with the DMA in
-> - ⬜ DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42))
+> - ✅ DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster
 > - ⬜ Board test with LitePCIe's driver
 
 - 🟠 Implement it all in GateMate, pushing through PNR and timing closure

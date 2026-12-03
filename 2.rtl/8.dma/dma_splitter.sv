@@ -77,15 +77,19 @@ module dma_splitter (
     output logic        req_desc_first  // the descriptor's first flag (loop status)
 );
 
-  logic [23:0] off;  // bytes of the descriptor already out
+  // What the descriptor has left after the pieces out, and its address, in
+  // registers: no subtraction ahead of req_len and req_last (#15)
+  logic        first;  // no piece of the descriptor is out yet
+  logic [23:0] left_q;
+  logic [31:0] addr_q;
   logic [23:0] left;
 
-  assign left           = desc_len - off;
+  assign left           = first ? desc_len : left_q;
   assign req_vld        = desc_vld;
-  assign req_addr       = desc_addr + 32'(off);
+  assign req_addr       = first ? desc_addr : addr_q;
   assign req_last       = (left <= 24'(max_bytes));
   assign req_len        = req_last ? 13'(left) : max_bytes;
-  assign req_first      = (off == '0);
+  assign req_first      = first;
   assign req_irq_dis    = desc_irq_dis;
   assign req_last_dis   = desc_last_dis;
   assign req_desc_first = desc_first;
@@ -93,13 +97,21 @@ module dma_splitter (
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      off <= '0;
+      first  <= 1'b1;
+      left_q <= '0;
     end
     else if (clr) begin
-      off <= '0;
+      first <= 1'b1;
     end
     else if (req_vld && req_rdy) begin
-      off <= req_last ? '0 : off + 24'(max_bytes);
+      first  <= req_last;
+      left_q <= left - 24'(max_bytes);
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (req_vld && req_rdy) begin
+      addr_q <= req_addr + 32'(max_bytes);
     end
   end
 

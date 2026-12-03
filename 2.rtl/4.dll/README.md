@@ -4,7 +4,7 @@
 The **Data Link Layer (DLL)** sits between the **Transaction Layer (TL)** above and the **Physical Layer (MAC + PIPE + PCS)** below. It makes the link *reliable*:
 
 - wraps every outgoing TLP with a sequence number and a 32-bit LCRC;
-- holds transmitted TLPs in a retry buffer (currently size one) until acknowledged;
+- holds transmitted TLPs, up to 13, in a retry buffer until acknowledged;
 - drives the ACK/NAK protocol, so corrupted or lost packets are replayed;
 - generates and consumes DLLPs: ACK/NAK and flow-control;
 - runs the **flow-control initialization** handshake before the link carries traffic.
@@ -26,7 +26,7 @@ A transmit datapath, a receive datapath, and the control logic binding them.
 
 - **TLP handler**: sequence-number assignment and checking, LCRC generation/validation, and the ACK/NAK scheduling logic (`NEXT_RCV_SEQ`).
 - **DLLP handler**: builds and parses ACK/NAK and flow-control DLLPs; on ACK it retires TLPs from the retry buffer, on NAK it triggers a replay.
-- **Retry buffer**: holds unacknowledged TLPs (currently has size of one) for replay, on a NAK or when `REPLAY_TIMER` expires; after 3 replays without progress, the 4th waits for a retrain that `REPLAY_NUM` asks the LTSSM for ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)).
+- **Retry buffer**: holds unacknowledged TLPs, up to 13, for replay, on a NAK or when `REPLAY_TIMER` expires; after 3 replays without progress, the 4th waits for a retrain that `REPLAY_NUM` asks the LTSSM for ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)).
 - **DLL Init FSM**: gates the link through `DL_Inactive → DL_Init → DL_Active`, including flow-control initialization.
 
 ## The Interface
@@ -158,7 +158,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
   - CRC fail → discard the packet.
   - CRC pass → forward the data to the TL with `tl.rx_dllp.valid` set.
 - For ACK / NAK:
-  - **ACK** → release all unacknowledged TLPs in the retry buffer (one today; up to two once the ping-pong buffer lands) at and below the sequence number in the ACK, and update `ACKD_SEQ` to `Ack_Seq_Num`.
+  - **ACK** → release all unacknowledged TLPs in the retry buffer at and below the sequence number in the ACK, and update `ACKD_SEQ` to `Ack_Seq_Num`.
   - **NAK** → release the TLPs up to its sequence number (as an ACK does), then retransmit the rest; a NAK of `ACKD_SEQ` retransmits all.
   - An ACK or NAK naming a TLP never sent (past `NEXT_TRANSMIT_SEQ` − 1) is a Data Link Protocol Error: reported and ignored (3.5.2.1). One older than `ACKD_SEQ` is ignored, no error (Figure 3-16).
 
@@ -167,10 +167,13 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - Received TLP LCRC fails: send a **NAK** with the sequence number of the last TLP received intact; passes: an **ACK** with the error-free packet's sequence number.
 
 ## Retry Buffer
-- The retry buffer replays on a NAK, or when `REPLAY_TIMER` expires (3.5.2.1): no Ack that releases the TLP for 2 × 711 Symbol Times, counted in L0 only, from the TLP entering the buffer; after its last Symbol that leaves 1050 to 1420, within Table 3-4's 711 −0% / +100% (x1, 128 B). At most one TLP is outstanding, so the timer runs while the buffer holds it.
-- `REPLAY_NUM` counts the replays, cleared by an Ack that releases the TLP. When it rolls over from 3 to 0, the DLL asks the LTSSM for Recovery (`mac.retrain`, L0 to Recovery as 4.2.6.5 allows) and replays once the link is back in L0. A replay asked while the partner retrains waits for L0 too.
-- A release or replay that comes while the buffer cannot take it (an Ack crossing a replay) waits in the buffer until it can; a lost release would replay an Acked TLP for ever (5.sim SVA `a_release`).
-- The retry buffer is of **size one**, in block RAM: each TLP waits for the Ack of the one before, so EP → host runs at about a quarter of the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)). Planned: a ring for several TLPs, in the same block RAM ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)).
+- **A ring for several TLPs**, in one block RAM ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). The TL's TLPs lie one behind the other, as they go out: STP, sequence number, LCRC and END included. Up to 13 of them, 256-byte ones too, wait for their Acks (`RETRY_SLOT_W`, `RETRY_ADDR_WIDTH` in [`top_pkg`](../top_pkg.sv)).
+- **Sent back to back.** The next TLP follows in the clock after END, unless a DLLP waits, or an SKP ordered set (`mac.skp_due`). So EP → host runs near the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)).
+- **Release** follows `ACKD_SEQ` alone: a table holds each TLP's first word, by the low bits of its sequence number. An Ack frees every TLP up to the one it names.
+- **Replay**, on a NAK or when `REPLAY_TIMER` expires (3.5.2.1), goes back to the first TLP not Acked, once the TLP in flight is out. If an Ack comes meanwhile, the replay skips what it covers (5.sim SVA `a_release`).
+- **`REPLAY_TIMER`** runs while a TLP sent is not Acked, in L0 only, from the last Symbol of the first one. An Ack that releases a TLP restarts it, and so does a replay. It expires after 1100 Symbol Times: with a TLP in flight going out first, the replay still starts within Table 3-4's 711 −0% / +100% (x1, 128 B).
+- **`REPLAY_NUM`** counts the replays, cleared by an Ack or Nak that releases a TLP. When it rolls over from 3 to 0, the DLL asks the LTSSM for Recovery (`mac.retrain`, L0 to Recovery as 4.2.6.5 allows) and replays once the link is back in L0. A replay asked while the partner retrains waits for L0 too.
+- **Link down:** the ring is emptied and the sequence numbers start over, so no old TLP goes out on the new link.
 
 ## Errors to the TL
 `tl.dl_err` (`dl_err_t`) gives the TL a one-PCLK pulse per error; the TL logs and signals them (6.2.5, [5.tlp](../5.tlp/README.md#error-handling)):
@@ -182,11 +185,9 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 | What | Base 2.1 | Issue |
 |---|---|---|
 | The DLL frames its packets (STP, SDP, END); the spec puts framing in the Physical Layer | 4.2.2 | |
-| `REPLAY_TIMER` starts when the TLP enters the retry buffer, not at its last Symbol; its limit allows for that (still within -0% / +100%) | 3.5.2.1 | |
 | Sequence number checked at STP, before the LCRC and any Receiver Error: a duplicate with a bad LCRC or a Receiver Error is answered with an Ack, not a Nak | 3.5.3.1 | |
 | No `NAK_SCHEDULED`: a Nak and a Bad TLP for every bad TLP, also those in flight after the first, not one until a good TLP arrives | 3.5.3.1 | |
 | An UpdateFC cut as the LTSSM leaves L0 is not sent again: up to 60 µs to the next | 2.6.1.2 | [#32](https://github.com/chili-chips/openCologne-PCIE/issues/32) |
-| The retry buffer is not flushed when the link goes down: its TLPs, with sequence numbers from before, can go out on the new link | 3.5.2.1 | [#32](https://github.com/chili-chips/openCologne-PCIE/issues/32) |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |
 | InitFC1/InitFC2 repeated only every 34 µs, not back to back when idle | 3.3.1 | [#5](https://github.com/chili-chips/openCologne-PCIE/issues/5) |
 | FC_INIT2 waits for all three InitFC2 (or an UpdateFC or a TLP), not any one InitFC2 | 3.3.1 | |

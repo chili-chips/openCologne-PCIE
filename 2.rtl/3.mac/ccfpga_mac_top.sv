@@ -360,6 +360,7 @@ module ccfpga_mac_top
       .o_tx_com   (tx_plain_com),
       .o_tx_skp   (tx_plain_skp),
       .o_tx_sel   (tx_plain_sel),
+      .o_skp_due  (mac.skp_due),
       .o_tx_is_ts (tx_is_ts)
   );
   // -----------------------------------------------------------------------------------------------

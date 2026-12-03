@@ -64,8 +64,12 @@ interface mac_if
   // the LTSSM leaves L0
   logic         retrain;
 
-  modport mac(input tx, retrain, output rx, rx_err, link_up, ltssm_state);
-  modport dll(output tx, retrain, input rx, rx_err, link_up, ltssm_state);
+  // MAC -> DLL: an SKP Ordered Set waits for a word with no packet in it; the
+  // DLL leaves one free after the TLP going out (4.2.7.1, #42)
+  logic         skp_due;
+
+  modport mac(input tx, retrain, output rx, rx_err, link_up, ltssm_state, skp_due);
+  modport dll(output tx, retrain, input rx, rx_err, link_up, ltssm_state, skp_due);
 endinterface
 
 // -----------------------------------------------------------------------------
