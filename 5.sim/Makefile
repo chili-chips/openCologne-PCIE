@@ -111,6 +111,9 @@ LTSSM_DIR      = $(BFM)/3.sw/ltssm
 # A7RC=1: literal, only what the lab RC sends
 # DMA=0 (default): the tester skips its EP DMA stage (our EP has no DMA, #14);
 # DMA=1: runs it
+# LITEPCIE=1 (EP=rtl, top_pkg PLUS_DMA = 1): the tester's LitePCIe stage,
+# what LitePCIe's driver and dma_test do, on our DMA registers at BAR0
+# LITEPCIE_CSR (openPCIE_BFM litepcie_host.h)
 # SEED: the seed of the tester's random stimulus (default 1), read at run time
 # (A7RC_SEED): no rebuild. make regress SEEDS=N runs seeds 1 to N, each with a
 # wall-clock limit of REGRESS_S seconds, again (up to REGRESS_TRIES times) after
@@ -133,6 +136,8 @@ else ifneq ($(SCRAMBLE),1)
   $(error SCRAMBLE must be 0 or 1 (got "$(SCRAMBLE)"))
 endif
 DMA           ?= 0
+LITEPCIE      ?= 0
+LITEPCIE_CSR  ?= 0x8000
 SEED          ?= 1
 MIX           ?= 64
 export A7RC_MIX = $(MIX)
@@ -228,6 +233,9 @@ endif
 ifeq ($(filter 0 1,$(DMA)),)
   $(error DMA must be 0 or 1 (got "$(DMA)"))
 endif
+ifeq ($(filter 0 1,$(LITEPCIE)),)
+  $(error LITEPCIE must be 0 or 1 (got "$(LITEPCIE)"))
+endif
 # TL=1: a shadow of our Transaction Layer beside the EP model
 # (models/tl_shadow.sv, bound into tb; tl.f). It gets the RC -> EP TLPs and
 # DLLPs the EP model's TL gets (the host's dll_rx_* taps); each of its
@@ -251,7 +259,7 @@ else ifneq ($(TL),0)
   $(error TL must be 0 or 1 (got "$(TL)"))
 endif
 HOST_DEFS      = -DRC_GEN=2 -DA7RC_LITERAL=$(A7RC) $(A7RC_EXPECT) $(if $(filter serial phy,$(IFACE)),-DSIM_SERIAL) \
-                 $(if $(filter 0,$(DMA)),-DA7RC_NO_DMA) $(IFACE_DEFS) \
+                 $(if $(filter 0,$(DMA)),-DA7RC_NO_DMA) $(if $(filter 1,$(LITEPCIE)),-DEP_LITEPCIE_CSR=$(LITEPCIE_CSR)u) $(IFACE_DEFS) \
                  $(if $(filter-out none,$(SIM_FAULT)),-DSIM_FAULT_$(shell echo $(SIM_FAULT) | tr a-z A-Z))
 VIP_ENV        = VIP_PATCH=$(BFM)/1.upstream/patches/pcievhost-speed.patch \
                  VPROC_PATCH=$(BFM)/1.upstream/patches/vproc-coroutine.patch \
@@ -321,7 +329,7 @@ INCLPATHS      = -I$(USRCODEDIR) -I$(A7RC_DIR) -I$(VIP_DIR)/include
 # with copies of the files it reads there; its FST goes there too
 OBJ_TAG       ?=
 RUN_DIR       ?= $(CURDIR)
-OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(OBJ_TAG),_$(OBJ_TAG))
+OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(LITEPCIE)),_lp)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(OBJ_TAG),_$(OBJ_TAG))
 USERLIB        = $(OBJDIR)/libuser.a
 
 USER_ALL       = $(USER_C) VUserMain2.cpp a7rc_check.cpp ltssm.c
@@ -578,6 +586,7 @@ help:
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
+	@echo "make EP=rtl LITEPCIE=1 run         the tester's LitePCIe stage: driver and dma_test on our DMA (top_pkg PLUS_DMA = 1)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
 	@echo "make SOAK=N run                    the tester's read soak: N 1-DW reads at the highest rate (default 0, off), no rebuild"
 	@echo "make EP=rtl IDLE_TO=1 run          the RC withholds Idle data in Recovery.Idle: our EP must time out to RcvrLock (#34)"

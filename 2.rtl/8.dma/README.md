@@ -1,0 +1,110 @@
+# DMA: LitePCIe's DMA on openCologne-PCIE
+
+## Description
+A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-2) to SystemVerilog, one channel, with LitePCIe's register map kept as is. Its Linux driver (`litepcie.ko`) and `litepcie_util dma_test` then work with our EP unchanged ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
+
+With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs, once Bus Master Enable is set. The host's CPU only fills in descriptors and takes an MSI when a block is done. Burst PIO ([BAR2](../README.md#burst-pio-bar2-in-hardware)) still needs the host's CPU for every byte.
+
+**Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs LitePCIe's driver and `dma_test` on it, end to end, and passes ([Simulation](#simulation)). Not yet on hardware.
+
+## Architecture
+[`dma_top`](dma_top.sv) sits on TRN between the TL and `pio_bar2`, in [`pcie_core`](../pcie_core.sv):
+
+```
+TL --trn_rx--> dma_rx_split --> pio_bar2 --> trn_bridge --> SOC     requests to the PIO, as before
+                 |--> dma_csr     BAR0 0x8000-0xFFFF: registers, CplDs, MSI
+                 `--> dma_tags    Completions --> Reader --> loopback --> Writer
+TL <--trn_tx-- dma_tx <-- pio_bar2 <-- trn_bridge <-- SOC            MRd, MemWr, CplD between their TLPs
+```
+
+| Block | LitePCIe | What it does |
+|---|---|---|
+| [`dma_top`](dma_top.sv) | `LitePCIeDMA` | the blocks below, wired; loopback; MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
+| [`dma_rx_split`](dma_rx_split.sv) | crossbar (RX) | Completions to `dma_tags`, 3-DW requests to BAR0 `0x8000`+ to `dma_csr`, the rest on, each TLP whole. The address is in the second beat, so the first waits one beat |
+| [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a request of several DWs takes the registers that follow. The single-vector MSI: enable, clear, vector |
+| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable` | 256 descriptors, Prog and Loop modes, loop status and level as the driver reads them, table reset |
+| [`dma_splitter`](dma_splitter.sv) | `LitePCIeDMADescriptorSplitter` | cuts each descriptor at MPS (Writer) or MRRS (Reader), never across a 4 KB page |
+| [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags |
+| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order; failed and unexpected Completions |
+| [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start: the driver's stop resets the table under it |
+| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn |
+
+**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. As `pio_bar2` does, `dma_tx` shows the ones below no Tx room, waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
+
+**MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`; one MSI serves both. The TL sends it after the TLPs before it, so it follows the Writer's last MemWr: it waits until its user TX queue is empty. A DMA in Loop mode never leaves it empty, so while an MSI waits, `dma_tx` starts no new MRd or MemWr (`pause`). Without that, the co-simulation's `dma_test` got no MSI after its first.
+
+**Block RAM.** GateMate block RAM has no read-first mode. The table, the tag buffers and the Writer's FIFO read X when a read meets a write of the same word, as the RAM does, and a check (`a_mem_rw`) says so in simulation; it never fires ([4.build](../../4.build/README.md), "Block RAM without read-first").
+
+## Registers
+The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
+
+| BAR0 | What answers |
+|---|---|
+| `0x0000`-`0x7FFF` | the firmware's PIO, as without the DMA (doorbell at `0x0F80`) |
+| `0x8000`-`0xFFFF` | LitePCIe's registers, in hardware (`dma_csr`): LiteX's layout, plus `0x8000` |
+
+| Bank | BAR0 | Registers |
+|---|---|---|
+| ctrl | `0x8000` | reset (no effect), scratch (`0x12345678`), bus_errors |
+| pcie_phy | `0x9000` | link status, MSI enable, Bus Master Enable, MRRS, MPS |
+| pcie_msi | `0x9800` | enable, clear, vector |
+| identifier | `0xB800` | the ID string, one byte per word: "openCologne-PCIE: LitePCIe DMA on GateMate" |
+| pcie_dma0 | `0xC000` | Writer `0x00`-`0x1C`, Reader `0x20`-`0x3C`, loopback `0x40` |
+
+IRQs: Reader bit 0, Writer bit 1.
+
+**The driver.** Our [`csr.h`](../../6.test/1.sw/litepcie/csr.h) and [`soc.h`](../../6.test/1.sw/litepcie/soc.h), in LiteX's format: copy them into LitePCIe's `software/kernel` and `software/user/liblitepcie` before building. `litepcie_util` builds with them. The driver does not know our IDs: bind it with `echo 1397 cc00 > /sys/bus/pci/drivers/litepcie/new_id`.
+
+## Settings
+
+| Setting | Where | Default | Meaning |
+|---|---|---|---|
+| `PLUS_DMA` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the DMA in `pcie_core`; needs `BAR0_SIZE_BITS` 16 or more |
+| `TAGS` | `dma_top` | 4 | reads outstanding |
+| `MAX_DW` | `dma_top` | 128 | largest MRd: MRRS clamped to 512 bytes |
+| `MPS_MAX` | `dma_top` | 256 | largest MemWr, bytes |
+
+Addresses are 32-bit (3-DW headers, `DMA_ADDR_WIDTH 32`), 8-byte aligned.
+
+## Max_Payload_Size: why 256 bytes
+LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here:
+
+| MPS | Line efficiency | DMA write rate | What our RX side must take |
+|---|---|---|---|
+| 128 B (today) | 84% | ~210 MB/s | 128-byte MemWr |
+| **256 B** | **91%** | **~228 MB/s** | 256-byte MemWr |
+| 512 B | 96% | ~239 MB/s | 512-byte MemWr |
+
+Why 256: it gains 7 points over 128, for half the buffer cost of 512. 512 adds only 4 more points, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `pio_bar2`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
+
+## To do
+
+| Part | Status |
+|---|---|
+| `PLUS_DMA = 1` by default, after a place and route with it | to do |
+| Max_Payload_Size Supported 256 bytes, and 256-byte MemWr taken on RX | to do |
+| Completion Timeout, Byte Count and Requester ID checks, flush on disable | to do |
+| Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | to do |
+
+## Simulation
+Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<name>.sh [--seed N] [--dump]`. Each prints `TEST PASSED` or `TEST FAILED`; [`run-lint.sh`](../../4.build/hw_build/run-lint.sh) lints them all (bench phase).
+
+| Bench | What |
+|---|---|
+| [`run-tags.sh`](sim/run-tags.sh) | `dma_rx_split` and `dma_tags` against a host model, the host's own MemWr and MemRd in between: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, 1 in 16 answered with UR, Completions for no request, random back-pressure; every beat against host memory, in request order. The host's requests: BAR0 or BAR2, 3-DW or 4-DW headers, each checked on its way (`dma_csr` only for a 3-DW one to BAR0 with address bit 15) |
+| [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a model of `trn_bridge` (a TLP whole once started, whatever `rdy` says); random MRds and MemWrs, and CplDs as `dma_csr` sends them; every TLP on the Tx side checked whole, in each source's order, no beat from below lost |
+| [`run-table.sh`](sim/run-table.sh) | `dma_table` and `dma_splitter` against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each request, the level and the loop status checked every clock |
+| [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved); Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence; TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer |
+| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped |
+
+`run-tx.sh` also pauses at random: no MRd or MemWr may be picked under `pause`.
+
+Mutants caught (a bug put in by hand, the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads, the 4-DW and BAR2 checks of the split, its wait for the second beat.
+
+**Co-simulation** ([5.sim](../../5.sim/README.md)). With `PLUS_DMA = 1`, `make EP=rtl run` (tester and `A7RC=1`) passes, the PIO through `dma_top`. `make EP=rtl LITEPCIE=1 run` adds the tester's LitePCIe stage ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), `litepcie_host.h`): what the driver and `dma_test` do, on the RC's memory. Probe (identifier, scratch, PHY registers); Prog mode, where the n-th MSI must find its buffers in memory; Loop mode with the driver's interrupt handler and stop; every RX buffer against its TX buffer. It passes, 0 violations: 8 buffers of 512 bytes in Prog mode, then about 30 each way in Loop mode, 13 MSIs. It found the MSI starvation above.
+
+## References
+- LitePCIe: [github.com/enjoy-digital/litepcie](https://github.com/enjoy-digital/litepcie), `frontend/dma.py`, `core/msi.py`, `software/kernel`
+- PCI Express Base Specification 2.1: 2.2.9 (Completions), 2.3.1.1 (RCB), 2.4.1 (ordering), 6.1.4 (MSI)
+
+#### End of Document

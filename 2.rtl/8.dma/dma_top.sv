@@ -54,7 +54,9 @@
 //   - MPS and MRRS from Device Control, clamped to what the buffers hold:
 //     MPS 256 bytes (the Writer), MRRS 512 bytes (a dma_tags buffer).
 //   - MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
-//     cfg_if.int_req.
+//     cfg_if.int_req. While it waits (MSI and Bus Master Enable on), dma_tx
+//     starts no new MRd or MemWr: the TL sends an MSI only once its user TX
+//     queue is empty, which a running DMA never leaves it.
 //==========================================================================
 
 module dma_top
@@ -334,6 +336,7 @@ module dma_top
       .clk          (clk),
       .rst_n        (rst_n),
       .requester_id (id),
+      .pause        (msi_req & msi_en & bme),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),

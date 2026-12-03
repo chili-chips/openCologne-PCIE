@@ -46,6 +46,10 @@ module tb_dma_tx
   logic          wr_rdy;
   logic   [31:0] wr_addr = '0;
   logic [CW-1:0] wr_dw = '0;
+  logic          pause = 1'b0;  // random: no MRd or MemWr may start under it
+  logic          pause_q = 1'b0;
+  logic          sof_wait = 1'b0;  // a header beat shown last clock, not taken
+  int            n_paused = 0;
   logic          wd_vld = 1'b0;
   logic          wd_rdy;
   logic   [63:0] wd_dat = '0;
@@ -60,6 +64,7 @@ module tb_dma_tx
       .clk          (clk),
       .rst_n        (rst_n),
       .requester_id (REQ_ID),
+      .pause        (pause),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),
@@ -249,6 +254,16 @@ module tb_dma_tx
         automatic int f = int'(tx_tl.free_words) + (($urandom % 2) ? 1 : -1);
         tx_tl.free_words <= trn_words_t'((f < 0) ? 0 : (f > 60) ? 60 : f);
       end
+      // pause: long stretches, now and then
+      if (($urandom % 64) == 0) pause <= ~pause;
+      pause_q <= pause;
+      if (pause_q) n_paused++;
+      // a DMA TLP first shown now was picked last clock: pause was low then
+      sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
+      if (tx_tl.vld && tx_tl.sof && !sof_wait && pause_q && tx_tl.dat[63:56] inside {8'h00, 8'h40}) begin
+        $error("TL: a DMA TLP picked under pause: DW0 %h", tx_tl.dat[63:32]);
+        errors++;
+      end
       if (tx_tl.vld && tx_tl.rdy) begin
         if (tx_tl.sof == tl_mid) begin
           $error("TL: sof %0d inside a TLP %0d", tx_tl.sof, tl_mid);
@@ -322,8 +337,8 @@ module tb_dma_tx
              exp_dn.size(), exp_csr.size());
       errors++;
     end
-    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked", seed,
-             n_mrd, n_wr, n_csr, n_dn, n_seen);
+    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked, %0d clocks paused",
+             seed, n_mrd, n_wr, n_csr, n_dn, n_seen, n_paused);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

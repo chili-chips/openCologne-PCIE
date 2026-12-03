@@ -40,6 +40,13 @@ cd 4.build/sw_build && make      # firmware.elf, .bin and .hex for the SOC RAM
 ```
 
 ---
+# DMA: no firmware, LitePCIe's host software
+
+The DMA ([8.dma](../2.rtl/8.dma/README.md), `PLUS_DMA`) runs without the firmware: its registers, at BAR0 `0x8000`-`0xFFFF`, are answered in hardware, so the firmware keeps BAR0 `0x0000`-`0x7FFF` and its doorbell, unchanged. The DMA's MSI and the firmware's share the one vector.
+
+On the host, LitePCIe's Linux driver (`litepcie.ko`) and `litepcie_util dma_test` run unchanged, built with our [`csr.h`](../6.test/1.sw/litepcie/csr.h) and [`soc.h`](../6.test/1.sw/litepcie/soc.h). How to build and bind them: [8.dma, Registers](../2.rtl/8.dma/README.md#registers).
+
+---
 # Three Test Applications
 
 We plan on creating not one, but three "Getting Started" examples, for the three representative compute platforms:

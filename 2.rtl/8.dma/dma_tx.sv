@@ -45,6 +45,9 @@
 //
 //   - CplD: dma_csr's, whole TLPs on tx_csr (valid on every beat), passed
 //     through; first in the DMA's turn, so register reads stay quick.
+//   - pause: no new MRd or MemWr (CplDs still go). The TL sends an MSI only
+//     once its user TX queue is empty (cpl_gen app_idle); a DMA that never
+//     stops would starve it.
 //   - MRd: from dma_tags, a 3-DW header, 2 beats.
 //   - MemWr: a header (wr_*), then wr_dw/2 64-bit data words (wd_*), host
 //     byte A+k in wd_dat[8k+7:8k]. Behind a 3-DW header the payload sits
@@ -73,6 +76,7 @@ module dma_tx
     input  logic              clk,
     input  logic              rst_n,
     input  pcie_id_t          requester_id,  // cfg.id
+    input  logic              pause,         // an MSI waits: no new MRd or MemWr
 
     input  logic              mrd_vld,
     output logic              mrd_rdy,
@@ -115,7 +119,7 @@ module dma_tx
   logic  dn_mid;  // a TLP from below is in flight
   logic  pend;
 
-  assign pend = mrd_vld | wr_vld | tx_csr.vld;
+  assign pend = (~pause & (mrd_vld | wr_vld)) | tx_csr.vld;
 
   // ---- The DMA's TLPs ---------------------------------------------------------
 
@@ -144,13 +148,18 @@ module dma_tx
   logic             b_go;  // a beat moves
 
   assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.vld;
-  assign pick_mrd = (st == S_DMA) & (b == B_IDLE) & mrd_vld & (~wr_vld | last_wr) & ~pick_csr;
-  assign pick_wr  = (st == S_DMA) & (b == B_IDLE) & wr_vld & ~pick_mrd & ~pick_csr;
-  assign mrd_rdy  = pick_mrd;
-  assign wr_rdy   = pick_wr;
+  assign pick_mrd = (st == S_DMA)
+                  & (b == B_IDLE)
+                  & ~pause
+                  & mrd_vld
+                  & (~wr_vld | last_wr)
+                  & ~pick_csr;
+  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~pause & wr_vld & ~pick_mrd & ~pick_csr;
+  assign mrd_rdy = pick_mrd;
+  assign wr_rdy = pick_wr;
 
   // MemWr: beats 1 .. n_dw/2 take a word, the last one (n_dw/2 + 1) the carry
-  assign b_word   = (b == B_WR) & (j != '0) & (j <= (n_dw >> 1));
+  assign b_word = (b == B_WR) & (j != '0) & (j <= (n_dw >> 1));
   always_comb begin
     unique case (b)
       B_MRD:   b_eof = (j == cnt_t'(1));
