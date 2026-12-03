@@ -94,6 +94,7 @@ module tb_dma_loop
   trn_rx_if cpl ();
   trn_tx_if tx_tl ();
   trn_tx_if tx_dn ();
+  trn_tx_if tx_csr ();
 
   dma_reader u_reader (
       .clk(clk), .rst_n(rst_n), .enable(rr.enable), .clr(rr.reset_stb), .max_bytes(mrrs), .idle(r_idle),
@@ -123,9 +124,14 @@ module tb_dma_loop
   dma_tx u_tx (
       .clk(clk), .rst_n(rst_n), .requester_id(REQ_ID), .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy),
       .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
-      .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat), .tx_tl(tx_tl),
-      .tx_dn(tx_dn)
+      .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat),
+      .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_dn(tx_dn)
   );
+
+  assign tx_csr.vld = 1'b0;
+  assign tx_csr.sof = 1'b0;
+  assign tx_csr.eof = 1'b0;
+  assign tx_csr.dat = '0;
 
   assign tx_dn.vld = 1'b0;
   assign tx_dn.sof = 1'b0;

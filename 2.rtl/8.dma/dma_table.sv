@@ -135,14 +135,27 @@ module dma_table #(
     end
   end
 
+  // GateMate block RAM has no read-first mode, so a read that meets a write
+  // of the same word reads X here, as it does in the RAM: Yosys then needs
+  // no read-first logic, and simulation matches the hardware (4.build/
+  // README.md, "Block RAM without read-first"). They never meet
+  // (a_mem_rw below).
   always_ff @(posedge clk) begin
     if (push) begin
       mem[wp] <= wdata;
     end
     if (fetch) begin
-      rdata <= mem[rp];
+      rdata <= (push & (wp == rp)) ? 'x : mem[rp];
     end
   end
+
+`ifndef SYNTHESIS
+  always @(posedge clk) begin : a_mem_rw
+    if (rst_n && push && fetch && (wp == rp)) begin
+      $error("dma_table: a read meets a write at %0d", rp);
+    end
+  end
+`endif
 
   assign desc_vld      = head_vld;
   assign desc_addr     = head.addr;

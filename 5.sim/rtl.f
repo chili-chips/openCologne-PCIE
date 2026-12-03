@@ -35,6 +35,16 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 ../2.rtl/clk_rst_gen.sv
 ../2.rtl/pcie_core.sv
 ../2.rtl/5.tlp/pio_bar2.sv
+../2.rtl/8.dma/dma_top.sv
+../2.rtl/8.dma/dma_rx_split.sv
+../2.rtl/8.dma/dma_csr.sv
+../2.rtl/8.dma/dma_table.sv
+../2.rtl/8.dma/dma_splitter.sv
+../2.rtl/8.dma/dma_reader.sv
+../2.rtl/8.dma/dma_tags.sv
+../2.rtl/8.dma/dma_writer.sv
+../2.rtl/8.dma/dma_fifo.sv
+../2.rtl/8.dma/dma_tx.sv
 ../2.rtl/5.tlp/tl_top.sv
 ../2.rtl/5.tlp/tlp_rx_handler.sv
 ../2.rtl/5.tlp/tlp_queue.sv

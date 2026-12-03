@@ -84,15 +84,15 @@ module dma_fifo #(
   assign out_dat = head[h_rp];
   assign pop     = out_vld & out_rdy;
   // fetch while the head has room for it, counting the one in flight
-  assign rd      = (cnt != '0) & ((2'(rd_q) + h_cnt - 2'(pop)) < 2'd2);
-  assign level   = LW'(cnt) + LW'(rd_q) + LW'(h_cnt);
+  assign rd      = (cnt != '0) & (({1'b0, rd_q} + h_cnt - {1'b0, pop}) < 2'd2);
+  assign level   = cnt + LW'(rd_q) + LW'(h_cnt);
 
   always_ff @(posedge clk) begin
     if (push) begin
       mem[wp] <= in_dat;
     end
     if (rd) begin
-      rdata <= mem[rp];
+      rdata <= (push & (wp == rp)) ? 'x : mem[rp];  // never: a_mem_rw
     end
     if (rd_q) begin
       head[h_wp] <= rdata;
@@ -136,6 +136,16 @@ module dma_fifo #(
       end
     end
   end
+
+`ifndef SYNTHESIS
+  // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
+  // without read-first"): a read never meets a write of the same word
+  always @(posedge clk) begin : a_mem_rw
+    if (rst_n && push && rd && (wp == rp)) begin
+      $error("dma_fifo: a read meets a write at %0d", rp);
+    end
+  end
+`endif
 
 endmodule
 

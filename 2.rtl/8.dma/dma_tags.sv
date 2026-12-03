@@ -268,9 +268,9 @@ module dma_tags
   assign pop      = out_vld & out_rdy;
 
   always_ff @(posedge clk) begin
-    if (fire_rd) begin
-      rd0_q <= bank0[{h, rptr[RW-1:0]}];
-      rd1_q <= bank1[{h, rptr[RW-1:0]}];
+    if (fire_rd) begin  // never meets a write: a_mem_rw
+      rd0_q <= (we0 & ({wt, wr0} == {h, rptr[RW-1:0]})) ? 'x : bank0[{h, rptr[RW-1:0]}];
+      rd1_q <= (we1 & ({wt, wr1} == {h, rptr[RW-1:0]})) ? 'x : bank1[{h, rptr[RW-1:0]}];
     end
   end
 
@@ -409,6 +409,17 @@ module dma_tags
                   || req_addr[2:0] != 3'd0)) begin
       $error("dma_tags: a request of %0d DWs at 0x%08h: 8-byte aligned, 2 .. %0d DWs, even",
              req_dw, req_addr, MAX_DW);
+    end
+  end
+`endif
+
+`ifndef SYNTHESIS
+  // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
+  // without read-first"): a row is read only once it is written
+  always @(posedge clk) begin : a_mem_rw
+    if (rst_n && fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
+                             || (we1 && ({wt, wr1} == {h, rptr[RW-1:0]})))) begin
+      $error("dma_tags: a read meets a write, tag %0d row %0d", h, rptr);
     end
   end
 `endif

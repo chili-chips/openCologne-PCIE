@@ -52,6 +52,7 @@ module tb_dma_tx
 
   trn_tx_if tx_tl ();
   trn_tx_if tx_dn ();
+  trn_tx_if tx_csr ();
 
   dma_tx #(
       .MAX_DW (MAX_DW)
@@ -71,6 +72,7 @@ module tb_dma_tx
       .wd_vld       (wd_vld),
       .wd_rdy       (wd_rdy),
       .wd_dat       (wd_dat),
+      .tx_csr       (tx_csr),
       .tx_tl        (tx_tl),
       .tx_dn        (tx_dn)
   );
@@ -80,10 +82,12 @@ module tb_dma_tx
   dws_t exp_mrd[$];  // each source's TLPs, as DW lists, in its order
   dws_t exp_wr[$];
   dws_t exp_dn[$];
+  dws_t exp_csr[$];
   int   errors = 0;
   int   n_mrd = 0;
   int   n_wr = 0;
   int   n_dn = 0;
+  int   n_csr = 0;
   int   n_seen = 0;
   bit   stop = 0;
 
@@ -150,6 +154,40 @@ module tb_dma_tx
         end
         wd_vld <= 1'b0;
         n_wr++;
+      end
+      else begin
+        @(posedge clk);
+      end
+    end
+  end
+
+  // ---- dma_csr's CplDs: valid on every beat, each waits for rdy --------------------
+
+  initial begin
+    tx_csr.vld = 1'b0;
+    tx_csr.sof = 1'b0;
+    tx_csr.eof = 1'b0;
+    tx_csr.dat = '0;
+    @(posedge rst_n);
+    while (!stop) begin
+      if (($urandom % 8) == 0) begin
+        automatic dws_t d;
+        automatic int   nb = 2 + $urandom % 9;  // 1 to 17 DWs of data
+        d.push_back(32'h4A00_0000 | 32'(n_csr));  // CplD
+        for (int k = 1; k < 2 * nb; k++) d.push_back($urandom);
+        exp_csr.push_back(d);
+        for (int k = 0; k < nb; k++) begin
+          tx_csr.dat <= {d[2*k], d[2*k+1]};
+          tx_csr.sof <= (k == 0);
+          tx_csr.eof <= (k == nb - 1);
+          tx_csr.vld <= 1'b1;
+          @(posedge clk);
+          while (!tx_csr.rdy) @(posedge clk);
+        end
+        tx_csr.vld <= 1'b0;
+        tx_csr.sof <= 1'b0;
+        tx_csr.eof <= 1'b0;
+        n_csr++;
       end
       else begin
         @(posedge clk);
@@ -228,6 +266,10 @@ module tb_dma_tx
             who = "below";
             if (exp_dn.size() != 0) e = exp_dn.pop_front();
           end
+          else if (g[0][31:24] == 8'h4A) begin
+            who = "CplD";
+            if (exp_csr.size() != 0) e = exp_csr.pop_front();
+          end
           else if (g[0][30]) begin
             who = "MemWr";
             if (exp_wr.size() != 0) e = exp_wr.pop_front();
@@ -275,13 +317,13 @@ module tb_dma_tx
     join_any
     stop = 1;
     repeat (400) @(posedge clk);
-    if (exp_mrd.size() + exp_wr.size() + exp_dn.size() != 0) begin
-      $error("TLPs never seen: %0d MRd, %0d MemWr, %0d from below", exp_mrd.size(), exp_wr.size(),
-             exp_dn.size());
+    if (exp_mrd.size() + exp_wr.size() + exp_dn.size() + exp_csr.size() != 0) begin
+      $error("TLPs never seen: %0d MRd, %0d MemWr, %0d from below, %0d CplD", exp_mrd.size(), exp_wr.size(),
+             exp_dn.size(), exp_csr.size());
       errors++;
     end
-    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d TLPs from below, %0d TLPs checked", seed, n_mrd,
-             n_wr, n_dn, n_seen);
+    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked", seed,
+             n_mrd, n_wr, n_csr, n_dn, n_seen);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

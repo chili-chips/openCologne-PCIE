@@ -47,16 +47,22 @@ verilator ^%Warning-MULTIDRIVEN: csr/csr\.sv:[0-9]+:[0-9]+: Variable written to 
 # Descriptor names: a signal or function argument of a tl_pkg header or
 # sideband type (*_dw0 ... *_dw3, *_hdr_*, *_tuser) reads only the fields it
 # needs
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/(5\.tlp|6\.trn_bridge)/[a-z_]+\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '[a-z0-9_]*(_dw[0-9]+|_hdr_[a-z0-9_]+|_tuser)'
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/(5\.tlp|6\.trn_bridge|8\.dma)/[a-z_]+\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '[a-z0-9_]*(_dw[0-9]+|_hdr_[a-z0-9_]+|_tuser)'
 
 # AXI-Stream fields kept to the standard (as on openPCIE): the SOC does not
 # read the RX tkeep and tuser (rx_tuser_t), trn_rx drives them constant; on
 # TX the TL takes the length from the header and supports no qualifier
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/6\.trn_bridge/axis_if\.sv:[0-9]+:[0-9]+: (Signal is not used: 'tkeep'|Bits of signal are not used: 'tkeep'\[6:0\]|Signal is not used: 'tuser')$
 
+# The DMA (8.dma, PLUS_DMA): byte addresses and offsets of DWs ([1:0] are
+# checked in simulation only), and LitePCIe's descriptor word, of which the
+# table keeps [25:0] (length, irq_disable, last_disable)
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/(dma_tx|dma_csr)\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '(mrd_addr|wr_addr|off|wr_off)'\[1:0\]$
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_table\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'value_hi'\[31:26\]$
+
 # cfg_if's Command and Device Control are for a requester: trn_compat
-# (cfg_command, cfg_dcommand) and the DMA read them, neither in top yet.
-# Drop this once PLUS_DMA builds the DMA into top
+# (cfg_command, cfg_dcommand) and the DMA read them; while PLUS_DMA is 0,
+# top has neither
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/cfg_if\.sv:[0-9]+:[0-9]+: Signal is not used: '(command|dcommand)'$
 
 # dma_writer leaves the splitter's req_first and req_last_dis open

@@ -35,6 +35,7 @@ design_rtl() {
   echo "$r"/5.tlp/tlp_rx_handler.sv "$r"/5.tlp/tlp_queue.sv "$r"/5.tlp/tlp_order.sv \
        "$r"/5.tlp/tlp_rx_dispatch.sv "$r"/5.tlp/config_space.sv "$r"/5.tlp/cpl_gen.sv \
        "$r"/5.tlp/fc_credit.sv "$r"/5.tlp/tlp_tx_arbiter.sv
+  echo "$r"/8.dma/dma_top.sv "$r"/8.dma/dma_rx_split.sv "$r"/8.dma/dma_csr.sv "$r"/8.dma/dma_table.sv "$r"/8.dma/dma_splitter.sv "$r"/8.dma/dma_reader.sv "$r"/8.dma/dma_tags.sv "$r"/8.dma/dma_writer.sv "$r"/8.dma/dma_fifo.sv "$r"/8.dma/dma_tx.sv
   echo "$r"/6.trn_bridge/trn_top.sv "$r"/6.trn_bridge/trn_rx.sv "$r"/6.trn_bridge/trn_tx.sv "$r"/6.trn_bridge/trn_tx_throttle.sv
   echo "$r"/7.soc/soc_top.sv "$r"/7.soc/soc_csr.sv "$g"/csr.sv
   echo "$e"/edubos5.sv "$e"/edubos5_alu.sv "$e"/edubos5_rf.sv

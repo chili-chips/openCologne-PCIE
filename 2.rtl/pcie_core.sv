@@ -50,6 +50,11 @@
 //   - TL (tl_top): flow control, the configuration space, and the TLPs to
 //     and from the SOC, on trn_tx_if / trn_rx_if (derived from the TRN bus
 //     of the PCIE_2_1 hard block).
+//   - dma_top (PLUS_DMA): LitePCIe's DMA, on TRN next to the TL. It takes
+//     the Completions and the requests to BAR0 0x8000-0xFFFF (its
+//     registers), sends its MRd, MemWr and CplD between the TLPs from below,
+//     and adds its MSI to the SOC's on cfg.int_req (one vector: one MSI
+//     serves both).
 //   - pio_bar2 (PLUS_BAR2_BURSTPIO): BAR2 Burst PIO in block RAM, on TRN
 //     between the TL and trn_bridge; it serves BAR2 MemWr and MemRd itself.
 //   - trn_bridge (openPCIE): AXI-Stream to and from TRN, and the SOC's TX
@@ -89,8 +94,11 @@ module pcie_core
 
   trn_tx_if trn_tx ();  // TL side
   trn_rx_if trn_rx ();
+  trn_tx_if dm_tx ();  // below the DMA
+  trn_rx_if dm_rx ();
   trn_tx_if br_tx ();  // trn_bridge side
   trn_rx_if br_rx ();
+  cfg_if cfg_tl ();  // the TL's: int_req is the SOC's and the DMA's
 
   // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
   assign pipe.reset_n = rst_pipe_n;
@@ -129,36 +137,79 @@ module pcie_core
       .dll    (dll),
       .trn_tx (trn_tx),
       .trn_rx (trn_rx),
-      .cfg    (cfg)
+      .cfg    (cfg_tl)
   );
+
+  logic dma_msi_req;
+
+  assign cfg.id         = cfg_tl.id;
+  assign cfg.msi_en     = cfg_tl.msi_en;
+  assign cfg.bme        = cfg_tl.bme;
+  assign cfg.command    = cfg_tl.command;
+  assign cfg.dcommand   = cfg_tl.dcommand;
+  assign cfg.int_rdy    = cfg_tl.int_rdy;
+  assign cfg_tl.int_req = cfg.int_req | dma_msi_req;
+
+  if (PLUS_DMA) begin : g_dma
+    if (BAR0_SIZE_BITS < 16) begin : g_bar0_check
+      $fatal(1, "PLUS_DMA: BAR0_SIZE_BITS must be 16 or more (DMA registers at 0x8000)");
+    end
+
+    dma_top u_dma (
+        .clk          (pipe.pclk),
+        .rst_n        (core_rst_n),
+        .id           (cfg_tl.id),
+        .link_up      (dll_up),
+        .msi_en       (cfg_tl.msi_en),
+        .bme          (cfg_tl.bme),
+        .max_payload  (cfg_tl.dcommand.max_payload),
+        .max_read_req (cfg_tl.dcommand.max_read_req),
+        .msi_req      (dma_msi_req),
+        .msi_rdy      (cfg_tl.int_rdy),
+        .rx_tl        (trn_rx),
+        .rx_dn        (dm_rx),
+        .tx_tl        (trn_tx),
+        .tx_dn        (dm_tx)
+    );
+  end
+  else begin : g_no_dma
+    assign dma_msi_req      = 1'b0;
+    assign dm_rx.dat        = trn_rx.dat;
+    assign dm_rx.eof        = trn_rx.eof;
+    assign dm_rx.vld        = trn_rx.vld;
+    assign dm_rx.bar2       = trn_rx.bar2;
+    assign trn_rx.rdy       = dm_rx.rdy;
+    assign trn_tx.dat       = dm_tx.dat;
+    assign trn_tx.sof       = dm_tx.sof;
+    assign trn_tx.eof       = dm_tx.eof;
+    assign trn_tx.vld       = dm_tx.vld;
+    assign dm_tx.rdy        = trn_tx.rdy;
+    assign dm_tx.free_words = trn_tx.free_words;
+  end
 
   if (PLUS_BAR2_BURSTPIO) begin : g_bar2
     pio_bar2 u_pio_bar2 (
         .clk          (pipe.pclk),
         .rst_n        (core_rst_n),
         .completer_id (cfg.id),
-        .rx_tl        (trn_rx),
+        .rx_tl        (dm_rx),
         .rx_br        (br_rx),
-        .tx_tl        (trn_tx),
+        .tx_tl        (dm_tx),
         .tx_br        (br_tx)
     );
   end
   else begin : g_no_bar2
-    assign br_rx.dat        = trn_rx.dat;
-    assign br_rx.eof        = trn_rx.eof;
-    assign br_rx.vld        = trn_rx.vld;
-    assign br_rx.bar2       = trn_rx.bar2;
-    assign trn_rx.rdy       = br_rx.rdy;
-    assign trn_tx.dat       = br_tx.dat;
-    assign trn_tx.sof       = br_tx.sof;
-    assign trn_tx.eof       = br_tx.eof;
-    assign trn_tx.vld       = br_tx.vld;
-    assign br_tx.rdy        = trn_tx.rdy;
-    assign br_tx.free_words = trn_tx.free_words;
-  end
-
-  if (PLUS_DMA) begin : g_dma
-    $fatal(1, "PLUS_DMA: hardware DMA is not there yet (#39)");
+    assign br_rx.dat        = dm_rx.dat;
+    assign br_rx.eof        = dm_rx.eof;
+    assign br_rx.vld        = dm_rx.vld;
+    assign br_rx.bar2       = dm_rx.bar2;
+    assign dm_rx.rdy        = br_rx.rdy;
+    assign dm_tx.dat        = br_tx.dat;
+    assign dm_tx.sof        = br_tx.sof;
+    assign dm_tx.eof        = br_tx.eof;
+    assign dm_tx.vld        = br_tx.vld;
+    assign br_tx.rdy        = dm_tx.rdy;
+    assign br_tx.free_words = dm_tx.free_words;
   end
 
   trn_top u_trn_bridge (

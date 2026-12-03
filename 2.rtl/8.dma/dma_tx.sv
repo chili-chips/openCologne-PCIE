@@ -41,8 +41,10 @@
 //   sits below it (pio_bar2, trn_bridge):
 //
 //     TL <--tx_tl-- dma_tx <--tx_dn-- pio_bar2 <-- trn_bridge <-- SOC
-//                     ^-- MRd (dma_tags), MemWr (the Writer)
+//                     ^-- MRd (dma_tags), MemWr (the Writer), CplD (dma_csr)
 //
+//   - CplD: dma_csr's, whole TLPs on tx_csr (valid on every beat), passed
+//     through; first in the DMA's turn, so register reads stay quick.
 //   - MRd: from dma_tags, a 3-DW header, 2 beats.
 //   - MemWr: a header (wr_*), then wr_dw/2 64-bit data words (wd_*), host
 //     byte A+k in wd_dat[8k+7:8k]. Behind a 3-DW header the payload sits
@@ -86,6 +88,7 @@ module dma_tx
     output logic              wd_rdy,
     input  logic     [  63:0] wd_dat,
 
+    trn_tx_if.dst             tx_csr,        // dma_csr's CplDs
     trn_tx_if.src             tx_tl,         // to the TL
     trn_tx_if.dst             tx_dn          // from pio_bar2 / trn_bridge
 );
@@ -112,17 +115,19 @@ module dma_tx
   logic  dn_mid;  // a TLP from below is in flight
   logic  pend;
 
-  assign pend = mrd_vld | wr_vld;
+  assign pend = mrd_vld | wr_vld | tx_csr.vld;
 
   // ---- The DMA's TLPs ---------------------------------------------------------
 
   typedef enum logic [1:0] {
     B_IDLE = 2'd0,
     B_MRD  = 2'd1,
-    B_WR   = 2'd2
+    B_WR   = 2'd2,
+    B_CSR  = 2'd3   // dma_csr's CplD, passed through
   } build_e;
 
   build_e           b;
+  logic             pick_csr;
   logic             pick_mrd;
   logic             pick_wr;
   logic             last_wr;  // the last TLP was a MemWr: an MRd goes first next
@@ -138,16 +143,24 @@ module dma_tx
   logic             b_word;  // this beat takes a data word
   logic             b_go;  // a beat moves
 
-  assign pick_mrd = (st == S_DMA) & (b == B_IDLE) & mrd_vld & (~wr_vld | last_wr);
-  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & wr_vld & ~pick_mrd;
-  assign mrd_rdy = pick_mrd;
-  assign wr_rdy = pick_wr;
+  assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.vld;
+  assign pick_mrd = (st == S_DMA) & (b == B_IDLE) & mrd_vld & (~wr_vld | last_wr) & ~pick_csr;
+  assign pick_wr  = (st == S_DMA) & (b == B_IDLE) & wr_vld & ~pick_mrd & ~pick_csr;
+  assign mrd_rdy  = pick_mrd;
+  assign wr_rdy   = pick_wr;
 
   // MemWr: beats 1 .. n_dw/2 take a word, the last one (n_dw/2 + 1) the carry
-  assign b_word = (b == B_WR) & (j != '0) & (j <= (n_dw >> 1));
-  assign b_eof = (b == B_MRD) ? (j == cnt_t'(1)) : ((b == B_WR) & (j == (n_dw >> 1) + cnt_t'(1)));
-  assign b_vld = (b != B_IDLE) & (~b_word | wd_vld);
-  assign b_go = b_vld & tx_tl.rdy;
+  assign b_word   = (b == B_WR) & (j != '0) & (j <= (n_dw >> 1));
+  always_comb begin
+    unique case (b)
+      B_MRD:   b_eof = (j == cnt_t'(1));
+      B_WR:    b_eof = (j == (n_dw >> 1) + cnt_t'(1));
+      B_CSR:   b_eof = tx_csr.eof;
+      default: b_eof = 1'b0;
+    endcase
+  end
+  assign b_vld  = (b == B_CSR) ? tx_csr.vld : ((b != B_IDLE) & (~b_word | wd_vld));
+  assign b_go   = b_vld & tx_tl.rdy;
   assign wd_rdy = b_word & tx_tl.rdy;
 
   always_comb begin
@@ -173,15 +186,17 @@ module dma_tx
 
   logic conn;  // the ones below are on tx_tl
 
-  assign conn             = (st != S_DMA);
-  assign hdr_beat         = (j == '0);
+  assign conn              = (st != S_DMA);
+  assign hdr_beat          = (j == '0);
 
-  assign tx_tl.dat        = conn ? tx_dn.dat : trn_dw_swap(beat);
-  assign tx_tl.sof        = conn ? tx_dn.sof : (b_vld & hdr_beat);
-  assign tx_tl.eof        = conn ? tx_dn.eof : b_eof;
-  assign tx_tl.vld        = conn ? tx_dn.vld : b_vld;
-  assign tx_dn.rdy        = conn & tx_tl.rdy;
-  assign tx_dn.free_words = (st == S_DN) ? tx_tl.free_words : '0;
+  assign tx_tl.dat         = conn ? tx_dn.dat : (b == B_CSR) ? tx_csr.dat : trn_dw_swap(beat);
+  assign tx_tl.sof         = conn ? tx_dn.sof : (b_vld & hdr_beat);
+  assign tx_tl.eof         = conn ? tx_dn.eof : b_eof;
+  assign tx_tl.vld         = conn ? tx_dn.vld : b_vld;
+  assign tx_dn.rdy         = conn & tx_tl.rdy;
+  assign tx_csr.rdy        = ~conn & (b == B_CSR) & tx_tl.rdy;
+  assign tx_csr.free_words = '0;  // not used: dma_csr holds its CplD until rdy
+  assign tx_dn.free_words  = (st == S_DN) ? tx_tl.free_words : '0;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -241,7 +256,11 @@ module dma_tx
       endcase
 
       // the TLP being built
-      if (pick_mrd || pick_wr) begin
+      if (pick_csr) begin
+        b <= B_CSR;
+        j <= '0;
+      end
+      else if (pick_mrd || pick_wr) begin
         b                        <= pick_mrd ? B_MRD : B_WR;
         last_wr                  <= pick_wr;
         j                        <= '0;
@@ -279,6 +298,12 @@ module dma_tx
                     || (wr_addr[11:0] + 13'({wr_dw, 2'b00}) > 13'h1000))) begin
       $error("dma_tx: a MemWr of %0d DWs at 0x%08h: 8-byte aligned, even, inside a 4 KB page",
              wr_dw, wr_addr);
+    end
+  end
+
+  always @(posedge clk) begin : a_csr_sof
+    if (pick_csr && !tx_csr.sof) begin
+      $error("dma_tx: a CplD from dma_csr without sof on its first beat");
     end
   end
 

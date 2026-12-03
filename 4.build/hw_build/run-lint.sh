@@ -405,8 +405,9 @@ run_verible() {
 
 # The block benches, each with the defines its run script gives it (tb_phy:
 # run-phy.sh, PIPE test and equivalence test). Sources: the sim view of the
-# RTL, trn_compat, the DMA blocks (8.dma: not in top yet, so their RTL
-# findings count here), the WaveCrux views, and the bench directory's helpers
+# RTL (with the DMA blocks, 8.dma: top leaves them out while PLUS_DMA is 0,
+# so their RTL findings count here), trn_compat, the WaveCrux views, and the
+# bench directory's helpers
 BENCHES="tb_phy:-DPIPE
 tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
 tb_dll_phy:
@@ -433,7 +434,7 @@ run_bench() {
     n=$((n + 1))
     echo "-- $top $defs" >> bench.log
     "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module "$top" $defs -I"$model" \
-      bb.v $sv_sim 2.rtl/5.tlp/trn_compat.sv 2.rtl/8.dma/*.sv 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
+      bb.v $sv_sim 2.rtl/5.tlp/trn_compat.sv 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
       $(ls "$dir"/*.sv | grep -v '/tb_') "$tb" >> bench.log 2>&1 || rc=1
   done <<< "$BENCHES"
   # the benches' own files only: the RTL's findings are the verilator phase's
