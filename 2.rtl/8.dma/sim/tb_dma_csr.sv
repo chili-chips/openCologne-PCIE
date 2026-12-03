@@ -1,0 +1,306 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   tb_dma_csr: dma_csr driven by MemWr and MemRd TLPs, as the driver's
+//   readl/writel send them, plus multi-DW ones. Every CplD's header is
+//   checked (Completer ID, status, Byte Count, Lower Address, Requester ID,
+//   tag, TC, length); the identifier, scratch, pcie_phy, the DMA bank (the
+//   strobes and values the tables see, the status the engines give), and
+//   LitePCIeMSI (vector, enable, clear, one MSI held until taken). Random
+//   back-pressure on the CplDs.
+//==========================================================================
+
+module tb_dma_csr
+  import tl_pkg::*;
+  import trn_pkg::*;
+;
+
+  localparam int CLK_PERIOD = 10;
+  localparam pcie_id_t CPL_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
+  localparam pcie_id_t RC_ID = '{bus: 8'h00, device: 5'd0, func: 3'd0};
+  localparam logic [31:0] BAR0 = 32'hE000_0000;
+  localparam string ID = "openCologne-PCIE: LitePCIe DMA on GateMate";
+
+  logic clk = 1'b0;
+  logic rst_n = 1'b0;
+
+  always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
+
+  trn_rx_if rx ();
+  trn_tx_if tx ();
+
+  logic [31:0] w_value_hi, w_value_lo, r_value_hi, r_value_lo;
+  logic        w_we_stb, w_loop_prog_n, w_reset_stb, w_enable, r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
+  logic        loopback, msi_req;
+  logic [31:0] w_loop_status = 32'h0003_0011;
+  logic [31:0] r_loop_status = 32'h0004_0022;
+  logic [ 8:0] w_level = 9'd5;
+  logic [ 8:0] r_level = 9'd7;
+  logic        w_idle = 1'b1;
+  logic        r_idle = 1'b0;
+  logic [ 1:0] irqs = 2'b00;
+  logic        msi_rdy = 1'b0;
+
+  dma_csr dut (
+      .clk(clk), .rst_n(rst_n), .completer_id(CPL_ID), .link_up(1'b1), .msi_enabled(1'b1), .bme(1'b1),
+      .mrrs_bytes(13'd512), .mps_bytes(13'd256), .rx(rx), .tx(tx),
+      .w_value_hi(w_value_hi), .w_value_lo(w_value_lo), .w_we_stb(w_we_stb), .w_loop_prog_n(w_loop_prog_n),
+      .w_reset_stb(w_reset_stb), .w_enable(w_enable), .w_loop_status(w_loop_status), .w_level(w_level),
+      .w_idle(w_idle), .r_value_hi(r_value_hi), .r_value_lo(r_value_lo), .r_we_stb(r_we_stb),
+      .r_loop_prog_n(r_loop_prog_n), .r_reset_stb(r_reset_stb), .r_enable(r_enable),
+      .r_loop_status(r_loop_status), .r_level(r_level), .r_idle(r_idle), .loopback(loopback), .irqs(irqs),
+      .msi_req(msi_req), .msi_rdy(msi_rdy)
+  );
+
+  int errors = 0;
+  int n_we_w = 0, n_we_r = 0, n_rst_w = 0, n_rst_r = 0;
+
+  always @(posedge clk) begin
+    tx.rdy <= ($urandom % 3) != 0;
+    if (w_we_stb) n_we_w++;
+    if (r_we_stb) n_we_r++;
+    if (w_reset_stb) n_rst_w++;
+    if (r_reset_stb) n_rst_r++;
+  end
+
+  task automatic check(input string what, input logic [31:0] got, input logic [31:0] exp);
+    if (got !== exp) begin
+      $error("%s: 0x%08h, expected 0x%08h", what, got, exp);
+      errors++;
+    end
+  endtask
+
+  // a TLP on rx, DWs in order (TRN: first DW in [63:32])
+  task automatic send(input logic [31:0] d[$]);
+    for (int k = 0; k < d.size(); k += 2) begin
+      rx.dat <= {d[k], (k + 1 < d.size()) ? d[k+1] : 32'h0};
+      rx.eof <= (k + 2 >= d.size());
+      rx.vld <= 1'b1;
+      @(posedge clk);
+      while (!rx.rdy) @(posedge clk);
+    end
+    rx.vld <= 1'b0;
+    rx.eof <= 1'b0;
+  endtask
+
+  // writel: n DWs from offset off of BAR0, host values (little endian)
+  task automatic mem_wr(input logic [15:0] off, input logic [31:0] v[$]);
+    automatic logic [31:0] d[$];
+    automatic dw0_t        h0 = '0;
+    automatic dw1_req_t    h1 = '0;
+    h0.fmt          = TLP_FMT_3DW_DATA;
+    h0.tlp_type     = TLP_TYPE_MEM;
+    h0.length       = tlp_len_t'(v.size());
+    h1.requester_id = RC_ID;
+    h1.first_be     = 4'hF;
+    h1.last_be      = (v.size() > 1) ? 4'hF : 4'h0;
+    d.push_back(h0);
+    d.push_back(h1);
+    d.push_back(BAR0 | 32'(off));
+    foreach (v[k]) d.push_back(dw_byte_swap(v[k]));
+    send(d);
+    repeat (v.size() + 1) @(posedge clk);  // the writes land
+  endtask
+
+  task automatic wr1(input logic [15:0] off, input logic [31:0] v);
+    automatic logic [31:0] q[$];
+    q.push_back(v);
+    mem_wr(off, q);
+  endtask
+
+  // readl: n DWs from offset off; the CplD is checked and its values returned
+  task automatic mem_rd(input logic [15:0] off, input int n, output logic [31:0] v[$]);
+    automatic logic [31:0] d[$];
+    automatic logic [31:0] c[$];
+    automatic dw0_t        h0 = '0;
+    automatic dw1_req_t    h1 = '0;
+    automatic logic [ 7:0] tag = 8'($urandom);
+    automatic logic [ 2:0] tc = 3'($urandom);
+    automatic dw0_t        g0;
+    automatic dw1_cpl_t    g1;
+    automatic dw2_cpl_t    g2;
+    h0.tlp_type     = TLP_TYPE_MEM;
+    h0.tc           = tc;
+    h0.length       = tlp_len_t'(n);
+    h1.requester_id = RC_ID;
+    h1.tag          = tag;
+    h1.first_be     = 4'hF;
+    h1.last_be      = (n > 1) ? 4'hF : 4'h0;
+    d.push_back(h0);
+    d.push_back(h1);
+    d.push_back(BAR0 | 32'(off));
+    send(d);
+    // the CplD
+    forever begin
+      @(posedge clk);
+      if (tx.vld && tx.rdy) begin
+        if ((c.size() == 0) != tx.sof) begin
+          $error("CplD: sof %0d at DW %0d", tx.sof, c.size());
+          errors++;
+        end
+        c.push_back(tx.dat[63:32]);
+        c.push_back(tx.dat[31:0]);
+        if (tx.eof) break;
+      end
+    end
+    g0 = dw0_t'(c[0]);
+    g1 = dw1_cpl_t'(c[1]);
+    g2 = dw2_cpl_t'(c[2]);
+    if (g0.fmt != TLP_FMT_3DW_DATA || g0.tlp_type != TLP_TYPE_CPL || int'(g0.length) != n || g0.tc != tc
+        || g1.completer_id != CPL_ID || g1.cpl_status != CPL_SC || int'(g1.byte_count) != 4 * n
+        || g2.requester_id != RC_ID || g2.tag != tag || g2.lower_addr != off[6:0]
+        || c.size() != 2 * ((3 + n + 1) / 2)) begin
+      $error("CplD for %0d DWs at 0x%04h: DW0 %h DW1 %h DW2 %h, %0d DWs", n, off, c[0], c[1], c[2], c.size());
+      errors++;
+    end
+    v.delete();
+    for (int k = 0; k < n; k++) v.push_back(dw_byte_swap(c[3+k]));
+  endtask
+
+  initial begin
+    automatic logic [31:0] v[$];
+    rx.vld  = 1'b0;
+    rx.eof  = 1'b0;
+    rx.dat  = '0;
+    rx.bar2 = 1'b0;
+    repeat (5) @(posedge clk);
+    rst_n <= 1'b1;
+    repeat (3) @(posedge clk);
+
+    // identifier: the string, a NUL, then 0s (the driver reads 256 words)
+    for (int i = 0; i < 256; i++) begin
+      mem_rd(16'hB800 + 16'(4 * i), 1, v);
+      check($sformatf("identifier[%0d]", i), v[0], (i < ID.len()) ? 32'(ID[i]) : 32'h0);
+    end
+
+    // ctrl: scratch
+    mem_rd(16'h8004, 1, v);
+    check("scratch at reset", v[0], 32'h1234_5678);
+    wr1(16'h8004, 32'hCAFE_F00D);
+    mem_rd(16'h8004, 1, v);
+    check("scratch", v[0], 32'hCAFE_F00D);
+
+    // pcie_phy
+    mem_rd(16'h9000, 6, v);
+    check("link_status", v[0], 32'h1);
+    check("msi_enable", v[1], 32'h1);
+    check("msix_enable", v[2], 32'h0);
+    check("bus_master_enable", v[3], 32'h1);
+    check("max_request_size", v[4], 32'd512);
+    check("max_payload_size", v[5], 32'd256);
+
+    // pcie_dma0: the writer's descriptor, as the driver writes it
+    wr1(16'hC000, 32'h0);  // writer disable
+    wr1(16'hC01C, 32'h1);  // table reset
+    wr1(16'hC010, 32'h0);  // Prog
+    for (int i = 0; i < 3; i++) begin
+      wr1(16'hC004, 32'h0300_2000 + 32'(i));
+      wr1(16'hC008, 32'h1000_0000 + 32'(i * 8192));
+      check("writer value_hi", w_value_hi, 32'h0300_2000 + 32'(i));
+      check("writer value_lo", w_value_lo, 32'h1000_0000 + 32'(i * 8192));
+      wr1(16'hC00C, 32'h0);  // push
+    end
+    wr1(16'hC010, 32'h1);  // Loop
+    wr1(16'hC000, 32'h1);  // enable
+    repeat (3) @(posedge clk);
+    check("writer pushes", 32'(n_we_w), 32'd3);
+    check("writer resets", 32'(n_rst_w), 32'd1);
+    check("writer loop_prog_n", 32'(w_loop_prog_n), 32'd1);
+    check("writer enable", 32'(w_enable), 32'd1);
+    // the reader's, multi-DW: value_hi, value_lo in one MemWr
+    wr1(16'hC03C, 32'h1);
+    begin
+      automatic logic [31:0] q[$];
+      q.push_back(32'h0200_2000);
+      q.push_back(32'h2000_0000);
+      mem_wr(16'hC024, q);
+    end
+    wr1(16'hC02C, 32'h0);
+    wr1(16'hC020, 32'h1);
+    wr1(16'hC040, 32'h1);  // loopback
+    repeat (3) @(posedge clk);
+    check("reader value_hi", r_value_hi, 32'h0200_2000);
+    check("reader value_lo", r_value_lo, 32'h2000_0000);
+    check("reader pushes", 32'(n_we_r), 32'd1);
+    check("reader loop_prog_n", 32'(r_loop_prog_n), 32'd0);
+    check("reader enable", 32'(r_enable), 32'd1);
+    check("reader resets", 32'(n_rst_r), 32'd1);
+    check("loopback", 32'(loopback), 32'd1);
+    // read the bank back, 17 DWs in one MemRd
+    mem_rd(16'hC000, 17, v);
+    check("writer_enable (idle, enabled)", v[0], 32'h3);
+    check("writer value_hi read", v[1], 32'h0300_2002);
+    check("writer loop_status", v[5], 32'h0003_0011);
+    check("writer level", v[6], 32'd5);
+    check("reader_enable (busy, enabled)", v[8], 32'h1);
+    check("reader loop_status", v[13], 32'h0004_0022);
+    check("reader level", v[14], 32'd7);
+    check("loopback read", v[16], 32'h1);
+
+    // MSI: Writer IRQ masked, then enabled
+    irqs = 2'b10;
+    @(posedge clk);
+    irqs = 2'b00;
+    repeat (2) @(posedge clk);
+    if (msi_req) begin
+      $error("MSI asked while disabled");
+      errors++;
+    end
+    wr1(16'h9800, 32'h3);  // enable both
+    irqs = 2'b10;
+    @(posedge clk);
+    irqs = 2'b01;
+    @(posedge clk);
+    irqs = 2'b00;
+    repeat (3) @(posedge clk);
+    if (!msi_req) begin
+      $error("no MSI asked");
+      errors++;
+    end
+    mem_rd(16'h9808, 1, v);
+    check("vector", v[0], 32'h3);
+    msi_rdy = 1'b1;
+    @(posedge clk);
+    msi_rdy = 1'b0;
+    repeat (2) @(posedge clk);
+    if (msi_req) begin
+      $error("MSI still asked after it was taken");
+      errors++;
+    end
+    wr1(16'h9804, 32'h2);  // clear the Writer's
+    mem_rd(16'h9808, 1, v);
+    check("vector after clear", v[0], 32'h1);
+    mem_rd(16'h9800, 1, v);
+    check("msi enable", v[0], 32'h3);
+
+    // a 4-DW header: dropped, no CplD; then a read still works
+    begin
+      automatic logic [31:0] d[$];
+      d.push_back(32'h2000_0001);  // MRd, 4-DW header
+      d.push_back({RC_ID, 8'h00, 8'h0F});
+      d.push_back(32'h0);
+      d.push_back(BAR0 | 32'h8004);
+      send(d);
+    end
+    repeat (20) @(posedge clk);
+    mem_rd(16'h8004, 1, v);
+    check("scratch after a 4-DW header", v[0], 32'hCAFE_F00D);
+
+    $display("tb_dma_csr: %0d error(s)", errors);
+    $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
+    $finish;
+  end
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 2, 2026
+// -----------------------------------------------------------------------------

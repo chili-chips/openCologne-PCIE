@@ -418,7 +418,8 @@ tb_soc:
 tb_dma_tags:
 tb_dma_tx:
 tb_dma_table:
-tb_dma_loop:"
+tb_dma_loop:
+tb_dma_csr:"
 run_bench() {
   have "$VERILATOR" || { skip bench "$VERILATOR not found"; return; }
   bb || { skip bench "no GateMate stubs (yosys-config)"; return; }
