@@ -49,24 +49,24 @@ interface mac_if
   import mac_pkg::*;
 ();
 
-  pipe_sym_t    tx;  // DLL -> MAC
-  pipe_sym_t    rx;  // MAC -> DLL
+  pipe_sym_t tx;  // DLL -> MAC
+  pipe_sym_t rx;  // MAC -> DLL
   // MAC -> DLL, with rx: a Receiver Error in the word (the PHY's RxStatus
   // 8b/10b decode or disparity error, PCIe 2.1 4.2.1.3); the DLL drops the
   // packet it is in and Naks a TLP (3.5.3.1)
-  logic         rx_err;
+  logic rx_err;
 
   // MAC -> parent: the link state
-  logic         link_up;  // high in PRE_L0, L0 and the Recovery states
+  logic link_up;  // high from PRE_L0 on, until Detect: through Recovery, and Configuration from it
   ltssm_state_e ltssm_state;
 
   // DLL -> MAC: go from L0 to Recovery (REPLAY_NUM rolled over), held until
   // the LTSSM leaves L0
-  logic         retrain;
+  logic retrain;
 
   // MAC -> DLL: an SKP Ordered Set waits for a word with no packet in it; the
   // DLL leaves one free after the TLP going out (4.2.7.1, #42)
-  logic         skp_due;
+  logic skp_due;
 
   modport mac(input tx, retrain, output rx, rx_err, link_up, ltssm_state, skp_due);
   modport dll(output tx, retrain, input rx, rx_err, link_up, ltssm_state, skp_due);

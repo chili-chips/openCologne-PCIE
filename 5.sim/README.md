@@ -183,6 +183,7 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 | `MIX` | `64` (default), any | the tester's random mix: N writes and reads, read at run time (no rebuild); sustained load, as the hardware BAR0 test | `MIX=1000` passes with the EP model |
 | `SOAK` | `0` (default, off), any | the tester's read soak: N 1-DW reads at the highest rate, every one checked, read at run time (no rebuild); with 5000 it runs past the 4096 sequence-number wrap, about 4 min | |
 | `IDLE_TO` | `0` (default), `1` | the RC sends no Idle data in Recovery.Idle; our EP must time out to Recovery.RcvrLock (`PL.IDLE-TO`, [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34)), read at run time | passes, `EP=rtl` and `EP=model` |
+| `LOCK_TO` | `0` (default), `1` | a disturbed link: in a Recovery the RC never sends 8 good TS1 in a row, for 24 ms; our EP must go from Recovery.RcvrLock to Configuration with the link up, not to Detect ([#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)). Needs `USRSIMFLAGS=-GRUN_SIM_US=40000`; read at run time | passes, `EP=rtl` |
 | `SEEDS` | `10` (default) | `make regress`: seeds 1 to `SEEDS` | 100 seeds pass with `EP=model`; at about 1 s a seed, 1000 seeds per regression are practical (about 3 minutes with `REGRESS_JOBS=8`) |
 | `REGRESS_JOBS` | `1` (default), any | seeds run side by side, each in `<REGRESS_DIR>/<seed>/` (default `obj/regress`; not `5.sim` or above it: it is emptied first; openPCIE_BFM's `4.build/regress.sh`) | a seed takes about 1 s with the EP model (coroutine VProc, below) |
 | `REGRESS_QUIET` | `1` (default), `0` | the packet display off in `regress` (`0`: as `hex/ContDisps.hex`) | |
@@ -230,6 +231,7 @@ make mutants                                          # the checker against brok
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
 (cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-rx-ring.sh && bash run-retry.sh)
+(cd ../2.rtl/3.mac/sim && bash run-ltssm.sh)
 (cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```

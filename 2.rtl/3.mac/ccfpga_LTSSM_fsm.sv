@@ -25,6 +25,7 @@ module ccfpga_LTSSM_fsm
     input logic       i_timeout_clk,       // Timeout Flag: the time
     input logic       i_timeout_os,        // Timeout Flag: TS1 with PAD Link and Lane
     input logic       i_rx_os_flag,        // Rx Flag, ordered sets
+    input logic       i_os_valid,          // a TS1/TS2 with our Link and Lane numbers (a pulse)
     input logic       i_rx_idle_flag,      // Rx Flag, Idle
     input logic       i_tx_os_flag,        // Tx Flag, ordered sets
     input logic       i_tx_idle_flag,      // Tx Flag, Idle
@@ -78,6 +79,20 @@ module ccfpga_LTSSM_fsm
     end
     else if (idle_timeout & (s_next_state == PRE_RECOVERY_RCVRLOCK)) begin
       idle_to_rlock <= 1'b1;
+    end
+  end
+
+  // At least one TS1 or TS2 with our Link and Lane numbers in this
+  // Recovery.RcvrLock: its 24 ms timeout then goes to Configuration, not
+  // Detect (4.2.6.4.1, #46)
+  logic rlock_seen;
+
+  always_ff @(posedge i_pclk, negedge i_reset_n) begin
+    if (!i_reset_n) begin
+      rlock_seen <= 1'b0;
+    end
+    else begin
+      rlock_seen <= (s_state == RECOVERY_RCVRLOCK) & (rlock_seen | i_os_valid);
     end
   end
 
@@ -250,7 +265,12 @@ module ccfpga_LTSSM_fsm
           s_next_state = PRE_RECOVERY_RCVRCFG;
         end
         else if (i_timeout_clk == 1'b1) begin
-          s_next_state = PRE_DETECT_QUIET;
+          if (rlock_seen) begin  // if/else: Icarus takes no ?: of enum values (#18)
+            s_next_state = PRE_CONFIG_LINKWIDTH_START;
+          end
+          else begin
+            s_next_state = PRE_DETECT_QUIET;
+          end
         end
       end
       PRE_RECOVERY_RCVRCFG: begin

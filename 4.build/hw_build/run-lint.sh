@@ -109,7 +109,7 @@ done
 # reset's netlist when both run)
 rm -rf "$W/2.rtl" "$W/csr" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/1.phy/phy_top.sv 2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
-   2.rtl/1.phy/3.sim/*.sv 2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
+   2.rtl/1.phy/3.sim/*.sv 2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
    2.rtl/6.trn_bridge 2.rtl/7.soc 2.rtl/8.dma "$W/")
 mkdir -p "$W/csr"
 cp "$REPO"/4.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/csr/"
@@ -410,6 +410,7 @@ run_verible() {
 # bench directory's helpers
 BENCHES="tb_phy:-DPIPE
 tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
+tb_ltssm:
 tb_dll_phy:
 tb_dll_wavecrux:
 tb_rx_ring:

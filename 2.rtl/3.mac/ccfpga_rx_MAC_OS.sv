@@ -234,7 +234,8 @@ module ccfpga_rx_MAC_OS
       o_lane_detected <= 1'b0;
     end
     else if (i_fsm_state == CONFIG_LINKWIDTH_START_LINKNUM) begin
-      if (os_detected == 1'b1 && rx_link != K_PAD) begin
+      // the Lane number still PAD: a partner in Recovery sends both (4.2.6.3.1.2)
+      if (os_detected == 1'b1 && rx_link != K_PAD && rx_lane == K_PAD) begin
         o_link_num      <= rx_link;
         o_lane_num      <= K_PAD;
         o_ts_ctrl       <= '0;
@@ -251,7 +252,13 @@ module ccfpga_rx_MAC_OS
       end
     end
     else if (i_fsm_state == PRE_CONFIG_LINKWIDTH_START) begin
-      o_ts_ctrl <= '0;
+      // from Recovery the old numbers stand here: we send PAD, until the
+      // partner gives them anew (4.2.6.3.1.2, #46)
+      o_link_num      <= K_PAD;
+      o_lane_num      <= K_PAD;
+      o_ts_ctrl       <= '0;
+      o_link_detected <= 1'b0;
+      o_lane_detected <= 1'b0;
     end
     else if (i_fsm_state == CONFIG_COMPLETE) begin
       if (os_detected == 1'b1) begin

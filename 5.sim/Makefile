@@ -153,6 +153,12 @@ export A7RC_SOAK = $(SOAK)
 # run time (A7RC_IDLE_TO); 0 (default): off
 IDLE_TO       ?= 0
 export A7RC_IDLE_TO = $(IDLE_TO)
+# LOCK_TO: 1, a disturbed link: a Recovery in which the RC never sends 8 good TS1
+# in a row. After 24 ms our EP must go from Recovery.RcvrLock to Configuration,
+# LinkUp held (#46); read at run time (A7RC_LOCK_TO), needs a longer time limit
+# (USRSIMFLAGS=-GRUN_SIM_US=40000); 0 (default): off
+LOCK_TO       ?= 0
+export A7RC_LOCK_TO = $(LOCK_TO)
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit; past the EP's replay
@@ -598,6 +604,7 @@ help:
 	@echo "make EP=rtl LITEPCIE=1 run         the tester's LitePCIe stage: driver and dma_test on our DMA (top_pkg PLUS_DMA = 1)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
 	@echo "make SOAK=N run                    the tester's read soak: N 1-DW reads at the highest rate (default 0, off), no rebuild"
+	@echo "make EP=rtl LOCK_TO=1 USRSIMFLAGS=-GRUN_SIM_US=40000 run   the RC's TS1s broken for 24 ms: our EP must go to Configuration, LinkUp held (#46)"
 	@echo "make EP=rtl IDLE_TO=1 run          the RC withholds Idle data in Recovery.Idle: our EP must time out to RcvrLock (#34)"
 	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in REGRESS_DIR/<seed>/ (default obj/regress)"
 	@echo "make mutants                       the checker against broken EP models: each must fail its rule"

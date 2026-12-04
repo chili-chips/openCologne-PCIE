@@ -98,6 +98,16 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 - **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit and no other Training Control bit: it has no Hot Reset, Disable Link or Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
 - **RX, TS1/TS2:** the ordered-set detector reads the symbols as received, before the descrambler, so it sees a TS1/TS2 in L0 too and the EP follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)). The DLL gets the descrambled symbols; the descrambler works on all data symbols in L0, Configuration.Idle and PRE_L0 (the cycle before L0), and on none in the other states.
 
+## A disturbed link: back without going down
+Recovery.RcvrLock waits up to 24 ms for eight training sets (TS1 or TS2) in a row. If they never come, the next state depends on what did come (Base 2.1, 4.2.6.4.1, [#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)):
+
+| In those 24 ms | Next | The host |
+|---|---|---|
+| at least one good training set, with our Link and Lane numbers | Configuration | notices only a pause: LinkUp holds (Table 4-7), so the DLL and TL keep their state, the BARs included |
+| none | Detect: the link goes down | must enumerate the EP again |
+
+Entering Configuration, the EP sends PAD for both numbers until the host gives them anew. [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv) (`bash run-ltssm.sh`) checks the choice; `make EP=rtl LOCK_TO=1` in [5.sim](../../5.sim/README.md) runs the whole 24 ms against the host model.
+
 ## Where it departs from PCIe 2.1
 
 | What | Base 2.1 | Issue |
@@ -108,7 +118,7 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | Gen1 only: TS advertise 2.5 GT/s, no Recovery.Speed | 4.2.6.4 | |
 | x1 only: Configuration.Lanenum.Wait is never entered | 4.2.6.3 | |
-| Polling.Active and Recovery.RcvrLock time out straight to Detect | 4.2.6.2.1, 4.2.6.4.1 | |
+| Polling.Active times out straight to Detect | 4.2.6.2.1 | |
 
 <!--## Prerequisites
 The simulation can be run using the pcieVHost ... TODO

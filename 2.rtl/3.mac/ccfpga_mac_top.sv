@@ -127,13 +127,29 @@ module ccfpga_mac_top
     endcase
   end
   assign mac.ltssm_state = s_fsm_state;
+  logic  link_up_q;
   always_comb begin
     unique case (s_fsm_state)
       L0, PRE_L0, RECOVERY_RCVRLOCK, RECOVERY_RCVRCFG, RECOVERY_IDLE,
       PRE_RECOVERY_RCVRLOCK, PRE_RECOVERY_RCVRCFG, PRE_RECOVERY_IDLE:
       mac.link_up = 1'b1;
-      default: mac.link_up = 1'b0;
+      // LinkUp holds through a Configuration from Recovery, and is 0 in one
+      // from Polling (PCIe 2.1, Table 4-7, #46): the DLL and all above it keep
+      // their state, so the host need not enumerate us again
+      DETECT_QUIET, DETECT_ACTIVE, PRE_DETECT_ACTIVE, PRE_DETECT_QUIET, POLLING_ACTIVE,
+      POLLING_CONFIG, PRE_POLLING_CONFIG:
+      mac.link_up = 1'b0;
+      default: mac.link_up = link_up_q;
     endcase
+  end
+
+  always_ff @(posedge pipe.pclk or posedge reset) begin
+    if (reset) begin
+      link_up_q <= 1'b0;
+    end
+    else begin
+      link_up_q <= mac.link_up;
+    end
   end
   // Rx reset when:
   // - Link number detection in CONFIG_LINKWIDTH_START_LINKNUM state (substate of
@@ -255,6 +271,7 @@ module ccfpga_mac_top
       .i_timeout_clk      (s_timeout_clk),       // Timeout Flag: the time
       .i_timeout_os       (s_timeout_os),        // Timeout Flag: TS1 with PAD Link and Lane
       .i_rx_os_flag       (s_rx_os_flag),        // Rx Flag, ordered sets
+      .i_os_valid         (os_valid),            // a TS1/TS2 with our Link and Lane numbers
       .i_rx_idle_flag     (s_rx_idle_flag),      // Rx Flag, Idle
       .i_tx_os_flag       (s_tx_os_flag),        // Tx Flag, ordered sets
       .i_tx_idle_flag     (s_tx_idle_flag),      // Tx Flag, Idle
