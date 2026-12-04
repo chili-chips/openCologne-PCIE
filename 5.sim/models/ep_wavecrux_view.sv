@@ -98,7 +98,8 @@ module ep_wavecrux_view
     PRE_DETECT_QUIET                = 5'b11011,
     PRE_POLLING_CONFIG              = 5'b11100,
     PRE_CONFIG_LINKWIDTH_START_CNT  = 5'b11101,
-    PRE_CONFIG_LINKWIDTH_ACCEPT_CNT = 5'b11110
+    PRE_CONFIG_LINKWIDTH_ACCEPT_CNT = 5'b11110,
+    PRE_POLLING_ACTIVE              = 5'b11111
   } ltssm_e;
 
   typedef enum logic [2:0] {
@@ -171,6 +172,7 @@ module ep_wavecrux_view
       PRE_DETECT_ACTIVE:               ltssm_text = "pre Detect.Active";
       PRE_DETECT_QUIET:                ltssm_text = "pre Detect.Quiet";
       PRE_POLLING_CONFIG:              ltssm_text = "pre Polling.Configuration";
+      PRE_POLLING_ACTIVE:              ltssm_text = "pre Polling.Active";
       PRE_CONFIG_LINKWIDTH_START_CNT:  ltssm_text = "pre Config.Linkwidth.Start cnt";
       PRE_CONFIG_LINKWIDTH_ACCEPT_CNT: ltssm_text = "pre Config.Linkwidth.Accept cnt";
       default:                         ltssm_text = "?";

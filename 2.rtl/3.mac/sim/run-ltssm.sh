@@ -3,7 +3,8 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# tb_ltssm: the LTSSM on its own, where Recovery.RcvrLock goes (Verilator).
+# tb_ltssm: the LTSSM on its own: where Recovery.RcvrLock goes, and the waits for
+# PhyStatus (Verilator).
 #
 # usage:  bash run-ltssm.sh
 set -e

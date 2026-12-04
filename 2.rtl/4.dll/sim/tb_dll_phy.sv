@@ -76,7 +76,8 @@ module tb_dll_phy
                     PRE_DETECT_ACTIVE               = 5'b11010,
                     PRE_DETECT_QUIET                = 5'b11011,
                     PRE_POLLING_CONFIG              = 5'b11100,
-                    PRE_CONFIG_LINKWIDTH_START_CNT  = 5'b11101;
+                    PRE_CONFIG_LINKWIDTH_START_CNT  = 5'b11101,
+                    PRE_POLLING_ACTIVE              = 5'b11111;
 
    function [8*32-1:0] ltssm_name(input [4:0] s);
       case (s)
@@ -236,6 +237,7 @@ module tb_dll_phy
                         (ltssm[RC] == DETECT_ACTIVE)                   ||
                         (ltssm[RC] == PRE_DETECT_QUIET)                ||
                         (ltssm[RC] == PRE_DETECT_ACTIVE)               ||
+                        (ltssm[RC] == PRE_POLLING_ACTIVE)              ||
                         (ltssm[RC] == POLLING_ACTIVE)                  ||
                         (ltssm[RC] == PRE_POLLING_CONFIG)              ||
                         (ltssm[RC] == POLLING_CONFIG);

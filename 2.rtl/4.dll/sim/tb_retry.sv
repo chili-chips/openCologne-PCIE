@@ -199,6 +199,7 @@ module tb_retry;
   longint   nak_when = -1;  // a Nak reached the DLL: the TLP after it must come again
   seq_num_t nak_next;
   logic     l0_was = 1'b0;
+  logic     want_ack = 1'b0;  // back in L0, no DLLP yet
   logic     fc_want_p = 1'b0;  // back in L0: these UpdateFCs are due
   logic     fc_want_np = 1'b0;
   int       fc_wait = 0;
@@ -341,9 +342,11 @@ module tb_retry;
       skp_wait = 0;
     end
 
-    // back in L0: UpdateFC-P (80h) and UpdateFC-NP (90h), behind a Nak or an Ack
-    // and a largest TLP at most
+    // back in L0: an Ack or Nak (00h, 10h) first, in case one was cut; UpdateFC-P
+    // (80h) and UpdateFC-NP (90h)
     if (l0 && tx_sym.kcode[0] && tx_sym.data[7:0] == 8'h5C) begin
+      if (want_ack && tx_sym.data[15:8] != 8'h00 && tx_sym.data[15:8] != 8'h10) fail("back in L0, but no Ack first");
+      want_ack = 1'b0;
       if (fc_want_p && tx_sym.data[15:8] == 8'h80) begin
         fc_want_p = 1'b0;
         n_fc++;
@@ -356,10 +359,12 @@ module tb_retry;
     if (!l0 || dl_state != DL_ACTIVE) begin
       fc_want_p  = 1'b0;
       fc_want_np = 1'b0;
+      want_ack   = 1'b0;
     end
     else if (!l0_was) begin
       fc_want_p  = 1'b1;
       fc_want_np = 1'b1;
+      want_ack   = 1'b1;
       fc_wait    = 0;
     end
     l0_was = l0;

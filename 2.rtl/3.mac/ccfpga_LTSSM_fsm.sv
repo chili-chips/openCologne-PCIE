@@ -18,6 +18,7 @@ module ccfpga_LTSSM_fsm
 (
     input logic       i_reset_n,           // Asynchronous Reset
     input logic       i_pclk,              // Parallel Interface Clock
+    input logic       i_phy_status,        // PIPE PhyStatus
     input rx_status_e i_rx_status,         // Receiver Status
     // The Idle states take the Idle flags, the others the ordered set ones, and
     // each state its own timeout. One flag picked by the state outside, then
@@ -40,6 +41,7 @@ module ccfpga_LTSSM_fsm
     input logic i_lane_detected,  // Lane number Detected
 
     output logic o_tx_detect_rx,  // Receiver Detection (P1)/Loopback (P0)
+    output logic o_p0,  // PowerDown: P0, or P1
     output logic o_tx_elec_idle,  // Electrical Idle
     output logic [DATA_BYTES-1:0] o_tx_compliance,  // Compliance Pattern
     output logic o_send_os_trigger,  // Trigger the sending of OS
@@ -96,6 +98,70 @@ module ccfpga_LTSSM_fsm
     end
   end
 
+  // PhyStatus (#12): high from reset until the PHY is ready (PIPE 7.1, 8.2), then
+  // a pulse as each power-state change (8.3.1) or receiver detection (8.7) ends.
+  // Required: nothing new before it, so no detection and no TS1 while the PHY
+  // still changes its power state (8.3.1)
+  logic phy_up;  // the PHY is out of reset
+  logic phy_p0;  // the power state it is in: P0, or P1
+  logic want_p0;  // the one we ask for: PowerDown
+  logic poll_q;  // in PRE_POLLING_ACTIVE for a clock: TxDetectRx is low, PowerDown may change (8.7)
+  logic phy_ready;
+
+  always_comb begin
+    unique case (s_state)
+      DETECT_QUIET, DETECT_ACTIVE, PRE_DETECT_ACTIVE, PRE_DETECT_QUIET: want_p0 = 1'b0;
+      PRE_POLLING_ACTIVE:                                               want_p0 = poll_q;
+      default:                                                          want_p0 = 1'b1;
+    endcase
+  end
+
+  assign o_p0      = want_p0;
+  assign phy_ready = phy_up & (phy_p0 == want_p0);
+
+  always_ff @(posedge i_pclk, negedge i_reset_n) begin
+    if (!i_reset_n) begin
+      poll_q <= 1'b0;
+    end
+    else begin
+      poll_q <= (s_state == PRE_POLLING_ACTIVE);
+    end
+  end
+
+  always_ff @(posedge i_pclk, negedge i_reset_n) begin
+    if (!i_reset_n) begin
+      phy_up <= 1'b0;
+      phy_p0 <= 1'b0;  // P1 after reset
+    end
+    else if (!phy_up) begin
+      phy_up <= ~i_phy_status;
+    end
+    else if (i_phy_status) begin  // a detection's pulse changes nothing: P1 is there and asked for
+      phy_p0 <= want_p0;
+    end
+  end
+
+  // Our choice: Detect.Quiet lasts 32 clocks at least, 1 us, so that the line
+  // settles between two receiver detections, also while the partner already
+  // sends. Base 2.1, 4.2.6.1.1 has no minimum at 2.5 GT/s: 12 ms, or Electrical
+  // Idle broken
+  logic [4:0] quiet_cnt;
+  logic       quiet_ok;
+
+  assign quiet_ok = (quiet_cnt == '1);
+
+  always_ff @(posedge i_pclk, negedge i_reset_n) begin
+    if (!i_reset_n) begin
+      quiet_cnt <= '0;
+    end
+    else if (s_state != DETECT_QUIET) begin
+      quiet_cnt <= '0;
+    end
+    else if (!quiet_ok) begin
+      quiet_cnt <= quiet_cnt + 5'd1;
+    end
+  end
+
   assign o_fsm_state = s_state;
 
 
@@ -114,7 +180,7 @@ module ccfpga_LTSSM_fsm
     s_next_state = s_state;
     unique case (s_state)
       DETECT_QUIET: begin
-        if (i_timeout_clk == 1'b1 | i_rx_elec_idle == 1'b0) begin
+        if ((i_timeout_clk | ~i_rx_elec_idle) & phy_ready & quiet_ok) begin
           s_next_state = PRE_DETECT_ACTIVE;
         end
         else begin
@@ -128,14 +194,20 @@ module ccfpga_LTSSM_fsm
         s_next_state = DETECT_QUIET;
       end
       DETECT_ACTIVE: begin
-        if (i_rx_status == RX_DETECTED) begin
-          s_next_state = POLLING_ACTIVE;
+        // PhyStatus ends the detection, RxStatus is its result (4.2.6.1.2)
+        if (i_phy_status & (i_rx_status == RX_DETECTED)) begin
+          s_next_state = PRE_POLLING_ACTIVE;
         end
-        else if (i_timeout_clk == 1'b1) begin
+        else if (i_phy_status | i_timeout_clk) begin
           s_next_state = PRE_DETECT_QUIET;
         end
-        else begin
-          s_next_state = DETECT_ACTIVE;
+      end
+      PRE_POLLING_ACTIVE: begin
+        if (phy_ready & poll_q) begin  // in P0: we may leave electrical idle
+          s_next_state = POLLING_ACTIVE;
+        end
+        else if (i_timeout_clk) begin
+          s_next_state = PRE_DETECT_QUIET;
         end
       end
       POLLING_ACTIVE: begin
@@ -348,6 +420,10 @@ module ccfpga_LTSSM_fsm
         o_tx_detect_rx    = 1'b1;
         o_tx_elec_idle    = 1'b1;
         o_timeout_clk_rst = 1'b0;  // Start counting 12ms
+      end
+      PRE_POLLING_ACTIVE: begin
+        o_tx_elec_idle    = 1'b1;
+        o_timeout_clk_rst = 1'b0;  // Start counting 2ms: a PHY that does not answer (our limit)
       end
       POLLING_ACTIVE: begin
         o_send_os_trigger  = 1'b1;

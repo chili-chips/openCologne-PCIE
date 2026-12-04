@@ -98,6 +98,18 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 - **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit and no other Training Control bit: it has no Hot Reset, Disable Link or Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
 - **RX, TS1/TS2:** the ordered-set detector reads the symbols as received, before the descrambler, so it sees a TS1/TS2 in L0 too and the EP follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)). The DLL gets the descrambled symbols; the descrambler works on all data symbols in L0, Configuration.Idle and PRE_L0 (the cycle before L0), and on none in the other states.
 
+## Waiting for the PHY (PhyStatus)
+The PHY answers each request with PhyStatus, and the LTSSM waits for it ([#12](https://github.com/chili-chips/openCologne-PCIE/issues/12)):
+
+| When | It waits before |
+|---|---|
+| after reset | the first receiver detection |
+| receiver detection | going on: to Polling if RxStatus says found, back to Detect.Quiet at once if not, for 1 µs at least |
+| P1 to P0 (Detect to Polling) | leaving electrical idle: the first TS1 |
+| P0 to P1 (back to Detect) | the next receiver detection |
+
+A PHY that does not answer within 2 ms on the way to P0 sends the LTSSM back to Detect. The waits are what PIPE 7.1 asks for (8.2, 8.3, 8.7); the 1 µs and the 2 ms are our choice (PIPE 7.1, Table 6-7 leaves the error recovery to the MAC).
+
 ## A disturbed link: back without going down
 Recovery.RcvrLock waits up to 24 ms for eight training sets (TS1 or TS2) in a row. If they never come, the next state depends on what did come (Base 2.1, 4.2.6.4.1, [#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)):
 

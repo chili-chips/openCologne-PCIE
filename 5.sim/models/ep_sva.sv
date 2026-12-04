@@ -269,7 +269,7 @@ bind pcie_core ep_sva sva (
                 || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START_LINKNUM
                 || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_ACCEPT_LANENUM),
     .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::PRE_DETECT_ACTIVE,
-                                           mac_pkg::PRE_DETECT_QUIET, mac_pkg::CONFIG_IDLE, mac_pkg::PRE_CONFIG_IDLE,
+                                           mac_pkg::PRE_DETECT_QUIET, mac_pkg::PRE_POLLING_ACTIVE, mac_pkg::CONFIG_IDLE, mac_pkg::PRE_CONFIG_IDLE,
                                            mac_pkg::L0, mac_pkg::PRE_L0, mac_pkg::RECOVERY_IDLE,
                                            mac_pkg::PRE_RECOVERY_IDLE})),
     .rx_pkt     (u_mac.rx_pkt_enabled)

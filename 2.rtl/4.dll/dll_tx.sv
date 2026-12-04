@@ -13,9 +13,9 @@
 //
 //   Nothing starts outside L0: in Recovery the MAC sends Ordered Sets, and
 //   would drop it (4.2.6.4), so it waits here. One cut as the LTSSM left L0 is
-//   made good: a TLP by its replay, an Ack by the next one, an UpdateFC by those
-//   sent at once when L0 is back (2.6.1.2). And nothing starts while the MAC
-//   needs a word for a SKP Ordered Set (4.2.7.3).
+//   made good: a TLP by its replay, an Ack and the UpdateFCs by those sent at
+//   once when L0 is back: an Ack in time (3.5.3.1), credits (2.6.1.2). And
+//   nothing starts while the MAC needs a word for a SKP Ordered Set (4.2.7.1).
 //
 //   InitFC (3.3.1): P, NP, Cpl, again and again, while dl_state is in FC_INIT1
 //   or FC_INIT2; fc_set pulses with each Cpl.
@@ -63,14 +63,16 @@ module dll_tx
   logic [FC_CNT_W-1:0] fc_cnt;
   logic fc_all;  // an UpdateFC for both, now
   logic l0_q;
+  logic l0_back;
   logic inactive, init, active;
 
   assign inactive = (dl_state == DL_INACTIVE);
   assign init     = (dl_state == DL_INITFC1) | (dl_state == DL_INITFC2);
   assign active   = (dl_state == DL_ACTIVE);
-  assign want_ack = ack_wait | ack_due;
+  assign l0_back  = active & l0 & ~l0_q;
+  assign want_ack = ack_wait | ack_due | l0_back;
   assign want_nak = nak_wait | nak_due;
-  assign fc_all   = active & ((fc_cnt == '0) | (l0 & ~l0_q));
+  assign fc_all   = (active & (fc_cnt == '0)) | l0_back;
 
   // ---- What goes next ----------------------------------------------------------
   logic      go;  // a packet may start

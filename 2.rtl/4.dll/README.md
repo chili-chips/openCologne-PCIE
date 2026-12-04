@@ -143,7 +143,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - The DLL stores the TLP payload in a buffer.
 - Each TLP is assigned a **12-bit sequence number**.
 - The TLP is protected by a **32-bit LCRC** (polynomial above); the result is complemented and the bits of each byte are stored in reversed order.
-- **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed). A packet starts only in L0, InitFC1/InitFC2 aside: in Recovery the MAC sends ordered sets, so what is due waits for L0. One in progress as the LTSSM leaves L0 is cut (4.2.6.5 permits completing it, does not require it): a TLP is replayed, the next Ack stands in for an Ack, and back in L0 every class gets an UpdateFC at once, in case one was cut ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the Acks, Naks and DLLPs scheduled.
+- **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed). A packet starts only in L0, InitFC1/InitFC2 aside: in Recovery the MAC sends ordered sets, so what is due waits for L0. One in progress as the LTSSM leaves L0 is cut (4.2.6.5 permits completing it, does not require it): a TLP is replayed, and back in L0 an Ack and an UpdateFC of every class go at once, in case one was cut ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the Acks, Naks and DLLPs scheduled.
 
 ### RX
 A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). Until then it lies in the ring behind the good ones, and the next one overwrites it if it is bad.

@@ -117,14 +117,17 @@ module ccfpga_mac_top
   assign s_rx_idle_flag_rst = idle_state ? s_rx_rst : 1'b1;  // Rx IDLE counting when in IDLE state
 
   // Tx OS counting when not in IDLE state
-  assign s_tx_os_flag_rst = ~idle_state ? s_tx_flag_rst : 1'b1;
+  assign s_tx_os_flag_rst   = ~idle_state ? s_tx_flag_rst : 1'b1;
   // Tx IDLE counting when in IDLE state
   assign s_tx_idle_flag_rst = idle_state ? s_tx_flag_rst : 1'b1;
-  always_comb begin
-    unique case (s_fsm_state)
-      DETECT_QUIET, DETECT_ACTIVE, PRE_DETECT_ACTIVE, PRE_DETECT_QUIET: pipe.power_down = P1;
-      default:                                                          pipe.power_down = P0;
-    endcase
+  logic  s_p0;  // P0 in every state but Detect, and the step from it to Polling
+  always_comb begin  // if/else: Icarus takes no ?: of enum values (#18)
+    if (s_p0) begin
+      pipe.power_down = P0;
+    end
+    else begin
+      pipe.power_down = P1;
+    end
   end
   assign mac.ltssm_state = s_fsm_state;
   logic  link_up_q;
@@ -136,8 +139,8 @@ module ccfpga_mac_top
       // LinkUp holds through a Configuration from Recovery, and is 0 in one
       // from Polling (PCIe 2.1, Table 4-7, #46): the DLL and all above it keep
       // their state, so the host need not enumerate us again
-      DETECT_QUIET, DETECT_ACTIVE, PRE_DETECT_ACTIVE, PRE_DETECT_QUIET, POLLING_ACTIVE,
-      POLLING_CONFIG, PRE_POLLING_CONFIG:
+      DETECT_QUIET, DETECT_ACTIVE, PRE_DETECT_ACTIVE, PRE_DETECT_QUIET, PRE_POLLING_ACTIVE,
+      POLLING_ACTIVE, POLLING_CONFIG, PRE_POLLING_CONFIG:
       mac.link_up = 1'b0;
       default: mac.link_up = link_up_q;
     endcase
@@ -274,6 +277,7 @@ module ccfpga_mac_top
   ccfpga_LTSSM_fsm u_ltssm_fsm (
       .i_reset_n          (i_reset_n),           // Asynchronous Reset
       .i_pclk             (pipe.pclk),           // Parallel Interface Clock
+      .i_phy_status       (pipe.phy_status),     // PhyStatus
       .i_rx_status        (pipe.rx_status),      // Receiver Status
       .i_timeout_clk      (s_timeout_clk),       // Timeout Flag: the time
       .i_timeout_os       (s_timeout_os),        // Timeout Flag: TS1 with PAD Link and Lane
@@ -291,6 +295,7 @@ module ccfpga_mac_top
       .i_lane_detected    (s_lane_detected),     // Lane Detected
 
       .o_tx_detect_rx         (pipe.tx_detect_rx),       // Receiver Detection (P1)/Loopback (P0)
+      .o_p0                   (s_p0),                    // PowerDown: P0, or P1
       .o_tx_elec_idle         (pipe.tx_elec_idle),       // Electrical Idle
       .o_tx_compliance        (pipe.tx_compliance),      // Compliance Pattern
       .o_send_os_trigger      (s_send_os_trigger),       // Trigger the sending of OS

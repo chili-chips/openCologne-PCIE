@@ -116,7 +116,8 @@ package mac_pkg;
     PRE_DETECT_QUIET                = 5'd27,
     PRE_POLLING_CONFIG              = 5'd28,
     PRE_CONFIG_LINKWIDTH_START_CNT  = 5'd29,
-    PRE_CONFIG_LINKWIDTH_ACCEPT_CNT = 5'd30
+    PRE_CONFIG_LINKWIDTH_ACCEPT_CNT = 5'd30,
+    PRE_POLLING_ACTIVE              = 5'd31   // the PHY on its way to P0 (PhyStatus, #12)
   } ltssm_state_e;
 
   // Scrambler LFSR: x^16 + x^5 + x^4 + x^3 + 1, seed all ones (PCIe 2.1 4.2.3)

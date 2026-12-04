@@ -32,11 +32,6 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/dll_if\.sv:[0-9]+:[0-9]+: Bits o
 # WaveCrux's RISC-V views (tb_soc, 5.sim) and formal checks, never by the RTL
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/7\.soc/rvfi_if\.sv:[0-9]+:[0-9]+: Signal is not used: 'rvfi_[a-z0-9_]+'$
 
-# PhyStatus is a PIPE signal the PIPE drives, but Cologne Chip's MAC does not
-# read it (no wait for the PHY after a power-state change or receiver detect),
-# issue #12
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/2\.pipe/pipe_if\.sv:[0-9]+:[0-9]+: Signal is not used: 'phy_status'$
-
 # The SerDes BFM is a behavioural model, not RTL: its # delays are computed
 verilator ^%Warning-ZERODLY: 2\.rtl/1\.phy/2\.openSERDES_BFM/1\.gatemate/1\.model/
 
