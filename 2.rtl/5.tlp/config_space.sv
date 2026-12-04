@@ -50,6 +50,9 @@ module config_space
     input  tl_sspl_t           sspl,
     input  tl_err_t            err,
     input  dl_err_t            dl_err,        // the DLL's errors
+    input  cpl_err_t           cpl_err,       // the DMA's failed reads
+    input  logic               rd_pend,       // the DMA has reads outstanding
+    output logic               cto_dis,       // Completion Timeout Disable
     output logic               msg_cor,
     output logic               msg_nonfatal,
     output logic               msg_fatal,
@@ -83,7 +86,7 @@ module config_space
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
   localparam logic [31:0] CMD_WMASK = 32'h0000_0147;
-  localparam logic [31:0] CMD_W1C = 32'hC000_0000;
+  localparam logic [31:0] CMD_W1C = 32'hF100_0000;
   localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
   localparam logic [31:0] BAR0_WMASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR2_SZMASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
@@ -91,6 +94,9 @@ module config_space
   localparam logic [31:0] DEV_WMASK = 32'h0000_78FF;
   localparam logic [31:0] DEV_W1C = 32'h000F_0000;
   localparam logic [31:0] PM_WMASK = 32'h0000_0003;
+  // Device Capabilities 2: Completion Timeout Disable Supported, which an
+  // Endpoint that issues requests must have (7.8.15)
+  localparam logic [31:0] DEV_CAP2 = PLUS_DMA ? 32'h0000_0010 : '0;
   localparam logic [31:0] LNK_WMASK = 32'h0000_00CB;
   localparam logic [31:0] LNK2_WMASK = 32'h0000_1FBF;
   // MSI: one vector, 64-bit address (an Endpoint must, 7.7), no per-vector
@@ -112,6 +118,7 @@ module config_space
   logic         [31:0] msi_data;
   cfg_pm_dw_t          pm;
   cfg_dev_dw_t         dev;
+  cfg_dev_dw_t         dev_rd;  // as read: Transactions Pending is live
   cfg_lnk_dw_t         lnk;
   cfg_lnk2_dw_t        lnk2;
   logic         [ 7:0] bus_number;
@@ -132,6 +139,7 @@ module config_space
   logic                wr_dev;
   logic                wr_lnk;
   logic                wr_lnk2;
+  logic                wr_dev2;
   logic                wr_msi_ctl;
   logic                wr_msi_addr;
   logic                wr_msi_uaddr;
@@ -185,6 +193,11 @@ module config_space
   end
 
   always_comb begin
+    dev_rd                      = dev;
+    dev_rd.status.trans_pending = rd_pend;
+  end
+
+  always_comb begin
     rdata = 32'h0000_0000;
     unique0 case (acc.regnum)
       R_ID:        rdata = {DEVICE_ID, VENDOR_ID};
@@ -200,10 +213,12 @@ module config_space
       R_PM_CSR:    rdata = pm;
       R_PCIE_CAP:  rdata = {PCIE_CAPS, CAP_MSI, CAP_ID_PCIE};
       R_DEV_CAP:   rdata = dev_cap;
-      R_DEV_CTL:   rdata = dev;
+      R_DEV_CTL:   rdata = dev_rd;
       R_LNK_CAP:   rdata = lnk_cap;
       R_LNK_CTL:   rdata = lnk;
       R_LNK_CTL2:  rdata = lnk2;
+      R_DEV_CAP2:  rdata = DEV_CAP2;
+      R_DEV_CTL2:  rdata = {27'd0, cto_dis, 4'd0};
       R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, 8'h00, CAP_ID_MSI};
       R_MSI_ADDR:  rdata = msi_addr;
       R_MSI_UADDR: rdata = msi_uaddr;
@@ -220,6 +235,7 @@ module config_space
   assign wr_dev = acc.write & (acc.regnum == R_DEV_CTL);
   assign wr_lnk = acc.write & (acc.regnum == R_LNK_CTL);
   assign wr_lnk2 = acc.write & (acc.regnum == R_LNK_CTL2);
+  assign wr_dev2 = acc.write & (acc.regnum == R_DEV_CTL2) & PLUS_DMA;
   assign wr_msi_ctl = acc.write & (acc.regnum == R_MSI_CTL);
   assign wr_msi_addr = acc.write & (acc.regnum == R_MSI_ADDR);
   assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
@@ -229,8 +245,11 @@ module config_space
   // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR
   // and a poisoned TLP whose data goes on (Detected Parity Error) are
   // Advisory Non-Fatal (6.2.3.2.4, Role-Based Error Reporting): no Device
-  // Status bit, no Message. A poisoned MWr dropped is Non-Fatal. A
-  // Correctable error: ERR_COR only by its enable, not SERR#
+  // Status bit, no Message. A poisoned MWr dropped is Non-Fatal, and so is a
+  // Completion Timeout (6.2.3.2.4.4: the DMA does not try again). An
+  // Unexpected Completion is Advisory (6.2.3.2.4.5), a UR or CA Completion
+  // the DMA's driver's to see (6.2.3.2.5): Status bits only. A Correctable
+  // error: ERR_COR only by its enable, not SERR#
   assign dl_cor = dl_err.receiver
                 | dl_err.bad_tlp
                 | dl_err.bad_dllp
@@ -238,7 +257,7 @@ module config_space
                 | dl_err.replay_timeout;
   assign send_cor = dl_cor & dev.control.corr_report_en;
   assign ur_report = err.ur & (dev.control.ur_report_en | cmd.command.serr_en);
-  assign send_nonfatal = (err.poison_mwr | ur_report)
+  assign send_nonfatal = (err.poison_mwr | cpl_err.timeout | ur_report)
                        & (dev.control.nonfatal_report_en | cmd.command.serr_en);
   assign send_fatal = (err.malformed | err.overflow | dl_err.protocol)
                     & (dev.control.fatal_report_en | cmd.command.serr_en);
@@ -255,6 +274,15 @@ module config_space
       end
       if (err.poisoned) begin
         cmd.status.detected_parity_err <= 1'b1;
+      end
+      if (cpl_err.ur) begin
+        cmd.status.rcvd_master_abort <= 1'b1;
+      end
+      if (cpl_err.ca) begin
+        cmd.status.rcvd_target_abort <= 1'b1;
+      end
+      if (cpl_err.poisoned && cmd.command.parity_err_resp) begin
+        cmd.status.master_data_parity_err <= 1'b1;
       end
       if ((send_nonfatal || send_fatal) && cmd.command.serr_en) begin
         cmd.status.signaled_sys_err <= 1'b1;
@@ -278,7 +306,7 @@ module config_space
         dev.status.nonfatal_detected <= 1'b1;
         dev.status.ur_detected       <= 1'b1;
       end
-      if (err.poison_mwr) begin
+      if (err.poison_mwr || cpl_err.timeout) begin
         dev.status.nonfatal_detected <= 1'b1;
       end
       if (err.malformed || err.overflow || dl_err.protocol) begin
@@ -300,6 +328,7 @@ module config_space
       msi_addr                  <= '0;
       msi_uaddr                 <= '0;
       msi_data                  <= '0;
+      cto_dis                   <= 1'b0;
       pm                        <= '0;
       pm.csr.no_soft_reset      <= 1'b1;
       pm.csr.power_state        <= PM_D0;
@@ -338,6 +367,9 @@ module config_space
       end
       if (wr_msi_data) begin
         msi_data <= cfg_write_merge(msi_data, acc.wdata, acc.be, MSI_DATA_WMASK);
+      end
+      if (wr_dev2 && acc.be[0]) begin
+        cto_dis <= acc.wdata[4];
       end
       if (wr_lnk2) begin
         lnk2 <= cfg_write_merge(lnk2, acc.wdata, acc.be, LNK2_WMASK);

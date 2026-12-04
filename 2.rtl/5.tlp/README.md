@@ -103,7 +103,7 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 | `cfg_interrupt_assert`, `cfg_interrupt_di`, `cfg_interrupt_do`, `cfg_interrupt_mmenable`, other `cfg_*` | – | not supported (no INTx, one MSI vector), no port |
 | `trn_terr_drop`, `trn_tcfg_*`, `trn_rnp_*`, `trn_rfcp_ret`, `trn_fc_*`, `trn_tdllp_*` | – | not supported, no port |
 
-Requester and DMA features are not supported either: no tags, Completion Timeout or Unexpected Completion check.
+Requester and DMA features are not supported either: no tags, Completion Timeout or Unexpected Completion check. Our own DMA has them ([8.dma](../8.dma/README.md#when-a-read-fails)).
 
 ### Settings
 Localparams, not module parameters: `tl_top` has none. Each row says where it lives.
@@ -194,19 +194,20 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 
 ## Configuration space
 
-<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2 and MSI, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
+<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2, MSI and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
 
 | Register                 | Notes                                                                                   |
 |:------------------------ |:--------------------------------------------------------------------------------------- |
 | Command                  | I/O Space, Memory Space, Bus Master, Parity Error Response, SERR# Enable are writable   |
-| Status                   | Capabilities List set; Signaled System Error and Detected Parity Error are RW1C        |
+| Status                   | Capabilities List set; Signaled System Error, Detected Parity Error and, for the DMA's reads, Received Master Abort, Received Target Abort and Master Data Parity Error are RW1C |
 | BAR0                     | 32-bit, non-prefetchable memory, `2^BAR0_SIZE_BITS` bytes                               |
 | BAR2                     | with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable memory, `2^BAR2_SIZE_BITS` bytes; else reads 0 |
 | PMCSR                    | D0 and D3hot; writes of D1/D2 are ignored; No_Soft_Reset set                            |
 | PCI Express Capabilities | Version 2, PCI Express Endpoint                                                         |
 | Device Capabilities      | Max_Payload_Size 256 bytes, Role-Based Error Reporting, Captured Slot Power Limit       |
 | Device Control           | Error reporting enables, Relaxed Ordering, Max_Payload_Size, No Snoop, Max_Read_Request_Size |
-| Device Status            | Correctable, Non-Fatal, Fatal and Unsupported Request Detected are RW1C                 |
+| Device Status            | Correctable, Non-Fatal, Fatal and Unsupported Request Detected are RW1C; Transactions Pending while the DMA has reads outstanding |
+| Device Capabilities 2, Device Control 2 | with `PLUS_DMA`: Completion Timeout Disable; else read 0 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
 | MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it |
@@ -225,9 +226,12 @@ The function has no Advanced Error Reporting, so errors are handled as in Figure
 | Unsupported Request, completion sent     | Advisory Non-Fatal  | not logged               | none                |
 | Poisoned MWr to BAR0, discarded          | Non-Fatal           | Non-Fatal; Status: Detected Parity Error | ERR_NONFATAL |
 | Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Status: Detected Parity Error | none |
+| Completion Timeout (the DMA)             | Non-Fatal           | Non-Fatal                | ERR_NONFATAL        |
+| The DMA's read answered with Unsupported Request, Completer Abort or poisoned data | the driver's to handle | Status: Received Master Abort, Received Target Abort, or Master Data Parity Error (with Parity Error Response) | none |
+| Unexpected Completion (the DMA)          | Advisory Non-Fatal  | not logged               | none                |
 | Receiver Error, Bad TLP, Bad DLLP, REPLAY_NUM Rollover, Replay Timer Timeout (the DLL) | Correctable | Correctable Error Detected | ERR_COR |
 
-ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_NONFATAL for an Unsupported Request is sent when (Unsupported Request Reporting Enable or SERR# Enable) and (Non-Fatal Error Reporting Enable or SERR# Enable) are set; for a poisoned MWr when Non-Fatal Error Reporting Enable or SERR# Enable is set. Sending either message with SERR# Enable set sets Signaled System Error. ERR_COR is sent when Correctable Error Reporting Enable is set; SERR# Enable does not apply. With several pending, one of each kind goes, the most severe first. The DLL reports its errors on `dll_if.dl_err` ([4.dll](../4.dll/README.md)).
+ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_NONFATAL for an Unsupported Request is sent when (Unsupported Request Reporting Enable or SERR# Enable) and (Non-Fatal Error Reporting Enable or SERR# Enable) are set; for a poisoned MWr or a Completion Timeout when Non-Fatal Error Reporting Enable or SERR# Enable is set. Sending either message with SERR# Enable set sets Signaled System Error. ERR_COR is sent when Correctable Error Reporting Enable is set; SERR# Enable does not apply. With several pending, one of each kind goes, the most severe first. The DLL reports its errors on `dll_if.dl_err` ([4.dll](../4.dll/README.md)).
 
 ## Where it departs from PCIe 2.1
 
@@ -288,7 +292,7 @@ bash run-pio.sh --seed 7 --ops 10000
 | 19   | 80 random memory writes and reads with random back-pressure from the SOC, credits respected as the DLL would |
 | 20   | DL_Down resets the TL, transmit stops at the completion credit limit and resumes after UpdateFC |
 | 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
-| 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR# |
+| 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR#; the DMA's failed reads in Status, Device Status and ERR_NONFATAL, Transactions Pending, Completion Timeout Disable |
 | 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.

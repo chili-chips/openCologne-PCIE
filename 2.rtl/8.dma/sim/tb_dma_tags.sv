@@ -9,9 +9,17 @@
 //   tb_dma_tags: dma_rx_split and dma_tags against a host model. Random
 //   read requests, 8-byte aligned, 2 to 128 DWs. The host answers each in
 //   CplDs split at its RCB (64 or 128 bytes, by request), the CplDs of
-//   different tags interleaved, with gaps between beats; one request in 16
-//   gets an Unsupported Request instead, and some Completions carry a tag
-//   with no request. Between them the host sends its own requests (MemWr,
+//   different tags interleaved, with gaps between beats. Some requests fail:
+//     - Unsupported Request, Completer Abort or a poisoned CplD, at once or
+//       after part of the data;
+//     - lost: the host stops answering, and the request must time out, not
+//       too soon. The host then sends the rest after all, late: dropped;
+//     - slow: the host goes on at about the time the request times out, so a
+//       CplD may cross it: all the data, or an error, but no wrong data.
+//   Some Completions fit no request: an unused tag, or the next part of a
+//   real one with a wrong Requester ID, Byte Count, Lower Address, Length,
+//   tag or no data. They must change nothing. At the end: no timeout while
+//   to_en is 0, and one once it is 1. Between them the host sends its own requests (MemWr,
 //   MemRd), which dma_rx_split must pass on whole, past the DMA. Random
 //   back-pressure on the MRd, on the requests passed on and on the data
 //   out. Every beat out is checked against host memory, in request order;
@@ -27,6 +35,10 @@ module tb_dma_tags
   localparam int TAGS = 4;
   localparam int MAX_DW = 128;
   localparam int CW = $clog2(MAX_DW) + 1;
+  localparam int TO_W = 11;
+  localparam int TO_MIN = 2 * (1 << TO_W);  // clocks to a Completion Timeout
+  localparam int TO_MAX = 3 * (1 << TO_W);
+  localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd3, func: 3'd0};
 
   int unsigned seed = 1;
   int          n_reqs = 2000;
@@ -50,6 +62,9 @@ module tb_dma_tags
   logic   [63:0] out_dat;
   logic          out_last;
   logic          out_err;
+  logic          to_en = 1'b1;
+  logic          pend;
+  cpl_err_t      cpl_err;
   logic          unexpected;
 
   trn_rx_if rx ();  // from the TL
@@ -68,10 +83,13 @@ module tb_dma_tags
 
   dma_tags #(
       .TAGS   (TAGS),
-      .MAX_DW (MAX_DW)
+      .MAX_DW (MAX_DW),
+      .TO_W   (TO_W)
   ) dut (
       .clk       (clk),
       .rst_n     (rst_n),
+      .id        (REQ_ID),
+      .to_en     (to_en),
       .req_vld   (req_vld),
       .req_rdy   (req_rdy),
       .req_addr  (req_addr),
@@ -87,6 +105,8 @@ module tb_dma_tags
       .out_dat   (out_dat),
       .out_last  (out_last),
       .out_err   (out_err),
+      .pend      (pend),
+      .cpl_err   (cpl_err),
       .unexpected(unexpected)
   );
 
@@ -97,54 +117,88 @@ module tb_dma_tags
 
   // ---- Requests ------------------------------------------------------------
 
+  typedef enum {
+    M_OK,
+    M_UR,
+    M_CA,
+    M_EP,    // poisoned
+    M_LOST,
+    M_SLOW
+  } how_e;
+
   typedef struct {
     logic [31:0] addr;
     int          dw;
-    bit          fail;  // the host answers UR
+    how_e        how;  // how the host answers it
+    int          at;   // the clock it went out
   } req_t;
 
   req_t exp_q[$];  // in request order, for the checker
 
   typedef struct {
-    bit          busy;
+    int          tag;
     logic [31:0] addr;
     int          dw;
-    int          sent;  // DWs sent so far
+    int          sent;   // DWs sent so far
+    int          stop;   // it fails, or stops, after these DWs
     int          rcb;
-    bit          fail;
-  } pend_t;
+    how_e        how;
+    int          go_at;  // M_SLOW: goes on at this clock; M_LOST: sent late
+    bit          late;   // M_LOST: the request was given up
+  } job_t;
 
-  pend_t pend[TAGS];
-  int    issued = 0;
-  int    errors = 0;
-  int    n_unexp_sent = 0;
-  int    n_unexp_seen = 0;
-  int    n_fail = 0;
-  int    n_cpl = 0;
-  int    max_live = 0;
+  job_t jobs[$];
+  int   now = 0;
+  int   issued = 0;
+  int   errors = 0;
+  int   n_unexp_sent = 0;
+  int   n_unexp_may = 0;  // CplDs of slow requests: unexpected if they timed out
+  int   n_unexp_seen = 0;
+  int   n_how[6] = '{0, 0, 0, 0, 0, 0};
+  int   n_ur = 0, n_ca = 0, n_ep = 0, n_to = 0;
+  int   n_wrong = 0;
+  int   n_late = 0;
+  int   n_slow_ok = 0;
+  int   n_cpl = 0;
+  int   max_live = 0;
+  bit   all_lost = 0;  // the end: no answer to any request
+
+  always @(posedge clk) now++;
 
   // the request side: random requests, random MRd back-pressure
   always @(posedge clk) begin
     if (rst_n) begin
       mrd_rdy <= ($urandom % 4) != 0;
       if (mrd_vld && mrd_rdy) begin
-        automatic req_t  r;
-        automatic pend_t p;
-        if (pend[mrd_tag].busy) begin
-          $error("tag %0d given out while busy", mrd_tag);
+        automatic req_t r;
+        automatic job_t j;
+        automatic int   d = $urandom % 160;
+        foreach (jobs[i]) begin
+          if (jobs[i].tag == int'(mrd_tag)) begin
+            $error("tag %0d given out while busy, or before its late Completion", mrd_tag);
+            errors++;
+          end
+        end
+        if (mrd_tag > 8'd31) begin
+          $error("tag %0d: more than 5 bits", mrd_tag);
           errors++;
         end
         r.addr = mrd_addr;
         r.dw   = mrd_dw;
-        r.fail = ($urandom % 16) == 0;
+        r.at   = now;
+        r.how  = (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
         exp_q.push_back(r);
-        p.busy        = 1;
-        p.addr        = mrd_addr;
-        p.dw          = mrd_dw;
-        p.sent        = 0;
-        p.rcb         = 64 << ($urandom % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
-        p.fail        = r.fail;
-        pend[mrd_tag] = p;
+        n_how[r.how]++;
+        j.tag   = int'(mrd_tag);
+        j.addr  = mrd_addr;
+        j.dw    = mrd_dw;
+        j.sent  = 0;
+        j.stop  = ($urandom % 2) ? 0 : $urandom % int'(mrd_dw);
+        j.rcb   = 64 << ($urandom % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
+        j.how   = r.how;
+        j.go_at = now + TO_MIN - 100 + $urandom % (TO_MAX - TO_MIN + 100);
+        j.late  = 0;
+        jobs.push_back(j);
         issued++;
       end
       if (!req_vld || req_rdy) begin
@@ -244,9 +298,22 @@ module tb_dma_tags
   function automatic logic [31:0] cpl_dw2(input int tag, input logic [6:0] la);
     dw2_cpl_t d;
     d            = '0;
+    d.requester_id = REQ_ID;
     d.tag        = 8'(tag);
     d.lower_addr = la;
     return d;
+  endfunction
+
+  // the DWs of a job's next CplD
+  function automatic int part_dw(input job_t j);
+    automatic int a = int'(j.addr) + 4 * j.sent;
+    automatic int n = (j.rcb - a % j.rcb) / 4;
+    return (n > j.dw - j.sent) ? j.dw - j.sent : n;
+  endfunction
+
+  // it fails, or stops, here: at its last CplD at the latest
+  function automatic bit at_stop(input job_t j);
+    return (j.sent >= j.stop) || (j.sent + part_dw(j) == j.dw);
   endfunction
 
   initial begin
@@ -258,22 +325,23 @@ module tb_dma_tags
     while (!host_stop) begin
       automatic int t[$];
       automatic int live = 0;
-      for (int i = 0; i < TAGS; i++) begin
-        if (pend[i].busy) begin
-          t.push_back(i);
-          live++;
-        end
+      for (int i = 0; i < jobs.size(); i++) begin
+        if (!jobs[i].late) live++;
+        if (jobs[i].how == M_LOST && !jobs[i].late && at_stop(jobs[i])) continue;
+        if (jobs[i].how == M_SLOW && at_stop(jobs[i]) && now < jobs[i].go_at) continue;
+        if (jobs[i].late && now < jobs[i].go_at) continue;
+        t.push_back(i);
       end
       if (live > max_live) max_live = live;
       if (($urandom % 50) == 0) begin  // a Completion for no request
         automatic logic [31:0] d[$];
         d.push_back(cpl_dw0(1, 2));
         d.push_back(cpl_dw1(CPL_SC, 8));
-        d.push_back(cpl_dw2(TAGS + $urandom % (256 - TAGS), 7'h0));
+        d.push_back(cpl_dw2(32 + $urandom % 224, 7'h0));
         d.push_back(32'hBAD0_0000);
         d.push_back(32'hBAD0_0001);
-        send_tlp(d);
         n_unexp_sent++;
+        send_tlp(d);
       end
       else if (($urandom % 8) == 0) begin
         send_host_req();
@@ -283,27 +351,70 @@ module tb_dma_tags
       end
       else begin
         automatic int          i = t[$urandom % t.size()];
+        automatic job_t        j = jobs[i];
         automatic logic [31:0] d[$];
-        if (pend[i].fail) begin
-          d.push_back(cpl_dw0(0, 0));
-          d.push_back(cpl_dw1(CPL_UR, 4));
-          d.push_back(cpl_dw2(i, pend[i].addr[6:0]));
-          pend[i].busy = 0;
-          n_fail++;
+        automatic logic [31:0] a = j.addr + 32'(j.sent * 4);
+        automatic int          left = j.dw - j.sent;
+        automatic int          n = part_dw(j);
+        automatic dw0_t        h0;
+        automatic dw1_cpl_t    h1;
+        automatic dw2_cpl_t    h2;
+        h0 = dw0_t'(cpl_dw0(1, n));
+        h1 = dw1_cpl_t'(cpl_dw1(CPL_SC, left * 4));
+        h2 = dw2_cpl_t'(cpl_dw2(j.tag, a[6:0]));
+        if (j.how == M_OK && ($urandom % 24) == 0) begin  // this part, with one thing wrong
+          automatic int w = $urandom % 8;
+          case (w)
+            0:       h1.byte_count = h1.byte_count + 12'd4;
+            1:       h1.byte_count = h1.byte_count - 12'd4;
+            2:       h2.lower_addr = h2.lower_addr ^ (7'h4 << ($urandom % 5));
+            3:       h2.requester_id = pcie_id_t'(16'(h2.requester_id) ^ (16'h1 << ($urandom % 16)));
+            4:       h2.tag = h2.tag ^ (8'h4 << ($urandom % 6));  // the buffer's number right
+            5: begin  // longer than its Byte Count
+              n         = left + 1 + $urandom % 4;
+              h0.length = tlp_len_t'(n);
+            end
+            6: begin  // Successful, no data
+              n  = 0;
+              h0 = dw0_t'(cpl_dw0(0, 0));
+            end
+            default: begin  // UR, for another Requester
+              n                 = 0;
+              h0                = dw0_t'(cpl_dw0(0, 0));
+              h1.cpl_status     = CPL_UR;
+              h2.requester_id.device = h2.requester_id.device + 5'd1;
+            end
+          endcase
+          d.push_back(h0);
+          d.push_back(h1);
+          d.push_back(h2);
+          for (int k = 0; k < n; k++) d.push_back(32'hBAD1_0000 + 32'(k));
+          n_wrong++;
+          n_unexp_sent++;
+        end
+        else if (at_stop(j) && (j.how == M_UR || j.how == M_CA)) begin
+          h0            = dw0_t'(cpl_dw0(0, 0));
+          h1.cpl_status = (j.how == M_UR) ? CPL_UR : CPL_CA;
+          d.push_back(h0);
+          d.push_back(h1);
+          d.push_back(h2);
+          jobs.delete(i);
         end
         else begin
-          automatic logic [31:0] a = pend[i].addr + 32'(pend[i].sent * 4);
-          automatic int          left = pend[i].dw - pend[i].sent;
-          automatic int          n = (pend[i].rcb - int'(a % pend[i].rcb)) / 4;
-          if (n > left) n = left;
-          d.push_back(cpl_dw0(1, n));
-          d.push_back(cpl_dw1(CPL_SC, left * 4));
-          d.push_back(cpl_dw2(i, a[6:0]));
+          if (at_stop(j) && j.how == M_EP) h0.ep = 1'b1;
+          d.push_back(h0);
+          d.push_back(h1);
+          d.push_back(h2);
           for (int k = 0; k < n; k++) begin
             d.push_back(dw_byte_swap(mem_dw(a + 32'(4 * k))));  // on the wire: byte A first
           end
-          pend[i].sent += n;
-          if (pend[i].sent == pend[i].dw) pend[i].busy = 0;
+          if (j.late) begin
+            n_late++;
+            n_unexp_sent++;
+          end
+          else if (j.how == M_SLOW && now + 300 >= j.go_at) n_unexp_may++;
+          jobs[i].sent += n;
+          if (jobs[i].sent == j.dw || h0.ep) jobs.delete(i);
         end
         send_tlp(d);
         n_cpl++;
@@ -322,6 +433,10 @@ module tb_dma_tags
       rx_req.rdy <= ($urandom % 3) != 0;
       rx_csr.rdy <= ($urandom % 3) != 0;
       if (unexpected) n_unexp_seen++;
+      if (cpl_err.ur) n_ur++;
+      if (cpl_err.ca) n_ca++;
+      if (cpl_err.poisoned) n_ep++;
+      if (cpl_err.timeout) n_to++;
       if ((rx_req.vld && rx_req.rdy) || (rx_csr.vld && rx_csr.rdy)) begin
         automatic bit          to_csr = rx_csr.vld && rx_csr.rdy;
         automatic logic [63:0] dat = to_csr ? rx_csr.dat : rx_req.dat;
@@ -354,12 +469,25 @@ module tb_dma_tags
         end
         else begin
           automatic req_t r = exp_q[0];
-          if (r.fail) begin
-            if (!out_err || !out_last) begin
-              $error("request 0x%08h (%0d DW): UR expected, got err %0d last %0d", r.addr, r.dw, out_err,
-                     out_last);
+          if (out_err) begin  // data may have gone out before it
+            if (r.how == M_OK || !out_last) begin
+              $error("request 0x%08h (%0d DW, %s): an error, last %0d", r.addr, r.dw, r.how.name(), out_last);
               errors++;
             end
+            if ((r.how == M_LOST || r.how == M_SLOW) && now - r.at < TO_MIN) begin
+              $error("request 0x%08h timed out after %0d clocks, at least %0d expected", r.addr, now - r.at, TO_MIN);
+              errors++;
+            end
+            if (r.how == M_LOST) begin  // now the host sends the rest
+              foreach (jobs[i]) begin
+                if (jobs[i].how == M_LOST && jobs[i].addr == r.addr && !jobs[i].late) begin
+                  jobs[i].late  = 1;
+                  jobs[i].go_at = now + $urandom % 400;
+                  break;
+                end
+              end
+            end
+            k_beat = 0;
             void'(exp_q.pop_front());
             checked++;
           end
@@ -375,6 +503,11 @@ module tb_dma_tags
             k_beat++;
             if (last) begin
               k_beat = 0;
+              if (r.how != M_OK && r.how != M_SLOW) begin
+                $error("request 0x%08h (%0d DW, %s): no error", r.addr, r.dw, r.how.name());
+                errors++;
+              end
+              if (r.how == M_SLOW) n_slow_ok++;
               void'(exp_q.pop_front());
               checked++;
             end
@@ -396,23 +529,54 @@ module tb_dma_tags
     fork
       wait (checked == n_reqs);
       begin
-        repeat (200 * n_reqs) @(posedge clk);
+        repeat (600 * n_reqs + 10 * TO_MAX) @(posedge clk);
         $error("timeout: %0d of %0d requests checked", checked, n_reqs);
         errors++;
       end
     join_any
+    disable fork;
+    // the Completion Timeout off: a lost request waits on; on again, it ends
+    while (jobs.size() != 0) @(posedge clk);  // the late ones are out
+    to_en    = 1'b0;
+    all_lost = 1;
+    n_reqs   = n_reqs + 1;
+    repeat (3 * TO_MAX) @(posedge clk);
+    if (checked == n_reqs || !pend) begin
+      $error("a Completion Timeout while disabled, or no request pending (%0d)", pend);
+      errors++;
+    end
+    to_en = 1'b1;
+    repeat (TO_MAX + 200) @(posedge clk);
+    if (checked != n_reqs || pend) begin
+      $error("no Completion Timeout once enabled again, or a request still pending (%0d)", pend);
+      errors++;
+    end
+    while (jobs.size() != 0) @(posedge clk);
     host_stop = 1;
     repeat (200) @(posedge clk);  // its last TLP, and the request beats out
     if (req_beats.size() != 0) begin
       $error("rx_req: %0d beats of the host's requests never came out", req_beats.size());
       errors++;
     end
-    if (n_unexp_seen != n_unexp_sent) begin
-      $error("unexpected Completions: %0d sent, %0d flagged", n_unexp_sent, n_unexp_seen);
+    if (n_unexp_seen < n_unexp_sent || n_unexp_seen > n_unexp_sent + n_unexp_may) begin
+      $error("unexpected Completions: %0d sent and %0d that may be, %0d flagged", n_unexp_sent, n_unexp_may,
+             n_unexp_seen);
       errors++;
     end
-    $display("tb_dma_tags: seed %0d, %0d reads (%0d UR), %0d CplDs, %0d unexpected, up to %0d tags in use",
-             seed, checked, n_fail, n_cpl, n_unexp_sent, max_live);
+    if (n_ur != n_how[M_UR] || n_ca != n_how[M_CA] || n_ep != n_how[M_EP]) begin
+      $error("cpl_err: UR %0d of %0d, CA %0d of %0d, poisoned %0d of %0d", n_ur, n_how[M_UR], n_ca, n_how[M_CA],
+             n_ep, n_how[M_EP]);
+      errors++;
+    end
+    if (n_to == 0 || n_to > n_how[M_LOST] + n_how[M_SLOW] || n_late == 0 || n_wrong == 0) begin
+      $error("%0d timeouts for %0d lost and %0d slow, %0d late and %0d wrong CplDs", n_to, n_how[M_LOST],
+             n_how[M_SLOW], n_late, n_wrong);
+      errors++;
+    end
+    $display("tb_dma_tags: seed %0d, %0d reads, %0d CplDs, up to %0d tags in use", seed, checked, n_cpl, max_live);
+    $display("tb_dma_tags: failed: %0d UR, %0d CA, %0d poisoned, %0d lost; %0d slow, %0d of them completed", n_ur,
+             n_ca, n_ep, n_how[M_LOST], n_how[M_SLOW], n_slow_ok);
+    $display("tb_dma_tags: unexpected: %0d, of them %0d late and %0d wrong", n_unexp_seen, n_late, n_wrong);
     $display("tb_dma_tags: %0d host requests passed on, past the DMA, %0d of them to dma_csr", n_host_req,
              n_csr);
     if (n_csr == 0) begin

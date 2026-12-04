@@ -49,15 +49,24 @@
 //   - The data leaves in request order (out_*), oldest tag first, as soon as
 //     it is there. Host byte A+k is in out_dat[8k+7:8k].
 //   - A request whose Completion is not Successful (or poisoned) ends with
-//     one beat, out_err and out_last set. A Completion for a tag with no
-//     request outstanding is dropped, and pulses unexpected.
+//     one beat, out_err and out_last set. So does one not completed in time
+//     (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at 31.25 MHz. Data
+//     that came for it before may have gone out already.
+//   - A Completion must fit an outstanding request: our Requester ID, the
+//     tag, and for data the Byte Count, Lower Address and Length of the
+//     part due next. If not, it is an Unexpected Completion (2.3.2),
+//     dropped, and the request waits on.
+//   - A late Completion, of a request given up, must not meet the next one
+//     with its tag. So a tag's upper bits (gen, in the 5 bits a Requester
+//     has without Extended Tags) change each time a request on it fails.
+//   - cpl_err and unexpected pulse for these. Requests that time out in the same
+//     clock pulse once.
 //   - Requests are 8-byte aligned and an even number of DWs, as LitePCIe's
 //     Splitter makes them on a 64-bit datapath: every CplD then starts on a
 //     DW pair.
 //
 //   Two banks, even and odd DWs, so a beat writes two DWs at any DW
-//   position. Not yet: Completion Timeout, Byte Count and Requester ID
-//   checks, a flush on disable (LitePCIe's drain).
+//   position.
 //==========================================================================
 
 module dma_tags
@@ -66,36 +75,42 @@ module dma_tags
 #(
     parameter  int TAGS   = 4,                   // requests outstanding
     parameter  int MAX_DW = 128,                 // largest request: MRRS 512 bytes
+    parameter  int TO_W   = 18,                  // Completion Timeout, see above
     localparam int TW     = $clog2(TAGS),
+    localparam int GW     = 5 - TW,              // a tag: gen, then the buffer's number
     localparam int RW     = $clog2(MAX_DW / 2),  // a row: two DWs
     localparam int CW     = $clog2(MAX_DW) + 1   // a DW count, 0 .. MAX_DW
 ) (
-    input  logic          clk,
-    input  logic          rst_n,
+    input  logic              clk,
+    input  logic              rst_n,
+    input  pcie_id_t          id,         // our Requester ID
+    input  logic              to_en,      // the Completion Timeout runs
 
     // read requests, from the Reader
-    input  logic          req_vld,
-    output logic          req_rdy,
-    input  logic [  31:0] req_addr,
-    input  logic [CW-1:0] req_dw,     // 2 .. MAX_DW, even
+    input  logic              req_vld,
+    output logic              req_rdy,
+    input  logic     [  31:0] req_addr,
+    input  logic     [CW-1:0] req_dw,     // 2 .. MAX_DW, even
 
     // the MRd to send, with its tag
-    output logic          mrd_vld,
-    input  logic          mrd_rdy,
-    output logic [  31:0] mrd_addr,
-    output logic [CW-1:0] mrd_dw,
-    output logic [   7:0] mrd_tag,
+    output logic              mrd_vld,
+    input  logic              mrd_rdy,
+    output logic     [  31:0] mrd_addr,
+    output logic     [CW-1:0] mrd_dw,
+    output logic     [   7:0] mrd_tag,
 
-    trn_rx_if.dst         cpl,        // Completions only
+    trn_rx_if.dst             cpl,        // Completions only
 
     // the data, in request order
-    output logic          out_vld,
-    input  logic          out_rdy,
-    output logic [63:0]   out_dat,
-    output logic          out_last,   // the request's last beat
-    output logic          out_err,    // the request failed: no data in this beat
+    output logic              out_vld,
+    input  logic              out_rdy,
+    output logic     [63:0]   out_dat,
+    output logic              out_last,   // the request's last beat
+    output logic              out_err,    // the request failed: no data in this beat
 
-    output logic          unexpected  // a pulse: a Completion with no request
+    output logic              pend,       // requests outstanding
+    output cpl_err_t          cpl_err,    // a pulse each
+    output logic              unexpected  // a pulse: a Completion that fits no request, dropped
 );
 
   typedef logic [TW-1:0] tag_t;
@@ -107,12 +122,16 @@ module dma_tags
   logic [TAGS-1:0] live;  // a request is outstanding
   logic [TAGS-1:0] done;  // all its data is in, or it failed
   logic [TAGS-1:0] err;  // it failed
-  cnt_t            len                                       [TAGS];  // its DWs
-  cnt_t            got                                       [TAGS];  // its DWs in the buffer
+  cnt_t len[TAGS];  // its DWs
+  cnt_t got[TAGS];  // its DWs in the buffer
+  cnt_t left[TAGS];  // its DWs still due: len - got, in flip-flops (timing)
+  logic [4:0] la[TAGS];  // Lower Address [6:2] of its next DW
+  logic [GW-1:0] gen[TAGS];  // the tag's upper bits
+  logic [1:0] age[TAGS];  // ticks since it went out
 
-  tag_t            free_tag;
-  logic            any_free;
-  logic            issue;
+  tag_t free_tag;
+  logic any_free;
+  logic issue;
 
   always_comb begin
     any_free = 1'b0;
@@ -129,7 +148,7 @@ module dma_tags
   assign req_rdy  = mrd_rdy & any_free;
   assign mrd_addr = req_addr;
   assign mrd_dw   = req_dw;
-  assign mrd_tag  = 8'(free_tag);
+  assign mrd_tag  = 8'({gen[free_tag], free_tag});
   assign issue    = req_vld & req_rdy;
 
   // the tags in request order: at most TAGS live, so it never overflows
@@ -147,25 +166,42 @@ module dma_tags
     C_DROP = 2'd3   // the rest of a Completion not taken
   } cpl_state_e;
 
-  cpl_state_e c_st;
-  trn_dat_t   beat;  // first DW in [31:0]
-  dw0_t       b_dw0;
-  dw1_cpl_t   b_dw1;
-  dw2_cpl_t   b_dw2;
-  logic       c_ok;  // a Successful CplD, not poisoned
-  cnt_t       c_rem;  // its payload DWs still to come
-  tag_t       c_tag;
-  cnt_t       c_ptr;  // where its next DW goes in the tag's buffer
-  logic       hit;  // DW2's tag has a request waiting for data
-  tag_t       h_tag;
+  cpl_state_e        c_st;
+  trn_dat_t          beat;  // first DW in [31:0]
+  dw0_t              b_dw0;
+  dw1_cpl_t          b_dw1;
+  dw2_cpl_t          b_dw2;
+  logic              c_sc;  // a Successful CplD
+  logic              c_ep;  // ... poisoned
+  logic              c_ur;  // Unsupported Request, or a Reserved status (2.2.9)
+  logic              c_ca;  // Completer Abort
+  logic              c_ok;  // ... its data is taken
+  logic              c_fit;  // its Length is within its Byte Count
+  logic       [11:0] c_bc;  // its Byte Count
+  cnt_t              c_rem;  // its payload DWs still to come
+  tag_t              c_tag;
+  cnt_t              c_ptr;  // where its next DW goes in the tag's buffer
+  logic       [ 4:0] c_la;  // ... its Lower Address [6:2]
+  logic              busy;  // DW2's tag has a request waiting for data
+  logic              mine;  // ... and the Completion is for it
+  logic              part;  // ... and is the part due next
+  logic              hit;
+  tag_t              h_tag;
+  cnt_t              c_left;  // the DWs due after it, by its Byte Count
 
   assign cpl.rdy = 1'b1;
-  assign beat    = trn_dw_swap(cpl.dat);
-  assign b_dw0   = dw0_t'(beat[31:0]);
-  assign b_dw1   = dw1_cpl_t'(beat[63:32]);
-  assign b_dw2   = dw2_cpl_t'(beat[31:0]);
-  assign h_tag   = tag_t'(b_dw2.tag);
-  assign hit     = (b_dw2.tag < 8'(TAGS)) & live[h_tag] & ~done[h_tag];
+  assign beat = trn_dw_swap(cpl.dat);
+  assign b_dw0 = dw0_t'(beat[31:0]);
+  assign b_dw1 = dw1_cpl_t'(beat[63:32]);
+  assign b_dw2 = dw2_cpl_t'(beat[31:0]);
+  assign h_tag = tag_t'(b_dw2.tag);
+  assign c_ok = c_sc & ~c_ep;
+  assign busy = live[h_tag] & ~done[h_tag];
+  assign mine = busy & (b_dw2.tag == 8'({gen[h_tag], h_tag})) & (b_dw2.requester_id == id);
+  assign part = c_fit
+              & (c_bc == 12'({left[h_tag], 2'b00}))
+              & (b_dw2.lower_addr == {la[h_tag], 2'b00});
+  assign hit = mine & (c_sc ? part : (c_ur | c_ca));
 
   // The DWs this beat writes: a at p, b at p+1. Even DWs go to bank 0, odd
   // ones to bank 1, a row being a DW pair
@@ -186,7 +222,8 @@ module dma_tags
     if (cpl.vld) begin
       unique case (c_st)
         C_H2: begin
-          wa = hit & c_ok & (got[h_tag] < len[h_tag]);
+          // before the checks (timing): past got, a DW is not data yet
+          wa = busy & c_ok & (got[h_tag] < len[h_tag]);
           da = beat[63:32];
           wt = h_tag;
           p  = got[h_tag];
@@ -285,6 +322,35 @@ module dma_tags
   assign out_last = e_last[e_rp];
   assign out_err  = e_err[e_rp];
 
+  // ---- Completion Timeout ------------------------------------------------------
+
+  logic [TO_W-1:0] to_cnt;
+  logic            tick;  // the requests get older, once no Completion is under way
+  logic            tick_go;
+  logic [TAGS-1:0] expire;
+
+  assign tick_go = tick & (c_st == C_H01);
+  assign pend    = (live != '0);
+
+  always_comb begin
+    for (int t = 0; t < TAGS; t++) begin
+      expire[t] = tick_go & live[t] & ~done[t] & (age[t] == 2'd2);
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      to_cnt <= '0;
+      tick   <= 1'b0;
+    end
+    else begin
+      if (to_en) begin
+        to_cnt <= to_cnt + 1'b1;
+      end
+      tick <= (to_en & (to_cnt == '1)) | (tick & ~tick_go);
+    end
+  end
+
   // ---- State ---------------------------------------------------------------
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -296,10 +362,18 @@ module dma_tags
       q_rd       <= '0;
       q_cnt      <= '0;
       c_st       <= C_H01;
-      c_ok       <= 1'b0;
+      c_sc       <= 1'b0;
+      c_ep       <= 1'b0;
+      c_ur       <= 1'b0;
+      c_ca       <= 1'b0;
+      c_fit      <= 1'b0;
+      c_bc       <= '0;
+      c_left     <= '0;
       c_rem      <= '0;
       c_tag      <= '0;
       c_ptr      <= '0;
+      c_la       <= '0;
+      cpl_err    <= '0;
       unexpected <= 1'b0;
       rptr       <= '0;
       rd_q       <= 1'b0;
@@ -311,15 +385,30 @@ module dma_tags
       e_rp       <= 1'b0;
       e_cnt      <= '0;
       for (int t = 0; t < TAGS; t++) begin
-        len[t] <= '0;
-        got[t] <= '0;
+        len[t]  <= '0;
+        got[t]  <= '0;
+        left[t] <= '0;
+        la[t]   <= '0;
+        gen[t]  <= '0;
+        age[t]  <= '0;
       end
       for (int t = 0; t < TAGS; t++) begin
         q[t] <= '0;
       end
     end
     else begin
+      cpl_err    <= '0;
       unexpected <= 1'b0;
+
+      // the Completion Timeout
+      if (tick_go) begin
+        for (int t = 0; t < TAGS; t++) begin
+          age[t] <= age[t] + 2'd1;
+        end
+      end
+      err             <= err | expire;
+      done            <= done | expire;
+      cpl_err.timeout <= (expire != '0);
 
       // a request goes out
       if (issue) begin
@@ -328,6 +417,9 @@ module dma_tags
         err[free_tag]  <= 1'b0;
         len[free_tag]  <= req_dw;
         got[free_tag]  <= '0;
+        left[free_tag] <= req_dw;
+        la[free_tag]   <= req_addr[6:2];
+        age[free_tag]  <= '0;
         q[q_wr]        <= free_tag;
         q_wr           <= q_wr + 1'b1;
       end
@@ -336,9 +428,15 @@ module dma_tags
       if (cpl.vld) begin
         unique case (c_st)
           C_H01: begin
-            c_ok  <= tlp_has_data(b_dw0) & ~b_dw0.ep & (b_dw1.cpl_status == CPL_SC);
-            c_rem <= tlp_has_data(b_dw0) ? cnt_t'(tlp_length_dw(b_dw0)) : '0;
-            c_st  <= cpl.eof ? C_H01 : C_H2;
+            c_sc   <= tlp_has_data(b_dw0) & (b_dw1.cpl_status == CPL_SC);
+            c_ep   <= b_dw0.ep;
+            c_ur   <= (b_dw1.cpl_status != CPL_SC) & (b_dw1.cpl_status != CPL_CA);
+            c_ca   <= (b_dw1.cpl_status == CPL_CA);
+            c_fit  <= ({tlp_length_dw(b_dw0), 2'b00} <= {1'b0, b_dw1.byte_count});
+            c_bc   <= b_dw1.byte_count;
+            c_left <= cnt_t'(b_dw1.byte_count[11:2]) - cnt_t'(tlp_length_dw(b_dw0));
+            c_rem  <= tlp_has_data(b_dw0) ? cnt_t'(tlp_length_dw(b_dw0)) : '0;
+            c_st   <= cpl.eof ? C_H01 : C_H2;
           end
           C_H2: begin
             c_tag <= h_tag;
@@ -346,22 +444,31 @@ module dma_tags
               unexpected <= 1'b1;
             end
             else if (!c_ok) begin
-              err[h_tag]  <= 1'b1;
-              done[h_tag] <= 1'b1;
+              cpl_err.ur       <= c_ur;
+              cpl_err.ca       <= c_ca;
+              cpl_err.poisoned <= c_sc;
+              err[h_tag]       <= 1'b1;
+              done[h_tag]      <= 1'b1;
             end
             else if (cpl.eof) begin  // its only DW
               got[h_tag]  <= got[h_tag] + cnt_t'(1);
+              la[h_tag]   <= la[h_tag] + 5'd1;
+              left[h_tag] <= c_left;
               done[h_tag] <= (got[h_tag] + cnt_t'(1) >= len[h_tag]);
             end
             c_ptr <= got[h_tag] + cnt_t'(1);
+            c_la  <= la[h_tag] + 5'd1;
             c_rem <= c_rem - cnt_t'(1);
             c_st  <= cpl.eof ? C_H01 : ((hit & c_ok) ? C_DATA : C_DROP);
           end
           C_DATA: begin
             c_ptr <= c_ptr + cnt_t'(2);
+            c_la  <= c_la + 5'd2;
             c_rem <= c_rem - cnt_t'(2);
             if (cpl.eof) begin
               got[c_tag]  <= c_ptr + ((c_rem > cnt_t'(1)) ? cnt_t'(2) : cnt_t'(1));
+              la[c_tag]   <= c_la + ((c_rem > cnt_t'(1)) ? 5'd2 : 5'd1);
+              left[c_tag] <= c_left;
               done[c_tag] <= (c_ptr + ((c_rem > cnt_t'(1)) ? cnt_t'(2) : cnt_t'(1)) >= len[c_tag]);
               c_st        <= C_H01;
             end
@@ -383,7 +490,8 @@ module dma_tags
         rptr <= last_row ? '0 : rptr + row_t'(1);
       end
       if (fire_err) begin
-        rptr <= '0;
+        rptr   <= '0;
+        gen[h] <= gen[h] + 1'b1;
       end
       if (retire) begin
         live[h] <= 1'b0;

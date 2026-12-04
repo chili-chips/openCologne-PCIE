@@ -116,6 +116,8 @@ module tb_tl_top
     trn_tx_if bridge_tx ();  // trn_bridge's side: TRN, through trn_compat
     trn_rx_if bridge_rx ();
     cfg_if cfg ();
+    cpl_err_t cpl_err = '0;  // the DMA's, as dma_top drives them
+    logic     rd_pend = 1'b0;
 
     tl_top dut (
         .clk(clk),
@@ -123,6 +125,8 @@ module tb_tl_top
         .dll(dll),
         .trn_tx(trn_tx),
         .trn_rx(trn_rx),
+        .cpl_err(cpl_err),
+        .rd_pend(rd_pend),
         .cfg(cfg)
     );
 
@@ -407,6 +411,16 @@ module tb_tl_top
     endtask
 
     // The DLL reports errors: a one-PCLK pulse of dl_err_t bits
+    // a pulse on cpl_err: {timeout, ur, ca, poisoned}
+    task cpl_error(input [3:0] e);
+        begin
+            @(negedge clk);
+            cpl_err = cpl_err_t'(e);
+            @(negedge clk);
+            cpl_err = '0;
+        end
+    endtask
+
     task dl_error(input dl_err_t bits);
         begin
             @(posedge clk); #1ns;
@@ -1596,6 +1610,50 @@ module tb_tl_top
         check("Status.SignaledSystemError", rd_val[30], 1'b1);
         cfg_write(10'h001, 4'b1110, 32'h4000_0006);  // SERR# off, Signaled System Error cleared
         cfg_write(10'h016, 4'b0100, 32'h000F_0000);
+
+        // #45: the DMA's failed reads
+        cpl_error(4'b1000);                        // Completion Timeout, ERR_NONFATAL off
+        expect_no_tx(100);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Completion Timeout: Non-Fatal", rd_val[19:16], 4'b0010);
+        cfg_write(10'h016, 4'b0101, 32'h000F_0002);  // Non-Fatal Reporting Enable
+        cpl_error(4'b1000);
+        expect_msg(8'h31, 3'b000, 16'h0300);
+        cfg_write(10'h016, 4'b0100, 32'h000F_0000);
+        cfg_read(10'h001, rd_val);
+        check("Status: no Master or Target Abort, no parity error", rd_val[31:24], 8'h00);
+        cpl_error(4'b0001);                        // poisoned, Parity Error Response off
+        expect_no_tx(100);
+        cfg_read(10'h001, rd_val);
+        check("Status: nothing logged", rd_val[31:24], 8'h00);
+        cpl_error(4'b0100);
+        cfg_read(10'h001, rd_val);
+        check("Status.ReceivedMasterAbort", rd_val[31:24], 8'h20);
+        cpl_error(4'b0010);
+        cfg_write(10'h001, 4'b0001, 32'h0000_0046);  // Parity Error Response
+        cpl_error(4'b0001);
+        cfg_read(10'h001, rd_val);
+        check("Status: Master and Target Abort, Master Data Parity Error", rd_val[31:24], 8'h31);
+        cfg_write(10'h001, 4'b1001, 32'h3100_0006);
+        cfg_read(10'h001, rd_val);
+        check("Status cleared", rd_val[31:24], 8'h00);
+        cfg_read(10'h016, rd_val);
+        check("DevSta: nothing logged, no Transactions Pending", rd_val[21:16], 6'h00);
+        expect_no_tx(100);
+        rd_pend = 1'b1;
+        cfg_read(10'h016, rd_val);
+        check("DevSta Transactions Pending", rd_val[21:16], 6'h20);
+        rd_pend = 1'b0;
+        cfg_write(10'h016, 4'b0001, 32'h0000_0000);
+        cfg_read(10'h01D, rd_val);
+        check("DevCap2: Completion Timeout Disable Supported with the DMA", rd_val, PLUS_DMA ? 32'h10 : 32'h0);
+        check("Completion Timeout Disable off", cfg.cto_dis, 1'b0);
+        cfg_write(10'h01E, 4'b1111, 32'hFFFF_FFFF);
+        cfg_read(10'h01E, rd_val);
+        check("DevCtl2: that bit only", rd_val, PLUS_DMA ? 32'h10 : 32'h0);
+        check("Completion Timeout Disable on", cfg.cto_dis, PLUS_DMA);
+        cfg_write(10'h01E, 4'b0001, 32'h0000_0000);
+        check("Completion Timeout Disable off again", cfg.cto_dis, 1'b0);
 
         $display("=== Step 23: MSI ===");
         // posted credits: plenty of headers; data for the next 3 MSIs (1 each)

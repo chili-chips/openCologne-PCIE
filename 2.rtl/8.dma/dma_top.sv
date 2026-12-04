@@ -67,6 +67,7 @@ module dma_top
     parameter  int TAGS    = 4,                  // reads outstanding
     parameter  int MAX_DW  = 128,                // largest MRd: MRRS 512 bytes
     parameter  int MPS_MAX = PCIE_MPS_BYTES,     // largest MemWr, bytes
+    parameter  int TO_W    = 18,                 // Completion Timeout: 17 to 25 ms (dma_tags)
     localparam int CW      = $clog2(MAX_DW) + 1
 ) (
     input  logic       clk,
@@ -80,6 +81,9 @@ module dma_top
     input  pcie_size_e max_read_req,  // and Max_Read_Request_Size
     output logic       msi_req,       // to cfg.int_req, held until msi_rdy
     input  logic       msi_rdy,       // cfg.int_rdy
+    input  logic       cto_dis,       // Completion Timeout Disable (Device Control 2)
+    output cpl_err_t   cpl_err,       // failed reads, to the Status registers
+    output logic       rd_pend,       // reads outstanding: Transactions Pending
 
     trn_rx_if.dst      rx_tl,         // from the TL
     trn_rx_if.src      rx_dn,         // requests on: pio_bar2 / trn_bridge
@@ -129,6 +133,7 @@ module dma_top
   logic [31:0] r_loop_status, w_loop_status;
   logic [LW-1:0] r_level, w_level;
   logic r_idle, w_idle, r_irq, w_irq, loopback;
+  logic unexpected;  // an Unexpected Completion
 
   dma_csr u_csr (
       .clk           (clk),
@@ -160,6 +165,8 @@ module dma_top
       .r_level       (r_level),
       .r_idle        (r_idle),
       .loopback      (loopback),
+      .cpl_err       (cpl_err),
+      .unexpected    (unexpected),
       .irqs          ({w_irq, r_irq}),
       .msi_req       (msi_req),
       .msi_rdy       (msi_rdy)
@@ -265,10 +272,13 @@ module dma_top
 
   dma_tags #(
       .TAGS   (TAGS),
-      .MAX_DW (MAX_DW)
+      .MAX_DW (MAX_DW),
+      .TO_W   (TO_W)
   ) u_tags (
       .clk        (clk),
       .rst_n      (rst_n),
+      .id         (id),
+      .to_en      (bme & ~cto_dis),
       .req_vld    (q_vld),
       .req_rdy    (q_rdy),
       .req_addr   (q_addr),
@@ -284,7 +294,9 @@ module dma_top
       .out_dat    (t_dat),
       .out_last   (t_last),
       .out_err    (t_err),
-      .unexpected (  /*LINT:OK*/)
+      .pend       (rd_pend),
+      .cpl_err    (cpl_err),
+      .unexpected (unexpected)
   );
 
   // ---- Loopback, Writer ------------------------------------------------------

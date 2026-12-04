@@ -131,22 +131,28 @@ module pcie_core
     end
   end
 
+  logic     dma_msi_req;
+  cpl_err_t dma_cpl_err;  // the DMA's failed reads, to the Status registers
+  logic     dma_rd_pend;  // it has reads outstanding
+
   tl_top u_tl (
-      .clk    (pipe.pclk),
-      .rst_n  (mac_rst_n),
-      .dll    (dll),
-      .trn_tx (trn_tx),
-      .trn_rx (trn_rx),
-      .cfg    (cfg_tl)
+      .clk     (pipe.pclk),
+      .rst_n   (mac_rst_n),
+      .dll     (dll),
+      .trn_tx  (trn_tx),
+      .trn_rx  (trn_rx),
+      .cpl_err (dma_cpl_err),
+      .rd_pend (dma_rd_pend),
+      .cfg     (cfg_tl)
   );
 
-  logic dma_msi_req;
 
   assign cfg.id         = cfg_tl.id;
   assign cfg.msi_en     = cfg_tl.msi_en;
   assign cfg.bme        = cfg_tl.bme;
   assign cfg.command    = cfg_tl.command;
   assign cfg.dcommand   = cfg_tl.dcommand;
+  assign cfg.cto_dis    = cfg_tl.cto_dis;
   assign cfg.int_rdy    = cfg_tl.int_rdy;
   assign cfg_tl.int_req = cfg.int_req | dma_msi_req;
 
@@ -166,6 +172,9 @@ module pcie_core
         .max_read_req (cfg_tl.dcommand.max_read_req),
         .msi_req      (dma_msi_req),
         .msi_rdy      (cfg_tl.int_rdy),
+        .cto_dis      (cfg_tl.cto_dis),
+        .cpl_err      (dma_cpl_err),
+        .rd_pend      (dma_rd_pend),
         .rx_tl        (trn_rx),
         .rx_dn        (dm_rx),
         .tx_tl        (trn_tx),
@@ -174,6 +183,8 @@ module pcie_core
   end
   else begin : g_no_dma
     assign dma_msi_req      = 1'b0;
+    assign dma_cpl_err      = '0;
+    assign dma_rd_pend      = 1'b0;
     assign dm_rx.dat        = trn_rx.dat;
     assign dm_rx.eof        = trn_rx.eof;
     assign dm_rx.vld        = trn_rx.vld;

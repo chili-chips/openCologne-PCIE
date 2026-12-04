@@ -112,7 +112,8 @@ package tl_pkg;
   // Completion status
   typedef enum logic [2:0] {
     CPL_SC = 3'd0,  // successful
-    CPL_UR = 3'd1   // unsupported request
+    CPL_UR = 3'd1,  // unsupported request
+    CPL_CA = 3'd4   // completer abort
   } cpl_status_e;
 
   // ---- TLP header -----------------------------------------------------------
@@ -461,6 +462,8 @@ package tl_pkg;
     R_DEV_CTL   = 10'h016,
     R_LNK_CAP   = 10'h017,
     R_LNK_CTL   = 10'h018,
+    R_DEV_CAP2  = 10'h01D,
+    R_DEV_CTL2  = 10'h01E,
     R_LNK_CTL2  = 10'h020,
     R_MSI_CTL   = 10'h024,  // MSI capability, 90h: ID, next, Message Control
     R_MSI_ADDR  = 10'h025,  // Message Address [31:2]
@@ -539,6 +542,14 @@ package tl_pkg;
     logic overflow;    // [1]
     logic poisoned;    // [0]
   } tl_err_t;
+
+  // A requester's (the DMA's) failed reads, a pulse each
+  typedef struct packed {
+    logic timeout;   // [3]   Completion Timeout (2.8)
+    logic ur;        // [2]   a Completion with Unsupported Request status
+    logic ca;        // [1]   ... with Completer Abort
+    logic poisoned;  // [0]   a poisoned CplD
+  } cpl_err_t;
 
   // MSI, from its capability (6.1.4, 7.7): what an interrupt sends
   typedef struct packed {

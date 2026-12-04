@@ -44,6 +44,8 @@ module tb_dma_csr
   logic        w_idle = 1'b1;
   logic        r_idle = 1'b0;
   logic [ 1:0] irqs = 2'b00;
+  cpl_err_t    cpl_err = '0;
+  logic        unexpected = 1'b0;
   logic        msi_rdy = 1'b0;
 
   dma_csr dut (
@@ -54,6 +56,7 @@ module tb_dma_csr
       .w_idle(w_idle), .r_value_hi(r_value_hi), .r_value_lo(r_value_lo), .r_we_stb(r_we_stb),
       .r_loop_prog_n(r_loop_prog_n), .r_reset_stb(r_reset_stb), .r_enable(r_enable),
       .r_loop_status(r_loop_status), .r_level(r_level), .r_idle(r_idle), .loopback(loopback), .irqs(irqs),
+      .cpl_err(cpl_err), .unexpected(unexpected),
       .msi_req(msi_req), .msi_rdy(msi_rdy)
   );
 
@@ -277,6 +280,32 @@ module tb_dma_csr
     check("vector after clear", v[0], 32'h1);
     mem_rd(16'h9800, 1, v);
     check("msi enable", v[0], 32'h3);
+
+    // bus_errors: 3 timeouts, then one of each failed kind, 300 Unexpected Completions; cleared by a write
+    mem_rd(16'h8008, 1, v);
+    check("bus_errors at first", v[0], 32'h0);
+    for (int k = 0; k < 300; k++) begin
+      cpl_err            = '0;
+      cpl_err.timeout    = (k < 3);
+      cpl_err.ur         = (k == 4);
+      cpl_err.ca         = (k == 5);
+      cpl_err.poisoned   = (k == 6);
+      unexpected         = 1'b1;
+      @(posedge clk);
+      if (k == 99) begin
+        cpl_err    = '0;
+        unexpected = 1'b0;
+        mem_rd(16'h8008, 1, v);
+        check("bus_errors", v[0], 32'h0064_0303);
+      end
+    end
+    cpl_err    = '0;
+    unexpected = 1'b0;
+    mem_rd(16'h8008, 1, v);
+    check("bus_errors, at its end", v[0], 32'h00FF_0303);
+    wr1(16'h8008, 32'h0);
+    mem_rd(16'h8008, 1, v);
+    check("bus_errors cleared", v[0], 32'h0);
 
     // a 4-DW header: dropped, no CplD; then a read still works
     begin

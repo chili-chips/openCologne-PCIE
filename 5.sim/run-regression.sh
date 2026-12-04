@@ -244,6 +244,11 @@ bench rx-ring ../2.rtl/4.dll/sim   "run-rx-ring.sh"    'TEST PASSED'  # TLPs bac
 bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several TLPs in flight (#42)
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # BAR2 Burst PIO
+bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
+bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads
+bench dma-table ../2.rtl/8.dma/sim "run-table.sh"      'TEST PASSED'  # ... descriptor tables
+bench dma-tx    ../2.rtl/8.dma/sim "run-tx.sh"         'TEST PASSED'  # ... its turn on TX
+bench dma-csr   ../2.rtl/8.dma/sim "run-csr.sh"        'TEST PASSED'  # ... LitePCIe's registers
 bench soc-tx  ../2.rtl/7.soc/sim   "run-soc.sh tx"     'TEST PASSED'  # TX batch
 bench soc-rx  ../2.rtl/7.soc/sim   "run-soc.sh rx"     'TEST PASSED'  # RX ring, burst loopback
 bench soc-cpl ../2.rtl/7.soc/sim   "run-soc.sh cpl"    'TEST PASSED'  # EP: split CplDs, UR

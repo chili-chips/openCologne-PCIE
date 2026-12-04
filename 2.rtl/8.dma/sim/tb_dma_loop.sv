@@ -17,6 +17,12 @@
 //   round, then stopped as the driver stops it). Checked: every TLP within
 //   MPS / MRRS and inside a 4 KB page, the retirements and IRQs, and the RX
 //   buffers equal to the TX buffers, byte for byte.
+//   Every third phase a read fails: answered UR, or lost. The Reader must
+//   stop there (the buffers before it retired, that one and the rest not, no
+//   more reads), and after the driver's stop the next phase must run as if
+//   nothing had been. Or the driver stops while the lost one is out: the
+//   Reader is idle only once it has timed out. A lost read's Completions come
+//   late, in the next phase.
 //==========================================================================
 
 module tb_dma_loop
@@ -32,6 +38,8 @@ module tb_dma_loop
   localparam int LW = $clog2(256 + 1);
   localparam logic [31:0] TX_BASE = 32'h1000_0000;  // host buffers the Reader reads
   localparam logic [31:0] RX_BASE = 32'h2000_0000;  // the Writer writes
+  localparam int TO_W = 13;  // longer than the TL model ever holds an MRd back
+  localparam int TO_MAX = 3 * (1 << TO_W);
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
 
   int unsigned seed = 1;
@@ -82,6 +90,7 @@ module tb_dma_loop
   );
 
   logic          q_vld, q_rdy, t_vld, t_rdy, t_last, t_err, unexpected;
+  cpl_err_t      cpl_err;
   logic   [31:0] q_addr;
   logic [CW-1:0] q_dw;
   logic   [63:0] t_dat;
@@ -107,11 +116,13 @@ module tb_dma_loop
       .src_first(s_first), .src_last(s_last)
   );
 
-  dma_tags u_tags (
-      .clk(clk), .rst_n(rst_n), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
+  dma_tags #(
+      .TO_W(TO_W)
+  ) u_tags (
+      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
       .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy), .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .cpl(cpl),
       .out_vld(t_vld), .out_rdy(t_rdy), .out_dat(t_dat), .out_last(t_last), .out_err(t_err),
-      .unexpected(unexpected)
+      .pend(/*LINT:OK*/), .cpl_err(cpl_err), .unexpected(unexpected)
   );
 
   // loopback: the Reader's stream into the Writer
@@ -157,6 +168,11 @@ module tb_dma_loop
   } job_t;
 
   job_t jobs[$];
+  job_t lost[$];  // their Completions come late
+  int   fail_in = -1;  // the MRd to fail: 0 the next one
+  bit   fail_lost = 0;  // ... lost, else UR
+  int   fail_buf = -1;  // its buffer
+  int   n_late = 0;
   int   errors = 0;
   int   n_mrd = 0;
   int   n_mwr = 0;
@@ -205,7 +221,16 @@ module tb_dma_loop
             j.dw   = n;
             j.sent = 0;
             j.rcb  = ($urandom % 2) ? 128 : 64;
-            jobs.push_back(j);
+            if (fail_in == 0) begin
+              fail_buf = int'((a - TX_BASE) >> 12);
+              if (fail_lost) lost.push_back(j);
+              else begin
+                j.rcb = 0;  // UR
+                jobs.push_back(j);
+              end
+            end
+            else jobs.push_back(j);
+            if (fail_in >= 0) fail_in--;
             n_mrd++;
           end
           got.delete();
@@ -226,9 +251,10 @@ module tb_dma_loop
       @(posedge clk);
       if (jobs.size() != 0 && ($urandom % 2) == 0) begin
         automatic int          i = $urandom % jobs.size();
+        automatic bit          ur = (jobs[i].rcb == 0);
         automatic logic [31:0] a = jobs[i].addr + 32'(4 * jobs[i].sent);
         automatic int          left = jobs[i].dw - jobs[i].sent;
-        automatic int          n = (jobs[i].rcb - int'(a % jobs[i].rcb)) / 4;
+        automatic int          n = ur ? left : (jobs[i].rcb - int'(a % jobs[i].rcb)) / 4;
         automatic logic [31:0] d[$];
         automatic dw0_t        h0 = '0;
         automatic dw1_cpl_t    h1 = '0;
@@ -238,12 +264,18 @@ module tb_dma_loop
         h0.tlp_type   = TLP_TYPE_CPL;
         h0.length     = tlp_len_t'(n);
         h1.byte_count = 12'(4 * left);
+        h2.requester_id = REQ_ID;
         h2.tag        = 8'(jobs[i].tag);
+        if (ur) begin
+          h0.fmt        = TLP_FMT_3DW;
+          h0.length     = '0;
+          h1.cpl_status = CPL_UR;
+        end
         h2.lower_addr = a[6:0];
         d.push_back(h0);
         d.push_back(h1);
         d.push_back(h2);
-        for (int k = 0; k < n; k++) d.push_back(dw_byte_swap(rd_dw(a + 32'(4 * k))));
+        for (int k = 0; k < n && !ur; k++) d.push_back(dw_byte_swap(rd_dw(a + 32'(4 * k))));
         jobs[i].sent += n;
         if (jobs[i].sent == jobs[i].dw) jobs.delete(i);
         for (int k = 0; k < d.size(); k += 2) begin
@@ -261,6 +293,7 @@ module tb_dma_loop
   // ---- Counting ----------------------------------------------------------------
 
   int n_rret = 0, n_wret = 0, n_rirq = 0, n_wirq = 0, n_sfirst = 0;
+  int n_unexp = 0, n_to = 0, n_ur = 0;
 
   // the stream: first on each descriptor's first beat, never last (last_disable)
   always @(posedge clk) begin
@@ -278,10 +311,9 @@ module tb_dma_loop
     if (w_ret) n_wret++;
     if (r_irq) n_rirq++;
     if (w_irq) n_wirq++;
-    if (unexpected) begin
-      $error("an unexpected Completion");
-      errors++;
-    end
+    if (unexpected) n_unexp++;
+    if (cpl_err.timeout) n_to++;
+    if (cpl_err.ur) n_ur++;
   end
 
   // ---- The driver ----------------------------------------------------------------
@@ -305,7 +337,11 @@ module tb_dma_loop
   task automatic phase(input int p);
     automatic int nbuf = 1 + $urandom % 16;
     automatic int size = 8 * (1 + $urandom % 512);  // 8 bytes to 4 KB
-    automatic bit loop = $urandom % 2;
+    automatic string what = "";
+    automatic bit bad = (p % 3) == 2;  // a read fails
+    automatic bit early = bad && ($urandom % 3) == 0;  // lost, and the driver does not wait for the timeout
+    automatic bit loop = !bad && ($urandom % 2);
+    automatic int rret0, unexp0, to0, ur0, mrd0, exp_unexp;
     automatic int wret0, wirq0, rirq0, sfirst0, exp_irq;
     if (size > 4096) size = 4096;
     mps  = 13'(128 << ($urandom % 2));
@@ -335,6 +371,25 @@ module tb_dma_loop
     wirq0 = n_wirq;
     rirq0 = n_rirq;
     sfirst0 = n_sfirst;
+    rret0   = n_rret;
+    unexp0  = n_unexp;
+    to0     = n_to;
+    ur0     = n_ur;
+    // a lost read of the phase before: its Completions come now
+    exp_unexp = 0;
+    while (lost.size() != 0) begin
+      automatic job_t j = lost.pop_front();
+      for (int l = int'(j.addr % j.rcb) / 4 + j.dw; l > 0; l -= j.rcb / 4) exp_unexp++;
+      n_late++;
+      jobs.push_back(j);
+    end
+    if (bad) begin
+      automatic int per = (size + int'(mrrs) - 1) / int'(mrrs);  // the reads of a buffer
+      fail_buf  = -1;
+      fail_lost = early | ($urandom % 2);
+      fail_in   = $urandom % (nbuf * per);
+      if ($urandom % 2) fail_in = per * (1 + $urandom % nbuf) - 1;  // a buffer's last read
+    end
     wr.loop_prog_n = loop;
     rr.loop_prog_n = loop;
     wr.enable = 1'b1;
@@ -342,7 +397,7 @@ module tb_dma_loop
     rr.enable = 1'b1;
     // run: every buffer once (Prog), or the ring two times round (Loop)
     fork
-      wait (n_wret - wret0 >= (loop ? 2 * nbuf : nbuf));
+      wait (bad ? (early ? fail_buf >= 0 : n_to + n_ur != to0 + ur0) : n_wret - wret0 >= (loop ? 2 * nbuf : nbuf));
       begin
         repeat (2000000) @(posedge clk);
         $error("phase %0d: timeout, %0d of %0d buffers written", p, n_wret - wret0, loop ? 2 * nbuf : nbuf);
@@ -350,8 +405,44 @@ module tb_dma_loop
       end
     join_any
     disable fork;
+    if (bad) begin
+      if (!early) begin
+        // the Reader ends what is out, and sends no more
+        repeat (3000) @(posedge clk);
+        mrd0 = n_mrd;
+        repeat (1000) @(posedge clk);
+        if (n_mrd != mrd0 || !r_idle || n_rret - rret0 != fail_buf || n_wret - wret0 != fail_buf) begin
+          $error("phase %0d: a read of buffer %0d failed: %0d reads after it, idle %0d, %0d and %0d buffers retired", p,
+                 fail_buf, n_mrd - mrd0, r_idle, n_rret - rret0, n_wret - wret0);
+          errors++;
+        end
+      end
+      rr.enable = 1'b0;
+      if (early) begin
+        repeat (500) @(posedge clk);
+        if (r_idle) begin
+          $error("phase %0d: idle with a read out", p);
+          errors++;
+        end
+        repeat (TO_MAX) @(posedge clk);
+      end
+      if (!r_idle || n_to - to0 != int'(fail_lost) || n_ur - ur0 != int'(!fail_lost)) begin
+        $error("phase %0d: idle %0d, %0d timeouts and %0d URs after a %s read", p, r_idle, n_to - to0, n_ur - ur0,
+               fail_lost ? "lost" : "refused");
+        errors++;
+      end
+      nbuf = (n_wret - wret0);  // the ones to check below
+    end
+    else if (n_to != to0 || n_ur != ur0) begin
+      $error("phase %0d: a read failed, none should", p);
+      errors++;
+    end
+    if (n_unexp - unexp0 != exp_unexp) begin
+      $error("phase %0d: %0d Unexpected Completions, expected %0d", p, n_unexp - unexp0, exp_unexp);
+      errors++;
+    end
     // the tables, as the driver's MSI handler reads them
-    if (!loop && (r_ls[15:0] != 16'(nbuf) || w_ls[15:0] != 16'(nbuf) || r_level != '0 || w_level != '0
+    if (!bad && !loop && (r_ls[15:0] != 16'(nbuf) || w_ls[15:0] != 16'(nbuf) || r_level != '0 || w_level != '0
                   || n_sfirst - sfirst0 != nbuf)) begin
       $error("phase %0d: loop status index %0d / %0d, levels %0d / %0d, %0d first beats; expected %0d, 0, %0d", p,
              r_ls[15:0], w_ls[15:0], r_level, w_level, n_sfirst - sfirst0, nbuf, nbuf);
@@ -361,7 +452,7 @@ module tb_dma_loop
       $error("phase %0d: Loop mode levels %0d / %0d, expected %0d", p, r_level, w_level, nbuf);
       errors++;
     end
-    if (!loop && (n_wirq - wirq0 != exp_irq || n_rirq - rirq0 != exp_irq)) begin
+    if (!bad && !loop && (n_wirq - wirq0 != exp_irq || n_rirq - rirq0 != exp_irq)) begin
       $error("phase %0d: %0d Writer and %0d Reader IRQs, expected %0d each", p, n_wirq - wirq0, n_rirq - rirq0,
              exp_irq);
       errors++;
@@ -394,8 +485,9 @@ module tb_dma_loop
         end
       end
     end
-    $display("tb_dma_loop: phase %0d: %0d buffers of %0d bytes, %s, MPS %0d, MRRS %0d", p, nbuf, size,
-             loop ? "Loop" : "Prog", mps, mrrs);
+    if (bad) what = early ? ", a read lost, stopped at once" : fail_lost ? ", a read lost" : ", a read refused";
+    $display("tb_dma_loop: phase %0d: %0d buffers of %0d bytes, %s, MPS %0d, MRRS %0d%s", p, nbuf, size,
+             loop ? "Loop" : "Prog", mps, mrrs, what);
   endtask
 
   initial begin
@@ -410,6 +502,7 @@ module tb_dma_loop
     for (int p = 0; p < n_phases; p++) phase(p);
     $display("tb_dma_loop: seed %0d, %0d MRd, %0d MemWr; %0d Reader and %0d Writer retirements, %0d and %0d IRQs",
              seed, n_mrd, n_mwr, n_rret, n_wret, n_rirq, n_wirq);
+    $display("tb_dma_loop: %0d reads timed out, %0d refused, %0d answered late", n_to, n_ur, n_late);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

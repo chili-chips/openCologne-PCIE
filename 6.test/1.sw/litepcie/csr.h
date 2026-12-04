@@ -21,7 +21,9 @@
 #define CSR_BASE 0x0L
 #endif
 
-// ctrl: reset (no effect), scratch (0x12345678 at reset), bus_errors (0)
+// ctrl: reset (no effect), scratch (0x12345678 at reset), bus_errors
+// (the Reader's: [7:0] Completion Timeouts, [15:8] failed Completions, [23:16]
+// Unexpected Completions; any write clears it)
 #define CSR_CTRL_BASE (CSR_BASE + 0x8000L)
 #define CSR_CTRL_RESET_ADDR (CSR_BASE + 0x8000L)
 #define CSR_CTRL_RESET_SIZE 1

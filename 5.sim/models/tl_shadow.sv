@@ -72,6 +72,8 @@ module tl_shadow
       .dll    (dll),
       .trn_tx (trn_tx),
       .trn_rx (trn_rx),
+      .cpl_err('0),
+      .rd_pend(1'b0),
       .cfg    (cfg)
   );
 

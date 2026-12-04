@@ -24,8 +24,8 @@ TL <--trn_tx-- dma_tx <-- pio_bar2 <-- trn_bridge <-- SOC            MRd, MemWr,
 | [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a request of several DWs takes the registers that follow. The single-vector MSI: enable, clear, vector |
 | [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable` | 256 descriptors, Prog and Loop modes, loop status and level as the driver reads them, table reset |
 | [`dma_splitter`](dma_splitter.sv) | `LitePCIeDMADescriptorSplitter` | cuts each descriptor at MPS (Writer) or MRRS (Reader), never across a 4 KB page |
-| [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags |
-| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order; failed and unexpected Completions |
+| [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
+| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order; Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start: the driver's stop resets the table under it |
 | [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn |
 
@@ -45,7 +45,7 @@ The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
 
 | Bank | BAR0 | Registers |
 |---|---|---|
-| ctrl | `0x8000` | reset (no effect), scratch (`0x12345678`), bus_errors |
+| ctrl | `0x8000` | reset (no effect), scratch (`0x12345678`), bus_errors ([below](#when-a-read-fails)) |
 | pcie_phy | `0x9000` | link status, MSI enable, Bus Master Enable, MRRS, MPS |
 | pcie_msi | `0x9800` | enable, clear, vector |
 | identifier | `0xB800` | the ID string, one byte per word: "openCologne-PCIE: LitePCIe DMA on GateMate" |
@@ -55,6 +55,25 @@ IRQs: Reader bit 0, Writer bit 1.
 
 **The driver.** Our [`csr.h`](../../6.test/1.sw/litepcie/csr.h) and [`soc.h`](../../6.test/1.sw/litepcie/soc.h), in LiteX's format: copy them into LitePCIe's `software/kernel` and `software/user/liblitepcie` before building. `litepcie_util` builds with them. The driver does not know our IDs: bind it with `echo 1397 cc00 > /sys/bus/pci/drivers/litepcie/new_id`.
 
+## When a read fails
+A read of host memory fails if the host answers with Unsupported Request, Completer Abort or poisoned data, or not at all: after 17 to 25 ms it has timed out (Completion Timeout, Base 2.1, 2.8).
+
+**The Reader then stops.** The buffers before it are done. That one and those after it are not reported: no retirement, no IRQ. A driver sees no progress, and `bus_errors` (`0x8008`) says why:
+
+| Bits | Count, stops at 255 |
+|---|---|
+| `[7:0]` | Completion Timeouts (several at once count as one) |
+| `[15:8]` | failed Completions: Unsupported Request, Completer Abort, poisoned |
+| `[23:16]` | Unexpected Completions: they fit no request, and are dropped. They do not stop the Reader |
+
+Any write clears it; 0 means all is well. LitePCIe's driver does not read it.
+
+**To start again:** stop the DMA and start it, as the driver always does. No reset is needed. If the driver stops while a read is still out, the Reader is idle (`reader_enable` bit 1) once it is answered or has timed out.
+
+**What is checked.** Requester ID, tag, Byte Count, Lower Address and Length must be those of the part due next. A host that answers after the timeout is no danger: a tag's upper bits change after each failure, so its late data no longer fits.
+
+**What the host sees.** A Completion Timeout is a Non-Fatal error: Device Status, and ERR_NONFATAL if enabled. The others set their Status bits ([5.tlp](../5.tlp/README.md#error-handling)). The host can turn the timeout off (Completion Timeout Disable, Device Control 2). It also stands still while Bus Master Enable is off.
+
 ## Settings
 
 | Setting | Where | Default | Meaning |
@@ -63,6 +82,7 @@ IRQs: Reader bit 0, Writer bit 1.
 | `TAGS` | `dma_top` | 4 | reads outstanding |
 | `MAX_DW` | `dma_top` | 128 | largest MRd: MRRS clamped to 512 bytes |
 | `MPS_MAX` | `dma_top` | `PCIE_MPS_BYTES` (256) | largest MemWr, bytes |
+| `TO_W` | `dma_top` | 18 | Completion Timeout: 2 to 3 times 2^`TO_W` PCLK, 17 to 25 ms |
 
 Addresses are 32-bit (3-DW headers, `DMA_ADDR_WIDTH 32`), 8-byte aligned.
 
@@ -157,32 +177,32 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 
 | Part | Status |
 |---|---|
-| Timing with the DMA in: [met](../../4.build/README.md#utilization), 36.91 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 35.96 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
 | `PLUS_DMA = 1` by default, after a run on the board | to do |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |
 | Max_Payload_Size 256 bytes, both ways | ✅ done |
-| Completion Timeout, Byte Count and Requester ID checks, flush on disable | to do |
+| Completion Timeout, every Completion checked, a stop at a failed read ([above](#when-a-read-fails), [#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | ✅ done |
 | Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | to do |
 
 ## Simulation
-Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<name>.sh [--seed N] [--dump]`. Each prints `TEST PASSED` or `TEST FAILED`; [`run-lint.sh`](../../4.build/hw_build/run-lint.sh) lints them all (bench phase).
+Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<name>.sh [--seed N] [--dump]`. Each prints `TEST PASSED` or `TEST FAILED`; [`run-lint.sh`](../../4.build/hw_build/run-lint.sh) lints them all (bench phase), and [`run-regression.sh`](../../5.sim/run-regression.sh) runs them.
 
 | Bench | What |
 |---|---|
-| [`run-tags.sh`](sim/run-tags.sh) | `dma_rx_split` and `dma_tags` against a host model, the host's own MemWr and MemRd in between: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, 1 in 16 answered with UR, Completions for no request, random back-pressure; every beat against host memory, in request order. The host's requests: BAR0 or BAR2, 3-DW or 4-DW headers, each checked on its way (`dma_csr` only for a 3-DW one to BAR0 with address bit 15) |
+| [`run-tags.sh`](sim/run-tags.sh) | `dma_rx_split` and `dma_tags` against a host model, the host's own MemWr and MemRd in between: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, random back-pressure; every beat against host memory, in request order. Some reads fail: UR, CA, poisoned, or lost and answered late; or their CplDs cross the timeout. Some Completions fit no request, or have one field wrong. The host's requests: BAR0 or BAR2, 3-DW or 4-DW headers, each checked on its way (`dma_csr` only for a 3-DW one to BAR0 with address bit 15) |
 | [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a model of `trn_bridge` (a TLP whole once started, whatever `rdy` says); random MRds and MemWrs, and CplDs as `dma_csr` sends them; every TLP on the Tx side checked whole, in each source's order, no beat from below lost |
 | [`run-table.sh`](sim/run-table.sh) | `dma_table` and `dma_splitter` against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each request, the level and the loop status checked every clock |
-| [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved); Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence; TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer |
-| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped |
+| [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved); Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence; TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean |
+| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped |
 
 `run-tx.sh` also pauses at random: no MRd or MemWr may be picked under `pause`.
 
-Mutants caught (a bug put in by hand, the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads, the 4-DW and BAR2 checks of the split, its wait for the second beat.
+Mutants caught (a bug put in by hand, the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads, the 4-DW and BAR2 checks of the split, its wait for the second beat; each check of a Completion left out, a tag used again unchanged after a timeout, a timeout too soon, never, or in the middle of a CplD, a Reader that goes on after a failed read or reports its buffer done.
 
 **Co-simulation** ([5.sim](../../5.sim/README.md)). With `PLUS_DMA = 1`, `make EP=rtl run` (tester and `A7RC=1`) passes, the PIO through `dma_top`. `make EP=rtl LITEPCIE=1 run` adds the tester's LitePCIe stage ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), `litepcie_host.h`): what the driver and `dma_test` do, on the RC's memory. Probe (identifier, scratch, PHY registers); Prog mode, where the n-th MSI must find its buffers in memory; Loop mode with the driver's interrupt handler and stop; every RX buffer against its TX buffer. It passes, 0 violations: 8 buffers of 512 bytes in Prog mode, then about 30 each way in Loop mode, 13 MSIs. It found the MSI starvation above.
 
 ## References
 - LitePCIe: [github.com/enjoy-digital/litepcie](https://github.com/enjoy-digital/litepcie), `frontend/dma.py`, `core/msi.py`, `software/kernel`
-- PCI Express Base Specification 2.1: 2.2.9 (Completions), 2.3.1.1 (RCB), 2.4.1 (ordering), 6.1.4 (MSI)
+- PCI Express Base Specification 2.1: 2.2.9 (Completions), 2.3.1.1 (RCB), 2.3.2 (Completion handling), 2.4.1 (ordering), 2.8 (Completion Timeout), 6.1.4 (MSI)
 
 #### End of Document

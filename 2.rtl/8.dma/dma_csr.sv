@@ -54,6 +54,11 @@
 //     0xB800  identifier   one byte a word, a NUL-ended string
 //     0xC000  pcie_dma0    writer_* 0x00-0x1C, reader_* 0x20-0x3C, loopback 0x40
 //
+//   bus_errors: the Reader's errors, three counters that stop at 255: [7:0]
+//   Completion Timeouts, [15:8] failed Completions (Unsupported Request,
+//   Completer Abort, poisoned), [23:16] Unexpected Completions. 0: all is
+//   well. A write clears them.
+//
 //   MSI: LitePCIe's single-vector LitePCIeMSI. irqs[0] is the Reader's,
 //   irqs[1] the Writer's (the driver's PCIE_DMA0_READER/WRITER_INTERRUPT).
 //   vector latches them while enabled, until cleared; one MSI is asked
@@ -98,6 +103,8 @@ module dma_csr
     input  logic     [ 8:0] r_level,
     input  logic            r_idle,
     output logic            loopback,
+    input  cpl_err_t        cpl_err,        // a pulse an error, into bus_errors
+    input  logic            unexpected,
 
     // MSI
     input  logic     [1:0]  irqs,           // [0] Reader, [1] Writer: a pulse per descriptor done
@@ -116,6 +123,9 @@ module dma_csr
   logic [31:0] msi_vector;
   logic [ 1:0] msi_pend;
   logic [31:0] clear_pulse;
+  logic [ 7:0] n_timeout;  // bus_errors
+  logic [ 7:0] n_failed;
+  logic [ 7:0] n_unexp;
 
   // the identifier with its first byte in [7:0], NULs after it
   function automatic logic [511:0] id_bytes();
@@ -138,6 +148,9 @@ module dma_csr
       4'd0: begin  // ctrl
         if (r == 9'd1) begin
           v = scratch;
+        end
+        if (r == 9'd2) begin
+          v = {8'd0, n_unexp, n_failed, n_timeout};
         end
       end
       4'd2: begin  // pcie_phy
@@ -451,6 +464,35 @@ module dma_csr
           end
           default: ;
         endcase
+      end
+    end
+  end
+
+  // ---- bus_errors --------------------------------------------------------------
+
+  logic  err_clr;
+  assign err_clr = wr_en & (wr_off[14:11] == 4'd0) & (wr_off[10:2] == 9'd2);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      n_timeout <= '0;
+      n_failed  <= '0;
+      n_unexp   <= '0;
+    end
+    else if (err_clr) begin
+      n_timeout <= '0;
+      n_failed  <= '0;
+      n_unexp   <= '0;
+    end
+    else begin
+      if (cpl_err.timeout && (n_timeout != '1)) begin
+        n_timeout <= n_timeout + 8'd1;
+      end
+      if ((cpl_err.ur || cpl_err.ca || cpl_err.poisoned) && (n_failed != '1)) begin
+        n_failed <= n_failed + 8'd1;
+      end
+      if (unexpected && (n_unexp != '1)) begin
+        n_unexp <= n_unexp + 8'd1;
       end
     end
   end

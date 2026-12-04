@@ -213,7 +213,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 
 | TLP | RX | TX | Notes |
 |---|---|---|---|
-| Memory Read, 32- and 64-bit address | ✅ to the SOC on a BAR0 hit | partial: from the SOC | a BAR0 miss gets an Unsupported Request completion; SOC requests wait for Bus Master Enable and pass through: no tags, Completion Timeout or Unexpected Completion check ([DMA](#future-development)); 64-bit address: hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR) |
+| Memory Read, 32- and 64-bit address | ✅ to the SOC on a BAR0 hit | partial: from the SOC | a BAR0 miss gets an Unsupported Request completion; SOC requests wait for Bus Master Enable and pass through, unchecked. The DMA has its own tags, Completion Timeout and checks ([8.dma](8.dma/README.md#when-a-read-fails)); 64-bit address: hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR) |
 | Memory Write, 32- and 64-bit address | ✅ to the SOC on a BAR0 hit | ✅ from the SOC | a BAR0 miss is discarded, Unsupported Request; a poisoned MWr to BAR0 is discarded, Non-Fatal (Poisoned TLP Received); 64-bit address: hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR) |
 | Memory Read Locked | Unsupported Request | ❌ | completed as CplLk |
 | I/O Read, I/O Write | Unsupported Request | ❌ | legacy |
@@ -221,7 +221,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Configuration Type 1 | Unsupported Request | — | RCs and switches only |
 | AtomicOp | Unsupported Request | ❌ | |
 | Messages | PME_Turn_Off, Set_Slot_Power_Limit; others discarded or Unsupported Request | PME_TO_Ack, ERR_COR, ERR_NONFATAL, ERR_FATAL | no legacy interrupts |
-| Cpl, CplD | ✅ to the SOC, not checked against its requests; a poisoned one sets Detected Parity Error, its data reaches the SOC unflagged | ✅ from the TL (configuration, Unsupported Request) and the SOC (its reads) | |
+| Cpl, CplD | ✅ with `PLUS_DMA` to the DMA, each checked against its request; else to the SOC, unchecked, a poisoned one unflagged. A poisoned one sets Detected Parity Error | ✅ from the TL (configuration, Unsupported Request) and the SOC (its reads) | |
 
 #### Other
 
@@ -241,7 +241,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
 | ECRC | ❌ | a digest is accounted for in the length, not checked |
 | Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| Error handling | ✅ | without AER (Figure 6-2): Malformed TLP, Receiver Overflow and Data Link Protocol Error are Fatal, a posted Unsupported Request and a discarded poisoned MWr Non-Fatal; the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors Correctable (ERR_COR); other poisoned TLPs Advisory, Detected Parity Error only ([5.tlp](5.tlp/README.md#error-handling)) |
+| Error handling | ✅ | without AER (Figure 6-2): Malformed TLP, Receiver Overflow and Data Link Protocol Error are Fatal, a posted Unsupported Request, a discarded poisoned MWr and the DMA's Completion Timeout Non-Fatal; the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors Correctable (ERR_COR); other poisoned TLPs Advisory, Detected Parity Error only ([5.tlp](5.tlp/README.md#error-handling)) |
 
 ## 5) Type 0 Configuration Space
 

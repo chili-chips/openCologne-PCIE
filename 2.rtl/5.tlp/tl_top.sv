@@ -65,15 +65,19 @@ module tl_top
   import trn_pkg::*;
   import dll_pkg::*;
 (
-    input  logic  clk,     // PCLK
-    input  logic  rst_n,   // mac_rst_n: the TL resets its parts on DL_Down
+    input  logic     clk,      // PCLK
+    input  logic     rst_n,    // mac_rst_n: the TL resets its parts on DL_Down
 
-    dll_if.tl     dll,
+    dll_if.tl        dll,
 
-    trn_tx_if.dst trn_tx,  // TLPs from trn_bridge
-    trn_rx_if.src trn_rx,  // TLPs to trn_bridge
+    trn_tx_if.dst    trn_tx,   // TLPs from trn_bridge
+    trn_rx_if.src    trn_rx,   // TLPs to trn_bridge
 
-    cfg_if.core   cfg      // status sideband to the SOC
+    // the DMA (dma_top), 0 without it
+    input  cpl_err_t cpl_err,  // its failed reads, for the Status registers
+    input  logic     rd_pend,  // it has reads outstanding: Transactions Pending
+
+    cfg_if.core      cfg       // status sideband to the SOC
 );
 
 
@@ -327,6 +331,9 @@ module tl_top
       .sspl         (sspl),
       .err          (err),
       .dl_err       (dll.dl_err),
+      .cpl_err      (cpl_err),
+      .rd_pend      (rd_pend),
+      .cto_dis      (cfg.cto_dis),
       .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),
       .msg_fatal    (msg_fatal),

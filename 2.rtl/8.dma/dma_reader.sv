@@ -46,7 +46,10 @@
 //     its first, its flags.
 //   - dma_tags returns the data in request order. It goes out on the
 //     stream: first on a descriptor's first beat, last on its last unless
-//     last_disable. A failed read's error beat is dropped.
+//     last_disable.
+//   - A failed read (dma_tags' error beat) stops the Reader, until it is
+//     disabled: the buffer is neither retired nor reported done, the other
+//     reads out are drained, and bus_errors (dma_csr) says why.
 //   - When a descriptor's last read is done, the table retires it, and an
 //     IRQ pulses unless irq_disable.
 //   - LitePCIe's Reader keeps an 8 KB data FIFO and a credit check against
@@ -150,13 +153,17 @@ module dma_reader #(
   logic  [$clog2(TAGS)-1:0] m_rp;
   meta_t                    m;  // the oldest read's
   logic                     draining;
+  logic                     halt;  // a read failed
+  logic                     drop;  // the data is not wanted
+  logic                     fail;  // ... this clock
   logic                     go;  // reads may go out
   logic                     issue;
   logic                     beat0;  // the next beat is a read's first
   logic                     take;  // a beat from dma_tags
   logic                     done;  // a read's last beat
 
-  assign go           = enable & ~draining;
+  assign drop         = draining | halt;
+  assign go           = enable & ~drop;
   assign req_vld      = s_vld & go & (m_cnt != MW'(TAGS));
   assign req_addr     = s_addr;
   assign req_dw       = CW'(s_len >> 2);
@@ -164,15 +171,16 @@ module dma_reader #(
   assign issue        = s_vld & s_rdy;
 
   assign m            = meta[m_rp];
-  assign src_vld      = t_vld & ~draining & ~t_err;
+  assign src_vld      = t_vld & ~drop & ~t_err;
   assign src_dat      = t_dat;
   assign src_first    = beat0 & m.first;
   assign src_last     = t_last & m.last & ~m.last_dis;
-  assign t_rdy        = draining | t_err | src_rdy;
+  assign t_rdy        = drop | t_err | src_rdy;
   assign take         = t_vld & t_rdy;
   assign done         = take & t_last;
 
-  assign retire       = done & ~draining & m.last;
+  assign fail         = take & t_err & ~drop;
+  assign retire       = done & ~drop & ~t_err & m.last;
   assign retire_first = m.desc_first;
   assign irq          = retire & ~m.irq_dis;
   assign idle         = (m_cnt == '0);
@@ -183,6 +191,7 @@ module dma_reader #(
       m_wp     <= '0;
       m_rp     <= '0;
       draining <= 1'b0;
+      halt     <= 1'b0;
       beat0    <= 1'b1;
       for (int i = 0; i < TAGS; i++) begin
         meta[i] <= '0;
@@ -206,7 +215,9 @@ module dma_reader #(
       if (take) begin
         beat0 <= t_last;
       end
-      // drain the reads out when disabled; done when none is left
+      halt <= enable & (halt | fail);
+      // drain the reads out when disabled; done when none is left. After a
+      // failed read halt drops them
       if (!enable && (m_cnt != '0)) begin
         draining <= 1'b1;
       end

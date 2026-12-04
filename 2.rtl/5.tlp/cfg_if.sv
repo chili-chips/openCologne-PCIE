@@ -61,9 +61,10 @@ interface cfg_if
   // Max_Payload_Size (writes) and Max_Read_Request_Size (reads)
   command_t command;  // cfg_command
   dev_ctl_t dcommand;  // cfg_dcommand: max_payload [7:5], max_read_req [14:12]
+  logic     cto_dis;  // Completion Timeout Disable (UG477 cfg_dcommand2[4])
 
-  modport core(output id, msi_en, bme, int_rdy, command, dcommand, input int_req);
-  modport soc(input id, msi_en, bme, int_rdy, command, dcommand, output int_req);
+  modport core(output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, input int_req);
+  modport soc(input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, output int_req);
 endinterface
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

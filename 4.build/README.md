@@ -95,6 +95,7 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 | 2026-12-03 | the same RTL, the default build (`PLUS_DMA = 0`) | 23,825 (58%) | 7,226 (17%) | 46 / 64 | 38.29 MHz, mean of 6 seeds; all pass, 37.31 to 39.33 | meets 31.25 MHz on every seed |
 | 2026-12-03 | **with the DMA**, Max_Payload_Size 256 | 28,416 (69%) | 8,881 (21%) | 54 / 64 | **36.91 MHz, mean of 12 seeds; all pass, 34.73 to 39.08** | **meets 31.25 MHz on every seed** |
 | 2026-12-03 | **with the DMA**: one Nak until a good TLP ([#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)), InitFC back to back ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) | 28,081 (68%) | 8,868 (21%) | 54 / 64 | 37.06 MHz, mean of 12 seeds; all pass, 34.21 to 39.43 | meets 31.25 MHz on every seed |
+| 2026-12-03 | **with the DMA**: Completion Timeout, every Completion checked ([#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | 28,804 (70%) | 9,025 (22%) | 54 / 64 | 35.96 MHz, mean of 12 seeds; all pass, 34.16 to 36.82 | meets 31.25 MHz on every seed |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 
@@ -114,7 +115,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
-> - **It meets timing, with the DMA in:** 36.91 MHz on average over 12 seeds, the worst 34.73, against 31.25 MHz (2026-12-03, [nextpnr master](#nextpnr-built-from-master)). Now and then a seed does not route (1 of 12 on the RTL before): router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
+> - **It meets timing, with the DMA in:** 35.96 MHz on average over 12 seeds, the worst 34.16, against 31.25 MHz (2026-12-03, [nextpnr master](#nextpnr-built-from-master)). Now and then a seed does not route (1 of 12 on the RTL before): router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
 > - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
 > - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).
