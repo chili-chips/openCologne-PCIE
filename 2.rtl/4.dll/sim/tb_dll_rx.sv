@@ -13,10 +13,11 @@
 //     - a Receiver Error in a word, which may hold the end of one packet and the
 //       start of the next: both are dropped
 //     - a TLP without END, cut by the next packet, or by nothing for long
-//     - a symbol that does not decode: the PHY makes it EDB, the MAC takes that for
-//       the packet's end and hands on no more of it
+//     - a symbol that does not decode: the PHY makes it EDB, at any place of a TLP
 //     - duplicates, good and bad, and TLPs out of sequence, as in a replay
 //     - DLLPs with a bad CRC
+//   Between the packets: Idle data, SKP Ordered Sets, TSs, any data, and Receiver
+//   Errors, which are nobody's.
 //   A model of PCIe 2.1, 3.5.3.1 says what must come out: each TLP, word by
 //   word, each Ack and Nak with its number, each DLLP, each error.
 //   bash run-dll-rx.sh [--seed N] [--packets N]
@@ -229,10 +230,8 @@ module tb_dll_rx;
     if (kind == CODE_ERR) begin  // after STP, in a word of its own (as in mark_err)
       int f = (from % 8 == 0) ? from + 1 : (from + 7) / 8 * 8;
       int at = f + $urandom % (line_b.size() - f);
-      for (int i = at; i < line_b.size(); i++) begin
-        line_b[i] = (i == at) ? 8'hFE : 8'h00;
-        line_k[i] = (i == at);
-      end
+      line_b[at] = 8'hFE;
+      line_k[at] = 1;
       void'(mark_err(from, 0));
       err_word[at/8] = 1'b1;
     end
@@ -304,6 +303,39 @@ module tb_dll_rx;
     endcase
   endfunction
 
+  task automatic between(input int n);
+    int from = line_b.size();
+    int w;
+    while (n > 0) begin
+      int kind = $urandom % 5;
+      if (kind == 0 && n >= 4) begin
+        put(8'hBC, 1, 0);  // COM
+        repeat (3) put(8'h1C, 1, 0);  // SKP
+        n -= 4;
+      end
+      else if (kind == 1 && n >= 16) begin
+        put(8'hBC, 1, 0);
+        repeat (2) put(8'hF7, 1, 0);  // PAD
+        repeat (13) put(8'h4A, 0, 0);
+        n -= 16;
+      end
+      else if (kind == 2) begin
+        put(8'($urandom), 0, 0);
+        n--;
+      end
+      else begin
+        put(8'h00, 0, 0);
+        n--;
+      end
+    end
+    // a Receiver Error in a word with no packet in it
+    w = (from + 7) / 8;
+    if ((w + 1) * 8 <= line_b.size() && $urandom % 3 == 0) begin
+      while (err_word.size() <= w) err_word.push_back(1'b0);
+      err_word[w] = 1'b1;
+    end
+  endtask
+
   function automatic int dws();
     case ($urandom % 4)
       0:       return 68;  // the largest: 4-DW header, 256 bytes
@@ -332,7 +364,7 @@ module tb_dll_rx;
       end
     end
     was_cut = 0;
-    repeat (gap()) put(8'h00, 0, 0);
+    between(gap());
   endtask
 
   task automatic settle(input string what);

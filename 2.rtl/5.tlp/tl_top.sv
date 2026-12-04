@@ -119,8 +119,7 @@ module tl_top
   logic               np_done;
   logic               np_ready;
 
-  fc_cred_t           p_alloc;
-  fc_cred_t           np_alloc;
+  fc_cred_t    [ 1:0] alloc;
   fc_rel_t            rx_rel;
   fc_rel_t            dp_rel;
   fc_rel_t            consume;
@@ -166,6 +165,7 @@ module tl_top
   assign dll.tx_tlp.valid   = tx.valid;
   assign dll.tx_tlp.first   = tx.first;
   assign dll.tx_tlp.last    = tx.last;
+  assign dll.credits        = alloc;
   assign dll.mps_256        = (tl_cfg.dev_control.max_payload != SZ_128B);
 
   assign app_q_wr.en        = trn_tx.vld & trn_tx.rdy;
@@ -227,8 +227,7 @@ module tl_top
       .rst_n            (dl_up),
       .rx               (rx),
       .max_payload_size (tl_cfg.dev_control.max_payload),
-      .p_alloc          (p_alloc),
-      .np_alloc         (np_alloc),
+      .alloc            (alloc),
       .p_wr             (p_wr),
       .p_full           (p_full),
       .np_wr            (np_wr),
@@ -375,11 +374,10 @@ module tl_top
       .rx_dllp     (dll.rx_dllp),
       .tx_fc       (tx_fc),
       .consume     (consume),
-      .p_alloc     (p_alloc),
-      .np_alloc    (np_alloc),
       .rel_a       (rx_rel),
       .rel_b       (dp_rel),
-      .tx_dllp     (dll.tx_dllp)
+      .alloc       (alloc),
+      .alloc_new   (dll.credits_new)
   );
 
   tlp_tx_arbiter u_tx_arbiter (

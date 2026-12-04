@@ -14,9 +14,7 @@
 //     SKP     in L0, the MAC sends an SKP Ordered Set on the PIPE at least
 //             every 1538 + Max_Payload_Size (128) + 28 Symbol Times, 8 a
 //             PCLK (4.2.7.1; #6)
-//     SKP-MUX the SKP word the MAC's SKP generator sends (and took off its
-//             queue) reaches the PIPE: no data, OS or IDLE in that cycle,
-//             which ccfpga_tx_MAC's output mux puts first (#6)
+//     SKP-OUT a SKP Ordered Set the MAC takes for sent is on the PIPE (#6)
 //     REPLAY  while TLPs sent are not Acked, an Ack releases one or a replay
 //             starts within the REPLAY_TIMER limit: 711 Symbol Times at
 //             2.5 GT/s x1 and 128 bytes, 1248 at 256, +100% (3.5.2.1, Table 3-4), plus
@@ -34,9 +32,6 @@
 //             eight D0.0 data symbols in a row received since the state
 //             began, across PCLK words (4.2.6.3.6, 4.2.6.4.5): not the body
 //             of a TS2
-//     #8      every byte the MAC sends the DLL outside a packet (STP or SDP
-//             to END or EDB) is D0.0: no COM or SKP of an SKP Ordered Set,
-//             no other symbol (4.2.7.2)
 //     #10     Disable Scrambling, once set by the partner's TS2, stays set
 //             until Detect or a new Configuration (4.2.6.3.5); run with
 //             make SCRAMBLE=0, where the RC sets it
@@ -52,8 +47,7 @@ module ep_sva (
     input logic dl_active,  // the DLL in DL_Active
     input logic [63:0] tx_data,   // PIPE, MAC -> PHY
     input logic [ 7:0] tx_datak,
-    input logic skp_gen,    // ccfpga_tx_MAC: the SKP generator's word, and the
-    input logic tx_other,   // data, OS or IDLE its output mux puts first
+    input logic skp_due,    // mac_tx: a SKP Ordered Set is due
     input logic mps_256,    // the host set Max_Payload_Size 256, not 128
     input logic all_acked,  // every TLP the DLL sent is Acked
     input logic replay,     // the DLL replays the buffer
@@ -64,15 +58,11 @@ module ep_sva (
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
     input logic rx_stp_busy,    // an STP dll_rx has no room for
     input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
-    input logic pre_l0,         // ... in PRE_L0, on its way to L0
-    input logic [63:0] rx_data,   // the MAC's received word, aligned and descrambled
+    input logic [63:0] rx_data,   // the MAC's received word, descrambled
     input logic [ 7:0] rx_datak,
-    input logic [63:0] dll_rx_data,   // the MAC's word to the DLL
-    input logic [ 7:0] dll_rx_datak,
     input logic dis_scr,        // the MAC's Disable Scrambling (Training Control bit 3)
     input logic dis_scr_clear,  // the LTSSM in Detect.Quiet or a new Configuration
-    input logic os_state,       // the LTSSM in Polling, Configuration or Recovery, not an Idle state
-    input logic rx_pkt          // the MAC passes received packets to the DLL (L0, PRE_L0, the Idle states)
+    input logic os_state        // the LTSSM in Polling, Configuration or Recovery, not an Idle state
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
@@ -92,9 +82,9 @@ module ep_sva (
   else $error("**** SVA #6: no SKP Ordered Set from the EP's MAC on the PIPE for %0d PCLK (%0d Symbol Times) in L0",
               SKP_MAX, 8 * SKP_MAX);
 
-  a_skp_mux :
-  assert property (@(posedge pclk) disable iff (!rst_n) skp_gen |-> !tx_other)
-  else $error("**** SVA #6: the MAC dropped an SKP Ordered Set: data, OS or IDLE in its cycle");
+  a_skp_out :
+  assert property (@(posedge pclk) disable iff (!rst_n) $fell(skp_due) |-> skp)
+  else $error("**** SVA #6: the MAC dropped an SKP Ordered Set: it is not on the PIPE");
 
   a_replay :
   assert property (@(posedge pclk) disable iff (!rst_n || !l0 || !dl_active || mps_256)
@@ -158,38 +148,8 @@ module ep_sva (
   end
 
   a_idle :
-  assert property (@(posedge pclk) disable iff (!rst_n) (pre_l0 && $past(idle_state)) |-> $past(idle_seen))
+  assert property (@(posedge pclk) disable iff (!rst_n) (l0 && $past(idle_state)) |-> $past(idle_seen))
   else $error("**** SVA IDLE: the LTSSM left an Idle state for L0 without eight Idle data symbols in a row");
-
-  // The MAC's word to the DLL, byte by byte, byte 0 first: a packet opens at
-  // its STP or SDP and closes at its END or EDB; a byte outside one must be
-  // D0.0. Leaving the packet states (rx_pkt) closes a packet, as in the MAC
-  logic dll_open;  // a packet open after the last word
-  logic dll_open_next;
-  logic dll_outside;  // a byte outside a packet that is not D0.0
-  always_comb begin
-    automatic logic open = dll_open;
-    dll_outside = 1'b0;
-    for (int b = 0; b < 8; b++) begin
-      automatic logic [7:0] d = dll_rx_data[8*b+:8];
-      automatic logic       k = dll_rx_datak[b];
-      automatic logic       s = k && (d == 8'hFB || d == 8'h5C);  // STP, SDP
-      automatic logic       e = k && (d == 8'hFD || d == 8'hFE);  // END, EDB
-      dll_outside = dll_outside || (!open && !s && !e && (d != 8'h00 || k));
-      open        = (open || s) && !e;
-    end
-    dll_open_next = open;
-  end
-
-  always_ff @(posedge pclk or negedge rst_n) begin
-    if (!rst_n) dll_open <= 1'b0;
-    else        dll_open <= rx_pkt && dll_open_next;
-  end
-
-  a_rx_dll :
-  assert property (@(posedge pclk) disable iff (!rst_n) !dll_outside)
-  else $error("**** SVA #8: the MAC sent the DLL a byte outside a packet that is not D0.0 (word %h, K %b)",
-              dll_rx_data, dll_rx_datak);
 
   a_dis_scr :
   assert property (@(posedge pclk) disable iff (!rst_n) $fell(dis_scr) |-> $past(dis_scr_clear))
@@ -244,8 +204,7 @@ bind pcie_core ep_sva sva (
     .dl_active(dll.dl_state == DL_ACTIVE),
     .tx_data  (pipe.tx.data),
     .tx_datak (pipe.tx.kcode),
-    .skp_gen  (u_mac.u_tx_mac.sending_skp),
-    .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.sending_os || u_mac.u_tx_mac.sending_idle),
+    .skp_due  (mac.skp_due),
     .mps_256  (dll.mps_256),
     .all_acked(u_dll.u_retry.all_acked),
     .replay   (u_dll.u_retry.replay),
@@ -258,19 +217,10 @@ bind pcie_core ep_sva sva (
     // an STP the ring had no room for
     .rx_stp_busy(u_dll.u_rx.no_room),
     .idle_state (mac.ltssm_state == mac_pkg::CONFIG_IDLE || mac.ltssm_state == mac_pkg::RECOVERY_IDLE),
-    .pre_l0     (mac.ltssm_state == mac_pkg::PRE_L0),
-    .rx_data    (u_mac.u_rx_mac.assembled_sym.data),
-    .rx_datak   (u_mac.u_rx_mac.assembled_sym.kcode),
-    .dll_rx_data (u_mac.u_rx_mac.o_rx_sym_dll.data),
-    .dll_rx_datak(u_mac.u_rx_mac.o_rx_sym_dll.kcode),
-    .dis_scr     (u_mac.ts_ctrl.disable_scrambling),
-    .dis_scr_clear(mac.ltssm_state == mac_pkg::DETECT_QUIET
-                || mac.ltssm_state == mac_pkg::PRE_CONFIG_LINKWIDTH_START
-                || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START_LINKNUM
-                || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_ACCEPT_LANENUM),
-    .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::PRE_DETECT_ACTIVE,
-                                           mac_pkg::PRE_DETECT_QUIET, mac_pkg::PRE_POLLING_ACTIVE, mac_pkg::CONFIG_IDLE, mac_pkg::PRE_CONFIG_IDLE,
-                                           mac_pkg::L0, mac_pkg::PRE_L0, mac_pkg::RECOVERY_IDLE,
-                                           mac_pkg::PRE_RECOVERY_IDLE})),
-    .rx_pkt     (u_mac.rx_pkt_enabled)
+    .rx_data    (mac.rx.data),
+    .rx_datak   (mac.rx.kcode),
+    .dis_scr     (u_mac.dis_scr),
+    .dis_scr_clear(mac.ltssm_state == mac_pkg::DETECT_QUIET || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START),
+    .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::POLLING_P0,
+                                           mac_pkg::CONFIG_IDLE, mac_pkg::L0, mac_pkg::RECOVERY_IDLE}))
 );

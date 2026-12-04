@@ -50,7 +50,7 @@ module pcie_stack
 
    output logic                   o_pclk,
    output logic                   o_link_up,
-   output logic             [4:0] o_ltssm_state,
+   output logic             [3:0] o_ltssm_state,
    output logic                   o_serdes_ready,
    output logic                   o_rx_valid,
    output pipe_flags_t o_rx_disp_err,
@@ -113,7 +113,7 @@ module pcie_stack
    pipe_flags_t dll_tx_datak;
 
    assign o_rx_valid     = phy_rx_valid;
-   assign o_ltssm_state = mac.s_fsm_state;
+   assign o_ltssm_state = mac2dll.ltssm_state;
 
 pipe_if pipe ();
 mac_if mac2dll ();
@@ -135,8 +135,18 @@ assign pipe.reset_n = pipe_reset_n;
    assign dll2tl.tx_tlp.last = tl_tx_tlp_last;
    assign dll2tl.tx_tlp.half = tl_tx_tlp_last_half;
    assign tl_tx_tlp_ready = dll2tl.tx_tlp_ready;
-   assign dll2tl.tx_dllp = {tl_tx_dllp_valid, dll_pkg::dllp_type_e'(tl_tx_packet_type),
-                            dll_pkg::fc_class_e'(tl_tx_update_type), tl_tx_hdr_credit, tl_tx_data_credit};
+   // the TL's credits: as last given, from the initial ones on
+   dll_pkg::fc_cred_t [1:0] credits = {dll_pkg::INIT_NPH, dll_pkg::INIT_NPD, dll_pkg::INIT_PH, dll_pkg::INIT_PD};
+   logic              [1:0] credits_new = '0;
+   always @(posedge o_pclk) begin
+      credits_new <= '0;
+      if (tl_tx_dllp_valid && (tl_tx_packet_type == dll_pkg::DLLP_UPDATEFC)) begin
+         credits[tl_tx_update_type[0]]     <= {tl_tx_hdr_credit, tl_tx_data_credit};
+         credits_new[tl_tx_update_type[0]] <= 1'b1;
+      end
+   end
+   assign dll2tl.credits     = credits;
+   assign dll2tl.credits_new = credits_new;
    assign dll_tx_data = mac2dll.tx.data;
    assign dll_tx_datak = mac2dll.tx.kcode;
    assign tl_rx_data = dll2tl.rx_tlp.data;
@@ -149,10 +159,10 @@ assign pipe.reset_n = pipe_reset_n;
    assign tl_rx_packet_type = dll2tl.rx_dllp.packet_type;
    assign tl_rx_dllp_valid = dll2tl.rx_dllp.valid;
 
-   ccfpga_mac_top #(
+   mac_top #(
       .DETECT_TIMEOUT_US ( DETECT_TIMEOUT_US )
    ) mac (
-      .i_reset_n      ( mac_reset_n       ),
+      .rst_n      ( mac_reset_n       ),
       .pipe (pipe),
       .mac (mac2dll)
 

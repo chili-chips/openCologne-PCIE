@@ -246,7 +246,7 @@ bench dll-phy ../2.rtl/4.dll/sim   "run-dll-phy.sh"    'TEST PASSED'
 bench dll-stp ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=stp" 'TEST PASSED'
 bench dll-end ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=end" 'TEST PASSED'
 bench ltssm   ../2.rtl/3.mac/sim   "run-ltssm.sh"      'TEST PASSED'  # Recovery.RcvrLock's timeout (#46)
-bench rx-watch ../2.rtl/3.mac/sim  "run-rx-watch.sh"   'TEST PASSED'  # a receiver gone deaf in L0 (#48)
+bench mac     ../2.rtl/3.mac/sim   "run-mac.sh"     'TEST PASSED'  # the symbols in and out, at random
 bench dll-rx  ../2.rtl/4.dll/sim   "run-dll-rx.sh"     'TEST PASSED'  # random packets, good and bad (#4, #29, #44)
 bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several TLPs in flight (#42)
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'

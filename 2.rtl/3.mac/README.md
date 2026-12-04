@@ -1,6 +1,6 @@
 # PCIe MAC Layer
 
-This folder (`ccfpga_*`) started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked it and maintain it here, with PIPE ([2.pipe](../2.pipe)) and the DLL ([4.dll](../4.dll)).
+The MAC started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe), as PIPE ([2.pipe](../2.pipe)) and the DLL ([4.dll](../4.dll)) did. It was written anew in December 2026.
 
 ## Description
 The **Media Access Control (MAC)** is the logical sub-block of the PCIe **Physical Layer**, between the **Data Link Layer (DLL)** above and the **PIPE interface / SerDes PHY** below.
@@ -14,28 +14,36 @@ The **Media Access Control (MAC)** is the logical sub-block of the PCIe **Physic
 </div>
 
 ## Architecture
-A transmit datapath, a receive datapath, and the control plane binding them.
+Three blocks, each with its outputs from registers:
 
-<img alt="MAC block diagram" src="./0.doc/MAC_Block_Diagram.png" width=700 height=457 />
+| Block | Does |
+|---|---|
+| [`mac_rx`](mac_rx.sv) | takes the word from the SerDes, descrambles it for the DLL, finds the Ordered Sets and Idle data. It knows no states |
+| [`ltssm`](ltssm.sv) | the states, and all that is counted for them: Ordered Sets received and sent, time. Drives the PIPE commands |
+| [`mac_tx`](mac_tx.sv) | sends what the LTSSM says: TS1, TS2, Idle data or the DLL's words, scrambled, with a SKP Ordered Set when one is due |
 
-- **TX datapath**: receive framed packets from DLL → scrambling → `TxData`/`TxDataK` to the PIPE interface.
-- **RX datapath**: `RxData`/`RxDataK` from the PIPE interface → descrambling → packet detection → packet stream to the DLL.
-- **LTSSM**: drives the PIPE command signals (`pipe.power_down`, `pipe.tx_detect_rx`, `pipe.tx_elec_idle`, `pipe.rx_polarity`, `pipe.tx_compliance`) and consumes the PIPE status signals (`pipe.phy_status`, `pipe.rx_valid`, `pipe.rx_elec_idle`, `pipe.rx_status`) to sequence the link through Detect → Polling → Configuration → L0, and Recovery.
-- **Ordered-set generator/detector**: builds and recognises TS1/TS2, SKP used during link training.
-- **Scrambler/descrambler**: LFSR applied to data symbols only; reset by COM and bypassed for training sequences and control symbols (RX in L0: see [Scrambling](#scrambling)).
+A word takes two PCLK from the SerDes to the DLL, and one from the DLL to the SerDes. [`mac_top`](mac_top.sv) connects the three, [`mac_pkg`](mac_pkg.sv) has the types and the scrambler's XOR trees.
+
+What keeps it small:
+- **Descrambler:** SKP only comes right behind COM, where the LFSR is at its seed. So a SKP may set it to the seed as well as hold it, and no symbols are counted.
+- **Scrambler:** we know our own words. What each does to the LFSR is a constant, or eight symbols on.
+- **TS1 and TS2** may start at any of the eight symbols of a word. They are not aligned: the ten identifiers are compared with each other, and one of them says which they are.
+- **One count for all Ordered Sets:** in a row, of the kind that takes the state on, or of the kind that makes it give up. The first clock in a state clears it, so there are no extra states for that.
+- **One timer**, loaded for each state. In L0 it runs from SKP to SKP.
 
 ## The Interface
-**Upstream** to the Data Link Layer, **downstream** to the PIPE / PHY. `ccfpga_mac_top` takes two interfaces, `mac_if.mac mac` (DLL side) and `pipe_if.mac pipe`; its reset `i_reset_n` stays a plain port.
+**Upstream** to the Data Link Layer, **downstream** to the PIPE / PHY. `mac_top` takes two interfaces, `mac_if.mac mac` (DLL side) and `pipe_if.mac pipe`; its reset `rst_n` stays a plain port.
 
 ### Upstream — Data Link Layer
 | Signal            | Dir | Description |
 | ----------------- |:---:|:----------- |
 | `mac.tx.data`     | in  | Byte stream of the packet to transmit. |
 | `mac.tx.kcode`    | in  | Control flags of the byte stream to transmit. |
-| `mac.rx.data`     | out | Descrambled byte stream from PHY, in L0 only: the bytes of each packet, from its STP or SDP to its END or EDB, in their places in the word; every other byte D0.0 (data 00, K 0), also the COM and SKP of an SKP Ordered Set ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)). |
-| `mac.rx.kcode`    | out | Control flags of the received byte stream. |
+| `mac.tx_free`     | in  | The word holds no packet: a SKP Ordered Set may go in its place. |
+| `mac.rx.data`     | out | The word from the PHY, descrambled, all eight symbols. The DLL finds the packets in it ([`rx_framer`](../4.dll/rx_framer.sv)) and ignores what is between them. |
+| `mac.rx.kcode`    | out | Its K flags; 0 in the states in which no packets may come, so that the DLL finds none. |
 | `mac.link_up`     | out | LTSSM in L0 or Recovery. `dll_top` raises the DLL's link up in L0 and holds it through Recovery, until `mac.link_up` drops. |
-| `mac.ltssm_state` | out | LTSSM state (`ccfpga_LTSSM_fsm` encoding); `dll_top` raises the DLL's link up when it reaches L0. |
+| `mac.ltssm_state` | out | LTSSM state (`ltssm_state_e` in `mac_pkg`); `dll_top` raises the DLL's link up when it reaches L0. |
 | `mac.skp_due`     | out | An SKP ordered set waits for a word with no packet in it. With TLPs back to back there is none, so the DLL leaves one word free after the TLP going out (4.2.7.1, [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). |
 
 ### Downstream — PIPE / PHY
@@ -73,7 +81,7 @@ The heart of the MAC control plane. Top-level states for endpoint bring-up:
 ## Symbols and Ordered Sets
 The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives in the SerDes. The control symbols (K-codes), by who handles them:
 
-**Ordered-set symbols**: the MAC builds them (`ccfpga_send_OS.sv`) and detects COM, TS1/TS2 and PAD (`ccfpga_OS_process.sv`); SKP it only sends.
+**Ordered-set symbols**: `mac_tx` builds them, `mac_rx` detects them.
 
 | Symbol | Code   | Name          | Use |
 | ------ |:------ |:------------- |:--- |
@@ -81,7 +89,7 @@ The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives 
 | PAD    | K23.7  | Pad           | Link and Lane numbers not yet set, in TS1/TS2 during Configuration |
 | SKP    | K28.0  | Skip          | The SKP ordered set, for clock-tolerance compensation |
 
-**Framing symbols**: the DLL inserts and checks them (`retry_buffer.sv`, `dll_tx.sv`, `rx_framer.sv`); the MAC only watches them for where a packet starts and ends (`ccfpga_send_data.sv`, `ccfpga_rx_MAC_data.sv`). Base 2.1 puts framing in the Physical Layer (4.2.2); our design puts it in the DLL.
+**Framing symbols**: the DLL inserts and checks them (`retry_buffer.sv`, `dll_tx.sv`, `rx_framer.sv`); the MAC passes them on. Base 2.1 puts framing in the Physical Layer (4.2.2); our design puts it in the DLL.
 
 | Symbol | Code   | Name          | Use |
 | ------ |:------ |:------------- |:--- |
@@ -96,7 +104,7 @@ Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration,
 Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x⁵ + x⁴ + x³ + 1**, seeded FFFFh by COM and advanced once per symbol but SKP (Base 2.1, 4.2.3). Not scrambled: K symbols, and on TX the TS1/TS2 data symbols. RX descrambles with the identical LFSR.
 
 - **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit and no other Training Control bit: it has no Hot Reset, Disable Link or Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
-- **RX, TS1/TS2:** the ordered-set detector reads the symbols as received, before the descrambler, so it sees a TS1/TS2 in L0 too and the EP follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)). The DLL gets the descrambled symbols; the descrambler works on all data symbols in L0, Configuration.Idle and PRE_L0 (the cycle before L0), and on none in the other states.
+- **RX, TS1/TS2:** they are looked for in the symbols as received, in every state, so the EP sees a TS1/TS2 in L0 too and follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)).
 
 ## Waiting for the PHY (PhyStatus)
 The PHY answers each request with PhyStatus, and the LTSSM waits for it ([#12](https://github.com/chili-chips/openCologne-PCIE/issues/12)):
@@ -104,11 +112,11 @@ The PHY answers each request with PhyStatus, and the LTSSM waits for it ([#12](h
 | When | It waits before |
 |---|---|
 | after reset | the first receiver detection |
-| receiver detection | going on: to Polling if RxStatus says found, back to Detect.Quiet at once if not, for 1 µs at least |
+| receiver detection | going on: to Polling if RxStatus says found, back to Detect.Quiet at once if not, for 2 µs at least |
 | P1 to P0 (Detect to Polling) | leaving electrical idle: the first TS1 |
 | P0 to P1 (back to Detect) | the next receiver detection |
 
-A PHY that does not answer within 2 ms on the way to P0 sends the LTSSM back to Detect. The waits are what PIPE 7.1 asks for (8.2, 8.3, 8.7); the 1 µs and the 2 ms are our choice (PIPE 7.1, Table 6-7 leaves the error recovery to the MAC).
+A PHY that does not answer within 2 ms on the way to P0 sends the LTSSM back to Detect. The waits are what PIPE 7.1 asks for (8.2, 8.3, 8.7); the 2 µs and the 2 ms are our choice (PIPE 7.1, Table 6-7 leaves the error recovery to the MAC).
 
 ## A disturbed link: back without going down
 Recovery.RcvrLock waits up to 24 ms for eight training sets (TS1 or TS2) in a row. If they never come, the next state depends on what did come (Base 2.1, 4.2.6.4.1, [#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)):
@@ -121,14 +129,14 @@ Recovery.RcvrLock waits up to 24 ms for eight training sets (TS1 or TS2) in a ro
 Entering Configuration, the EP sends PAD for both numbers until the host gives them anew. [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv) (`bash run-ltssm.sh`) checks the choice; `make EP=rtl LOCK_TO=1` in [5.sim](../../5.sim/README.md) runs the whole 24 ms against the host model.
 
 ## A receiver gone deaf in L0
-The host may stop being heard while the link is up: the SerDes loses symbol lock, or the host goes away. [`mac_rx_watch`](mac_rx_watch.sv) then takes the LTSSM to Recovery, which trains the receiver anew ([#48](https://github.com/chili-chips/openCologne-PCIE/issues/48)). Both triggers are optional in Base 2.1, and only L0 may use them (4.2.4.6):
+The host may stop being heard while the link is up: the SerDes loses symbol lock, or the host goes away. The LTSSM then goes to Recovery, which trains the receiver anew ([#48](https://github.com/chili-chips/openCologne-PCIE/issues/48)). Both triggers are optional in Base 2.1, and only L0 may use them (4.2.4.6):
 
 | In L0 | Base 2.1 | Then |
 |---|---|---|
 | no `RxValid` for 2 us: no symbol lock | 4.2.4.6: a Link Error may start a Recovery. The 2 us are our choice | Recovery.RcvrLock |
 | no SKP ordered set for 128 us | Table 4-6: Electrical Idle inferred; 4.2.6.5: without an EIOS before it, Recovery | Recovery.RcvrLock |
 
-If the host is heard again, the link is back in a few microseconds and nothing is lost: the DLL replays. If it has gone away, Recovery.RcvrLock times out to Detect after 24 ms, ready for it to come back. Tests: [`sim/tb_rx_watch.sv`](sim/tb_rx_watch.sv), and `make EP=rtl NO_SKP=1` in [5.sim](../../5.sim/README.md).
+If the host is heard again, the link is back in a few microseconds and nothing is lost: the DLL replays. If it has gone away, Recovery.RcvrLock times out to Detect after 24 ms, ready for it to come back. Tests: [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv), and `make EP=rtl NO_SKP=1` in [5.sim](../../5.sim/README.md).
 
 ## Where it departs from PCIe 2.1
 
@@ -136,25 +144,23 @@ If the host is heard again, the link is back in a few microseconds and nothing i
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
-| L0 goes to Recovery on two received TS1, not on a TS2 | 4.2.6.5 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | Gen1 only: TS advertise 2.5 GT/s, no Recovery.Speed | 4.2.6.4 | |
-| x1 only: Configuration.Lanenum.Wait is never entered | 4.2.6.3 | |
+| x1 only: no Configuration.Lanenum.Wait. Its 2 ms timeout is Lanenum.Accept's; the Lane number is taken as the host gives it, once | 4.2.6.3 | |
 | Polling.Active times out straight to Detect | 4.2.6.2.1 | |
 
-<!--## Prerequisites
-The simulation can be run using the pcieVHost ... TODO
-
-## Run Testbench
-make -f makefile.ica run
-
-## Testbench description
-The testbench drives the MAC from both sides. On the downstream side it models the PIPE/SerDes responses (`pipe.phy_status`, `pipe.rx_valid`, `pipe.rx_status`, `pipe.rx`) so the LTSSM can be walked through Detect → Polling → Configuration → L0, including receiver detection and TS1/TS2 exchange. On the upstream side it injects TLP/DLLP packets to exercise framing, scrambling and the return path. Fault injection on the modelled receive symbols (bad 8b/10b, disparity, EDB) is used to check the error-handling and Recovery transitions.-->
+## Tests
+| Bench | Checks |
+|---|---|
+| [`sim/tb_mac.sv`](sim/tb_mac.sv), `bash run-mac.sh` | `mac_rx` and `mac_tx` against a model that goes symbol by symbol through the spec: random Ordered Sets, whole and broken, at every place of a word, packets, Idle data; random orders from the LTSSM |
+| [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv), `bash run-ltssm.sh` | `ltssm`: each count with one less and with enough, each timeout to the clock, each way out of each state |
+| [`../4.dll/sim`](../4.dll/sim/README.md), `bash run-dll-phy.sh` | two of these MACs, with DLLs and SerDes models, against each other |
+| [5.sim](../../5.sim/README.md), `make EP=rtl run` | the whole endpoint against the host model |
 
 ## References
 - [PIPE Specs, Sept. 2025, v7.1](https://cdrdv2-public.intel.com/643108/643108_PIPE_Arch_Spec_Rev_7_1.pdf)
 - [Simon Southwell's Primer](https://www.linkedin.com/pulse/pci-express-primer-1-overview-physical-layer-simon-southwell/)
-- [MAC Overview](./0.doc/MAC_Overview.pdf)
+- [MAC Overview](./0.doc/MAC_Overview.pdf) (Cologne Chip's, of the MAC this one started from)
 
 --------------------
 #### End of Document

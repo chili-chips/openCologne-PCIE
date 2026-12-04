@@ -111,8 +111,18 @@ dll_if tl ();
     assign tl.tx_tlp.last = tl_tx_tlp_last;
     assign tl.tx_tlp.half = 1'b0;
     assign tl_tx_tlp_ready = tl.tx_tlp_ready;
-    assign tl.tx_dllp = {tl_tx_dllp_valid, dll_pkg::dllp_type_e'(tl_tx_packet_type),
-                         dll_pkg::fc_class_e'(tl_tx_update_type), tl_tx_hdr_credit, tl_tx_data_credit};
+    // the TL's credits: as last given, from the initial ones on
+    dll_pkg::fc_cred_t [1:0] credits = {dll_pkg::INIT_NPH, dll_pkg::INIT_NPD, dll_pkg::INIT_PH, dll_pkg::INIT_PD};
+    logic              [1:0] credits_new = '0;
+    always @(posedge phy_clk) begin
+       credits_new <= '0;
+       if (tl_tx_dllp_valid && (tl_tx_packet_type == dll_pkg::DLLP_UPDATEFC)) begin
+          credits[tl_tx_update_type[0]]     <= {tl_tx_hdr_credit, tl_tx_data_credit};
+          credits_new[tl_tx_update_type[0]] <= 1'b1;
+       end
+    end
+    assign tl.credits     = credits;
+    assign tl.credits_new = credits_new;
     assign phy_tx_data = mac.tx.data;
     assign phy_tx_data_k = mac.tx.kcode;
     assign tl_rx_data = tl.rx_tlp.data;

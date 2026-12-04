@@ -25,7 +25,7 @@ An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0 and BA
 - **config_space**: Type 0 configuration header, PCI Power Management, MSI and PCI Express capabilities, error status and error message requests.
 - **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack, ERR_COR, ERR_NONFATAL and ERR_FATAL messages, and the MSI MWr.
 - **tlp_tx_arbiter**: chooses between `cpl_gen` and the SOC, checks the transmit credits, and streams one TLP at a time to the DLL.
-- **fc_credit**: credit limits of the link partner (from InitFC1, InitFC2 and UpdateFC), credits consumed by the TL, credits allocated to the link partner, and UpdateFC requests to the DLL.
+- **fc_credit**: credit limits of the link partner (from InitFC1, InitFC2 and UpdateFC), credits consumed by the TL, credits allocated to the link partner, which the DLL sends in InitFC and UpdateFC.
 - **tl_pkg**: the types of the TL, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...) and the configuration registers as structs. It also holds the TLP header and AXI-Stream sideband structs and the TRN widths, which openPCIE keeps in `pcie_pkg`.
 
 Next to the TL:

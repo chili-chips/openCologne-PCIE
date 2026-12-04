@@ -37,7 +37,7 @@
 //              https://opensource.org/license/bsd-3-clause
 //--------------------------------------------------------------------------
 // Description:
-//   mac_if: between the MAC (ccfpga_mac_top) and the Data Link Layer
+//   mac_if: between the MAC (mac_top) and the Data Link Layer
 //   (dll_top), on PCLK. The DLL hands the MAC its framed symbols to send;
 //   the MAC hands up the descrambled symbols it received. Both carry a K flag
 //   per symbol (STP, SDP and END are K symbols). The MAC also reports its
@@ -50,6 +50,7 @@ interface mac_if
 ();
 
   pipe_sym_t tx;  // DLL -> MAC
+  logic tx_free;  // ... holds no packet: a SKP Ordered Set may go in its place
   pipe_sym_t rx;  // MAC -> DLL
   // MAC -> DLL, with rx: a Receiver Error in the word (the PHY's RxStatus
   // 8b/10b decode or disparity error, PCIe 2.1 4.2.1.3); the DLL drops the
@@ -57,7 +58,7 @@ interface mac_if
   logic rx_err;
 
   // MAC -> parent: the link state
-  logic link_up;  // high from PRE_L0 on, until Detect: through Recovery, and Configuration from it
+  logic link_up;  // high from L0 on, until Detect: through Recovery, and Configuration from it
   ltssm_state_e ltssm_state;
 
   // DLL -> MAC: go from L0 to Recovery (REPLAY_NUM rolled over), held until
@@ -68,8 +69,8 @@ interface mac_if
   // DLL leaves one free after the TLP going out (4.2.7.1, #42)
   logic skp_due;
 
-  modport mac(input tx, retrain, output rx, rx_err, link_up, ltssm_state, skp_due);
-  modport dll(output tx, retrain, input rx, rx_err, link_up, ltssm_state, skp_due);
+  modport mac(input tx, tx_free, retrain, output rx, rx_err, link_up, ltssm_state, skp_due);
+  modport dll(output tx, tx_free, retrain, input rx, rx_err, link_up, ltssm_state, skp_due);
 endinterface
 
 // -----------------------------------------------------------------------------

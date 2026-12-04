@@ -43,7 +43,7 @@
 //     pipe <-> MAC <-> DLL <-- dll --> TL <-- trn --> trn_bridge <-> s_axis_tx / m_axis_rx
 //                                       \--- cfg ---------------------------------> SOC
 //
-//   - MAC (ccfpga_mac_top, Cologne Chip): the LTSSM trains the link,
+//   - MAC (mac_top): the LTSSM trains the link,
 //     then sends and receives the ordered sets and scrambled data on PIPE.
 //   - DLL (dll_top): sequence numbers and LCRC, Ack/Nak and
 //     replay, flow-control DLLPs; it starts once the LTSSM is in L0.
@@ -103,10 +103,10 @@ module pcie_core
   // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
   assign pipe.reset_n = rst_pipe_n;
 
-  ccfpga_mac_top u_mac (
-      .i_reset_n (mac_rst_n),
-      .pipe      (pipe),
-      .mac       (mac)
+  mac_top u_mac (
+      .rst_n (mac_rst_n),
+      .pipe  (pipe),
+      .mac   (mac)
   );
 
   logic  dll_reset;  // the DLL resets active high

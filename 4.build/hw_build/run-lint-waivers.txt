@@ -78,9 +78,6 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/tl_top\.sv:[0-9]+:[0-9]+: Bits o
 # END) were already matched by rx_framer; a TS's N_FTS and data rate are
 # not read (Gen1 only, no L0s)
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/dll_rx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'dllp'\[63:56,7:0\]$
-# the TL sends UpdateFCs only, so the DLL does not read their packet_type
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/dll_tx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'fc_update'\[23:22\]$
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/3\.mac/ccfpga_OS_process\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'i_data'\[39:24\]$
 
 # every unique case has a default, also a full one (our rule): unique checks
 # that the items never overlap, the default that no value goes unhandled

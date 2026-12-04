@@ -17,7 +17,7 @@ Two complete stacks, an Endpoint and a Root Complex, connected by a bit-level se
        |                                                     |
   dll_top               2.rtl/4.dll                     dll_top
        |                                                     |
-  ccfpga_mac_top        2.rtl/3.mac                     ccfpga_mac_top
+  mac_top               2.rtl/3.mac                     mac_top
        |                                                     |
   phy_model             2.rtl/4.dll/sim                 phy_model
   (ccfpga_pipe_top + ccfpga_serdes model)

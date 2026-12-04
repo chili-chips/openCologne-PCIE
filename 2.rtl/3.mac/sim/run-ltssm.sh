@@ -3,8 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# tb_ltssm: the LTSSM on its own: where Recovery.RcvrLock goes, and the waits for
-# PhyStatus (Verilator).
+# tb_ltssm: the LTSSM on its own: its counts, timeouts and ways (Verilator).
 #
 # usage:  bash run-ltssm.sh
 set -e
@@ -24,7 +23,7 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/top_pkg.sv" \
     "${RTL}/2.pipe/pipe_pkg.sv" \
     "${RTL}/3.mac/mac_pkg.sv" \
-    "${RTL}/3.mac/ccfpga_LTSSM_fsm.sv" \
+    "${RTL}/3.mac/ltssm.sv" \
     "${HERE}/tb_ltssm.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_ltssm

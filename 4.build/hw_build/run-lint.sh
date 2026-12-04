@@ -116,7 +116,7 @@ cp "$REPO"/4.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/csr/"
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
 cd "$W"
 SV=$(design_rtl 2.rtl csr $SIM | tr '\n' ' ')
-OWN="$(own_rtl 2.rtl) $(ls 2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv | grep -v -E '_(if|pkg)\.sv')"
+OWN="$(own_rtl 2.rtl) $(ls 2.rtl/2.pipe/*.sv | grep -v -E '_(if|pkg)\.sv')"
 EDUBOS5_SV=$(for f in pkg rf alu; do echo 2.rtl/7.soc/CPU.eduBOS5/edubos5_$f.sv; done
              echo 2.rtl/7.soc/CPU.eduBOS5/edubos5.sv)
 
@@ -411,7 +411,7 @@ run_verible() {
 BENCHES="tb_phy:-DPIPE
 tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
 tb_ltssm:
-tb_rx_watch:
+tb_mac:
 tb_dll_phy:
 tb_dll_wavecrux:
 tb_dll_rx:

@@ -265,8 +265,8 @@ module dll_rx
       else if (bad3 || good3 || cut3) begin  // bad, out of sequence, no room, or END lost
         nak_held <= 1'b1;
         nak_due  <= ~nak_held;
-        // a Receiver Error is logged as one, also when its symbol, EDB in the middle
-        // of the TLP, made the MAC end the packet there; out of sequence with its Nak only
+        // a Receiver Error is logged as one, also when END is lost behind it; out of
+        // sequence with its Nak only
         bad_tlp  <= (cut3 & ~cut_err3) | (bad3 & ~err3) | (good3 & ~is_next & ~nak_held);
       end
       if (link_inactive) begin

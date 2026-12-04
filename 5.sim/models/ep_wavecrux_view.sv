@@ -62,44 +62,26 @@ module ep_wavecrux_view
     input logic [ 7:0] mac_tx_datak,
     input logic [63:0] mac_rx_data,   // MAC -> DLL
     input logic [ 7:0] mac_rx_datak,
-    input logic [ 4:0] ltssm,
+    input logic [ 3:0] ltssm,
     input logic        link
 );
 
-  // ccfpga_LTSSM_fsm, dll_top
-  typedef enum logic [4:0] {
-    DETECT_QUIET                    = 5'b00000,
-    DETECT_ACTIVE                   = 5'b00001,
-    POLLING_ACTIVE                  = 5'b00010,
-    POLLING_CONFIG                  = 5'b00011,
-    CONFIG_LINKWIDTH_START          = 5'b00100,
-    CONFIG_LINKWIDTH_ACCEPT         = 5'b00101,
-    CONFIG_LANENUM_WAIT             = 5'b00110,
-    CONFIG_LANENUM_ACCEPT           = 5'b00111,
-    CONFIG_COMPLETE                 = 5'b01000,
-    CONFIG_IDLE                     = 5'b01001,
-    L0                              = 5'b01010,
-    RECOVERY_RCVRLOCK               = 5'b01011,
-    PRE_CONFIG_LINKWIDTH_START      = 5'b01100,
-    PRE_CONFIG_LINKWIDTH_ACCEPT     = 5'b01101,
-    PRE_CONFIG_LANENUM_WAIT         = 5'b01110,
-    PRE_CONFIG_LANENUM_ACCEPT       = 5'b01111,
-    PRE_CONFIG_COMPLETE             = 5'b10000,
-    PRE_CONFIG_IDLE                 = 5'b10001,
-    CONFIG_LINKWIDTH_START_LINKNUM  = 5'b10010,
-    CONFIG_LINKWIDTH_ACCEPT_LANENUM = 5'b10011,
-    RECOVERY_RCVRCFG                = 5'b10100,
-    RECOVERY_IDLE                   = 5'b10101,
-    PRE_L0                          = 5'b10110,
-    PRE_RECOVERY_RCVRLOCK           = 5'b10111,
-    PRE_RECOVERY_RCVRCFG            = 5'b11000,
-    PRE_RECOVERY_IDLE               = 5'b11001,
-    PRE_DETECT_ACTIVE               = 5'b11010,
-    PRE_DETECT_QUIET                = 5'b11011,
-    PRE_POLLING_CONFIG              = 5'b11100,
-    PRE_CONFIG_LINKWIDTH_START_CNT  = 5'b11101,
-    PRE_CONFIG_LINKWIDTH_ACCEPT_CNT = 5'b11110,
-    PRE_POLLING_ACTIVE              = 5'b11111
+  // ltssm, dll_top
+  typedef enum logic [3:0] {
+    DETECT_QUIET            = 4'd0,
+    DETECT_ACTIVE           = 4'd1,
+    POLLING_ACTIVE          = 4'd2,
+    POLLING_CONFIG          = 4'd3,
+    CONFIG_LINKWIDTH_START  = 4'd4,
+    CONFIG_LINKWIDTH_ACCEPT = 4'd5,
+    POLLING_P0              = 4'd6,
+    CONFIG_LANENUM_ACCEPT   = 4'd7,
+    CONFIG_COMPLETE         = 4'd8,
+    CONFIG_IDLE             = 4'd9,
+    L0                      = 4'd10,
+    RECOVERY_RCVRLOCK       = 4'd11,
+    RECOVERY_RCVRCFG        = 4'd12,
+    RECOVERY_IDLE           = 4'd13
   } ltssm_e;
 
   typedef enum logic [2:0] {
@@ -143,39 +125,21 @@ module ep_wavecrux_view
 
   always_comb begin
     unique0 case (ltssm_state)
-      DETECT_QUIET:                    ltssm_text = "Detect.Quiet";
-      DETECT_ACTIVE:                   ltssm_text = "Detect.Active";
-      POLLING_ACTIVE:                  ltssm_text = "Polling.Active";
-      POLLING_CONFIG:                  ltssm_text = "Polling.Configuration";
-      CONFIG_LINKWIDTH_START:          ltssm_text = "Config.Linkwidth.Start";
-      CONFIG_LINKWIDTH_ACCEPT:         ltssm_text = "Config.Linkwidth.Accept";
-      CONFIG_LANENUM_WAIT:             ltssm_text = "Config.Lanenum.Wait";
-      CONFIG_LANENUM_ACCEPT:           ltssm_text = "Config.Lanenum.Accept";
-      CONFIG_COMPLETE:                 ltssm_text = "Config.Complete";
-      CONFIG_IDLE:                     ltssm_text = "Config.Idle";
-      L0:                              ltssm_text = "L0";
-      RECOVERY_RCVRLOCK:               ltssm_text = "Recovery.RcvrLock";
-      PRE_CONFIG_LINKWIDTH_START:      ltssm_text = "pre Config.Linkwidth.Start";
-      PRE_CONFIG_LINKWIDTH_ACCEPT:     ltssm_text = "pre Config.Linkwidth.Accept";
-      PRE_CONFIG_LANENUM_WAIT:         ltssm_text = "pre Config.Lanenum.Wait";
-      PRE_CONFIG_LANENUM_ACCEPT:       ltssm_text = "pre Config.Lanenum.Accept";
-      PRE_CONFIG_COMPLETE:             ltssm_text = "pre Config.Complete";
-      PRE_CONFIG_IDLE:                 ltssm_text = "pre Config.Idle";
-      CONFIG_LINKWIDTH_START_LINKNUM:  ltssm_text = "Config.Linkwidth.Start link#";
-      CONFIG_LINKWIDTH_ACCEPT_LANENUM: ltssm_text = "Config.Linkwidth.Accept lane#";
-      RECOVERY_RCVRCFG:                ltssm_text = "Recovery.RcvrCfg";
-      RECOVERY_IDLE:                   ltssm_text = "Recovery.Idle";
-      PRE_L0:                          ltssm_text = "pre L0";
-      PRE_RECOVERY_RCVRLOCK:           ltssm_text = "pre Recovery.RcvrLock";
-      PRE_RECOVERY_RCVRCFG:            ltssm_text = "pre Recovery.RcvrCfg";
-      PRE_RECOVERY_IDLE:               ltssm_text = "pre Recovery.Idle";
-      PRE_DETECT_ACTIVE:               ltssm_text = "pre Detect.Active";
-      PRE_DETECT_QUIET:                ltssm_text = "pre Detect.Quiet";
-      PRE_POLLING_CONFIG:              ltssm_text = "pre Polling.Configuration";
-      PRE_POLLING_ACTIVE:              ltssm_text = "pre Polling.Active";
-      PRE_CONFIG_LINKWIDTH_START_CNT:  ltssm_text = "pre Config.Linkwidth.Start cnt";
-      PRE_CONFIG_LINKWIDTH_ACCEPT_CNT: ltssm_text = "pre Config.Linkwidth.Accept cnt";
-      default:                         ltssm_text = "?";
+      DETECT_QUIET:            ltssm_text = "Detect.Quiet";
+      DETECT_ACTIVE:           ltssm_text = "Detect.Active";
+      POLLING_ACTIVE:          ltssm_text = "Polling.Active";
+      POLLING_CONFIG:          ltssm_text = "Polling.Configuration";
+      CONFIG_LINKWIDTH_START:  ltssm_text = "Config.Linkwidth.Start";
+      CONFIG_LINKWIDTH_ACCEPT: ltssm_text = "Config.Linkwidth.Accept";
+      POLLING_P0:              ltssm_text = "Polling.Active, PHY to P0";
+      CONFIG_LANENUM_ACCEPT:   ltssm_text = "Config.Lanenum.Accept";
+      CONFIG_COMPLETE:         ltssm_text = "Config.Complete";
+      CONFIG_IDLE:             ltssm_text = "Config.Idle";
+      L0:                      ltssm_text = "L0";
+      RECOVERY_RCVRLOCK:       ltssm_text = "Recovery.RcvrLock";
+      RECOVERY_RCVRCFG:        ltssm_text = "Recovery.RcvrCfg";
+      RECOVERY_IDLE:           ltssm_text = "Recovery.Idle";
+      default:                 ltssm_text = "?";
     endcase
   end
 

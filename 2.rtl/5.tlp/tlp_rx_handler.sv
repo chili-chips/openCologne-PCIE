@@ -41,19 +41,18 @@ module tlp_rx_handler
   import tl_pkg::*;
   import dll_pkg::*;
 (
-    input  logic       clk,
-    input  logic       rst_n,
-    input  tl_beat_t   rx,
-    input  pcie_size_e max_payload_size,
-    input  fc_cred_t   p_alloc,
-    input  fc_cred_t   np_alloc,
-    output tl_qwr_t    p_wr,
-    input  logic       p_full,
-    output tl_qwr_t    np_wr,
-    input  logic       np_full,
-    output fc_rel_t    rel,
-    output logic       err_malformed,
-    output logic       err_overflow
+    input  logic             clk,
+    input  logic             rst_n,
+    input  tl_beat_t         rx,
+    input  pcie_size_e       max_payload_size,
+    input  fc_cred_t   [1:0] alloc,             // the credits given to the host so far, P and NP
+    output tl_qwr_t          p_wr,
+    input  logic             p_full,
+    output tl_qwr_t          np_wr,
+    input  logic             np_full,
+    output fc_rel_t          rel,
+    output logic             err_malformed,
+    output logic             err_overflow
 );
 
   typedef enum logic {
@@ -104,7 +103,7 @@ module tlp_rx_handler
   logic       last_word;
   logic       full_now;
 
-  fc_cred_t   alloc;
+  fc_cred_t   given;
   fc_cred_t   recv;
   fc_cred_t   recv_new;
   logic       past_alloc;
@@ -185,13 +184,13 @@ module tlp_rx_handler
   assign last_word = rxq.valid & rxq.last & in_tlp;
   assign full_now = full_r | (write & cur_qfull);
 
-  assign alloc = cur_np ? np_alloc : p_alloc;
+  assign given = alloc[cur_np];
   assign recv = cur_np ? np_recv : p_recv;
   assign recv_new.hdr = recv.hdr + 8'd1;
   assign recv_new.data = recv.data + cur.need_data;
   // received past the advertised limit: the distance wraps past half the counter
-  assign past_alloc = ((alloc.hdr - recv_new.hdr)   >= FC_HDR_HALF)
-                    | ((alloc.data - recv_new.data) >= FC_DATA_HALF);
+  assign past_alloc = ((given.hdr - recv_new.hdr)   >= FC_HDR_HALF)
+                    | ((given.data - recv_new.data) >= FC_DATA_HALF);
   assign credit_ovf_now = (cur.fc_class != FC_CPL) & past_alloc;
 
   // The overflow check made every clock and registered: the last word takes

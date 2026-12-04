@@ -232,7 +232,7 @@ make mutants                                          # the checker against brok
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
 (cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-dll-rx.sh && bash run-retry.sh)
-(cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-rx-watch.sh)
+(cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-mac.sh)
 (cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```
@@ -262,13 +262,12 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | Assertion | Fails when | Issue |
 |---|---|---|
 | `a_skp` | in L0, no SKP Ordered Set on the PIPE for 1538 + 128 + 28 Symbol Times (4.2.7.1) | [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed: a guard now |
-| `a_skp_mux` | the MAC's SKP generator sends its SKP word in a cycle its output mux gives to data, an OS or IDLE: the SKP is lost | [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed: a guard now |
+| `a_skp_out` | an SKP Ordered Set the MAC takes for sent is not on the PIPE | [#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed: a guard now |
 | `a_replay`, `a_replay_256` | TLPs sent are not Acked, and for the REPLAY_TIMER limit, 2 × 711 Symbol Times at Max_Payload_Size 128 and 2 × 1248 at 256 (3.5.2.1) in L0, no Ack releases one and no replay starts | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | `a_release` | a TLP goes out again 4 PCLK or more after its Ack came in | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3), [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42) |
 | `a_fc_init` | the DLL enters DL_Active, but the TL does not hold the InitFC credit limits of P, NP and Cpl (3.2.1) | none: fixed, the TL runs on `mac_rst_n` |
 | `a_rx_stp_busy` | an STP the DLL's RX ring (`dll_rx`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |
 | `a_idle` | Configuration.Idle or Recovery.Idle goes on to L0 without eight D0.0 data symbols in a row received since it began (4.2.6.3.6, 4.2.6.4.5) | [#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed: the MAC took a TS2's body as Idle data |
-| `a_rx_dll` | a byte the MAC sends the DLL outside a packet (STP or SDP to END or EDB) is not D0.0: the COM and SKP of an SKP Ordered Set, or any other symbol (4.2.7.2) | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed: the MAC forwarded whole words |
 | `a_dis_scr` | Disable Scrambling, once set by the partner's TS2, drops outside Detect and a new Configuration (4.2.6.3.5); run with `SCRAMBLE=0` | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed: the MAC took the bit from each PCLK of Configuration.Complete |
 | `a_tx_os` | in Polling, Configuration or Recovery (not their Idle states), from the EP's first TS there, a PIPE word that is no TS half and no K word of two 4-symbol ordered sets: a TS cut short, data or an empty word next to an SKP (4.2.7.1) | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed: TS flag a PCLK early, empty words around an SKP and between states, half-empty SKP word |
 
@@ -365,7 +364,7 @@ Once more with a TS2 ([#7](https://github.com/chili-chips/openCologne-PCIE/issue
 
 <img alt="WaveCrux, a TS2 cut short on the step to Configuration" src="../0.doc/5.sim/wavecrux-ep-ts2.png" width=900 />
 
-The MAC's receive side passed the SKP ordered sets the host sends on to the DLL, as data ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed 2026-11-30: the MAC now sends every byte outside a packet as D0.0, and SVA #8 in `models/ep_sva.sv` checks it; the picture is from before the fix): at 80.3 µs MAC -> DLL carries `f00308c05c1c1c1c` with K `08`, so `1c 1c 1c` as data before the SDP of the next DLLP (the COM is in the word before, which does not reach the DLL), and the decoder flags `Data outside a packet`. It happens every 80 µs, the host's SKP interval, at 160.3 µs with the COM too (`001c1c1cbcfdeda2`, K `04`); the DLL ignores them:
+The MAC's receive side passed the SKP ordered sets the host sends on to the DLL, as data ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), no error: since December 2026 the DLL takes the words as they come and ignores what is between packets): at 80.3 µs MAC -> DLL carries `f00308c05c1c1c1c` with K `08`, so `1c 1c 1c` as data before the SDP of the next DLLP (the COM is in the word before, which does not reach the DLL), and the decoder flags `Data outside a packet`. It happens every 80 µs, the host's SKP interval, at 160.3 µs with the COM too (`001c1c1cbcfdeda2`, K `04`); the DLL ignores them:
 
 <img alt="WaveCrux, the SKP symbols of a received SKP ordered set reaching the DLL as data" src="../0.doc/5.sim/wavecrux-ep-macrx-skp.png" width=900 />
 

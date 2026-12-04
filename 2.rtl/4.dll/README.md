@@ -44,7 +44,8 @@ flowchart LR
 | --------- |:------------------- |:-------------------------------------------- |:---------- |
 | in        | `tl.tx_tlp`         | TLP word from TL (`tlp_beat_t`: valid, first, last, half = the last word holds one DW, data) | 68 bits |
 | out       | `tl.tx_tlp_ready`   | Retry buffer can take a TLP                  | 1 bit      |
-| in        | `tl.tx_dllp`        | Flow-control DLLP to send (`fc_dllp_t`: valid, packet and update type, credits) | 25 bits |
+| in        | `tl.credits`        | Credits given to the host so far, for P and NP (`fc_cred_t`: header, data) | 2 × 20 bits |
+| in        | `tl.credits_new`    | A pulse as they grow: an UpdateFC is due     | 2 bits     |
 | out       | `tl.rx_tlp`         | TLP word to TL (`tlp_beat_t`; half is 0)     | 68 bits    |
 | out       | `tl.rx_dllp`        | Flow-control DLLP received (`fc_dllp_t`)     | 25 bits    |
 | out       | `tl.dl_state`        | DL state of VC0 (debug)                      | 3 bits     |
@@ -173,7 +174,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). Until then i
   - An ACK or NAK naming a TLP never sent (past `NEXT_TRANSMIT_SEQ` − 1) is a Data Link Protocol Error: reported and ignored (3.5.2.1). One older than `ACKD_SEQ` is ignored, no error (Figure 3-16).
 
 ### TX
-- `tl.tx_dllp.valid` from the TL starts a DLLP transmission; the DLLP data comes from the TL, the CRC is appended.
+- `tl.credits_new` from the TL asks for an UpdateFC; it carries `tl.credits` as they are when it goes out, so one can stand for several.
 - Received TLP LCRC fails: send a **NAK** with the sequence number of the last TLP received intact; passes: an **ACK** with the error-free packet's sequence number.
 
 ## Retry Buffer

@@ -48,29 +48,18 @@ module fc_credit
     input  fc_dllp_t       rx_dllp,
     output fc_tx_t   [2:0] tx_fc,
     input  fc_rel_t        consume,
-    output fc_cred_t       p_alloc,
-    output fc_cred_t       np_alloc,
-    input  fc_rel_t        rel_a,
+    input  fc_rel_t        rel_a,        // a TLP has left the receive queues: its credits are free
     input  fc_rel_t        rel_b,
-    output fc_dllp_t       tx_dllp
+    output fc_cred_t [1:0] alloc,        // credits given to the host so far, P and NP (2.6.1.2)
+    output logic     [1:0] alloc_new     // a pulse as they grow: the DLL owes an UpdateFC
 );
 
-  localparam logic P_FINITE  = (INIT_PH != 8'd0) | (INIT_PD != 12'd0);
-  localparam logic NP_FINITE = (INIT_NPH != 8'd0) | (INIT_NPD != 12'd0);
+  // 0 = infinite: such a count never moves, and needs no UpdateFC (2.6.1)
+  localparam fc_cred_t [1:0] INIT = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
 
-  logic           fc_dllp;
-  logic           fc_init;
-  logic           fc_update;
-
-  logic           rel_a_p;
-  logic           rel_a_np;
-  logic           rel_b_p;
-  logic           rel_b_np;
-  fc_cred_t       p_inc;
-  fc_cred_t       np_inc;
-  logic     [1:0] update_pending;
-  logic           send_p;
-  logic           send_np;
+  logic fc_dllp;
+  logic fc_init;
+  logic fc_update;
 
   assign fc_dllp = rx_dllp.valid
                  & (rx_dllp.packet_type != DLLP_OTHER)
@@ -108,68 +97,28 @@ module fc_credit
     end
   end
 
-  assign rel_a_p     = rel_a.valid & (rel_a.fc_class == FC_P);
-  assign rel_a_np    = rel_a.valid & (rel_a.fc_class == FC_NP);
-  assign rel_b_p     = rel_b.valid & (rel_b.fc_class == FC_P);
-  assign rel_b_np    = rel_b.valid & (rel_b.fc_class == FC_NP);
+  for (genvar c = 0; c < 2; c++) begin : g_alloc  // FC_P, FC_NP
+    logic hit_a, hit_b;
+    fc_cred_t inc;
+    assign hit_a    = rel_a.valid & (rel_a.fc_class == fc_class_e'(c));
+    assign hit_b    = rel_b.valid & (rel_b.fc_class == fc_class_e'(c));
+    assign inc.hdr  = 8'(hit_a) + 8'(hit_b);
+    assign inc.data = (hit_a ? rel_a.data : 12'd0) + (hit_b ? rel_b.data : 12'd0);
 
-  assign p_inc.hdr   = {7'd0, rel_a_p} + {7'd0, rel_b_p};
-  assign p_inc.data  = (rel_a_p ? rel_a.data : 12'd0) + (rel_b_p ? rel_b.data : 12'd0);
-  assign np_inc.hdr  = {7'd0, rel_a_np} + {7'd0, rel_b_np};
-  assign np_inc.data = (rel_a_np ? rel_a.data : 12'd0) + (rel_b_np ? rel_b.data : 12'd0);
-
-  always_ff @(posedge clk or negedge rx_rst_n) begin
-    if (!rx_rst_n) begin
-      p_alloc.hdr   <= INIT_PH;
-      p_alloc.data  <= INIT_PD;
-      np_alloc.hdr  <= INIT_NPH;
-      np_alloc.data <= INIT_NPD;
-    end
-    else begin
-      if (INIT_PH != 8'd0) begin
-        p_alloc.hdr <= p_alloc.hdr + p_inc.hdr;
+    always_ff @(posedge clk or negedge rx_rst_n) begin
+      if (!rx_rst_n) begin
+        alloc[c]     <= INIT[c];
+        alloc_new[c] <= 1'b0;
       end
-      if (INIT_PD != 12'd0) begin
-        p_alloc.data <= p_alloc.data + p_inc.data;
+      else begin
+        alloc_new[c] <= (INIT[c] != '0) & (hit_a | hit_b);
+        if (INIT[c].hdr != 8'd0) begin
+          alloc[c].hdr <= alloc[c].hdr + inc.hdr;
+        end
+        if (INIT[c].data != 12'd0) begin
+          alloc[c].data <= alloc[c].data + inc.data;
+        end
       end
-      if (INIT_NPH != 8'd0) begin
-        np_alloc.hdr <= np_alloc.hdr + np_inc.hdr;
-      end
-      if (INIT_NPD != 12'd0) begin
-        np_alloc.data <= np_alloc.data + np_inc.data;
-      end
-    end
-  end
-
-  assign send_p  = update_pending[0];
-  assign send_np = ~update_pending[0] & update_pending[1];
-
-  always_ff @(posedge clk or negedge rx_rst_n) begin
-    if (!rx_rst_n) begin
-      update_pending      <= 2'b00;
-      tx_dllp.valid       <= 1'b0;
-      tx_dllp.packet_type <= DLLP_UPDATEFC;
-      tx_dllp.update_type <= FC_P;
-      tx_dllp.cred        <= '0;
-    end
-    else begin
-      tx_dllp.valid <= 1'b0;
-      if (send_p) begin
-        tx_dllp.valid       <= 1'b1;
-        tx_dllp.packet_type <= DLLP_UPDATEFC;
-        tx_dllp.update_type <= FC_P;
-        tx_dllp.cred.hdr    <= (INIT_PH == 8'd0) ? 8'd0 : p_alloc.hdr;
-        tx_dllp.cred.data   <= (INIT_PD == 12'd0) ? 12'd0 : p_alloc.data;
-      end
-      else if (send_np) begin
-        tx_dllp.valid       <= 1'b1;
-        tx_dllp.packet_type <= DLLP_UPDATEFC;
-        tx_dllp.update_type <= FC_NP;
-        tx_dllp.cred.hdr    <= (INIT_NPH == 8'd0) ? 8'd0 : np_alloc.hdr;
-        tx_dllp.cred.data   <= (INIT_NPD == 12'd0) ? 12'd0 : np_alloc.data;
-      end
-      update_pending[0] <= (update_pending[0] & ~send_p) | (P_FINITE & (rel_a_p | rel_b_p));
-      update_pending[1] <= (update_pending[1] & ~send_np) | (NP_FINITE & (rel_a_np | rel_b_np));
     end
   end
 

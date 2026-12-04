@@ -31,8 +31,8 @@ module dll_top
 );
 
   // The DLL's link up: set on reaching L0, held through Recovery, cleared when
-  // the MAC drops its own (back to Detect). The MAC also raises it in PRE_L0;
-  // the DLL starts only in L0
+  // the MAC drops its own (back to Detect). In a first
+  // training the MAC raises it with L0; the DLL starts only in L0
   logic linkup;
   logic l0;
   always_ff @(posedge phy_clk or posedge phy_reset) begin
@@ -177,7 +177,8 @@ module dll_top
       .nak_due  (nak_due),
       .last_seq (last_seq),
 
-      .fc_update (tl.tx_dllp),
+      .credits     (tl.credits),
+      .credits_new (tl.credits_new),
 
       .tlp_avail   (tlp_avail),
       .tlp_sending (tlp_sending),
@@ -186,6 +187,7 @@ module dll_top
       .tlp_sym     (tlp_sym),
 
       .tx       (mac.tx),
+      .tx_free  (mac.tx_free),
       .fc_set   (fc_set),
       .nak_sent (tl.dl_ev.nak_sent)
   );

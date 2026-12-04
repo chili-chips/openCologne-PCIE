@@ -45,9 +45,9 @@
 //     sequence number and LCRC on the way out and keeps each TLP in its
 //     retry buffer until the link partner acknowledges it (tx_tlp_ready low
 //     while the buffer is full, and while a TLP comes in); on the way in it checks and strips them.
-//   - Flow-control credits, as DLLP fields: the TL tells the DLL which
-//     InitFC/UpdateFC to send, and the DLL hands over the ones it receives.
-//     A TLP may only be sent when the receiver has advertised room for it.
+//   - Flow-control credits. The TL counts those it gives the host, and the DLL
+//     sends them, in InitFC and UpdateFC. Those the host gives us come as the
+//     fields of the DLLPs received: a TLP may only be sent when there are some.
 //
 //   dl_state is the DLL's state for VC0: DL_Inactive, DL_Init (FC1, FC2),
 //   DL_Active. TLPs flow only in DL_Active. dl_err: the errors the DLL
@@ -60,26 +60,29 @@ interface dll_if
 ();
 
   // TL -> DLL: TLPs
-  tlp_beat_t tx_tlp;
-  logic      tx_tlp_ready;  // DLL -> TL: the retry buffer has room
+  tlp_beat_t       tx_tlp;
+  logic            tx_tlp_ready;  // DLL -> TL: the retry buffer has room
 
-  fc_dllp_t  tx_dllp;  // TL -> DLL: the flow-control DLLP to send
+  // TL -> DLL: the credits given to the host so far, [0] P and [1] NP, and a
+  // pulse as they grow: an UpdateFC is due
+  fc_cred_t  [1:0] credits;
+  logic      [1:0] credits_new;
 
   // DLL -> TL: TLPs
-  tlp_beat_t rx_tlp;
+  tlp_beat_t       rx_tlp;
 
-  fc_dllp_t  rx_dllp;  // DLL -> TL: a flow-control DLLP received
+  fc_dllp_t        rx_dllp;  // DLL -> TL: a flow-control DLLP received
 
-  dl_state_e dl_state;  // DLL -> TL
+  dl_state_e       dl_state;  // DLL -> TL
 
-  dl_err_t   dl_err;  // DLL -> TL: an error detected, a one-PCLK pulse
-  dl_ev_t    dl_ev;  // DLL -> link_counters: Naks and duplicates, a pulse each
+  dl_err_t         dl_err;  // DLL -> TL: an error detected, a one-PCLK pulse
+  dl_ev_t          dl_ev;  // DLL -> link_counters: Naks and duplicates, a pulse each
 
-  logic      mps_256;  // TL -> DLL: the host set Max_Payload_Size 256 (REPLAY_TIMER), not 128
+  logic            mps_256;  // TL -> DLL: the host set Max_Payload_Size 256 (REPLAY_TIMER), not 128
 
   modport dll(
       input tx_tlp,
-      input tx_dllp,
+      input credits, credits_new,
       input mps_256,
       output tx_tlp_ready, rx_tlp,
       output rx_dllp,
@@ -88,7 +91,7 @@ interface dll_if
   );
   modport tl(
       output tx_tlp,
-      output tx_dllp,
+      output credits, credits_new,
       output mps_256,
       input tx_tlp_ready, rx_tlp,
       input rx_dllp,

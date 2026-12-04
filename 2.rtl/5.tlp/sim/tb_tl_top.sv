@@ -71,12 +71,6 @@ module tb_tl_top
     wire                  tl_tx_tlp_half;
     reg                   tl_tx_tlp_ready;
 
-    wire            [7:0] tl_tx_hdr_credit;
-    wire           [11:0] tl_tx_data_credit;
-    wire            [1:0] tl_tx_update_type;
-    wire            [1:0] tl_tx_packet_type;
-    wire                  tl_tx_dllp_valid;
-
     pipe_data_t  tl_rx_data;
     reg                   tl_rx_tlp_valid;
     reg                   tl_rx_tlp_first;
@@ -237,11 +231,6 @@ module tb_tl_top
     assign tl_tx_tlp_half       = dll.tx_tlp.half;
     assign dll.tx_tlp_ready     = tl_tx_tlp_ready;
 
-    assign tl_tx_hdr_credit     = dll.tx_dllp.cred.hdr;
-    assign tl_tx_data_credit    = dll.tx_dllp.cred.data;
-    assign tl_tx_update_type    = dll.tx_dllp.update_type;
-    assign tl_tx_packet_type    = dll.tx_dllp.packet_type;
-    assign tl_tx_dllp_valid     = dll.tx_dllp.valid;
 
     assign dll.rx_tlp.data          = tl_rx_data;
     assign dll.rx_tlp.valid     = tl_rx_tlp_valid;
@@ -382,9 +371,9 @@ module tb_tl_top
     endtask
 
     // the UpdateFC values seen on the DLLP TX side (the always block further down)
-    reg  [7:0] upd_hdr  [0:2];
-    reg [11:0] upd_data [0:2];
-    integer    upd_cnt  [0:2];
+    reg  [7:0] upd_hdr  [0:1];
+    reg [11:0] upd_data [0:1];
+    integer    upd_cnt  [0:1];
 
     task check_updatefc;
         begin
@@ -392,7 +381,6 @@ module tb_tl_top
             check("UpdateFC PD",  upd_data[FC_P],  exp_p_data % 4096);
             check("UpdateFC NPH", upd_hdr[FC_NP],  exp_np_hdr % 256);
             check("UpdateFC NPD", upd_data[FC_NP], exp_np_data % 4096);
-            check("UpdateFC Cpl never sent", upd_cnt[FC_CPL], 0);
         end
     endtask
 
@@ -579,19 +567,19 @@ module tb_tl_top
 
     always @(posedge clk) begin
         if (reset) begin
-            for (k = 0; k < 3; k = k + 1) begin
+            for (k = 0; k < 2; k = k + 1) begin
                 upd_hdr[k]  <= 8'd0;
                 upd_data[k] <= 12'd0;
                 upd_cnt[k]  <= 0;
             end
-        end else if (tl_tx_dllp_valid) begin
-            if (tl_tx_packet_type != DLLP_UPDATEFC) begin
-                errors = errors + 1;
-                $display("[%0t] ERROR: TL requested a DLLP that is not UpdateFC (type %b)", $time, tl_tx_packet_type);
+        end else begin
+            for (k = 0; k < 2; k = k + 1) begin  // FC_P, FC_NP
+                if (dll.credits_new[k]) begin
+                    upd_hdr[k]  <= dll.credits[k].hdr;
+                    upd_data[k] <= dll.credits[k].data;
+                    upd_cnt[k]  <= upd_cnt[k] + 1;
+                end
             end
-            upd_hdr[tl_tx_update_type]  <= tl_tx_hdr_credit;
-            upd_data[tl_tx_update_type] <= tl_tx_data_credit;
-            upd_cnt[tl_tx_update_type]  <= upd_cnt[tl_tx_update_type] + 1;
         end
     end
 

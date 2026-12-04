@@ -57,37 +57,29 @@ module tb_dll_phy
    localparam [7:0] RC_LINK_NUM = 8'h00;
    localparam [7:0] RC_LANE_NUM = 8'h00;
 
-   localparam [4:0] DETECT_QUIET                    = 5'b00000,
-                    DETECT_ACTIVE                   = 5'b00001,
-                    POLLING_ACTIVE                  = 5'b00010,
-                    POLLING_CONFIG                  = 5'b00011,
-                    CONFIG_LINKWIDTH_START          = 5'b00100,
-                    CONFIG_LINKWIDTH_ACCEPT         = 5'b00101,
-                    CONFIG_LANENUM_ACCEPT           = 5'b00111,
-                    CONFIG_COMPLETE                 = 5'b01000,
-                    CONFIG_IDLE                     = 5'b01001,
-                    L0                              = 5'b01010,
-                    RECOVERY_RCVRLOCK               = 5'b01011,
-                    PRE_CONFIG_LINKWIDTH_START      = 5'b01100,
-                    CONFIG_LINKWIDTH_START_LINKNUM  = 5'b10010,
-                    CONFIG_LINKWIDTH_ACCEPT_LANENUM = 5'b10011,
-                    RECOVERY_RCVRCFG                = 5'b10100,
-                    RECOVERY_IDLE                   = 5'b10101,
-                    PRE_DETECT_ACTIVE               = 5'b11010,
-                    PRE_DETECT_QUIET                = 5'b11011,
-                    PRE_POLLING_CONFIG              = 5'b11100,
-                    PRE_CONFIG_LINKWIDTH_START_CNT  = 5'b11101,
-                    PRE_POLLING_ACTIVE              = 5'b11111;
+   localparam [3:0] DETECT_QUIET            = 4'd0,
+                    DETECT_ACTIVE           = 4'd1,
+                    POLLING_ACTIVE          = 4'd2,
+                    POLLING_CONFIG          = 4'd3,
+                    CONFIG_LINKWIDTH_START  = 4'd4,
+                    CONFIG_LINKWIDTH_ACCEPT = 4'd5,
+                    POLLING_P0              = 4'd6,
+                    CONFIG_LANENUM_ACCEPT   = 4'd7,
+                    CONFIG_COMPLETE         = 4'd8,
+                    CONFIG_IDLE             = 4'd9,
+                    L0                      = 4'd10,
+                    RECOVERY_RCVRLOCK       = 4'd11,
+                    RECOVERY_RCVRCFG        = 4'd12,
+                    RECOVERY_IDLE           = 4'd13;
 
-   function [8*32-1:0] ltssm_name(input [4:0] s);
+   function [8*32-1:0] ltssm_name(input [3:0] s);
       case (s)
          DETECT_QUIET                    : ltssm_name = "Detect.Quiet";
          DETECT_ACTIVE                   : ltssm_name = "Detect.Active";
+         POLLING_P0                      : ltssm_name = "Polling.Active, PHY to P0";
          POLLING_ACTIVE                  : ltssm_name = "Polling.Active";
          POLLING_CONFIG                  : ltssm_name = "Polling.Configuration";
-         CONFIG_LINKWIDTH_START_LINKNUM  : ltssm_name = "Config.Linkwidth.Start (link#)";
          CONFIG_LINKWIDTH_START          : ltssm_name = "Config.Linkwidth.Start";
-         CONFIG_LINKWIDTH_ACCEPT_LANENUM : ltssm_name = "Config.Linkwidth.Accept (lane#)";
          CONFIG_LINKWIDTH_ACCEPT         : ltssm_name = "Config.Linkwidth.Accept";
          CONFIG_LANENUM_ACCEPT           : ltssm_name = "Config.Lanenum.Accept";
          CONFIG_COMPLETE                 : ltssm_name = "Config.Complete";
@@ -124,7 +116,7 @@ module tb_dll_phy
    always @(rc_tx_n) rc2ep_n <= #(WIRE_DELAY_NS * 1ns) rc_tx_n;
 
    logic                  pclk        [0:1];
-   logic            [4:0] ltssm       [0:1];
+   logic            [3:0] ltssm       [0:1];
    logic                  serdes_rdy  [0:1];
    logic                  tx_buf_err  [0:1];
 
@@ -232,47 +224,26 @@ module tb_dll_phy
       .TX_SERIO_N        ( rc_tx_n        )
    );
 
-   logic rc_training;
-   assign rc_training = (ltssm[RC] == DETECT_QUIET)                    ||
-                        (ltssm[RC] == DETECT_ACTIVE)                   ||
-                        (ltssm[RC] == PRE_DETECT_QUIET)                ||
-                        (ltssm[RC] == PRE_DETECT_ACTIVE)               ||
-                        (ltssm[RC] == PRE_POLLING_ACTIVE)              ||
-                        (ltssm[RC] == POLLING_ACTIVE)                  ||
-                        (ltssm[RC] == PRE_POLLING_CONFIG)              ||
-                        (ltssm[RC] == POLLING_CONFIG);
-   logic rc_link_phase;
-   assign rc_link_phase = (ltssm[RC] == PRE_CONFIG_LINKWIDTH_START)      ||
-                        (ltssm[RC] == CONFIG_LINKWIDTH_START_LINKNUM)  ||
-                        (ltssm[RC] == PRE_CONFIG_LINKWIDTH_START_CNT)  ||
-                        (ltssm[RC] == CONFIG_LINKWIDTH_START);
-
-   logic [7:0] rc_link;
-   assign rc_link = rc_training                  ? PAD : RC_LINK_NUM;
-   logic [7:0] rc_lane;
-   assign rc_lane = (rc_training || rc_link_phase) ? PAD : RC_LANE_NUM;
-
-   always @(rc_link) force rc.mac.link_num = rc_link;
-   always @(rc_lane) force rc.mac.lane_num = rc_lane;
-
+   // Both ends are our endpoint's MAC. Two forces make one of them a host: it gives
+   // the Link and the Lane number, and is the first to send TS2
    always @(ltssm[RC])
-      if (ltssm[RC] == CONFIG_LINKWIDTH_ACCEPT || ltssm[RC] == CONFIG_LANENUM_ACCEPT)
-         force rc.mac.ts2_pattern_en = 1'b1;
+      if (ltssm[RC] == CONFIG_LINKWIDTH_START)
+         force rc.mac.u_ltssm.tx_num = {1'b0, 1'b1, RC_LINK_NUM, PAD};
+      else if (ltssm[RC] == CONFIG_LINKWIDTH_ACCEPT)
+         force rc.mac.u_ltssm.tx_num = {1'b0, 1'b0, RC_LINK_NUM, RC_LANE_NUM};
       else
-         release rc.mac.ts2_pattern_en;
+         release rc.mac.u_ltssm.tx_num;
 
    always @(ltssm[RC])
       if (ltssm[RC] == CONFIG_LANENUM_ACCEPT)
-         force rc.mac.ts1_pattern_en = 1'b1;
+         force rc.mac.u_ltssm.got = 1'b1;
       else
-         release rc.mac.ts1_pattern_en;
+         release rc.mac.u_ltssm.got;
 
 `ifndef SCRAMBLE
    initial begin
-      force ep.mac.scrambler_en   = 1'b0;
-      force ep.mac.descrambler_en = 1'b0;
-      force rc.mac.scrambler_en   = 1'b0;
-      force rc.mac.descrambler_en = 1'b0;
+      force ep.mac.u_ltssm.dis_scr = 1'b1;
+      force rc.mac.u_ltssm.dis_scr = 1'b1;
    end
 `endif
 

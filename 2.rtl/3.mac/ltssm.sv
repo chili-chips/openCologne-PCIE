@@ -1,0 +1,513 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   ltssm: the Link Training and Status State Machine (PCIe 2.1, 4.2.6), with all it
+//   counts: Ordered Sets received and sent, and time. mac_rx tells what came,
+//   mac_tx is told what to send.
+//
+//   The first clock in a state (fresh) clears the counts, and no state is left in
+//   it. So what one state has counted never counts for the next.
+//==========================================================================
+
+module ltssm
+  import pipe_pkg::*;
+  import mac_pkg::*;
+#(
+    parameter int DETECT_TIMEOUT_US = 12_000  // Detect.Quiet and Detect.Active (4.2.6.1)
+) (
+    input  logic         clk,
+    input  logic         rst_n,
+
+    // PIPE
+    input  logic         phy_status,
+    input  rx_status_e   rx_status,
+    input  logic         rx_elec_idle,
+    input  logic         rx_valid,
+    output power_state_e power_down,
+    output logic         tx_detect_rx,
+    output logic         tx_elec_idle,
+    output logic         rx_polarity,
+
+    // mac_rx
+    input  rx_os_t       os,
+    input  logic         idle,
+    input  logic         skp,
+    output logic         pkt_en,        // packets may come
+
+    // mac_tx
+    output tx_sel_e      tx_sel,
+    output ts_num_t      tx_num,        // our Link and Lane number
+    output logic         dis_scr,       // the host has turned scrambling off, on both sides
+    input  logic         sent,
+
+    // the DLL
+    input  logic         retrain,       // go from L0 to Recovery
+    output ltssm_state_e state,
+    output logic         link_up
+);
+
+  localparam int CYCLE_TIME = 4 * DATA_BYTES;  // PCLK, ns
+  localparam int TIMER_W    = 22;              // 48 ms, and a sign
+  typedef logic [TIMER_W-1:0] timer_t;
+
+  function automatic timer_t us(input int n);
+    return timer_t'(n * 1000 / CYCLE_TIME - 1);
+  endfunction
+
+  ltssm_state_e next;
+  logic  fresh;  // the first clock in a state: what is counted for it starts now
+  logic  timeout;
+  logic  in_idle;  // one of the two Idle states
+  assign in_idle = (state == CONFIG_IDLE) | (state == RECOVERY_IDLE);
+
+  // ---- The received Ordered Sets, as the state sees them -----------------------------
+  // One count does: an Ordered Set either brings the state a step on (good), or
+  // is one of those that make it give up (bad), or neither, which starts the
+  // count over, as does one of the other kind
+  logic ours;  // Link and Lane number are those we send
+  logic good, bad;
+  logic       again;  // ... the same as the last one
+  logic       last_bad;
+  logic [2:0] cnt;  // so many in a row, modulo 8
+  logic       enough;  // with this one: eight, or two
+  logic got, got_bad;  // enough of them, and held
+  logic       seen;  // one of them at least
+  logic [7:0] link_num;  // the host's numbers
+  logic [7:0] lane_num;
+
+  assign ours = (os.link == tx_num.link) & (os.lane == tx_num.lane);
+
+  always_comb begin
+    good   = 1'b0;
+    bad    = 1'b0;
+    enough = (cnt == 3'd1);
+    unique case (state)
+      POLLING_ACTIVE, RECOVERY_RCVRLOCK: begin
+        good   = (os.ts1 | os.ts2) & ours;
+        enough = (cnt == 3'd7);
+      end
+      POLLING_CONFIG, CONFIG_COMPLETE: begin
+        good   = os.ts2 & ours;
+        enough = (cnt == 3'd7);
+      end
+      CONFIG_LINKWIDTH_START: begin  // the host gives a Link number
+        good = os.ts1 & (os.link != K_PAD) & (os.lane == K_PAD);
+      end
+      CONFIG_LINKWIDTH_ACCEPT: begin  // ... and a Lane number
+        good = os.ts1 & (os.link == link_num) & (os.lane != K_PAD);
+        bad  = os.ts1 & (os.link == K_PAD) & (os.lane == K_PAD);
+      end
+      CONFIG_LANENUM_ACCEPT: begin
+        good = os.ts2 & ours;
+        bad  = os.ts1 & (os.link == K_PAD) & (os.lane == K_PAD);
+      end
+      L0:            good = (os.ts1 | os.ts2) & ours;
+      RECOVERY_RCVRCFG: begin
+        good   = os.ts2 & ours;
+        bad    = os.ts1 & ~ours;
+        enough = (cnt == 3'd7);
+      end
+      RECOVERY_IDLE: bad = os.ts1 & (os.lane == K_PAD);
+      default:       ;
+    endcase
+    again = (cnt != '0)
+          & (bad == last_bad)
+          & ((state != CONFIG_LINKWIDTH_START) | (os.link == link_num));
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      cnt      <= '0;
+      last_bad <= 1'b0;
+      got      <= 1'b0;
+      got_bad  <= 1'b0;
+      seen     <= 1'b0;
+      link_num <= '0;
+      lane_num <= '0;
+    end
+    else begin
+      if (good || bad) begin
+        cnt      <= again ? cnt + 1'b1 : 3'd1;
+        last_bad <= bad;
+        seen     <= 1'b1;
+        got      <= got | (good & again & enough);
+        got_bad  <= got_bad | (bad & again & enough);
+      end
+      else if (os.valid || !rx_valid) begin
+        cnt <= '0;
+      end
+      if (idle && in_idle) begin
+        seen <= 1'b1;
+        got  <= 1'b1;
+      end
+      if (fresh) begin
+        cnt     <= '0;
+        got     <= 1'b0;
+        got_bad <= 1'b0;
+        seen    <= 1'b0;
+      end
+      if (good && (state == CONFIG_LINKWIDTH_START)) begin
+        link_num <= os.link;
+      end
+      if (good && (state == CONFIG_LINKWIDTH_ACCEPT)) begin
+        lane_num <= os.lane;
+      end
+    end
+  end
+
+  // ---- What we have sent ------------------------------------------------------------
+  // "After receiving one": the one under way then does not count, so it is one more
+  logic [10:0] to_send;
+  logic        all_sent;
+  assign       all_sent = (to_send == '0);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      to_send <= '0;
+    end
+    else if (fresh || (!seen && (state != POLLING_ACTIVE))) begin
+      unique case (state)
+        POLLING_ACTIVE:             to_send <= 11'd1024;
+        CONFIG_IDLE, RECOVERY_IDLE: to_send <= 11'(16 / DATA_BYTES + 1);  // 16 symbols
+        default:                    to_send <= 11'd17;
+      endcase
+    end
+    else if (sent && !all_sent) begin
+      to_send <= to_send - 1'b1;
+    end
+  end
+
+  // ---- Time ---------------------------------------------------------------------------
+  // In L0 the timer runs from SKP to SKP: none for 128 us, and the receiver is deaf
+  timer_t timer;
+  assign timeout = timer[TIMER_W-1];
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      timer <= us(DETECT_TIMEOUT_US);
+    end
+    else if (fresh || ((state == L0) && skp)) begin
+      unique case (state)
+        DETECT_QUIET, DETECT_ACTIVE:                               timer <= us(DETECT_TIMEOUT_US);
+        POLLING_ACTIVE, CONFIG_LINKWIDTH_START, RECOVERY_RCVRLOCK: timer <= us(24_000);
+        POLLING_CONFIG, RECOVERY_RCVRCFG:                          timer <= us(48_000);
+        L0:                                                        timer <= us(128);
+        default:                                                   timer <= us(2_000);
+      endcase
+    end
+    else if (!timeout) begin
+      timer <= timer - 1'b1;
+    end
+  end
+
+  // 2 us (our choice) in two states. Detect.Quiet: the line settles between two
+  // receiver detections, also while the host already sends; 4.2.6.1.1 has no
+  // minimum at 2.5 GT/s. L0: no symbol lock for so long
+  localparam int SHORT_W = $clog2(2_000 / CYCLE_TIME);
+  logic [SHORT_W:0] short_cnt;
+  logic             short_over;
+  assign            short_over = short_cnt[SHORT_W];
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      short_cnt <= '0;
+    end
+    else if (fresh || !((state == DETECT_QUIET) || ((state == L0) && !rx_valid))) begin
+      short_cnt <= '0;
+    end
+    else if (!short_over) begin
+      short_cnt <= short_cnt + 1'b1;
+    end
+  end
+
+  // ---- The PHY ------------------------------------------------------------------------
+  // PhyStatus (#12): high from reset until the PHY is ready (PIPE 7.1, 8.2), then
+  // a pulse as each power-state change (8.3.1) or receiver detection (8.7) ends.
+  // Required: nothing new before it, so no detection and no TS1 while the PHY
+  // still changes its power state (8.3.1)
+  logic phy_up;  // the PHY is out of reset
+  logic phy_p0;  // the power state it is in: P0, or P1
+  logic want_p0;  // the one we ask for
+  logic phy_ready;
+
+  always_comb begin
+    unique case (state)
+      DETECT_QUIET, DETECT_ACTIVE: want_p0 = 1'b0;
+      POLLING_P0:                  want_p0 = ~fresh;  // TxDetectRx is low a clock before (8.7)
+      default:                     want_p0 = 1'b1;
+    endcase
+  end
+
+  always_comb begin  // if/else: Icarus takes no ?: of enum values (#18)
+    if (want_p0) begin
+      power_down = P0;
+    end
+    else begin
+      power_down = P1;
+    end
+  end
+
+  assign tx_detect_rx = (state == DETECT_ACTIVE);
+  assign tx_elec_idle = (state == DETECT_QUIET) | (state == DETECT_ACTIVE) | (state == POLLING_P0);
+  assign phy_ready    = phy_up & (phy_p0 == want_p0);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      phy_up <= 1'b0;
+      phy_p0 <= 1'b0;  // P1 after reset
+    end
+    else if (!phy_up) begin
+      phy_up <= ~phy_status;
+    end
+    else if (phy_status) begin  // a detection's pulse changes nothing: P1 is there and asked for
+      phy_p0 <= want_p0;
+    end
+  end
+
+  // ---- Held through more than one state -------------------------------------------------
+  // idle_to_rlock_transitioned (4.2.6.3.6, 4.2.6.4.4): an Idle state's timeout has
+  // gone to Recovery.RcvrLock once; the next such timeout goes to Detect (#34)
+  logic idle_to_rlock;
+  logic last_dis;  // the last TS2 in Configuration.Complete had Disable Scrambling
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      idle_to_rlock <= 1'b0;
+      last_dis      <= 1'b0;
+      dis_scr       <= 1'b0;
+      rx_polarity   <= 1'b0;
+      link_up       <= 1'b0;
+    end
+    else begin
+      if ((state == L0) || (state == DETECT_QUIET)) begin
+        idle_to_rlock <= 1'b0;
+      end
+      else if (in_idle && (next == RECOVERY_RCVRLOCK)) begin
+        idle_to_rlock <= 1'b1;
+      end
+
+      // two TS2 in a row with the bit (4.2.6.3.5.2); until Detect, or a new
+      // Configuration (#10)
+      if ((state == DETECT_QUIET) || (state == CONFIG_LINKWIDTH_START)) begin
+        dis_scr  <= 1'b0;
+        last_dis <= 1'b0;
+      end
+      else if ((state == CONFIG_COMPLETE) && os.valid) begin
+        last_dis <= os.ts2 & os.dis_scr;
+        dis_scr  <= dis_scr | (os.ts2 & os.dis_scr & last_dis);
+      end
+
+      // wired the wrong way round: so it stays (4.2.4.4)
+      if (os.inv) begin
+        rx_polarity <= 1'b1;
+      end
+
+      // LinkUp (Table 4-7) holds through Recovery, and a Configuration from it
+      // (#46): the DLL and all above it keep their state, so the host need not
+      // enumerate us again
+      if (state == L0) begin
+        link_up <= 1'b1;
+      end
+      else if ((state == DETECT_QUIET) || (state == POLLING_ACTIVE)) begin
+        link_up <= 1'b0;
+      end
+    end
+  end
+
+  // ---- What we send, in each state -------------------------------------------------------
+  always_comb begin
+    unique case (state)
+      POLLING_ACTIVE, CONFIG_LINKWIDTH_START, CONFIG_LINKWIDTH_ACCEPT, CONFIG_LANENUM_ACCEPT,
+      RECOVERY_RCVRLOCK:
+      tx_sel = TX_TS1;
+      POLLING_CONFIG, CONFIG_COMPLETE, RECOVERY_RCVRCFG: tx_sel = TX_TS2;
+      L0: tx_sel = TX_DATA;
+      default: tx_sel = TX_IDLE;
+    endcase
+  end
+
+  // PAD until we have the number: the Link number is sent back from
+  // Linkwidth.Accept on, the Lane number from Lanenum.Accept on (4.2.6.3)
+  always_comb begin
+    unique case (state)
+      POLLING_ACTIVE, POLLING_CONFIG, CONFIG_LINKWIDTH_START: begin
+        tx_num.link_pad = 1'b1;
+        tx_num.lane_pad = 1'b1;
+      end
+      CONFIG_LINKWIDTH_ACCEPT: begin
+        tx_num.link_pad = 1'b0;
+        tx_num.lane_pad = 1'b1;
+      end
+      default: begin
+        tx_num.link_pad = 1'b0;
+        tx_num.lane_pad = 1'b0;
+      end
+    endcase
+    tx_num.link = tx_num.link_pad ? K_PAD : link_num;
+    tx_num.lane = tx_num.lane_pad ? K_PAD : lane_num;
+  end
+
+  // The host sends packets as soon as it is in L0, which can be before we are:
+  // the Idle states take them (#37). Recovery.RcvrLock takes what was on its way
+  // when we left L0 (4.2.6.4.1, note b)
+  always_comb begin
+    unique case (state)
+      L0, CONFIG_IDLE, RECOVERY_IDLE, RECOVERY_RCVRLOCK: pkt_en = 1'b1;
+      default:                                           pkt_en = 1'b0;
+    endcase
+  end
+
+  // ---- The states ---------------------------------------------------------------------------
+  // Upstream lanes of a x1 link at 2.5 GT/s (4.2.6). Not there: Polling.Compliance,
+  // Disabled, Loopback, Hot Reset, L0s, L1, L2, Recovery.Speed
+  always_comb begin
+    next = state;
+    if (!fresh) begin
+      unique case (state)
+        DETECT_QUIET: begin
+          if ((timeout | ~rx_elec_idle) & phy_ready & short_over) begin
+            next = DETECT_ACTIVE;
+          end
+        end
+        DETECT_ACTIVE: begin  // PhyStatus ends the detection, RxStatus is its result (4.2.6.1.2)
+          if (phy_status & (rx_status == RX_DETECTED)) begin
+            next = POLLING_P0;
+          end
+          else if (phy_status | timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        POLLING_P0: begin  // in P0, we may leave electrical idle; our limit: 2 ms
+          if (phy_ready) begin
+            next = POLLING_ACTIVE;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        POLLING_ACTIVE: begin
+          if (got & all_sent) begin
+            next = POLLING_CONFIG;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        POLLING_CONFIG: begin
+          if (got & all_sent) begin
+            next = CONFIG_LINKWIDTH_START;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        CONFIG_LINKWIDTH_START: begin
+          if (got) begin
+            next = CONFIG_LINKWIDTH_ACCEPT;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        // Configuration.Lanenum.Wait is not needed: there is one Lane, and its
+        // number is taken as it is. Its 2 ms timeout is Lanenum.Accept's here
+        CONFIG_LINKWIDTH_ACCEPT: begin
+          if (got) begin
+            next = CONFIG_LANENUM_ACCEPT;
+          end
+          else if (got_bad | timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        CONFIG_LANENUM_ACCEPT: begin
+          if (got) begin
+            next = CONFIG_COMPLETE;
+          end
+          else if (got_bad | timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        CONFIG_COMPLETE: begin
+          if (got & all_sent) begin
+            next = CONFIG_IDLE;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        // From both Idle states, a timeout goes to Recovery.RcvrLock once
+        CONFIG_IDLE, RECOVERY_IDLE: begin
+          if (got & all_sent) begin
+            next = L0;
+          end
+          else if (got_bad) begin
+            next = CONFIG_LINKWIDTH_START;
+          end
+          else if (timeout & idle_to_rlock) begin
+            next = DETECT_QUIET;
+          end
+          else if (timeout) begin
+            next = RECOVERY_RCVRLOCK;
+          end
+        end
+        // 4.2.6.5. Required: a TS1 or TS2 from the host; we take two. "If directed
+        // to this state": REPLAY_NUM rolled over in the DLL (3.5.2.1). Optional
+        // (#48): no symbol lock (4.2.4.6), or no SKP Ordered Set for 128 us
+        // (Electrical Idle inferred, Table 4-6)
+        L0:
+        if (got | retrain | short_over | timeout) begin
+          next = RECOVERY_RCVRLOCK;
+        end
+        // On the timeout, one TS with our numbers is enough to go to Configuration,
+        // not to Detect (4.2.6.4.1, #46)
+        RECOVERY_RCVRLOCK: begin
+          if (got) begin
+            next = RECOVERY_RCVRCFG;
+          end
+          else if (timeout & seen) begin
+            next = CONFIG_LINKWIDTH_START;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        RECOVERY_RCVRCFG: begin
+          if (got & all_sent) begin
+            next = RECOVERY_IDLE;
+          end
+          else if (got_bad & all_sent) begin
+            next = CONFIG_LINKWIDTH_START;
+          end
+          else if (timeout) begin
+            next = DETECT_QUIET;
+          end
+        end
+        default: next = DETECT_QUIET;
+      endcase
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      state <= DETECT_QUIET;
+      fresh <= 1'b1;
+    end
+    else begin
+      state <= next;
+      fresh <= (next != state);
+    end
+  end
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 4, 2026
+// -----------------------------------------------------------------------------
