@@ -175,6 +175,7 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 | `BURST_ROUNDS` | `1` (default), any | R rounds of the burst, each but the last read back | |
 | `ACK` | profile (default), any | the host's Ack delay in symbol times (92 at x1); a slow host past the Ack latency limit, as the CM5 (1000); past the EP's replay timer (1400, at MPS 256 2480), it must replay | |
 | `MPS` | by seed: 256 odd, 128 even | the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP supports | |
+| `STREAM` | 60 | the host's long transfers (openPCIE_BFM `Stream()`): µs of link time each way on BAR2, data checked; below 150 MB/s the run fails. Then 16 reads with the host's Acks held: our DLL replays its whole ring back to back. `0`: none | |
 | `START_US` | by seed (default), any | the host idle so many µs after reset before it trains, so the EP waits in Detect; by seed 0 to 100 µs, none for seed 1 | |
 | `BURST` | `64` (default), any | the tester's posted burst: N 1-DW writes back to back, then read back; `0` skips it; read at run time. Its throughput is a `===> Probe:` line | |
 | `MIX` | `64` (default), any | the tester's random mix: N writes and reads, read at run time (no rebuild); sustained load, as the hardware BAR0 test | `MIX=1000` passes with the EP model |
@@ -246,7 +247,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 0 violations |
 | `make TL=1 run` | 45 s | PASS (2026-11-24): our TL's 156 Configuration completions match the EP model's; 115 UR for memory reads outside its BAR0 (4 KB then, 64 KB now) |
 | `make SIM_FAULT=crs`, `late`, `nocpl` run | 5 s each | `crs`, `late` PASS; `nocpl` FAIL on its request alone (`TL.CPL-ALL`), as designed (2026-11-23) |
-| `make mutants` | 63 s | 0 of 8 missed (2026-11-23); the 4 `PL.EIOS` mutants n/a (Gen1); needs the openPCIE_BFM bump |
+| `make mutants` | 33 s | 0 of 12 missed (2026-12-03); 5 n/a here (Gen2) |
 
 `make DMA=1 run` adds the DMA stage: the EP model passes it.
 

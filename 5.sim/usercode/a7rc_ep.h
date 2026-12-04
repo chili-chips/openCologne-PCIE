@@ -29,4 +29,15 @@ static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff
 // block RAM are memory there (the default for another project's EP: 32 bytes)
 #define EP_SCRATCH_BYTES      4096
 
+// MB/s the tester's Stream() must reach on our fastest BAR, BAR2 (Burst PIO):
+// 198 and 185 at Max_Payload_Size 128 (2.rtl/8.dma/README.md), less its start
+// and end
+#define EP_STREAM_MIN_WR      150
+#define EP_STREAM_MIN_RD      150
+
+// ... and 16 of its 512-byte reads with the host's Acks held: our DLL then replays
+// its ring of 13 TLPs back to back, longer than the SKP interval (the MAC's SKP
+// Ordered Sets starved on that once, #42)
+#define EP_STREAM_HOLD        16
+
 #endif

@@ -33,14 +33,13 @@ fails=0
 # the runs that fail today, and why
 #   rtl-tester, rtl-serial-tester pass since #13 (2026-11-29); fixed before:
 #   #4 (back to back), #3 (REPLAY_TIMER, Receiver Error), #29 (EDB), #9
+#   mutants passes since 2026-12-03 (openPCIE_BFM issue 87, dl-ack-lat, not hit)
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
-    [mutants]="openPCIE_BFM issue 87"          # dl-ack-lat: pcieVHost stalls when late Acks meet a credit hold (Gen1)
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
-    [mutants]="mutant dl-ack-lat: MISSED"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -54,7 +53,6 @@ OPEN_SVA='SVA #none:'
 # an ERE on the log, or "A ==> B": B within 2 lines after A (a check that
 # counts only right after its fault)
 declare -A FIXED=(
-    [mutants]='^mutant (pl|tl|fc|dl-(lcrc|dllp-crc|nak|dup))[^ ]*: (MISSED|no result)'   # any other mutant missed
 )
 
 fixed_back() {  # name: the first line of a fixed bug in its log, if any

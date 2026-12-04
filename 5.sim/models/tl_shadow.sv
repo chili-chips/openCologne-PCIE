@@ -166,11 +166,14 @@ module tl_shadow
 
   // Outstanding requests by {Requester ID, Tag}: Configuration or I/O (the
   // TL completes it itself) or memory, and the Completer ID the TL must
-  // give. A new request with the same key replaces the old one: the host
-  // reuses a tag only once it has its completion
+  // give. The host reuses a tag once it has the EP model's completion; the TL's
+  // may come later, under a stream of reads (Stream()): so the TL's requests are
+  // counted, and it must complete each one. The EP model's: a new one replaces
+  // the old
   typedef struct packed {
     logic        cfg_io;
     logic [15:0] exp_id;
+    logic [ 7:0] n;  // of this key, not completed yet
   } req_t;
   req_t pend_tl[logic [23:0]];
   req_t pend_ep[logic [23:0]];
@@ -216,7 +219,8 @@ module tl_shadow
     bytes  = (c.len == 0 ? 1024 : int'(c.len)) * 4 - int'(c.la[1:0]);
     last   = (c.status != 3'd0) || !c.fmt[1] || ((c.bc == 0 ? 4096 : int'(c.bc)) <= bytes);
     if (last) begin
-      if (tl) pend_tl.delete(k);
+      if (tl && pend_tl[k].n > 8'd1) pend_tl[k].n = pend_tl[k].n - 8'd1;
+      else if (tl) pend_tl.delete(k);
       else pend_ep.delete(k);
     end
     if (!cfg_io) begin
@@ -244,8 +248,8 @@ module tl_shadow
   endfunction
 
   function automatic void add_req(logic [23:0] k, bit cfg_io);
-    pend_tl[k] = '{cfg_io: cfg_io, exp_id: cap_id};
-    pend_ep[k] = '{cfg_io: cfg_io, exp_id: cap_id};
+    pend_tl[k] = '{cfg_io: cfg_io, exp_id: cap_id, n: pend_tl.exists(k) ? pend_tl[k].n + 8'd1 : 8'd1};
+    pend_ep[k] = '{cfg_io: cfg_io, exp_id: cap_id, n: 8'd1};
     n_np++;
     if (cfg_io) n_cfg++;
   endfunction

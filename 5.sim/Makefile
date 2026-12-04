@@ -169,6 +169,10 @@ export A7RC_ACK_TICKS = $(ACK)
 # supports (default: 256 for odd seeds, 128 for even ones)
 MPS           ?=
 export A7RC_MPS = $(MPS)
+# STREAM: the host's long transfers, us of link time each way and BAR (default 60;
+# 0: none)
+STREAM        ?=
+export A7RC_STREAM = $(STREAM)
 # SIM_FAULT (EP=model): none (default), or the EP model misbehaves, to drive
 # the RC model's error paths: crs (CRS to the first 3 Configuration
 # Requests), nocpl (no Completion for the request after the BAR0 write), late
