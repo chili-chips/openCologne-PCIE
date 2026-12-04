@@ -453,7 +453,7 @@ Lint finds what tests miss: undriven signals, truncated widths, unintended latch
 | `run-lint.sh` | Verilator, Yosys, slang, Verible; the reset, RAM and IOB-flop rules; `/*LINT:OK*/` only on outputs; the block benches' unused signals (`bench`) | each tool has blind spots; together they see more; the benches build with `-Wno-lint` |
 | [`run-lintcrux.sh`](../4.build/lintcrux_build/run-lintcrux.sh) | [LintCrux](https://lintcrux.app): Verilator, Verible, slang and svlint in one run, gated by a baseline (`lintcrux.yml`, SARIF to code scanning) | one table for all engines; svlint adds functional rules (blocking in `always_ff`, ...) |
 | `run-format.sh` | `begin`/`end`, Verible format | diffs show only real changes |
-| `run-leq.sh` | Yosys formal equivalence, old vs new RTL | proves a cleanup changes nothing |
+| `run-leq.sh` | Yosys formal equivalence, old vs new RTL, about a minute if nothing changed | proves a cleanup changes nothing: `run-leq.sh --ref HEAD`; or an option that is off: `run-leq.sh --ref HEAD PLUS_DMA=0` |
 | `run-synth.sh` | Yosys `synth_gatemate` | the RTL maps to GateMate; cell count |
 
 Example: the first run flagged a latch in the MAC scrambler (128 `CC_DLT` cells, since fixed): a combinational `always` that skips an assignment on some path must hold the old value. The simulation passed; only lint caught it.

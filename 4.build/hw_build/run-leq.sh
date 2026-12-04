@@ -6,9 +6,14 @@
 # Formal equivalence check of the whole design (top: PHY wrapper, MAC, DLL,
 # TL, SOC, CPU, CSR) between two versions of the RTL, with Yosys
 # (read_slang), chip view (SYNTHESIS defined). Use it to prove that a cleanup
-# does not change behaviour.
+# does not change behaviour, or that an option changes nothing when it is off.
+# About a minute when nothing changed.
 #
-# usage:  bash run-leq.sh <gold 2.rtl> <gate 2.rtl> [sed script]
+# usage:  bash run-leq.sh --ref [revision] [OPTION=value ...]
+#           the working tree against a git revision (default HEAD), the options
+#           of top_pkg set to the same value in both, e.g. after work on the DMA:
+#           bash run-leq.sh --ref HEAD PLUS_DMA=0
+#         bash run-leq.sh <gold 2.rtl> <gate 2.rtl> [sed script]
 #         LEQ_EXTRA=<file> bash run-leq.sh ... Yosys commands run after equiv_make,
 #                                              e.g. equiv_add for registers that
 #                                              were regrouped into a struct
@@ -28,9 +33,11 @@
 # Both versions use the same generated CSR (4.build/csr_build/generated-files)
 # and the same firmware.hex (4.build/sw_build) for the RAM contents.
 #
-# The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG) are black
-# boxes turned into ports (expose -evert): their inputs are compared, their
-# outputs are shared free inputs. equiv_induct starts from any state, so logic
+# The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG) and the RAMs are
+# black boxes turned into ports (expose -evert): their inputs are compared,
+# their outputs are shared free inputs. The RAMs' sizes, port modes and initial
+# contents are compared as text. With --ref, the SerDes wrapper (a submodule) is
+# the working tree's in both. equiv_induct starts from any state, so logic
 # that is only constant after reset shows up as unproven and needs a look by
 # hand.
 #
@@ -41,6 +48,28 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/sources.sh"
+if [ "${1:-}" = --ref ]; then
+  shift
+  REF=HEAD
+  case "${1:-}" in ""|*=*) ;; *) REF=$1; shift ;; esac
+  REPO=$(cd "$HERE/../.." && pwd)
+  V=$(mktemp -d)
+  trap 'rm -rf "$V"' EXIT
+  mkdir "$V/gold"
+  git -C "$REPO" archive "$REF" 2.rtl 4.build/hw_build/sources.sh | tar -x -C "$V/gold"
+  cp -r "$REPO/2.rtl" "$V/gate"
+  rm -rf "$V/gold/2.rtl/1.phy/2.openSERDES_BFM"
+  cp -r "$REPO/2.rtl/1.phy/2.openSERDES_BFM" "$V/gold/2.rtl/1.phy/"
+  for o in "$@"; do
+    for f in "$V/gold/2.rtl/top_pkg.sv" "$V/gate/top_pkg.sv"; do
+      grep -q "localparam .* ${o%%=*} = " "$f" || { echo "run-leq: no option ${o%%=*} in $f" >&2; exit 2; }
+      sed -i "s/\(localparam .* ${o%%=*} = \)[^;]*;/\1${o#*=};/" "$f"
+    done
+  done
+  GOLD_SOURCES=${GOLD_SOURCES:-$V/gold/4.build/hw_build/sources.sh}
+  echo "working tree against $(git -C "$REPO" rev-parse --short "$REF") $*"
+  set -- "$V/gold/2.rtl" "$V/gate"
+fi
 GOLD=$(cd "$1" && pwd); GATE=$(cd "$2" && pwd); MAP=${3:-}
 CSR=$HERE/../csr_build/generated-files
 TOP=top
@@ -66,8 +95,11 @@ files() {  # $1 = 2.rtl dir, $2 = the sources.sh that lists it
   echo bb.v $(. "$2"; design_rtl "$1" "$CSR" | tr '\n' ' ')
 }
 GOLD_SRC=${GOLD_SOURCES:-$HERE/sources.sh}
-BB="t:CC_SERDES t:CC_USR_RSTN t:CC_BUFG"
-PREP="hierarchy -top $TOP; proc; flatten; memory; async2sync"
+BB='t:CC_SERDES t:CC_USR_RSTN t:CC_BUFG t:$mem_v2'
+PREP="hierarchy -top $TOP; proc; flatten; opt_clean; memory_dff; memory_collect; async2sync"
+# the RAMs' parameters, then the RAMs to ports; memory_map: Yosys's own small
+# ROMs, which expose leaves in
+RAMS='dump -o %s.rams t:$mem_v2; expose -evert '"$BB; memory_map; opt_clean; rename $TOP %s; design -stash %s"
 
 REN=""
 if [ -n "$MAP" ]; then   # rename gold objects to their gate names (skip names the gold already has)
@@ -91,15 +123,16 @@ cat > eq.ys <<EOF
 read_slang -D SYNTHESIS --top $TOP $(files $GOLD $GOLD_SRC)
 $PREP
 $REN
-expose -evert $BB; opt_clean; rename $TOP gold; design -stash gold
+${RAMS//%s/gold}
 read_slang -D SYNTHESIS --top $TOP $(files $GATE $HERE/sources.sh)
 $PREP
-expose -evert $BB; opt_clean; rename $TOP gate; design -stash gate
+${RAMS//%s/gate}
 design -copy-from gold -as gold gold
 design -copy-from gate -as gate gate
 equiv_make gold gate eq
 hierarchy -top eq
 $EXTRA
+equiv_struct -icells
 equiv_simple -seq 3
 equiv_induct -seq 3
 equiv_status
@@ -110,9 +143,25 @@ grep -E "Found [0-9]+ .equiv|Of those cells|successfully proven|^ERROR" eq.log |
 grep "Unproven" eq.log | sed -E 's/.*: .([^ ]*)_gold.*/\1/; s/\[[0-9]+\]//g' | sort | uniq -c
 echo "log: $W/eq.log"
 
+# The RAMs by name (MEMID): size, port modes, initial contents. Yosys's own
+# ROMs have no name; they are compared as logic
+rams() {
+  awk '$1 == "cell" {n = 0; id = ""; next}
+       $1 == "parameter" && $2 ~ /MEMID$/ {id = $3; next}
+       $1 == "parameter" {p[n++] = $0}
+       $1 == "end" {if (id != "" && id !~ /[$]/) for (k = 0; k < n; k++) print id, p[k]; n = 0}' "$1" | sort
+}
+ram_rc=0
+if [ ! -s gold.rams ] || [ ! -s gate.rams ]; then  # Yosys did not get that far
+  ram_rc=1
+else
+  diff <(rams gold.rams) <(rams gate.rams) > rams.diff || ram_rc=1
+fi
+[ ! -s rams.diff ] || { echo "RAMs differ:"; cut -c1-150 rams.diff | head -8; }
+
 # Pass only if Yosys got through equiv_status and proved every $equiv cell
 unproven=$(sed -nE 's/.*Of those cells [0-9]+ are proven and ([0-9]+) are unproven.*/\1/p' eq.log | tail -1)
-if [ $rc -ne 0 ] || [ -z "$unproven" ] || [ "$unproven" -ne 0 ]; then
+if [ $rc -ne 0 ] || [ $ram_rc -ne 0 ] || [ -z "$unproven" ] || [ "$unproven" -ne 0 ]; then
   echo "LEQ: FAILED (yosys exit $rc, unproven: ${unproven:-no equiv_status result})"
   exit 1
 fi
