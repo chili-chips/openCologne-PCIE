@@ -84,6 +84,7 @@
     "2.rtl/3.mac/ccfpga_send_data.sv",
     "2.rtl/3.mac/ccfpga_tx_MAC.sv",
     "2.rtl/3.mac/ccfpga_tx_count.sv",
+    "2.rtl/3.mac/mac_rx_watch.sv",
     "2.rtl/4.dll/crc_byte.sv",
     "2.rtl/4.dll/crc_gen.sv",
     "2.rtl/4.dll/dll_clk_counter.sv",

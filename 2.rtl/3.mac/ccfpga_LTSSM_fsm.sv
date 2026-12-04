@@ -33,7 +33,7 @@ module ccfpga_LTSSM_fsm
     input logic       i_tx_poll_flag,      // Polling Active Tx flag
     input logic       i_rx_rec_cfg_flag,   // Recovery Rcvrcfg Rx flag
     input logic       i_rx_rec_idle_flag,  // Recovery Idle Rx flag
-    input logic       i_retrain,           // DLL: retrain, L0 to Recovery (REPLAY_NUM rolled over)
+    input logic       i_retrain,           // L0 to Recovery: the DLL, or a deaf receiver
 
     input logic i_rx_elec_idle,   // Electrical Idle at Receiver
     input logic i_link_detected,  // Link number Detected
@@ -251,8 +251,11 @@ module ccfpga_LTSSM_fsm
         s_next_state = L0;
       end
       L0: begin
-        // A TS1 or TS2 from the partner, or the DLL directs us there (PCIe 2.1,
-        // 4.2.6.5: "Next state is Recovery if directed to this state")
+        // PCIe 2.1, 4.2.6.5. Required: a TS1 or TS2 from the partner; we
+        // take two TS1. "If directed to this state": REPLAY_NUM rolled over in
+        // the DLL (3.5.2.1).
+        // Optional: no symbol lock (4.2.4.6), or no SKP Ordered Set for 128 us
+        // (Electrical Idle inferred, Table 4-6): mac_rx_watch
         if (i_rx_os_flag || i_retrain) begin
           s_next_state = PRE_RECOVERY_RCVRLOCK;
         end

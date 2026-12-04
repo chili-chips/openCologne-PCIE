@@ -90,7 +90,7 @@ The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives 
 | END    | K29.7  | End           | Ends a TLP or DLLP |
 | EDB    | K30.7  | EnD Bad       | TX: a packet end to the MAC. RX: the PHY puts it in place of a symbol with an 8b/10b error; a TLP that ends in EDB with an inverted LCRC is dropped by the DLL, no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) |
 
-Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration, Recovery), **SKP** (sent only: in L0 one SKP ordered set and four Idle data symbols in the word; outside L0 two SKP ordered sets, right after an ordered set and right before the next, so Polling, Configuration and Recovery carry ordered sets only ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX does not detect it, and the SerDes passes it on unchanged). The SerDes does no clock compensation: clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper), so its elastic buffer neither adds nor removes SKP symbols, and `RxStatus` never reports it. Both link partners must run from the same REFCLK.
+Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration, Recovery), **SKP** (sent only: in L0 one SKP ordered set and four Idle data symbols in the word; outside L0 two SKP ordered sets, right after an ordered set and right before the next, so Polling, Configuration and Recovery carry ordered sets only ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)); RX only checks that they keep coming, and the SerDes passes them on unchanged). The SerDes does no clock compensation: clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper), so its elastic buffer neither adds nor removes SKP symbols, and `RxStatus` never reports it. Both link partners must run from the same REFCLK.
 
 ## Scrambling
 Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x⁵ + x⁴ + x³ + 1**, seeded FFFFh by COM and advanced once per symbol but SKP (Base 2.1, 4.2.3). Not scrambled: K symbols, and on TX the TS1/TS2 data symbols. RX descrambles with the identical LFSR.
@@ -108,13 +108,23 @@ Recovery.RcvrLock waits up to 24 ms for eight training sets (TS1 or TS2) in a ro
 
 Entering Configuration, the EP sends PAD for both numbers until the host gives them anew. [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv) (`bash run-ltssm.sh`) checks the choice; `make EP=rtl LOCK_TO=1` in [5.sim](../../5.sim/README.md) runs the whole 24 ms against the host model.
 
+## A receiver gone deaf in L0
+The host may stop being heard while the link is up: the SerDes loses symbol lock, or the host goes away. [`mac_rx_watch`](mac_rx_watch.sv) then takes the LTSSM to Recovery, which trains the receiver anew ([#48](https://github.com/chili-chips/openCologne-PCIE/issues/48)). Both triggers are optional in Base 2.1, and only L0 may use them (4.2.4.6):
+
+| In L0 | Base 2.1 | Then |
+|---|---|---|
+| no `RxValid` for 2 us: no symbol lock | 4.2.4.6: a Link Error may start a Recovery. The 2 us are our choice | Recovery.RcvrLock |
+| no SKP ordered set for 128 us | Table 4-6: Electrical Idle inferred; 4.2.6.5: without an EIOS before it, Recovery | Recovery.RcvrLock |
+
+If the host is heard again, the link is back in a few microseconds and nothing is lost: the DLL replays. If it has gone away, Recovery.RcvrLock times out to Detect after 24 ms, ready for it to come back. Tests: [`sim/tb_rx_watch.sv`](sim/tb_rx_watch.sv), and `make EP=rtl NO_SKP=1` in [5.sim](../../5.sim/README.md).
+
 ## Where it departs from PCIe 2.1
 
 | What | Base 2.1 | Issue |
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
-| L0 goes to Recovery only on two received TS1; a TS2 or electrical idle does not take it there | 4.2.6.5 | |
+| L0 goes to Recovery on two received TS1, not on a TS2 | 4.2.6.5 | |
 | No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | Gen1 only: TS advertise 2.5 GT/s, no Recovery.Speed | 4.2.6.4 | |
 | x1 only: Configuration.Lanenum.Wait is never entered | 4.2.6.3 | |

@@ -213,6 +213,8 @@ run rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_T
 # A disturbed link: never 8 good TS1 in a row for 24 ms. Our EP must go from
 # Recovery.RcvrLock to Configuration, LinkUp held, not to Detect (#46)
 run rtl-lock-to    EP=rtl LOCK_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=40000 OBJ_TAG=lock "$@"
+# A host whose SKP Ordered Sets stop: our EP must go to Recovery by itself (#48)
+run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_TAG=noskp "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its
@@ -244,6 +246,7 @@ bench dll-phy ../2.rtl/4.dll/sim   "run-dll-phy.sh"    'TEST PASSED'
 bench dll-stp ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=stp" 'TEST PASSED'
 bench dll-end ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=end" 'TEST PASSED'
 bench ltssm   ../2.rtl/3.mac/sim   "run-ltssm.sh"      'TEST PASSED'  # Recovery.RcvrLock's timeout (#46)
+bench rx-watch ../2.rtl/3.mac/sim  "run-rx-watch.sh"   'TEST PASSED'  # a receiver gone deaf in L0 (#48)
 bench rx-ring ../2.rtl/4.dll/sim   "run-rx-ring.sh"    'TEST PASSED'  # TLPs back to back (#4)
 bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several TLPs in flight (#42)
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'

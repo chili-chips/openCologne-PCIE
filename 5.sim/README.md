@@ -223,6 +223,7 @@ diff <(grep -a '===>' v.log) <(grep -a '===>' i.log)  #   the same lines, on the
 make EP=rtl run                                       # our EP against the tester (RUN_SIM_US=20000)
 make EP=rtl IFACE=serial run                          # the same, with the real PHY
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
+make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
 make EP=rtl IFACE=serial A7RC=1 run                   # our EP with the real PHY
 make EP=rtl A7RC=1 SCRAMBLE=0 run                     # our EP, the RC sets Disable Scrambling
 make MIX=1000 run                                     # sustained load, EP model
@@ -231,7 +232,7 @@ make mutants                                          # the checker against brok
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
 (cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-rx-ring.sh && bash run-retry.sh)
-(cd ../2.rtl/3.mac/sim && bash run-ltssm.sh)
+(cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-rx-watch.sh)
 (cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```

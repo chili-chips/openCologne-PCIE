@@ -263,6 +263,13 @@ module ccfpga_mac_top
     end
   end
   // -----------------------------------------------------------------------------------------------
+  // ----- What directs the LTSSM from L0 to Recovery (PCIe 2.1, 4.2.6.5) -----
+  logic  rx_lost;  // the receiver is deaf (#48)
+  logic  retrain;
+  logic  in_l0;
+  assign retrain = mac.retrain | rx_lost;
+  assign in_l0   = (s_fsm_state == L0);
+  // -----------------------------------------------------------------------------------------------
   // ----- LTSSM -----
   ccfpga_LTSSM_fsm u_ltssm_fsm (
       .i_reset_n          (i_reset_n),           // Asynchronous Reset
@@ -278,7 +285,7 @@ module ccfpga_mac_top
       .i_tx_poll_flag     (s_tx_poll_flag),      // Polling Active Tx Flag
       .i_rx_rec_cfg_flag  (s_rx_rec_cfg_flag),   // Recovery Rcvrcfg Rx Flag
       .i_rx_rec_idle_flag (s_rx_rec_idle_flag),  // Recovery Idle Rx Flag
-      .i_retrain          (mac.retrain),         // DLL: REPLAY_NUM rolled over
+      .i_retrain          (retrain),             // the DLL, or a receiver gone deaf
       .i_rx_elec_idle     (pipe.rx_elec_idle),   // Electrical Idle at Receiver
       .i_link_detected    (s_link_detected),     // Link Detected
       .i_lane_detected    (s_lane_detected),     // Lane Detected
@@ -468,6 +475,19 @@ module ccfpga_mac_top
       rx_err_plain     <= rx_err_scrambled;  // the descrambler's one PCLK
     end
   end
+
+  // Is the receiver still alive in L0?
+  mac_rx_watch #(
+      .CYCLE_TIME (CYCLE_TIME)
+  ) u_rx_watch (
+      .clk      (pipe.pclk),
+      .rst      (reset),
+      .l0       (in_l0),
+      .rx_valid (pipe.rx_valid),
+      .com      (rx_scrambled_com),
+      .skp      (rx_scrambled_skp),
+      .lost     (rx_lost)
+  );
 
   // Descrambler instance (for Rx data)
   ccfpga_scrambler u_descrambler (

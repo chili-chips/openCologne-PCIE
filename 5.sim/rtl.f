@@ -69,6 +69,7 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 // Cologne Chip's MAC, and the DLL
 ../2.rtl/3.mac/ccfpga_LTSSM_fsm.sv
 ../2.rtl/3.mac/ccfpga_mac_top.sv
+../2.rtl/3.mac/mac_rx_watch.sv
 ../2.rtl/3.mac/ccfpga_OS_process.sv
 ../2.rtl/3.mac/ccfpga_SKP_generator.sv
 ../2.rtl/3.mac/ccfpga_clk_counter.sv

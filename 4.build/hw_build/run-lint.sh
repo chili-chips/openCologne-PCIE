@@ -411,6 +411,7 @@ run_verible() {
 BENCHES="tb_phy:-DPIPE
 tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
 tb_ltssm:
+tb_rx_watch:
 tb_dll_phy:
 tb_dll_wavecrux:
 tb_rx_ring:
