@@ -80,10 +80,11 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/trn_compat\.sv:[0-9]+:[0-9]+: Si
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/tl_top\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'app_q_rd'\[65:0\]$
 
 # Wire-format structs read field by field: the framing symbols (STP, SDP,
-# END) were already matched by packet_handler; a TS's N_FTS and data rate are
+# END) were already matched by rx_framer; a TS's N_FTS and data rate are
 # not read (Gen1 only, no L0s)
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/packet_handler\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'prefix'\[7:0\]$
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/virtual_channel_rx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'dllp_data'\[63:56,7:0\]$
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/dll_rx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'dllp'\[63:56,7:0\]$
+# the TL sends UpdateFCs only, so the DLL does not read their packet_type
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/dll_tx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'fc_update'\[23:22\]$
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/3\.mac/ccfpga_OS_process\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'i_data'\[39:24\]$
 
 # every unique case has a default, also a full one (our rule): unique checks
@@ -115,7 +116,9 @@ reset 'u_pcie_top\.u_soc\.cpu\.dmem_wdat'
 reset 'u_pcie_top\.u_core\.u_tl\.u_(app|p|np)_queue\.word_(q|dw01)'
 # the retry buffer's last-word mark, a block RAM output, is used only while
 # tlp_sending (which has a reset), and that starts a clock after the read
-reset 'u_pcie_top\.u_core\.u_dll\..*\.u_retry_buffer\.tlp_last_word'
+reset 'u_pcie_top\.u_core\.u_dll\.u_retry\.tlp_last'
+# the receive ring's word, a block RAM output too: used only with rd_valid
+reset 'u_pcie_top\.u_core\.u_dll\.u_rx\.rd_word'
 # eduBOS5 checked alone (USE_HW_MUL=1, EN_COUNTERS=1), as on openPCIE: the
 # same data flops, plus rs2_reg and the RV32M divider's data path
 reset '(rs1_reg|rs2_reg|ls_offset_reg|dmem_addr|g_md\.(div_res|dvs|r_sh))'

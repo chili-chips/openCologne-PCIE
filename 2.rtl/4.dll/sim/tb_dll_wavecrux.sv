@@ -179,7 +179,7 @@ dll_if tl ();
 
     // Wait until DLL is ready to take data from TL again, the TLPs before
     // Acked: this test sends one at a time
-    wire retry_empty = dut.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.empty;
+    wire retry_empty = dut.u_retry.empty;
 
     task wait_tl_tx_ready;
         integer timeout;

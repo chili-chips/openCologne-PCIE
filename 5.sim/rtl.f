@@ -85,19 +85,11 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 ../2.rtl/3.mac/ccfpga_send_data.sv
 ../2.rtl/3.mac/ccfpga_tx_MAC.sv
 ../2.rtl/3.mac/ccfpga_tx_count.sv
-../2.rtl/4.dll/crc_byte.sv
-../2.rtl/4.dll/crc_gen.sv
-../2.rtl/4.dll/dll_clk_counter.sv
-../2.rtl/4.dll/dll_fsm.sv
-../2.rtl/4.dll/dll_top.sv
-../2.rtl/4.dll/lcrc_pipe.sv
-../2.rtl/4.dll/packet_handler.sv
+../2.rtl/4.dll/rx_framer.sv
+../2.rtl/4.dll/dll_rx.sv
 ../2.rtl/4.dll/retry_buffer.sv
-../2.rtl/4.dll/send_dllp.sv
-../2.rtl/4.dll/tlp_rx_buffer.sv
-../2.rtl/4.dll/virtual_channel.sv
-../2.rtl/4.dll/virtual_channel_rx.sv
-../2.rtl/4.dll/virtual_channel_tx.sv
+../2.rtl/4.dll/dll_tx.sv
+../2.rtl/4.dll/dll_top.sv
 
 // GateMate primitives for simulation, and the phy_top socket
 models/gatemate_cells_sim.sv

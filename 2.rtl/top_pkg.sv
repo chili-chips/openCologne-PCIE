@@ -53,6 +53,10 @@ package top_pkg;
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0: no DMA
   localparam bit PLUS_DMA = 1'b0;
 
+  // TODO PLUS_EDUBOS5: 1 (default), the CPU and its firmware answer the Singular
+  // PIO in BAR0, as today. 0: no CPU, a pure hardware endpoint; BAR0's Singular
+  // PIO is answered in hardware, as BAR2's Burst PIO and the DMA already are
+
   // ---- SOC --------------------------------------------------------------------------
 
   // eduBOS5 pipeline. 0: 3-stage, its register file in block RAM (GateMate
@@ -89,9 +93,7 @@ package top_pkg;
 
   // ---- Buffers --------------------------------------------------------------------
 
-  localparam int DLL_VC_COUNT = 1;  // virtual channels: VC0 only
-  localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit, and
-  localparam int RETRY_SLOT_W = 4;  // up to 2^N - 3 TLPs in it, sent and not Acked yet
+  localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit: 14 TLPs at 9
   localparam int RX_BUF_ADDR_WIDTH = 9;  // DLL RX TLP buffer, 2^N x 64 bit
   // TL posted/completion queue, 2^N x 64 bit. 9 takes the same block RAM as 7,
   // and holds all that can come: the posted credits (dll_pkg INIT_PH, INIT_PD:

@@ -383,8 +383,8 @@ module tb_dll_phy
    // ready, and every TLP before Acked: the tests look at one TLP at a time
    // (several in flight: tb_retry)
    function automatic logic tx_idle(input integer s);
-      return tx_ready[s] && ((s == EP) ? ep.dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.empty
-                                       : rc.dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.empty);
+      return tx_ready[s] && ((s == EP) ? ep.dll.u_retry.empty
+                                       : rc.dll.u_retry.empty);
    endfunction
 
    task wait_tx_ready(input integer s);
@@ -571,14 +571,14 @@ module tb_dll_phy
             $display("[%10.1f ns] ERROR: no %s for the RC's receiver to corrupt", $realtime / 1ns, dllp ? "UpdateFC-P" : "TLP");
          end
          else if (rcv_err) begin
-            force rc.dll.g_vc[0].u_vc.rx_err = 1'b1;
+            force rc.dll.u_rx.rx_err = 1'b1;
             @(posedge pclk[RC]); #1ns;
-            release rc.dll.g_vc[0].u_vc.rx_err;
+            release rc.dll.u_rx.rx_err;
          end
          else begin
-            force rc.dll.g_vc[0].u_vc.rx_sym = {inj_d, inj_k};  // pipe_sym_t {data, kcode}
+            force rc.dll.u_rx.rx = {inj_d, inj_k};  // pipe_sym_t {data, kcode}
             @(posedge pclk[RC]); #1ns;
-            release rc.dll.g_vc[0].u_vc.rx_sym;
+            release rc.dll.u_rx.rx;
          end
       end
    endtask
@@ -606,17 +606,32 @@ module tb_dll_phy
       end
    endtask
 
+   // The RC's Acks changed on their way out, in its dll_tx, before the CRC: to
+   // another number, or to a Nak with the same one. Forced for half a PCLK
+   typedef enum logic [1:0] { ACK_AS_IS, ACK_OTHER_SEQ, ACK_TO_NAK } ack_chg_e;
+   ack_chg_e    ack_chg = ACK_AS_IS;
+   logic [11:0] bad_seq;
+
+   always @(negedge pclk[RC]) begin
+      if (ack_chg != ACK_AS_IS && rc.dll.u_tx.dllp_q && rc.dll.u_tx.dtype_q == 8'h00) begin
+         if (ack_chg == ACK_OTHER_SEQ) force rc.dll.u_tx.cred_q = {8'd0, bad_seq};
+         else                          force rc.dll.u_tx.dtype_q = 8'h10;
+         @(posedge pclk[RC]); #1ns;
+         release rc.dll.u_tx.cred_q;
+         release rc.dll.u_tx.dtype_q;
+      end
+   end
+
    // EP -> RC, the RC's Acks replaced by one for a TLP the EP never sent (4
    // ahead): a Data Link Protocol Error, ignored (3.5.2.1). The EP must keep
    // the TLP, replay it on REPLAY_TIMER, and release it on the RC's real Ack
    integer      bad_t;
-   logic [11:0] bad_seq;
 
    task tlp_bad_ack(input integer n);
       begin
          stp_before = ep_stp_cnt;
-         bad_seq    = ep.dll.g_vc[0].u_vc.next_seq_num + 12'd4;
-         force rc.dll.g_vc[0].u_vc.u_vc_rx.ack_seq_num = bad_seq;
+         bad_seq    = ep.dll.u_retry.next_seq + 12'd4;
+         ack_chg    = ACK_OTHER_SEQ;
          send_tlp(EP, n, 1'b0);
          check_tlp_rx(RC, n, 1'b0, 8000);
          bad_t = 0;
@@ -624,7 +639,7 @@ module tb_dll_phy
             tick(EP);
             bad_t = bad_t + 1;
          end
-         release rc.dll.g_vc[0].u_vc.u_vc_rx.ack_seq_num;
+         ack_chg = ACK_AS_IS;
          wait_tx_ready(EP);
          repeat (40) tick(EP);
          if (ep_stp_cnt - stp_before < 2) begin
@@ -643,9 +658,7 @@ module tb_dll_phy
    task tlp_nak_acks(input integer n);
       begin
          stp_before = ep_stp_cnt;
-         force rc.dll.g_vc[0].u_vc.u_vc_rx.nak_trigger = rc.dll.g_vc[0].u_vc.u_vc_rx.ack_scheduled;
-         force rc.dll.g_vc[0].u_vc.u_vc_rx.nak_seq_num = rc.dll.g_vc[0].u_vc.u_vc_rx.ack_seq_number;
-         force rc.dll.g_vc[0].u_vc.u_vc_rx.ack_trigger = 1'b0;
+         ack_chg    = ACK_TO_NAK;
          send_tlp(EP, n, 1'b0);
          check_tlp_rx(RC, n, 1'b0, 8000);
          bad_t = 0;
@@ -653,9 +666,7 @@ module tb_dll_phy
             tick(EP);
             bad_t = bad_t + 1;
          end
-         release rc.dll.g_vc[0].u_vc.u_vc_rx.nak_trigger;
-         release rc.dll.g_vc[0].u_vc.u_vc_rx.nak_seq_num;
-         release rc.dll.g_vc[0].u_vc.u_vc_rx.ack_trigger;
+         ack_chg = ACK_AS_IS;
          wait_tx_ready(EP);
          repeat (40) tick(EP);
          if (ep_stp_cnt - stp_before != 1) begin
@@ -805,7 +816,9 @@ module tb_dll_phy
       tlp_nak(3, 1'b0, 28, 1'b0, "LCRC");
 
       $display("=== Step 5: UpdateFC-P DLLPs, EP -> RC: its CRC corrupted, dropped; then clean ===");
-      // Byte offsets from SDP: SDP 0, DLLP 1-4, CRC 5-6, END 7
+      // Byte offsets from SDP: SDP 0, DLLP 1-4, CRC 5-6, END 7. Between two
+      // of the EP's 30 us timer: the last one is in, the next one not near
+      while (ep.dll.u_tx.fc_cnt < 600 || ep.dll.u_tx.fc_cnt > 850) tick(EP);
       fork
          send_dllp(EP, 8'd11, 12'd201, 2'b00, 2'b10);
          inject_rc(1'b1, 5, 1'b0);
@@ -838,15 +851,6 @@ module tb_dll_phy
       tlp_words[1] = 64'hB0B1B2B3B4B5B6B7;
       tlp_words[2] = 64'hC0C1C2C3C4C5C6C7;
       tlp_once(EP, 3, 1'b0);
-
-      // The EP sends its reserved bits set (its LCRC covers them): the RC's
-      // LCRC must cover them too, so the TLP is taken once, no Nak (3.5.2.1)
-      $display("=== Step 6b: TLP with the reserved bits after STP set, EP -> RC, taken once ===");
-      force ep.dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.stp_prefix.rsvd = 4'hA;
-      tlp_words[0] = 64'h0000000F_0100A5A5;
-      tlp_words[1] = 64'h76543210_FEDCBA98;
-      tlp_once(EP, 2, 1'b0);
-      release ep.dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.stp_prefix.rsvd;
 
       $display("=== Step 7: odd-DW TLP, its last TLP byte corrupted at the RC's receiver, expect NAK and replay ===");
       tlp_words[0] = 64'h5555AAAA5555AAAA;

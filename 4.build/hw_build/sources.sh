@@ -18,7 +18,7 @@ own_rtl() {
   echo "$r"/5.tlp/*.sv "$r"/6.trn_bridge/*.sv "$r"/7.soc/*.sv "$r"/8.dma/*.sv \
        "$r"/1.phy/phy_top.sv "$r"/*.sv \
        "$r"/2.pipe/pipe_pkg.sv "$r"/2.pipe/pipe_if.sv "$r"/3.mac/mac_pkg.sv "$r"/3.mac/mac_if.sv \
-       "$r"/4.dll/dll_pkg.sv "$r"/4.dll/dll_if.sv
+       "$r"/4.dll/*.sv
 }
 
 design_rtl() {

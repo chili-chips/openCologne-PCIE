@@ -7,7 +7,7 @@
 //--------------------------------------------------------------------------
 // Description:
 //   tb_retry: the DLL's transmit side with several TLPs in flight (#42):
-//   virtual_channel between a TL that sends whenever it may and a link
+//   dll_top between a TL that sends whenever it may and a link
 //   partner that receives as PCIe 2.1 3.5.3.1 says (NEXT_RCV_SEQ,
 //   NAK_SCHEDULED, one Ack for several TLPs).
 //     0. The partner does not answer the InitFCs for a while: the DLL repeats
@@ -19,7 +19,11 @@
 //        the middle of packets, also when the DLL asks for it.
 //     3. No Ack or Nak arrives at all for a while: REPLAY_TIMER replays three
 //        times, then REPLAY_NUM rolls over and the DLL asks for a retraining.
+//        Once more, with one Ack in between: REPLAY_NUM starts over.
 //     4. As 2, and the link drops now and then: both sides start over.
+//   Between the Acks come old ones, which change nothing, and some for a TLP never
+//   sent: a Data Link Protocol Error, and ignored (3.5.2.1). REPLAY_TIMER stands
+//   still while the link retrains.
 //   Each TLP must reach the partner's TL once, whole and in order; no TLP is
 //   sent again once its Ack has been in the DLL for a while; a Nak brings the
 //   replay at once; REPLAY_TIMER replays when nothing else does. Back in L0,
@@ -31,6 +35,7 @@
 module tb_retry;
   import pipe_pkg::*;
   import dll_pkg::*;
+  import mac_pkg::*;
 
   localparam int ACK_RTT = 45;  // clean: clocks from a TLP's END to its Ack in the DLL
 
@@ -52,27 +57,33 @@ module tb_retry;
   logic retrain;
   dl_err_t dl_err;
 
-  virtual_channel dut (
-      .clk                    (clk),
-      .reset                  (reset),
-      .linkup                 (linkup),
-      .l0                     (l0),
-      .virtual_channel_number (3'd0),
-      .tx_dllp                ('0),
-      .rx_sym                 (rx_sym),
-      .rx_err                 (1'b0),
-      .tx_tlp                 (tx_tlp),
-      .tx_tlp_ready           (tx_ready),
-      .tx_sym                 (tx_sym),
-      .rx_dllp                (/*LINT:OK*/),
-      .rx_tlp                 (/*LINT:OK*/),
-      .o_fsm_state            (dl_state),
-      .skp_due                (skp_due),
-      .mps_256                (seed[0]),
-      .retrain                (retrain),
-      .dl_err                 (dl_err),
-      .dl_ev                  (/*LINT:OK*/)
+  mac_if mac ();
+  dll_if tl ();
+
+  assign mac.rx          = rx_sym;
+  assign mac.rx_err      = 1'b0;
+  assign mac.link_up     = linkup;
+  assign mac.ltssm_state = l0 ? L0 : RECOVERY_RCVRLOCK;
+  assign mac.skp_due     = skp_due;
+  assign tx_sym          = mac.tx;
+  assign retrain         = mac.retrain;
+  assign tl.tx_tlp       = tx_tlp;
+  assign tl.tx_dllp      = '0;
+  assign tl.mps_256      = seed[0];
+  assign tx_ready        = tl.tx_tlp_ready;
+  assign dl_state        = tl.dl_state;
+  assign dl_err          = tl.dl_err;
+
+  dll_top dut (
+      .phy_clk   (clk),
+      .phy_reset (reset),
+      .mac       (mac),
+      .tl        (tl)
   );
+
+  // the TLPs sent and not Acked
+  seq_num_t unacked;
+  assign unacked = dut.u_retry.next_seq - dut.u_retry.ackd_seq - 1'b1;
 
   int errors = 0;
 
@@ -193,9 +204,16 @@ module tb_retry;
   int       fc_wait = 0;
   int       n_fc = 0;  // ... and came
   logic     fc_mute = 1'b0;  // the partner sends no InitFC
+  int       i_class = 0, i_sets2 = 0;  // the next InitFC; sets of InitFC2 sent
+  logic     i_two = 1'b0;  // the set is of InitFC2
   int       n_init[3] = '{0, 0, 0};  // InitFC1-P, -NP, -Cpl meanwhile
   int       skp_wait = 0;  // clocks an SKP Ordered Set waits
   int       n_asked = 0;  // clocks the DLL asks for a retraining
+  int       p_odd = 0;  // in 1000: an old Ack or Nak, or one for a TLP never sent
+  int       n_old = 0, n_future = 0, n_proto = 0;
+  int       not_l0 = 0;  // clocks outside L0
+  int       since_roll = -1;  // clocks in L0 since the retraining a rollover asked for
+  bit       rolled = 0;
 
   function automatic bit hit(input int p);
     return int'($urandom % 1000) < p;
@@ -279,12 +297,34 @@ module tb_retry;
     now++;
     rx_sym <= '0;
     if (dl_state == DL_ACTIVE) begin
-      automatic int f = int'(seq_num_t'(dut.next_seq_num - dut.ackd_seq - 1'b1));
+      automatic int f = int'(unacked);
       if (f > max_flight) max_flight = f;
       n_timeout += int'(dl_err.replay_timeout);
       n_roll    += int'(dl_err.replay_rollover);
       n_asked   += int'(retrain);
-      if (dl_err.protocol || dl_err.bad_dllp) fail($sformatf("dl_err %b", dl_err));
+      n_proto += int'(dl_err.protocol);
+      if (dl_err.bad_dllp) fail($sformatf("dl_err %b", dl_err));
+      not_l0 = l0 ? 0 : not_l0 + 1;
+      if (dl_err.replay_timeout && not_l0 > 4) fail("REPLAY_TIMER expires while the link retrains");
+      // after the retraining the replay itself, not REPLAY_TIMER's next one
+      if (dl_err.replay_rollover) rolled = 1;
+      if (rolled && not_l0 > 4) begin
+        rolled     = 0;
+        since_roll = 0;
+      end
+      else if (since_roll >= 0 && l0) begin
+        since_roll++;
+        if ((tx_sym.kcode[0] && tx_sym.data[7:0] == 8'hFB) || unacked == 0) since_roll = -1;
+        else if (since_roll > 60) begin
+          fail("no replay once the link is retrained");
+          since_roll = -1;
+        end
+      end
+    end
+
+    if (dl_state == DL_INACTIVE && !tx_sym.kcode[0]) begin
+      i_class = 0;
+      i_sets2 = 0;
     end
 
     // as the MAC: an SKP Ordered Set is due every 148 clocks (1180 Symbol Times)
@@ -342,6 +382,16 @@ module tb_retry;
         fail($sformatf("a DLLP with a bad CRC: %h", tx_sym.data));
       // InitFC1 and InitFC2 come back: the partner's credits
       if (dl_state != DL_ACTIVE && (tx_sym.data[15] | tx_sym.data[14]) && !fc_mute) rx_sym <= tx_sym;
+      // InitFCs go out in whole sets, P, NP, Cpl, of one type (3.3.1), and a set of
+      // InitFC2 before anything else
+      if (tx_sym.data[14]) begin
+        if (int'(tx_sym.data[13:12]) != i_class) fail("InitFCs out of order");
+        if (i_class != 0 && tx_sym.data[15] != i_two) fail("a set of InitFC1 and InitFC2");
+        i_two   = tx_sym.data[15];
+        i_class = (i_class + 1) % 3;
+        if (i_two && i_class == 0) i_sets2++;
+      end
+      else if (i_class != 0 || i_sets2 == 0) fail("a DLLP before the InitFC2s are out");
       if (fc_mute && tx_sym.data[15:12] == 4'h4) n_init[0]++;
       if (fc_mute && tx_sym.data[15:12] == 4'h5) n_init[1]++;
       if (fc_mute && tx_sym.data[15:12] == 4'h6) n_init[2]++;
@@ -380,10 +430,22 @@ module tb_retry;
     end
     if (l0 && q.size() != 0 && q[0].at <= now && dl_state == DL_ACTIVE) begin
       automatic dllp_t d = q.pop_front();
-      if (!hit(p_dllp_lost)) begin
+      if (hit(p_odd)) begin  // ahead of the real one, which is lost
+        automatic bit       future = $urandom % 2;
+        automatic bit       nak = $urandom % 2;
+        automatic seq_num_t n;
+        n = future ? dut.u_retry.next_seq + 12'd16 + seq_num_t'(($urandom % 4 == 0) ? 2030 : $urandom % 30)
+                   : dut.u_retry.ackd_seq - 1'b1 - seq_num_t'($urandom % 30);
+        if (future) n_future++;
+        else n_old++;
+        rx_sym.data  <= dllp_word(nak ? 8'h10 : 8'h00, {8'h00, 4'h0, n});
+        rx_sym.kcode <= 8'h81;
+        if (nak_when >= 0) nak_when = -1;
+      end
+      else if (!hit(p_dllp_lost)) begin
         rx_sym.data  <= dllp_word(d.nak ? 8'h10 : 8'h00, {8'h00, 4'h0, d.seq});
         rx_sym.kcode <= 8'h81;
-        if (d.nak && seq_num_t'(dut.next_seq_num - 1'b1 - d.seq) - 1 < 2047) begin
+        if (d.nak && seq_num_t'(dut.u_retry.next_seq - 1'b1 - d.seq) - 1 < 2047) begin
           nak_when = now;
           nak_next = d.seq + 1'b1;
         end
@@ -418,7 +480,7 @@ module tb_retry;
         n_retrain++;
         repeat ($urandom % 8) @(posedge clk);
         l0 <= 1'b0;
-        repeat (30 + $urandom % 150) @(posedge clk);
+        repeat (45 + $urandom % 150) @(posedge clk);  // longer than a largest TLP, as it is
         l0 <= 1'b1;
       end
       if (phase == DROPS && $urandom % 6000 == 0) begin
@@ -447,14 +509,15 @@ module tb_retry;
     for (int t = 0; t < 60000 && exp.size() != 0; t++) @(posedge clk);
     if (exp.size() != 0) fail($sformatf("%s: %0d TLPs never delivered", what, exp.size()));
     repeat (600) @(posedge clk);
-    if (dut.next_seq_num != next_rcv || dut.unacked != 0)
-      fail($sformatf("%s: NEXT_TRANSMIT_SEQ %0d, %0d not Acked; the partner expects %0d", what, dut.next_seq_num, dut.unacked, next_rcv));
-    if (!dut.u_vc_tx.u_retry_buffer.empty) fail($sformatf("%s: the retry buffer is not empty", what));
+    if (dut.u_retry.next_seq != next_rcv || unacked != 0)
+      fail($sformatf("%s: NEXT_TRANSMIT_SEQ %0d, %0d not Acked; the partner expects %0d", what, dut.u_retry.next_seq, unacked, next_rcv));
+    if (!dut.u_retry.empty) fail($sformatf("%s: the retry buffer is not empty", what));
     stop = 0;
   endtask
 
   initial begin
-    automatic int n0;
+    automatic int n0, v1;
+    automatic seq_num_t v0;
     automatic int seed_;
     if ($value$plusargs("seed=%d", seed_)) seed = seed_;
     if ($value$plusargs("tlps=%d", seed_)) n_tlps = seed_;
@@ -490,14 +553,32 @@ module tb_retry;
     p_dllp_lost = 0;
     drain("no answers");
 
+    // two replays, an Ack that frees a TLP, then four more until REPLAY_NUM rolls over
+    n0          = n_timeout;
+    p_dllp_lost = 1000;
+    for (int t = 0; t < 6000 && n_timeout < n0 + 2; t++) @(posedge clk);
+    p_dllp_lost = 0;
+    v0          = dut.u_retry.ackd_seq;
+    for (int t = 0; t < 2000 && dut.u_retry.ackd_seq == v0; t++) @(posedge clk);
+    p_dllp_lost = 1000;
+    q.delete();
+    n0 = n_timeout;
+    v1 = n_roll;
+    for (int t = 0; t < 8000 && n_roll == v1; t++) @(posedge clk);
+    if (n_timeout != n0 + 4) fail($sformatf("REPLAY_NUM rolls over after %0d timeouts since the last Ack, expected 4", n_timeout - n0));
+    p_dllp_lost = 0;
+    drain("an Ack in between");
+
     for (int k = 0; k < 2; k++) begin
       p_bad       = 30;
       p_lost      = 20;
       p_dllp_lost = 60;
+      p_odd       = 20;
       phase       = (k == 0) ? RANDOM : DROPS;
       n0          = n_sent;
       for (longint t = 0; n_sent < n0 + n_tlps && t < 400 * n_tlps; t++) @(posedge clk);
       if (n_sent < n0 + n_tlps) fail($sformatf("phase %0d: stuck after %0d TLPs", k, n_sent - n0));
+      p_odd = 0;
       phase = RANDOM;  // no link drop while it drains
       repeat (3000) @(posedge clk);
       drain((k == 0) ? "random" : "link drops");
@@ -507,7 +588,8 @@ module tb_retry;
              seed, n_sent, n_rx, n_flushed, n_drop, n_bad, n_lost, n_dup);
     $display("          %0d Naks, %0d timeouts, %0d REPLAY_NUM rollovers, %0d retrainings, up to %0d in flight", n_nak, n_timeout,
              n_roll, n_retrain, max_flight);
-    if (n_timeout <= 4 || n_nak == 0 || n_dup == 0 || n_drop == 0 || n_fc == 0) fail("a case was not reached");
+    if (n_proto > n_future || n_proto < n_future - n_drop) fail($sformatf("%0d Data Link Protocol Errors, %0d Acks for a TLP never sent", n_proto, n_future));
+    if (n_timeout <= 4 || n_nak == 0 || n_dup == 0 || n_drop == 0 || n_fc == 0 || n_old == 0 || n_future == 0) fail("a case was not reached");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

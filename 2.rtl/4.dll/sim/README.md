@@ -4,8 +4,8 @@
 |---|---|---|
 | `tb_dll_wavecrux.sv` | a fork of gatemate-pipe's `tb_dll_logic.v` with real TLP headers, makes the WaveCrux pictures | see [../README.md](../README.md#viewing-the-dll-in-wavecrux) |
 | `tb_dll_phy.sv` | the DLL over a real PHY: two link partners over a serial link | `bash run-dll-phy.sh` |
-| `tb_rx_ring.sv` | `tlp_rx_buffer` (the DLL's RX ring) alone: 8 TLPs back to back, a bad LCRC and its replay, a nullified TLP; each TLP must reach the TL whole, in order, Acked once ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) | `bash run-rx-ring.sh`, under a second |
-| `tb_retry.sv` | the DLL's transmit side with several TLPs in flight ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): line rate first, then a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, gives no answer at all (`REPLAY_NUM` rolls over), retrains and drops the link; each TLP must arrive once, whole and in order, and an SKP ordered set must find its word | `bash run-retry.sh [--seed N] [--tlps N]`, a second to run |
+| `tb_dll_rx.sv` | the DLL's receive side (`rx_framer`, `dll_rx`): 100,000 random TLPs and DLLPs at any byte, back to back or not, with bad LCRCs and CRCs, nullified TLPs, Receiver Errors, symbols that do not decode, lost ENDs, duplicates and TLPs out of sequence. A model of 3.5.3.1 gives every TLP, Ack, Nak, DLLP and error that must come out ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) | `bash run-dll-rx.sh [--seed N] [--packets N]`, a second to run |
+| `tb_retry.sv` | the DLL's transmit side with several TLPs in flight ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): line rate first, then a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, sends old Acks and some for TLPs never sent, gives no answer at all (`REPLAY_NUM` rolls over), retrains and drops the link; each TLP must arrive once, whole and in order, and an SKP ordered set must find its word | `bash run-retry.sh [--seed N] [--tlps N]`, a second to run |
 
 ## DLL over the PHY: `run-dll-phy.sh`
 
@@ -82,7 +82,7 @@ The MAC implements the upstream port. The Root Complex is a second instance of i
 * the SerDes is set up and clocked as in `phy_top`: `PLL_FCNTRL = 6'h3A`, the PLL clock at the word rate, used as PCLK and as the SerDes TX and RX core clock, all 31.25 MHz
 * the PIPE reset is released 256 `clk_aon` cycles after the global reset, the MAC and DLL reset once the SerDes reports ready, synchronised to PCLK
 * the DLL gets `phy_linkup` when the MAC reports link up and the LTSSM is in L0; unlike `pcie_core`, `pcie_stack.sv` does not hold it through Recovery
-* the errors in steps 4, 5 and 7 are forced on the RC's DLL input (`u_vc.rx_sym`, data and K flags) for one PCLK, at a fixed byte from the frame's STP or SDP: a K symbol becomes a data byte, a data byte gets bit 0 flipped. The same field is hit every run, whatever the timing
+* the errors in steps 4, 5 and 7 are forced on the RC's DLL input (`u_rx.rx`, data and K flags) for one PCLK, at a fixed byte from the frame's STP or SDP: a K symbol becomes a data byte, a data byte gets bit 0 flipped. The same field is hit every run, whatever the timing
 
 --------------------
 #### End of Document

@@ -27,7 +27,7 @@
 //     FCINIT  when the DLL enters DL_Active, the TL holds the TX credit
 //             limits of P, NP and Cpl, taken in DL_Init: the DLL leaves
 //             FC_INIT1 only with an InitFC of each type (3.2.1, 3.3.1)
-//     RXBUSY  no STP that the DLL's RX ring (tlp_rx_buffer) has no room for:
+//     RXBUSY  no STP that the DLL's RX ring (dll_rx) has no room for:
 //             it would be Naked. The ring takes an STP right after an END
 //             (#4), and its reader forwards as fast as TLPs come in
 //     IDLE    Configuration.Idle and Recovery.Idle go on to L0 only after
@@ -62,7 +62,7 @@ module ep_sva (
     input logic [11:0] tlp_seq,   // ... its sequence number
     input logic [11:0] ackd_seq,  // the last one Acked
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
-    input logic rx_stp_busy,    // an STP tlp_rx_buffer has no room for
+    input logic rx_stp_busy,    // an STP dll_rx has no room for
     input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
     input logic pre_l0,         // ... in PRE_L0, on its way to L0
     input logic [63:0] rx_data,   // the MAC's received word, aligned and descrambled
@@ -247,16 +247,16 @@ bind pcie_core ep_sva sva (
     .skp_gen  (u_mac.u_tx_mac.sending_skp),
     .tx_other (u_mac.u_tx_mac.sending_data || u_mac.u_tx_mac.sending_os || u_mac.u_tx_mac.sending_idle),
     .mps_256  (dll.mps_256),
-    .all_acked(u_dll.g_vc[0].u_vc.unacked == 12'd0),
-    .replay   (u_dll.g_vc[0].u_vc.tlp_retransmit_flag),
-    .released (u_dll.g_vc[0].u_vc.tlp_released_flag),
-    .tlp_start(u_dll.g_vc[0].u_vc.u_vc_tx.tlp_sending && u_dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.at_first),
-    .tlp_seq  (u_dll.g_vc[0].u_vc.u_vc_tx.u_retry_buffer.tx_seq),
-    .ackd_seq (u_dll.g_vc[0].u_vc.ackd_seq),
+    .all_acked(u_dll.u_retry.all_acked),
+    .replay   (u_dll.u_retry.replay),
+    .released (u_dll.u_retry.released),
+    .tlp_start(u_dll.u_tx.tlp_sending && u_dll.u_retry.at_first),
+    .tlp_seq  (u_dll.u_retry.tx_seq),
+    .ackd_seq (u_dll.u_retry.ackd_seq),
     .fc_init  ({u_tl.u_fc_credit.tx_fc[2].init, u_tl.u_fc_credit.tx_fc[1].init,
                 u_tl.u_fc_credit.tx_fc[0].init}),
     // an STP the ring had no room for
-    .rx_stp_busy(u_dll.g_vc[0].u_vc.u_vc_rx.u_tlp_rx_buffer.stp_no_room),
+    .rx_stp_busy(u_dll.u_rx.no_room),
     .idle_state (mac.ltssm_state == mac_pkg::CONFIG_IDLE || mac.ltssm_state == mac_pkg::RECOVERY_IDLE),
     .pre_l0     (mac.ltssm_state == mac_pkg::PRE_L0),
     .rx_data    (u_mac.u_rx_mac.assembled_sym.data),

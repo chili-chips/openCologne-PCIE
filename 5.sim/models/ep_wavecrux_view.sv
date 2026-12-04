@@ -66,7 +66,7 @@ module ep_wavecrux_view
     input logic        link
 );
 
-  // ccfpga_LTSSM_fsm, dll_fsm
+  // ccfpga_LTSSM_fsm, dll_top
   typedef enum logic [4:0] {
     DETECT_QUIET                    = 5'b00000,
     DETECT_ACTIVE                   = 5'b00001,

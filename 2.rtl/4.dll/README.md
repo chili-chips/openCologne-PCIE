@@ -4,30 +4,37 @@
 The **Data Link Layer (DLL)** sits between the **Transaction Layer (TL)** above and the **Physical Layer (MAC + PIPE + PCS)** below. It makes the link *reliable*:
 
 - wraps every outgoing TLP with a sequence number and a 32-bit LCRC;
-- holds transmitted TLPs, up to 13, in a retry buffer until acknowledged;
+- holds transmitted TLPs, up to 14, in a retry buffer until acknowledged;
 - drives the ACK/NAK protocol, so corrupted or lost packets are replayed;
 - generates and consumes DLLPs: ACK/NAK and flow-control;
 - runs the **flow-control initialization** handshake before the link carries traffic.
 
-Soft-core RTL in the FPGA fabric. Below it, the MAC and the GateMate SerDes handle the LTSSM, 8b/10b and the serial link, reached through the PHY interface. `DATA_WIDTH` is **64 bits** (`DATA_BYTES = 8`, PCLK 31.25 MHz at Gen1), the only width built and tested. `retry_buffer.sv` also has an experimental 32-bit path, kept solely as a nextpnr timing closure stress test. It would need PCLK 62.5 MHz even at Gen1 (2.5 Gbps), and the 64-bit datapath only just meets 31.25 MHz ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)), so we do not plan to validate or bring it up.
+Soft-core RTL in the FPGA fabric. Below it, the MAC and the GateMate SerDes handle the LTSSM, 8b/10b and the serial link, reached through the PHY interface. `DATA_WIDTH` is **64 bits** (`DATA_BYTES = 8`, PCLK 31.25 MHz at Gen1), the only width built and tested.
 
 <div align="center"><img alt="Our PCIe EndPoint stack: GateMate SerDes, PIPE, MAC, then the Data Link Layer between the MAC and the Transaction Layer (dll_if), TRN2PIO bridge and CSR example" src="../../0.doc/2.rtl/pcie-ep-top-stack.png" width="35%"></div>
 
 ## Architecture
-A transmit datapath, a receive datapath, and the control logic binding them.
+Five blocks. What goes to the MAC and the TL comes straight from registers or a block RAM:
 
-- **TX datapath**: takes TLP payload / DLLP fields from the TL, frames them (STP/SDP … END), appends the LCRC (TLP) or 16-bit CRC (DLLP), stores TLPs in the retry buffer, and streams the result to the MAC on `mac.tx` (`pipe_sym_t`: `data`, `kcode`).
+```mermaid
+flowchart LR
+  mac_rx([MAC, received]) --> framer[rx_framer<br>aligns the packets] --> rx[dll_rx<br>CRC, LCRC, sequence number,<br>ring of good TLPs]
+  rx -- TLPs, credits --> tl_rx([TL])
+  rx -- Ack or Nak due --> tx[dll_tx<br>what goes out next]
+  rx -- Ack or Nak received --> retry[retry_buffer<br>TLPs kept until Acked,<br>when to replay]
+  tl_tx([TL]) -- TLPs --> retry -- TLP words --> tx --> mac_tx([MAC, to send])
+  tl_tx -- credits --> tx
+```
 
-<img alt="DLL transmit data flow" src="./0.doc/TX_flow.png" width=750 height=330 />
+| Block | What it does |
+| --- | --- |
+| [`dll_top`](dll_top.sv) | the link's state: `DL_Inactive`, FC_INIT1, FC_INIT2, `DL_Active`; connects the rest |
+| [`rx_framer`](rx_framer.sv) | finds STP and SDP at any byte and hands the packet on as it was on the wire, STP or SDP in byte 0. So END can only be in byte 7, or in byte 11, the middle of the next word |
+| [`dll_rx`](dll_rx.sv) | checks DLLPs and TLPs, keeps good TLPs in a ring (one block RAM) and gives them to the TL, asks for Acks and Naks |
+| [`retry_buffer`](retry_buffer.sv) | the TLPs to send (one block RAM), their sequence numbers and LCRC; acts on Acks and Naks; `REPLAY_TIMER`, `REPLAY_NUM` |
+| [`dll_tx`](dll_tx.sv) | picks the next packet by priority, makes the DLLPs |
 
-- **RX datapath**: shifts `mac.rx` into registers, detects STP/SDP, checks the CRC/LCRC, strips the framing, and forwards TLP payload / extracted DLLP fields to the TL.
-
-<img alt="DLL receive data flow" src="./0.doc/RX_flow.png" width=750 height=330 />
-
-- **TLP handler**: sequence-number assignment and checking, LCRC generation/validation, and the ACK/NAK scheduling logic (`NEXT_RCV_SEQ`).
-- **DLLP handler**: builds and parses ACK/NAK and flow-control DLLPs; on ACK it retires TLPs from the retry buffer, on NAK it triggers a replay.
-- **Retry buffer**: holds unacknowledged TLPs, up to 13, for replay, on a NAK or when `REPLAY_TIMER` expires; after 3 replays without progress, the 4th waits for a retrain that `REPLAY_NUM` asks the LTSSM for ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)).
-- **DLL Init FSM**: gates the link through `DL_Inactive → DL_Init → DL_Active`, including flow-control initialization.
+`dll_pkg` has the types and the two CRCs. Each is one flat XOR tree. The LCRC's takes the state in with the data, so there is no second tree for the state.
 
 ## The Interface
 **Upstream** to the Transaction Layer, **downstream** to the Physical Layer. `dll_top` takes two interfaces, `dll_if.dll tl` (TL side) and `mac_if.dll mac` (MAC side); clock, reset and link up stay plain ports.
@@ -47,13 +54,12 @@ A transmit datapath, a receive datapath, and the control logic binding them.
 | --------- |:--------------- |:------------------------------------------------------ |:------------ |
 | in        | `phy_clk`       | PHY-domain clock                                       | 1 bit        |
 | in        | `phy_reset`     | Async reset from the physical layer                    | 1 bit        |
-| in        | `phy_linkup`    | Link-up indication: set in **L0**, held through Recovery (an internal flop of `dll_top`, from `mac.link_up` and `mac.ltssm_state`) | 1 bit        |
 | in        | `mac.rx.data`   | Receive data stream from the physical layer            | DATA_WIDTH   |
 | in        | `mac.rx.kcode`  | K-character (control) markers for `mac.rx.data`        | DATA_WIDTH/8 |
 | out       | `mac.tx.data`   | Transmit data stream to the physical layer             | DATA_WIDTH   |
 | out       | `mac.tx.kcode`  | K-character (control) markers for `mac.tx.data`        | DATA_WIDTH/8 |
 
-> `mac_if` connects the DLL to the MAC: the DLL drives `mac.tx` and reads `mac.rx`, each a `pipe_sym_t` (`data`, `kcode`). `phy_linkup` is not the MAC's `mac.link_up`: `dll_top` raises it in L0 and holds it through Recovery.
+> `mac_if` connects the DLL to the MAC: the DLL drives `mac.tx` and reads `mac.rx`, each a `pipe_sym_t` (`data`, `kcode`). The DLL's own link-up, `linkup` in `dll_top`, is not the MAC's `mac.link_up`: it goes up in L0 and holds through Recovery.
 >
 > The DLL frames its own packets: STP ... END around a TLP, SDP ... END around a DLLP, and checks them on RX ([framing symbols](../3.mac/README.md#symbols-and-ordered-sets)).
 
@@ -64,11 +70,11 @@ Tracks whether the link is usable: `DL_Inactive` out of reset, `DL_Active` only 
 
 | State         | Meaning / transition |
 | ------------- |:-------------------- |
-| `DL_Inactive` | Reset state; the DLL is idle. Move to `DL_Init` when `phy_linkup = 1`. |
+| `DL_Inactive` | Reset state; the DLL is idle. Move to `DL_Init` when `linkup = 1`. |
 | `DL_Init`     | Runs flow-control initialization. Contains two sub-states, `DL_INITFC1 → DL_INITFC2`. Move to `DL_Active` when flow-control initialization succeeds. |
 | `DL_Active`   | Normal operation; TLPs and DLLPs flow. |
 
-Any state returns to `DL_Inactive` on `phy_linkup = 0` or reset.
+Any state returns to `DL_Inactive` on `linkup = 0` or reset.
 
 ## Flow-control initialization
 While in `DL_Init`, **all TLPs are blocked**. `DL_Init` has two sub-states:
@@ -140,21 +146,25 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed). A packet starts only in L0, InitFC1/InitFC2 aside: in Recovery the MAC sends ordered sets, so what is due waits for L0. One in progress as the LTSSM leaves L0 is cut (4.2.6.5 permits completing it, does not require it): a TLP is replayed, the next Ack stands in for an Ack, and back in L0 every class gets an UpdateFC at once, in case one was cut ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the Acks, Naks and DLLPs scheduled.
 
 ### RX
-- `NEXT_RCV_SEQ` holds the expected sequence number of the next TLP. The sequence number is checked at STP, before the LCRC:
-  - `(NEXT_RCV_SEQ − TLP_Seq_Num) mod 4096 ≤ 2048` → the TLP is a duplicate → discarded, an ACK is scheduled.
-  - Otherwise, if not the expected value → out of sequence → discarded, a NAK is scheduled.
-- A TLP with the expected sequence number is stored in a buffer, awaiting the LCRC check:
-  - LCRC mismatch, or a new STP before END → discarded, a NAK is scheduled.
-  - LCRC match → the control data is removed and the TLP is forwarded to the TL: the DLL marks the start and end of the TLP, `NEXT_RCV_SEQ` is incremented, and an ACK is scheduled.
+A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). Until then it lies in the ring behind the good ones, and the next one overwrites it if it is bad.
+
+| The TLP | Answer |
+| --- | --- |
+| a Receiver Error, a bad LCRC, EDB with any but the inverted LCRC, or no END before the next packet | dropped, a NAK |
+| nullified: EDB and the inverted LCRC | dropped, no answer ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) |
+| the expected sequence number (`NEXT_RCV_SEQ`) | to the TL, an ACK |
+| an old one: `(NEXT_RCV_SEQ − TLP_Seq_Num) mod 4096 ≤ 2048` | dropped, an ACK |
+| any other | dropped, a NAK |
+
+- Every ACK and NAK carries the number of the last TLP accepted.
 - One NAK until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)): the TLPs behind a bad one are out of sequence and dropped with no NAK of their own. A corrupt TLP is reported each time, one out of sequence only with its NAK.
-- An ACK is sent as soon as it is scheduled; there is no `AckNak_LATENCY_TIMER` yet. An ACK scheduled while another goes out is sent after it (2026-11-27: it was dropped, so under back-to-back TLPs the last one waited for the next TLP, `DL.ACK-LAT`).
-- The RX buffer is a ring: an STP is taken in the clock after the END before it, while the TLPs before it are forwarded, back to back, with no gap between them; a TLP with a bad LCRC is rewound ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), fixed). A nullified TLP (EDB, inverted LCRC) is dropped with no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), fixed: the MAC now passes EDB's K flag to the DLL). The EP never nullifies a TLP it sends.
+- An ACK is sent as soon as it is due; there is no `AckNak_LATENCY_TIMER` yet. ACKs that wait behind a TLP merge into one.
+- TLPs may come back to back, with no gap ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)). A TLP of 64 words without END is dropped. The EP never nullifies a TLP it sends.
 
 ## DLLP Handler
 
 ### RX
-- Received data shifts into registers large enough to hold a DLLP.
-- On `SDP` detection, the DLLP is extracted with alignment and its CRC checked.
+- `rx_framer` hands a DLLP over as one word; `dll_rx` checks its CRC.
   - CRC fail → discard the packet.
   - CRC pass → forward the data to the TL with `tl.rx_dllp.valid` set.
 - For ACK / NAK:
@@ -167,9 +177,9 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - Received TLP LCRC fails: send a **NAK** with the sequence number of the last TLP received intact; passes: an **ACK** with the error-free packet's sequence number.
 
 ## Retry Buffer
-- **A ring for several TLPs**, in one block RAM ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). The TL's TLPs lie one behind the other, as they go out: STP, sequence number, LCRC and END included. Up to 13 of them, 256-byte ones too, wait for their Acks (`RETRY_SLOT_W`, `RETRY_ADDR_WIDTH` in [`top_pkg`](../top_pkg.sv)).
+- **14 slots** in one block RAM, each for a largest TLP: STP, sequence number, LCRC and END included, as it goes out ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). `RETRY_ADDR_WIDTH` in [`top_pkg`](../top_pkg.sv) sets the RAM's size.
 - **Sent back to back.** The next TLP follows in the clock after END, unless a DLLP waits, or an SKP ordered set (`mac.skp_due`). So EP → host runs near the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)).
-- **Release** follows `ACKD_SEQ` alone: a table holds each TLP's first word, by the low bits of its sequence number. An Ack frees every TLP up to the one it names.
+- **Release** follows `ACKD_SEQ` alone: an Ack frees every slot up to the TLP it names.
 - **Replay**, on a NAK or when `REPLAY_TIMER` expires (3.5.2.1), goes back to the first TLP not Acked, once the TLP in flight is out. If an Ack comes meanwhile, the replay skips what it covers (5.sim SVA `a_release`).
 - **`REPLAY_TIMER`** runs while a TLP sent is not Acked, in L0 only, from the last Symbol of the first one. An Ack that releases a TLP restarts it, and so does a replay. It expires after 1400 Symbol Times at Max_Payload_Size 128 and 2480 at 256, just inside Table 3-4's 711 and 1248 +100% (x1): so a host with slow Acks, as a Raspberry Pi CM5 (about 1000), causes no replays.
 - **`REPLAY_NUM`** counts the replays, cleared by an Ack or Nak that releases a TLP. When it rolls over from 3 to 0, the DLL asks the LTSSM for Recovery (`mac.retrain`, L0 to Recovery as 4.2.6.5 allows) and replays once the link is back in L0. A replay asked while the partner retrains waits for L0 too.
@@ -185,10 +195,9 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 | What | Base 2.1 | Issue |
 |---|---|---|
 | The DLL frames its packets (STP, SDP, END); the spec puts framing in the Physical Layer | 4.2.2 | |
-| Sequence number checked at STP, before the LCRC and any Receiver Error: a duplicate with a bad LCRC or a Receiver Error is answered with an Ack, not a Nak | 3.5.3.1 | |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |
 | FC_INIT2 waits for all three InitFC2 (or an UpdateFC or a TLP), not any one InitFC2 | 3.3.1 | |
-| A Receiver Error is reported only in a TLP or DLLP, not for an 8b/10b error between packets; a TLP cut at its maximum length, with no END, is dropped with no error | 4.2.4.6 | |
+| A Receiver Error is reported only in a TLP or DLLP, not for an 8b/10b error between packets | 4.2.4.6 | |
 | No PM DLLPs: D3hot does not take the link to L1 | 3.4, 5.3.2.1 | |
 
 <!--## Prerequisites
@@ -221,7 +230,7 @@ Ferrite's [PCIe PIPE and Data Link Layer decoders](https://github.com/Ferrite-En
 To reproduce, from `2.rtl/4.dll`:
 
 ```
-verilator --binary --timing --trace-fst --trace-structs -O0 -Wno-fatal --top-module tb_dll_wavecrux ../2.pipe/pipe_pkg.sv ../3.mac/mac_pkg.sv dll_pkg.sv ../3.mac/mac_if.sv $(ls *.sv | grep -v _pkg.sv) sim/tb_dll_wavecrux.sv sim/dll_wavecrux_view.sv
+verilator --binary --timing --trace-fst --trace-structs -O0 -Wno-fatal --top-module tb_dll_wavecrux ../top_pkg.sv ../2.pipe/pipe_pkg.sv ../3.mac/mac_pkg.sv dll_pkg.sv ../3.mac/mac_if.sv $(ls *.sv | grep -v _pkg.sv) sim/tb_dll_wavecrux.sv sim/dll_wavecrux_view.sv
 ./obj_dir/Vtb_dll_wavecrux          # writes sim/dll_wavecrux.fst
 ```
 

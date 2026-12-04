@@ -44,8 +44,8 @@ lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/axis_if.sv" -match "Bits
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/6.trn_bridge/axis_if.sv" -match "Signal is not used: 'tuser'"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/trn_compat.sv" -match "Signal is not used: 'trn_*'"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/tl_top.sv" -match "Bits of signal are not used: 'app_q_rd'*"
-lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/packet_handler.sv" -match "Bits of signal are not used: 'prefix'*"
-lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/virtual_channel_rx.sv" -match "Bits of signal are not used: 'dllp_data'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/dll_rx.sv" -match "Bits of signal are not used: 'dllp'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/dll_tx.sv" -match "Bits of signal are not used: 'fc_update'*"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/3.mac/ccfpga_OS_process.sv" -match "Bits of signal are not used: 'i_data'*"
 
 // PeakRDL regblock output (generated)

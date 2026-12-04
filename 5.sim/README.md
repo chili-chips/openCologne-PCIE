@@ -151,7 +151,7 @@ It replaced our own host: upstream's pcieVHost 1.9.3 in RC mode, unmodified, wit
 
 **Endpoint probe.** Each run ends with `===> Probe:` lines: the EP's Data Link timing as the host sees it (Ack latency, Nak and Ack after the host's faults, replay timer, UpdateFC period), against the limits ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check)). Our EP, `A7RC=1` (2026-11-23): Ack latency 720-752 ns (limit 1688 ns with the link), UpdateFC at most 31.0 µs apart (limit 45 µs). Its tester run, with the faults and 8 Recoveries (2026-11-29): Ack latency 720-828 ns, UpdateFC at most 31.2 µs apart.
 
-The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, while the TL has 8/32 and 8/8, so its first UpdateFC-NP (9 after 32) looked to the host like a jump of 233 header credits. Fixed in the DLL (`send_dllp.sv` builds the InitFC DLLPs from `INIT_*`): both the DLL and the TL take them from `dll_pkg`.
+The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, while the TL has 8/32 and 8/8, so its first UpdateFC-NP (9 after 32) looked to the host like a jump of 233 header credits. Fixed in the DLL (`dll_tx.sv` builds the InitFC DLLPs from `INIT_*`): both the DLL and the TL take them from `dll_pkg`.
 
 ### Make options
 
@@ -231,7 +231,7 @@ make TL=1 run                                         # our TL beside the EP mod
 make mutants                                          # the checker against broken EP models
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
 (cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
-(cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-rx-ring.sh && bash run-retry.sh)
+(cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-dll-rx.sh && bash run-retry.sh)
 (cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-rx-watch.sh)
 (cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
@@ -266,7 +266,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `a_replay`, `a_replay_256` | TLPs sent are not Acked, and for the REPLAY_TIMER limit, 2 × 711 Symbol Times at Max_Payload_Size 128 and 2 × 1248 at 256 (3.5.2.1) in L0, no Ack releases one and no replay starts | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | `a_release` | a TLP goes out again 4 PCLK or more after its Ack came in | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3), [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42) |
 | `a_fc_init` | the DLL enters DL_Active, but the TL does not hold the InitFC credit limits of P, NP and Cpl (3.2.1) | none: fixed, the TL runs on `mac_rst_n` |
-| `a_rx_stp_busy` | an STP the DLL's RX ring (`tlp_rx_buffer`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |
+| `a_rx_stp_busy` | an STP the DLL's RX ring (`dll_rx`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |
 | `a_idle` | Configuration.Idle or Recovery.Idle goes on to L0 without eight D0.0 data symbols in a row received since it began (4.2.6.3.6, 4.2.6.4.5) | [#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed: the MAC took a TS2's body as Idle data |
 | `a_rx_dll` | a byte the MAC sends the DLL outside a packet (STP or SDP to END or EDB) is not D0.0: the COM and SKP of an SKP Ordered Set, or any other symbol (4.2.7.2) | [#8](https://github.com/chili-chips/openCologne-PCIE/issues/8), fixed: the MAC forwarded whole words |
 | `a_dis_scr` | Disable Scrambling, once set by the partner's TS2, drops outside Detect and a new Configuration (4.2.6.3.5); run with `SCRAMBLE=0` | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed: the MAC took the bit from each PCLK of Configuration.Complete |

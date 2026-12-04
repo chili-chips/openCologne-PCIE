@@ -568,6 +568,7 @@ Burst PIO in hardware (BAR2, `PLUS_BAR2_BURSTPIO`) and MSI are in. Next: DMA wit
 
 Beyond that and ports to other FPGA families + ASICs, we are considering:
 
+- a pure hardware endpoint: `PLUS_EDUBOS5 = 0`, without the CPU. Burst PIO and DMA already work without it; the Singular PIO in BAR0 would get a small hardware responder
 - hardware acceleration for AI, video, and general DSP compute workloads
 - bolting our PCIE EP to [ztachip](https://github.com/ztachip/ztachip), to accelerate PC host Python
 > Like AMD's PYNQ [DPUs](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/dpu.html): algorithms mapped to hardware without RTL design. It would be the first open-source DPU co-processor, on our two cards.

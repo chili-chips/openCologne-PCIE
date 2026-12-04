@@ -5,125 +5,196 @@
 //==========================================================================
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
-//                   Copyright (C) 2026 Chili.CHIPS
+// Description:
+//   dll_top: the Data Link Layer, virtual channel 0. It has the state of the
+//   link (DLCMSM, PCIe 2.1, 3.2.1, with Flow Control Initialization, 3.3.1),
+//   and three blocks. What goes to the MAC and the TL comes from registers or a RAM:
 //
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions
-// are met:
+//     dll_rx        what comes in: DLLPs and TLPs checked, TLPs to the TL
+//     retry_buffer  the TLPs to send, kept until Acked; when to replay them
+//     dll_tx        what goes out next
 //
-// 1. Redistributions of source code must retain the above copyright
-// notice, this list of conditions and the following disclaimer.
-//
-// 2. Redistributions in binary form must reproduce the above copyright
-// notice, this list of conditions and the following disclaimer in the
-// documentation and/or other materials provided with the distribution.
-//
-// 3. Neither the name of the copyright holder nor the names of its
-// contributors may be used to endorse or promote products derived
-// from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
-// IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
-// TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-// PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-//
-//              https://opensource.org/license/bsd-3-clause
+//   An Ack or Nak goes from dll_rx to dll_tx (to send one), and as a received
+//   DLLP from dll_rx to retry_buffer (to act on one).
 //==========================================================================
 
 module dll_top
-  import top_pkg::*;
   import pipe_pkg::*;
   import dll_pkg::*;
   import mac_pkg::*;
 (
-    input  logic phy_clk,    // Clock from Physical layer
-    input  logic phy_reset,  // Async reset from Physical layer
+    input  logic phy_clk,    // PCLK
+    input  logic phy_reset,  // async
 
     mac_if.dll   mac,        // to and from the MAC
     dll_if.dll   tl          // to and from the Transaction Layer
 );
 
-  // The DLL's link up: set on reaching L0, held through Recovery, cleared
-  // when the MAC drops its link up (back to Detect). The MAC also raises
-  // link up in PRE_L0; the DLL starts only in L0
-  logic phy_linkup;
+  // The DLL's link up: set on reaching L0, held through Recovery, cleared when
+  // the MAC drops its own (back to Detect). The MAC also raises it in PRE_L0;
+  // the DLL starts only in L0
+  logic linkup;
+  logic l0;
   always_ff @(posedge phy_clk or posedge phy_reset) begin
     if (phy_reset) begin
-      phy_linkup <= 1'b0;
+      linkup <= 1'b0;
+      l0     <= 1'b0;
     end
     else begin
-      phy_linkup <= mac.link_up & (phy_linkup | (mac.ltssm_state == L0));
+      linkup <= mac.link_up & (linkup | (mac.ltssm_state == L0));
+      l0     <= (mac.ltssm_state == L0);
     end
   end
 
-  // The LTSSM in L0, registered: REPLAY_TIMER holds while it retrains
-  logic phy_l0;
+  // ---- The link's state -------------------------------------------------------
+  dl_state_e       dl_state;
+  logic            link_active;  // TLPs are taken, in FC_INIT2 too: the host may be a step ahead
+  logic            link_inactive;
+  logic      [2:0] fc_got;  // the InitFCs of this state received: P, NP, Cpl
+  logic            fc_set;  // a set of three is sent
+  logic fc_init1, fc_init2, fc_upd;  // received
+  logic tlp_seen;
+
+  assign link_active   = (dl_state == DL_INITFC2) | (dl_state == DL_ACTIVE);
+  assign link_inactive = (dl_state == DL_INACTIVE);
+  assign fc_init1      = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_INITFC1);
+  assign fc_init2      = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_INITFC2);
+  assign fc_upd        = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_UPDATEFC);
+
+  // A state is left when all three came and a set of ours is out whole (3.3.1).
+  // FC_INIT1 takes InitFC2 too; FC_INIT2 also ends with an UpdateFC or a TLP
   always_ff @(posedge phy_clk or posedge phy_reset) begin
     if (phy_reset) begin
-      phy_l0 <= 1'b0;
+      dl_state <= DL_INACTIVE;
+      fc_got   <= '0;
+    end
+    else if (!linkup) begin
+      dl_state <= DL_INACTIVE;
+      fc_got   <= '0;
     end
     else begin
-      phy_l0 <= (mac.ltssm_state == L0);
+      if (((dl_state == DL_INITFC1) && fc_init1) || fc_init2) begin
+        unique case (tl.rx_dllp.update_type)
+          FC_P:    fc_got[0] <= 1'b1;
+          FC_NP:   fc_got[1] <= 1'b1;
+          FC_CPL:  fc_got[2] <= 1'b1;
+          default: ;
+        endcase
+      end
+      if ((dl_state == DL_INITFC2) && (fc_upd || tlp_seen)) begin
+        fc_got <= '1;
+      end
+      unique case (dl_state)
+        DL_INACTIVE: begin
+          dl_state <= DL_INITFC1;
+          fc_got   <= '0;
+        end
+        DL_INITFC1: begin
+          if (fc_set && (&fc_got)) begin
+            dl_state <= DL_INITFC2;
+            fc_got   <= '0;
+          end
+        end
+        DL_INITFC2: begin
+          if (fc_set && (&fc_got)) begin
+            dl_state <= DL_ACTIVE;
+          end
+        end
+        default: ;
+      endcase
     end
   end
+  assign tl.dl_state = dl_state;
 
-  dl_state_e vc_state  [DLL_VC_COUNT];
-  logic      vc_retrain[DLL_VC_COUNT];
-  dl_err_t   vc_err    [DLL_VC_COUNT];
-  dl_ev_t    vc_ev     [DLL_VC_COUNT];
+  // ---- Receive ------------------------------------------------------------------
+  logic     ack_due;
+  logic     nak_due;
+  seq_num_t last_seq;
 
-  generate
-    genvar i;
-    for (i = 0; i < DLL_VC_COUNT; i = i + 1) begin : g_vc
-      virtual_channel u_vc (
-          .clk                    (phy_clk),
-          .reset                  (phy_reset),
-          .linkup                 (phy_linkup),
-          .l0                     (phy_l0),
-          .virtual_channel_number (i[2:0]),
+  dll_rx u_rx (
+      .clk           (phy_clk),
+      .reset         (phy_reset),
+      .rx            (mac.rx),
+      .rx_err        (mac.rx_err),
+      .link_active   (link_active),
+      .link_inactive (link_inactive),
 
-          .tx_dllp (tl.tx_dllp),
-          .mps_256 (tl.mps_256),
+      .rx_tlp   (tl.rx_tlp),
+      .rx_dllp  (tl.rx_dllp),
+      .tlp_seen (tlp_seen),
 
-          .rx_sym (mac.rx),
-          .rx_err (mac.rx_err),
+      .ack_due  (ack_due),
+      .nak_due  (nak_due),
+      .last_seq (last_seq),
 
-          .tx_tlp       (tl.tx_tlp),
-          .tx_tlp_ready (tl.tx_tlp_ready),
+      .receiver_error (tl.dl_err.receiver),
+      .bad_tlp        (tl.dl_err.bad_tlp),
+      .bad_dllp       (tl.dl_err.bad_dllp),
+      .dup_tlp        (tl.dl_ev.dup_tlp)
+  );
 
-          .tx_sym (mac.tx),
+  // ---- Transmit --------------------------------------------------------------------
+  logic      tlp_avail;
+  logic      tlp_sending;
+  logic      tlp_last;
+  logic      tlp_next;
+  pipe_sym_t tlp_sym;
 
-          .rx_dllp (tl.rx_dllp),
+  retry_buffer u_retry (
+      .clk      (phy_clk),
+      .reset    (phy_reset),
+      .dl_state (dl_state),
+      .l0       (l0),
+      .mps_256  (tl.mps_256),
 
-          .rx_tlp      (tl.rx_tlp),
-          .o_fsm_state (vc_state[i]),
-          .skp_due     (mac.skp_due),
-          .retrain     (vc_retrain[i]),
-          .dl_err      (vc_err[i]),
-          .dl_ev       (vc_ev[i])
-      );
-    end
-  endgenerate
+      .tlp       (tl.tx_tlp),
+      .tlp_ready (tl.tx_tlp_ready),
 
-  assign tl.dl_state = vc_state[0];
-  assign tl.dl_err   = vc_err[0];
-  assign tl.dl_ev    = vc_ev[0];
-  assign mac.retrain = vc_retrain[0];
+      .rx_dllp (tl.rx_dllp),
 
-  // TODO: Add arbiter logic for multiple virtual channels
+      .tlp_avail   (tlp_avail),
+      .tlp_sending (tlp_sending),
+      .tlp_last    (tlp_last),
+      .tlp_next    (tlp_next),
+      .tlp_sym     (tlp_sym),
+
+      .retrain (mac.retrain),
+
+      .replay_timeout  (tl.dl_err.replay_timeout),
+      .replay_rollover (tl.dl_err.replay_rollover),
+      .protocol_err    (tl.dl_err.protocol),
+      .nak_rcvd        (tl.dl_ev.nak_rcvd)
+  );
+
+  dll_tx u_tx (
+      .clk      (phy_clk),
+      .reset    (phy_reset),
+      .dl_state (dl_state),
+      .l0       (l0),
+      .skp_due  (mac.skp_due),
+
+      .ack_due  (ack_due),
+      .nak_due  (nak_due),
+      .last_seq (last_seq),
+
+      .fc_update (tl.tx_dllp),
+
+      .tlp_avail   (tlp_avail),
+      .tlp_sending (tlp_sending),
+      .tlp_last    (tlp_last),
+      .tlp_next    (tlp_next),
+      .tlp_sym     (tlp_sym),
+
+      .tx       (mac.tx),
+      .fc_set   (fc_set),
+      .nak_sent (tl.dl_ev.nak_sent)
+  );
 
 endmodule
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
-// Version:     1.0
-// Date:        Jan 10, 2026
+// Version:     2.0
+// Date:        Dec 4, 2026
 // -----------------------------------------------------------------------------

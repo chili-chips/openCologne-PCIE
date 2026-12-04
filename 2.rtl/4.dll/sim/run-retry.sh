@@ -39,8 +39,8 @@ cd "${BUILD}"
 # shellcheck disable=SC2046  # a list of files
 ${VERILATOR} --binary --timing --assert -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps ${DUMP} \
     --top-module tb_retry -Mdir obj -o tb_retry \
-    "${RTL}/top_pkg.sv" "${RTL}/2.pipe/pipe_pkg.sv" "${RTL}/3.mac/mac_pkg.sv" "${DLL}/dll_pkg.sv" \
-    $(ls "${DLL}"/*.sv | grep -vE '_pkg|_if|dll_top') \
+    "${RTL}/top_pkg.sv" "${RTL}/2.pipe/pipe_pkg.sv" "${RTL}/3.mac/mac_pkg.sv" "${DLL}/dll_pkg.sv" "${RTL}/2.pipe/pipe_if.sv" "${RTL}/3.mac/mac_if.sv" "${DLL}/dll_if.sv" \
+    $(ls "${DLL}"/*.sv | grep -vE '_pkg|_if') \
     "${HERE}/tb_retry.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_retry +verilator+seed+"${SEED}" +seed="${SEED}" +tlps="${TLPS}"

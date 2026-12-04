@@ -81,7 +81,7 @@ The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives 
 | PAD    | K23.7  | Pad           | Link and Lane numbers not yet set, in TS1/TS2 during Configuration |
 | SKP    | K28.0  | Skip          | The SKP ordered set, for clock-tolerance compensation |
 
-**Framing symbols**: the DLL inserts and checks them (`retry_buffer.sv`, `send_dllp.sv`, `packet_handler.sv`); the MAC only watches them for where a packet starts and ends (`ccfpga_send_data.sv`, `ccfpga_rx_MAC_data.sv`). Base 2.1 puts framing in the Physical Layer (4.2.2); our design puts it in the DLL.
+**Framing symbols**: the DLL inserts and checks them (`retry_buffer.sv`, `dll_tx.sv`, `rx_framer.sv`); the MAC only watches them for where a packet starts and ends (`ccfpga_send_data.sv`, `ccfpga_rx_MAC_data.sv`). Base 2.1 puts framing in the Physical Layer (4.2.2); our design puts it in the DLL.
 
 | Symbol | Code   | Name          | Use |
 | ------ |:------ |:------------- |:--- |
