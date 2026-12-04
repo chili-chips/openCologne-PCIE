@@ -18,8 +18,8 @@ on:
   pull_request:
 
 env:
-  VERILATOR_REV: v5.054-420-g1b3f232f   # git describe; built from its hash
-  VERILATOR_SHA: 1b3f232f
+  VERILATOR_REV: v5.054-519-gaf83d9f1   # git describe; built from its hash
+  VERILATOR_SHA: af83d9f1
 
 jobs:
   run-lint:

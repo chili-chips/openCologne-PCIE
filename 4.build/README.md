@@ -39,7 +39,7 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | Yosys | 0.70, with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
 | Icarus Verilog | 14.0 (devel, master `addeab31d`, 2026-11-23) | PHY and DLL-over-PHY simulations, co-sim (`make SIM=icarus run`); 14 or later for the PIPE, MAC and DLL interface ports | runs |
-| Verilator | 5.055 (devel, master `v5.054-420-g1b3f232f`, 2026-11-27; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
+| Verilator | 5.055 (devel, master `v5.054-519-gaf83d9f1`, 2026-12-04; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.25.0 | co-sim (`make SIM=janushdl run`): `EP=model`; `EP=rtl` not run yet ([#30](https://github.com/chili-chips/openCologne-PCIE/issues/30), its blocker, fixed in 0.25.0); free, closed source | runs |
 | nextpnr-himbaechel (GateMate) | master `2b23279` (2026-12-01, `nextpnr-0.11.1-144-g2b232794`), built from source with Project Peppercorn `2531c15` (chipdb 1.15) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later**: [how to build it](#nextpnr-built-from-master) | meets 31.25 MHz on every seed tried, the DMA in |
 | gmpack | Project Peppercorn `2531c15` | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
