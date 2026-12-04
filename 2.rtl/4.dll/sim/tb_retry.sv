@@ -10,6 +10,8 @@
 //   virtual_channel between a TL that sends whenever it may and a link
 //   partner that receives as PCIe 2.1 3.5.3.1 says (NEXT_RCV_SEQ,
 //   NAK_SCHEDULED, one Ack for several TLPs).
+//     0. The partner does not answer the InitFCs for a while: the DLL repeats
+//        its sets back to back, with room for the SKP Ordered Sets (#5).
 //     1. Clean: 128-byte TLPs back to back, each Acked ACK_RTT clocks after
 //        its END. They must leave at line rate, several unacknowledged.
 //     2. Random: TLPs of 2 to 34 words; some arrive corrupted, some not at
@@ -189,6 +191,8 @@ module tb_retry;
   logic     fc_want_np = 1'b0;
   int       fc_wait = 0;
   int       n_fc = 0;  // ... and came
+  logic     fc_mute = 1'b0;  // the partner sends no InitFC
+  int       n_init[3] = '{0, 0, 0};  // InitFC1-P, -NP, -Cpl meanwhile
   int       skp_wait = 0;  // clocks an SKP Ordered Set waits
   int       n_asked = 0;  // clocks the DLL asks for a retraining
 
@@ -336,7 +340,10 @@ module tb_retry;
       if (tx_sym.data !== dllp_word(tx_sym.data[15:8], {tx_sym.data[23:16], tx_sym.data[31:24], tx_sym.data[39:32]}))
         fail($sformatf("a DLLP with a bad CRC: %h", tx_sym.data));
       // InitFC1 and InitFC2 come back: the partner's credits
-      if (dl_state != DL_ACTIVE && tx_sym.data[15]|tx_sym.data[14]) rx_sym <= tx_sym;
+      if (dl_state != DL_ACTIVE && (tx_sym.data[15] | tx_sym.data[14]) && !fc_mute) rx_sym <= tx_sym;
+      if (fc_mute && tx_sym.data[15:12] == 4'h4) n_init[0]++;
+      if (fc_mute && tx_sym.data[15:12] == 4'h5) n_init[1]++;
+      if (fc_mute && tx_sym.data[15:12] == 4'h6) n_init[2]++;
     end
     else begin
       for (int i = 0; i < 8; i++) begin
@@ -453,7 +460,16 @@ module tb_retry;
     process::self().srandom(seed);
     repeat (5) @(posedge clk);
     reset <= 1'b0;
+    fc_mute = 1'b1;
+    fork
+      begin
+        repeat (3000) @(posedge clk);
+        fc_mute = 1'b0;
+      end
+    join_none
     link_up();
+    $display("tb_retry: no answer for 3000 clocks: %0d, %0d, %0d InitFC1-P, -NP, -Cpl", n_init[0], n_init[1], n_init[2]);
+    foreach (n_init[i]) if (n_init[i] < 300 || n_init[i] + 1 < n_init[0]) fail("InitFC1 not repeated back to back");
     for (int t = 0; t < 20000 && n_clean < 300; t++) @(posedge clk);
     if (n_clean < 300) fail($sformatf("clean: stuck after %0d TLPs", n_clean));
     drain("clean");

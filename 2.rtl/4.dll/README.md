@@ -75,11 +75,11 @@ While in `DL_Init`, **all TLPs are blocked**. `DL_Init` has two sub-states:
 
 - **`DL_INITFC1`**
   - Transmit and receive three InitFC1 DLLPs: `InitFC1-P`, `InitFC1-NP`, `InitFC1-Cpl`.
-  - Repeat the transmission every **34 µs** while the exit conditions are not met.
+  - Repeat the three back to back while the exit conditions are not met ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)).
   - Record the FC unit values, then move on to `DL_INITFC2`.
 - **`DL_INITFC2`**
   - Transmit and receive three InitFC2 DLLPs: `InitFC2-P`, `InitFC2-NP`, `InitFC2-Cpl`.
-  - Repeat the transmission every **34 µs** while the exit conditions are not met.
+  - Repeat the three back to back while the exit conditions are not met ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)).
   - Ignore the FC unit values, then move on to `DL_Active`.
 
 ## Packet Structures
@@ -146,7 +146,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - A TLP with the expected sequence number is stored in a buffer, awaiting the LCRC check:
   - LCRC mismatch, or a new STP before END → discarded, a NAK is scheduled.
   - LCRC match → the control data is removed and the TLP is forwarded to the TL: the DLL marks the start and end of the TLP, `NEXT_RCV_SEQ` is incremented, and an ACK is scheduled.
-- A NAK is scheduled for every bad TLP: there is no `NAK_SCHEDULED` flag holding back a second one.
+- One NAK until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)): the TLPs behind a bad one are out of sequence and dropped with no NAK of their own. A corrupt TLP is reported each time, one out of sequence only with its NAK.
 - An ACK is sent as soon as it is scheduled; there is no `AckNak_LATENCY_TIMER` yet. An ACK scheduled while another goes out is sent after it (2026-11-27: it was dropped, so under back-to-back TLPs the last one waited for the next TLP, `DL.ACK-LAT`).
 - The RX buffer is a ring: an STP is taken in the clock after the END before it, while the TLPs before it are forwarded, back to back, with no gap between them; a TLP with a bad LCRC is rewound ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), fixed). A nullified TLP (EDB, inverted LCRC) is dropped with no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), fixed: the MAC now passes EDB's K flag to the DLL). The EP never nullifies a TLP it sends.
 
@@ -186,9 +186,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 |---|---|---|
 | The DLL frames its packets (STP, SDP, END); the spec puts framing in the Physical Layer | 4.2.2 | |
 | Sequence number checked at STP, before the LCRC and any Receiver Error: a duplicate with a bad LCRC or a Receiver Error is answered with an Ack, not a Nak | 3.5.3.1 | |
-| No `NAK_SCHEDULED`: a Nak and a Bad TLP for every bad TLP, also those in flight after the first, not one until a good TLP arrives | 3.5.3.1 | |
 | No `AckNak_LATENCY_TIMER`: one Ack per TLP, sent at once | 3.5.3.1 | |
-| InitFC1/InitFC2 repeated only every 34 µs, not back to back when idle | 3.3.1 | [#5](https://github.com/chili-chips/openCologne-PCIE/issues/5) |
 | FC_INIT2 waits for all three InitFC2 (or an UpdateFC or a TLP), not any one InitFC2 | 3.3.1 | |
 | A Receiver Error is reported only in a TLP or DLLP, not for an 8b/10b error between packets; a TLP cut at its maximum length, with no END, is dropped with no error | 4.2.4.6 | |
 | No PM DLLPs: D3hot does not take the link to L1 | 3.4, 5.3.2.1 | |

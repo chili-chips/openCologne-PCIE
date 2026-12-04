@@ -135,7 +135,7 @@ It replaced our own host: upstream's pcieVHost 1.9.3 in RC mode, unmodified, wit
 | | Upstream pcieVHost 1.9.3 RC | Artix-7 RC model |
 |---|---|---|
 | Link training | to L0, shortened (`LTSSM_ABBREVIATED`: 16 TS1 in Polling.Active) | to L0 as the lab RC: full length, its TS counts and timeouts; Gen2 if the EP offers it |
-| FC init against our one InitFC1 and one InitFC2 set ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) | hangs: after FC_INIT1 it waits for all three InitFC types again | completes on our first InitFC2 or UpdateFC, as the spec has it |
+| FC init against the one InitFC1 and one InitFC2 set our DLL sent then ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) | hangs: after FC_INIT1 it waits for all three InitFC types again | completes on our first InitFC2 or UpdateFC, as the spec has it |
 | Requests | as fast as the model can send them, back to back (the DLL's RX ring takes them, [#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)) | the RC firmware's, with its think times, as on the lab RC; then, in the default tester mode, the tester's stages, below (`A7RC=1`: the lab RC's requests only) |
 | Spec checks | none | every TLP and DLLP, against PCIe Base 2.1 rules ([drive and check](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check)) |
 | Result | stops in FC init, no TLP sent | `RC MODEL RESULT: PASS`, `fw_pass` set, no violation, in both modes (`A7RC=1` and the default tester) |

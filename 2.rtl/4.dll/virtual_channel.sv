@@ -154,10 +154,8 @@ module virtual_channel
   assign replay_limit = mps_256
                       ? 11'(REPLAY_SYMBOLS_256 / DATA_BYTES - 1)
                       : 11'(REPLAY_SYMBOLS_128 / DATA_BYTES - 1);
-  // 34 us and 30 us in PCLK cycles
-  localparam logic [13:0] INIT_CYCLE_CNT     = 14'(34000 / CYCLE_TIME - 1);
+  // 30 us in PCLK cycles
   localparam logic [13:0] UPDATEFC_CYCLE_CNT = 14'(30000 / CYCLE_TIME - 1);
-  logic      init_counter_flag;
   logic      updatefc_counter_flag;
   logic      initfc1;
   logic      initfc2;
@@ -314,7 +312,9 @@ module virtual_channel
     end
   end
 
-  // repeat logic for initfc1 and initfc2
+  // InitFC1 and InitFC2: a set on entering the state, then each one starts the
+  // next (3.3.1: repeated frequently while nothing else waits, #5). A few words
+  // stay free between two sets, for the MAC's SKP Ordered Sets
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       fsm_state_d <= DL_INACTIVE;
@@ -323,8 +323,8 @@ module virtual_channel
     end
     else begin
       fsm_state_d <= fsm_state;
-      initfc1     <= initfc1_en & (fsm_state_changed | init_counter_flag);
-      initfc2     <= initfc2_en & (fsm_state_changed | init_counter_flag);
+      initfc1     <= initfc1_en & (fsm_state_changed | dllp_initfc1_sent);
+      initfc2     <= initfc2_en & (fsm_state_changed | dllp_initfc2_sent);
     end
   end
 
@@ -495,16 +495,6 @@ module virtual_channel
       dl_err.protocol        <= protocol_err;
     end
   end
-
-  dll_clk_counter #(
-      .BIT_WIDTH (14)  // Width of Count Register
-  ) u_init_counter (
-      .i_clk     (clk),
-      .i_reset   (reset),
-      .i_clear   (fsm_state_changed),
-      .max_count (INIT_CYCLE_CNT),
-      .o_flag    (init_counter_flag)
-  );
 
   logic  updatefc_clear;  // the UpdateFC timer runs only while the link is active
   logic  updatefc_req;

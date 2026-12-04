@@ -94,6 +94,7 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 | 2026-12-03 | **with the DMA** and the retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)); two more cuts | 28,492 (69%) | 8,866 (21%) | 54 / 64 | **37.05 MHz, mean of 11 seeds; all pass, 35.61 to 39.24**; a 12th does not route | **meets 31.25 MHz on 11 of 12 seeds** |
 | 2026-12-03 | the same RTL, the default build (`PLUS_DMA = 0`) | 23,825 (58%) | 7,226 (17%) | 46 / 64 | 38.29 MHz, mean of 6 seeds; all pass, 37.31 to 39.33 | meets 31.25 MHz on every seed |
 | 2026-12-03 | **with the DMA**, Max_Payload_Size 256 | 28,416 (69%) | 8,881 (21%) | 54 / 64 | **36.91 MHz, mean of 12 seeds; all pass, 34.73 to 39.08** | **meets 31.25 MHz on every seed** |
+| 2026-12-03 | **with the DMA**: one Nak until a good TLP ([#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)), InitFC back to back ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) | 28,081 (68%) | 8,868 (21%) | 54 / 64 | 37.06 MHz, mean of 12 seeds; all pass, 34.21 to 39.43 | meets 31.25 MHz on every seed |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 

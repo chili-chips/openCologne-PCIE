@@ -46,6 +46,8 @@
 //     4. EDB with a good LCRC: a bad TLP.
 //     5. Max_Payload_Size 256: a TLP of 36 words, then MemRds (2 words, one
 //        every 2.5 on the line) while it goes out: none may lack room.
+//     6. A bad TLP with four more behind it, then the replay of all five, its
+//        third one bad, and again: one Nak for each round (#44).
 //   The LCRC of each TLP comes from a second lcrc_pipe, fed the same words
 //   beforehand. bash run-rx-ring.sh
 //==========================================================================
@@ -168,6 +170,7 @@ module tb_rx_ring;
   int errors = 0;
   int naks = 0, acks = 0, bads = 0;  // bads: Bad TLPs (#13)
   int got = 0;  // TLPs out
+  seq_num_t s0;  // step 6: the first sequence number
   int expect_tlp[$];  // test TLP index, in the order they must come out
   int ow = 0;
 
@@ -275,6 +278,41 @@ module tb_rx_ring;
     if (got != NT - 14) begin errors++; $display("ERROR: %0d of %0d TLPs out", got, NT - 14); end
     if (naks != 0) begin errors++; $display("ERROR: %0d Naks, expected none", naks); end
     if (acks != NT - 14) begin errors++; $display("ERROR: %0d Acks, expected %0d", acks, NT - 14); end
+
+    $display("=== 6: one Nak for a bad TLP and those behind it (NAK_SCHEDULED, #44) ===");
+    got = 0; naks = 0; acks = 0; bads = 0;
+    begin
+      s0 = next_rcv_seq;
+      for (int t = 0; t < 5; t++) begin
+        len[t] = 3 + t;
+        sq[t]  = s0 + seq_num_t'(t);
+        ref_crc(t);
+      end
+      drive(0, 4, 1'b1);  // the first bad, four out of sequence
+      repeat (20) @(negedge clk);
+      if (naks != 1) begin errors++; $display("ERROR: %0d Naks for the first round, expected 1", naks); end
+      if (bads != 1) begin errors++; $display("ERROR: %0d Bad TLPs for the first round, expected 1", bads); end
+      if (acks != 0) begin errors++; $display("ERROR: %0d Acks for the first round, expected none", acks); end
+      // the replay: two good, the third bad, two out of sequence
+      expect_tlp.push_back(0);
+      expect_tlp.push_back(1);
+      drive(0, 1, 1'b0);
+      drive(2, 4, 1'b1);
+      repeat (20) @(negedge clk);
+      if (naks != 2) begin errors++; $display("ERROR: %0d Naks after the second round, expected 2", naks); end
+      if (bads != 2) begin errors++; $display("ERROR: %0d Bad TLPs after the second round, expected 2", bads); end
+      // corrupt again before a good one: reported, but no Nak
+      drive(2, 2, 1'b1);
+      repeat (20) @(negedge clk);
+      if (naks != 2) begin errors++; $display("ERROR: %0d Naks, expected no third", naks); end
+      if (bads != 3) begin errors++; $display("ERROR: %0d Bad TLPs, expected 3", bads); end
+      for (int t = 2; t < 5; t++) expect_tlp.push_back(t);
+      drive(2, 4, 1'b0);
+      repeat (40) @(negedge clk);
+      if (got != 5) begin errors++; $display("ERROR: %0d of 5 TLPs out", got); end
+      if (acks != 5) begin errors++; $display("ERROR: %0d Acks, expected 5", acks); end
+      if (naks != 2) begin errors++; $display("ERROR: %0d Naks at the end, expected 2", naks); end
+    end
 
     $display("  SUMMARY: %0d errors", errors);
     if (errors == 0) $display("  TEST PASSED");
