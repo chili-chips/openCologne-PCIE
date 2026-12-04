@@ -131,19 +131,41 @@ module pcie_core
     end
   end
 
+  // what goes wrong on the link, counted past a link down, for the host
+  link_cnt_t                  link_cnt;
+  logic      [LINK_CNT_N-1:0] link_cnt_clr;
+
+  link_counters u_link_counters (
+      .clk             (pipe.pclk),
+      .rst_n           (mac_rst_n),
+      .ltssm_state     (mac.ltssm_state),
+      .link_up         (mac.link_up),
+      .rx_status       (pipe.rx_status),
+      .rx_buf_err      (pipe.rx_buf_err),
+      .bad_tlp         (dll.dl_err.bad_tlp),
+      .bad_dllp        (dll.dl_err.bad_dllp),
+      .replay_timeout  (dll.dl_err.replay_timeout),
+      .replay_rollover (dll.dl_err.replay_rollover),
+      .dl_ev           (dll.dl_ev),
+      .clr             (link_cnt_clr),
+      .cnt             (link_cnt)
+  );
+
   logic     dma_msi_req;
   cpl_err_t dma_cpl_err;  // the DMA's failed reads, to the Status registers
   logic     dma_rd_pend;  // it has reads outstanding
 
   tl_top u_tl (
-      .clk     (pipe.pclk),
-      .rst_n   (mac_rst_n),
-      .dll     (dll),
-      .trn_tx  (trn_tx),
-      .trn_rx  (trn_rx),
-      .cpl_err (dma_cpl_err),
-      .rd_pend (dma_rd_pend),
-      .cfg     (cfg_tl)
+      .clk          (pipe.pclk),
+      .rst_n        (mac_rst_n),
+      .dll          (dll),
+      .trn_tx       (trn_tx),
+      .trn_rx       (trn_rx),
+      .cpl_err      (dma_cpl_err),
+      .rd_pend      (dma_rd_pend),
+      .link_cnt     (link_cnt),
+      .link_cnt_clr (link_cnt_clr),
+      .cfg          (cfg_tl)
   );
 
 

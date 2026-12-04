@@ -147,6 +147,8 @@ It replaced our own host: upstream's pcieVHost 1.9.3 in RC mode, unmodified, wit
 
 **Spec checker.** Every TLP and DLLP is checked against 64 PCIe Base 2.1 rules; any violation fails the run. The tester's random mix is seeded (`make SEED=N`, `make regress`). The EP model passes them all, at the PIPE and on the serial line, over 100 seeds; our EP passes too, in both modes.
 
+**Link counters.** At the end, the tester reads our EP's [link counters](../6.test/README.md#link-counters) and compares them with the faults it injected and the Naks, replays and Recoveries the checker saw (`===> Link counters of the endpoint`). A difference fails the run.
+
 **Endpoint probe.** Each run ends with `===> Probe:` lines: the EP's Data Link timing as the host sees it (Ack latency, Nak and Ack after the host's faults, replay timer, UpdateFC period), against the limits ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check)). Our EP, `A7RC=1` (2026-11-23): Ack latency 720-752 ns (limit 1688 ns with the link), UpdateFC at most 31.0 µs apart (limit 45 µs). Its tester run, with the faults and 8 Recoveries (2026-11-29): Ack latency 720-828 ns, UpdateFC at most 31.2 µs apart.
 
 The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, while the TL has 8/32 and 8/8, so its first UpdateFC-NP (9 after 32) looked to the host like a jump of 233 header credits. Fixed in the DLL (`send_dllp.sv` builds the InitFC DLLPs from `INIT_*`): both the DLL and the TL take them from `dll_pkg`.
@@ -228,7 +230,7 @@ make mutants                                          # the checker against brok
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
 (cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-rx-ring.sh && bash run-retry.sh)
-(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh)
+(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```
 
@@ -244,6 +246,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `run-dll-phy.sh --inject=stp`, `--inject=end` | 6 s each | PASS (2026-11-29), 0 errors: a TLP with its STP or END hit ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | `run-tl.sh` | 26 s | PASS (2026-11-29): 23 steps (the 23rd, MSI, since 2026-12-01), among them the DLL's errors, ERR_COR and ERR_FATAL, a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | `run-pio.sh` | 3 s | PASS (2026-12-01): BAR2 Burst PIO, about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, SOC TLPs alongside |
+| `run-cnt.sh` | 3 s | PASS (2026-12-03): the link counters against a model |
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 0 violations |
 | `make TL=1 run` | 45 s | PASS (2026-11-24): our TL's 156 Configuration completions match the EP model's; 115 UR for memory reads outside its BAR0 (4 KB then, 64 KB now) |
 | `make SIM_FAULT=crs`, `late`, `nocpl` run | 5 s each | `crs`, `late` PASS; `nocpl` FAIL on its request alone (`TL.CPL-ALL`), as designed (2026-11-23) |

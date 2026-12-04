@@ -64,6 +64,7 @@ module tlp_rx_buffer
     output logic              nak_scheduled,
     output seq_num_t          nak_seq_num,
     output logic              bad_tlp,           // with a Nak: a Bad TLP (3.5.3.1)
+    output logic              dup_tlp,           // a pulse: a duplicate, Acked and dropped
     output logic              ack_scheduled,
     output seq_num_t          ack_seq_num,
     output logic              new_tlp_accepted,
@@ -404,6 +405,7 @@ module tlp_rx_buffer
       ack_scheduled    <= 1'b0;
       ack_seq_num      <= 12'b0;
       new_tlp_accepted <= 1'b0;
+      dup_tlp          <= 1'b0;
       nak_due          <= 1'b0;
     end
     else begin
@@ -411,6 +413,7 @@ module tlp_rx_buffer
       bad_tlp          <= 1'b0;
       ack_scheduled    <= 1'b0;
       new_tlp_accepted <= 1'b0;
+      dup_tlp          <= 1'b0;
 
       // the TLP that ended: its LCRC, one clock after END
       if (w_state == W_CHECK) begin
@@ -440,6 +443,7 @@ module tlp_rx_buffer
           w_state    <= W_STORE;
         end
         else if (!seq_next && dup) begin  // a duplicate: Ack it
+          dup_tlp       <= 1'b1;
           ack_scheduled <= 1'b1;
           ack_seq_num   <= last_seq;
         end

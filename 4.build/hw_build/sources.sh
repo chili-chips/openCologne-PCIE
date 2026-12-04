@@ -30,7 +30,7 @@ design_rtl() {
        "$p"/pipe_if.sv "$m"/mac_if.sv "$d"/dll_if.sv
   # modules: ours, the generated CSRs, eduBOS5, Cologne Chip's PIPE logic,
   # MAC and DLL
-  echo "$r"/top.sv "$r"/pcie_top.sv "$r"/clk_rst_gen.sv "$r"/pcie_core.sv "$r"/5.tlp/pio_bar2.sv "$r"/5.tlp/tl_top.sv \
+  echo "$r"/top.sv "$r"/pcie_top.sv "$r"/clk_rst_gen.sv "$r"/pcie_core.sv "$r"/link_counters.sv "$r"/5.tlp/pio_bar2.sv "$r"/5.tlp/tl_top.sv \
        "$r"/1.phy/phy_top.sv
   echo "$r"/5.tlp/tlp_rx_handler.sv "$r"/5.tlp/tlp_queue.sv "$r"/5.tlp/tlp_order.sv \
        "$r"/5.tlp/tlp_rx_dispatch.sv "$r"/5.tlp/config_space.sv "$r"/5.tlp/cpl_gen.sv \

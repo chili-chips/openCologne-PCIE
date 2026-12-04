@@ -370,13 +370,13 @@ module retry_buffer
   logic rw_met;  // mem_rdata came from a read that met a write
   always @(posedge clk) begin : a_buffer_rw
     rw_met <= mem_we & (wp == mem_raddr);
-    if (!reset && !flush && rw_met && tlp_sending) begin
+    if (!flush && rw_met && tlp_sending) begin
       $error("retry_buffer: word %0d is sent, but was read as it was written", rp);
     end
   end
 
   always @(posedge clk) begin : a_store
-    if (!reset && !flush) begin
+    if (!flush) begin
       if (tlp_begin && (tail_we0 || tail_we1)) begin
         $error("retry_buffer: a TLP begins before the LCRC of the one before is stored");
       end
@@ -390,7 +390,7 @@ module retry_buffer
   end
 
   always @(posedge clk) begin : a_send
-    if (!reset && !flush && tlp_sending && at_first && (tx_seq == done_seq)) begin
+    if (!flush && tlp_sending && at_first && (tx_seq == done_seq)) begin
       $error("retry_buffer: TLP %0d is sent before it is stored", tx_seq);
     end
   end

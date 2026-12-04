@@ -70,7 +70,8 @@ module tb_retry;
       .skp_due                (skp_due),
       .mps_256                (seed[0]),
       .retrain                (retrain),
-      .dl_err                 (dl_err)
+      .dl_err                 (dl_err),
+      .dl_ev                  (/*LINT:OK*/)
   );
 
   int errors = 0;

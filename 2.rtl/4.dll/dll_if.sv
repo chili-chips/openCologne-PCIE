@@ -73,6 +73,7 @@ interface dll_if
   dl_state_e dl_state;  // DLL -> TL
 
   dl_err_t   dl_err;  // DLL -> TL: an error detected, a one-PCLK pulse
+  dl_ev_t    dl_ev;  // DLL -> link_counters: Naks and duplicates, a pulse each
 
   logic      mps_256;  // TL -> DLL: the host set Max_Payload_Size 256 (REPLAY_TIMER), not 128
 
@@ -83,7 +84,7 @@ interface dll_if
       output tx_tlp_ready, rx_tlp,
       output rx_dllp,
       output dl_state,
-      output dl_err
+      output dl_err, dl_ev
   );
   modport tl(
       output tx_tlp,
@@ -92,7 +93,7 @@ interface dll_if
       input tx_tlp_ready, rx_tlp,
       input rx_dllp,
       input dl_state,
-      input dl_err
+      input dl_err, dl_ev
   );
 endinterface
 

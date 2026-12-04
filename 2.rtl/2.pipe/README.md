@@ -47,7 +47,7 @@ The width is `DATA_BYTES` in `pipe_pkg`: the PIPE takes 8-, 16-, 32- or 64-Bit d
 | 110             | Elastic Buffer Underflow              |
 | 111             | Disparity Error. Unused if <br>reported together with <br>8b/10b Error (100)              |
 
-This PHY (64-bit) reports only 000, 011, 100 and 111. SerDes clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper): the RX elastic buffer only aligns phase, never adds or removes SKP, so 001 and 010 never occur; its overflow/underflow flag (`o_rx_buf_err`) is not connected in `phy_top`, so neither do 101 and 110.
+This PHY (64-bit) reports only 000, 011, 100 and 111. SerDes clock correction is off (`RX_CLKCOR_USE` left at 0 in `phy_top.sv`, as in Cologne Chip's wrapper): the RX elastic buffer only aligns phase, never adds or removes SKP, so 001 and 010 never occur; its overflow/underflow flag goes to the link counters (`pipe.rx_buf_err`), not into RxStatus, so neither do 101 and 110.
 
 ## Power states in PIPE Interface and their relation to power states in LTSSM
 Only two power states are supported: **P0**, normal operation on the line, and **P1**, the PHY powered off. Their relation to the LTSSM states:

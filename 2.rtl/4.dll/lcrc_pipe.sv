@@ -134,7 +134,7 @@ module lcrc_pipe
 `ifndef SYNTHESIS
   logic ended;  // the last word in was half a one
   always @(posedge clk) begin : a_half_last
-    if (!reset && en) begin
+    if (en) begin
       ended <= half;
       if (ended && !seq) begin
         $error("lcrc_pipe: a word after the half word that ends its TLP");

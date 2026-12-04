@@ -76,6 +76,7 @@ module virtual_channel_tx
     output logic dllp_initfc1_sent,
     output logic dllp_initfc2_sent,
 
+    output logic      nak_sent,      // a pulse: a Nak went out
     output logic      tlp_can_take,  // for the next clock
     output seq_num_t  next_seq_num,  // NEXT_TRANSMIT_SEQ: the first TLP never sent
     //output logic                          dllp_sent,
@@ -84,29 +85,31 @@ module virtual_channel_tx
 );
 
 
-  logic             dllp_sent;
-  logic             tlp_avail;  // a TLP waits in the retry buffer
-  logic             tlp_last_word;
-  logic             tlp_next;  // another one can follow right behind
-  logic             dllp_waits;
+  logic       dllp_sent;
+  logic       tlp_avail;  // a TLP waits in the retry buffer
+  logic       tlp_last_word;
+  logic       tlp_next;  // another one can follow right behind
+  logic       dllp_waits;
 
-  logic             ack_sending;
-  logic             nak_sending;
-  logic             dllp_sending;
-  logic             tlp_sending;
+  logic       ack_sending;
+  logic       nak_sending;
+  logic       dllp_sending;
+  logic       tlp_sending;
 
-  fc_cred_t         credit;
-  fc_class_e        update_type;
-  dllp_type_e       packet_type;
-  logic             dllp_scheduled;
+  fc_cred_t   credit;
+  fc_class_e  update_type;
+  dllp_type_e packet_type;
+  logic       dllp_scheduled;
 
-  logic             ack_scheduled;
-  logic             nak_scheduled;
-  seq_num_t         nack_sequence_number;
-  logic             acknak_again;  // a newer Ack/Nak came while one went out
+  logic       ack_scheduled;
+  logic       nak_scheduled;
+  seq_num_t   nack_sequence_number;
+  logic       acknak_again;  // a newer Ack/Nak came while one went out
+
+  assign nak_sent = dllp_sent & nak_sending;
 
 
-  logic       [2:0] fc_needed;
+  logic [2:0] fc_needed;
   assign fc_needed = {
     (INIT_CPLH != 0) | (INIT_CPLD != 0),
     (INIT_NPH != 0) | (INIT_NPD != 0),

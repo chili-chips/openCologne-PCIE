@@ -194,7 +194,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 
 ## Configuration space
 
-<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2, MSI and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
+<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2, MSI, the Vendor-Specific Capability and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
 
 | Register                 | Notes                                                                                   |
 |:------------------------ |:--------------------------------------------------------------------------------------- |
@@ -211,6 +211,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
 | MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it |
+| Vendor-Specific (A0h) | 16 bytes, revision 1: twelve 8-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)); a write of a byte clears its counter |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the byte enables of the configuration write (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built, and are used as Completer ID and Requester ID.
 
@@ -296,6 +297,8 @@ bash run-pio.sh --seed 7 --ops 10000
 | 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
+
+[`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`) checks `link_counters` against a model, every clock: random events and clears, the stop at 255, 8b/10b errors counted only in L0.
 
 ## Viewing the TL in WaveCrux
 

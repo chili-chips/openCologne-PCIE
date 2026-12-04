@@ -42,22 +42,24 @@ module config_space
   import tl_pkg::*;
   import dll_pkg::*;
 (
-    input  logic               clk,
-    input  logic               rst_n,
-    input  tl_cfg_acc_t        acc,
-    output logic        [31:0] rdata,
-    input  tl_id_t             id,
-    input  tl_sspl_t           sspl,
-    input  tl_err_t            err,
-    input  dl_err_t            dl_err,        // the DLL's errors
-    input  cpl_err_t           cpl_err,       // the DMA's failed reads
-    input  logic               rd_pend,       // the DMA has reads outstanding
-    output logic               cto_dis,       // Completion Timeout Disable
-    output logic               msg_cor,
-    output logic               msg_nonfatal,
-    output logic               msg_fatal,
-    output tl_cfg_t            cfg,
-    output tl_msi_t            msi
+    input  logic                         clk,
+    input  logic                         rst_n,
+    input  tl_cfg_acc_t                  acc,
+    output logic        [          31:0] rdata,
+    input  tl_id_t                       id,
+    input  tl_sspl_t                     sspl,
+    input  tl_err_t                      err,
+    input  dl_err_t                      dl_err,        // the DLL's errors
+    input  cpl_err_t                     cpl_err,       // the DMA's failed reads
+    input  logic                         rd_pend,       // the DMA has reads outstanding
+    output logic                         cto_dis,       // Completion Timeout Disable
+    input  link_cnt_t                    link_cnt,      // the link counters
+    output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // a byte written: its counter to 0
+    output logic                         msg_cor,
+    output logic                         msg_nonfatal,
+    output logic                         msg_fatal,
+    output tl_cfg_t                      cfg,
+    output tl_msi_t                      msi
 );
 
   // IDs and BAR0 from top_pkg
@@ -82,6 +84,9 @@ module config_space
   localparam logic [7:0] CAP_PM = 8'h40;
   localparam logic [7:0] CAP_PCIE = 8'h50;
   localparam logic [7:0] CAP_MSI = 8'h90;  // after the PCIe Capability (50h to 8Bh)
+  localparam logic [7:0] CAP_VSC = 8'hA0;  // after MSI (90h to 9Fh)
+  localparam logic [7:0] VSC_LEN = 8'h10;  // its bytes
+  localparam logic [7:0] VSC_REV = 8'h01;  // ours: the layout of link_cnt_t
   localparam logic [15:0] PM_CAPS = 16'h0003;
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
@@ -192,6 +197,10 @@ module config_space
     lnk_sta.speed      = SPEED_2G5;
   end
 
+  // the link counters: a DW each for the PHY, the DLL's receive and transmit side
+  logic [2:0][31:0] cnt_dw;
+  assign            cnt_dw = link_cnt;
+
   always_comb begin
     dev_rd                      = dev;
     dev_rd.status.trans_pending = rd_pend;
@@ -219,10 +228,14 @@ module config_space
       R_LNK_CTL2:  rdata = lnk2;
       R_DEV_CAP2:  rdata = DEV_CAP2;
       R_DEV_CTL2:  rdata = {27'd0, cto_dis, 4'd0};
-      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, 8'h00, CAP_ID_MSI};
+      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, CAP_VSC, CAP_ID_MSI};
       R_MSI_ADDR:  rdata = msi_addr;
       R_MSI_UADDR: rdata = msi_uaddr;
       R_MSI_DATA:  rdata = msi_data;
+      R_VSC:       rdata = {VSC_REV, VSC_LEN, 8'h00, CAP_ID_VSC};
+      R_CNT_PHY:   rdata = cnt_dw[0];
+      R_CNT_RX:    rdata = cnt_dw[1];
+      R_CNT_TX:    rdata = cnt_dw[2];
     endcase
   end
 
@@ -240,6 +253,11 @@ module config_space
   assign wr_msi_addr = acc.write & (acc.regnum == R_MSI_ADDR);
   assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
   assign wr_msi_data = acc.write & (acc.regnum == R_MSI_DATA);
+  assign link_cnt_clr = {
+    {4{acc.write & (acc.regnum == R_CNT_TX)}} & acc.be,
+    {4{acc.write & (acc.regnum == R_CNT_RX)}} & acc.be,
+    {4{acc.write & (acc.regnum == R_CNT_PHY)}} & acc.be
+  };
   assign pm_next = cfg_write_merge(pm, acc.wdata, acc.be, PM_WMASK);
 
   // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR

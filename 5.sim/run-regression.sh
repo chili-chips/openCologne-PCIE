@@ -244,6 +244,7 @@ bench rx-ring ../2.rtl/4.dll/sim   "run-rx-ring.sh"    'TEST PASSED'  # TLPs bac
 bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several TLPs in flight (#42)
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # BAR2 Burst PIO
+bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
 bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads
 bench dma-table ../2.rtl/8.dma/sim "run-table.sh"      'TEST PASSED'  # ... descriptor tables

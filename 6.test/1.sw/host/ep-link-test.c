@@ -12,19 +12,23 @@
 //            (read latency) and checked
 // Every second, in both: the root port's AER status (read, then cleared:
 // RW1C) and its Link Status (speed, width, a retrain or a drop). The EP has
-// no AER (no ECRC), so the root port's view is the one the host has.
+// no AER; its own view are the link counters in its Vendor-Specific Capability
+// (../../../2.rtl/link_counters.sv), read and cleared every second too. -c only
+// prints them, as they are, and ends: what happened since power-up or the last
+// clear, also after the link was down.
 // BAR0 is the firmware's PIO memory (4 KB, ../../../3.sw/EP/main.c): any DWORD.
 // With -b 2 the same test runs in BAR2, the Burst PIO block RAM, answered in
 // hardware (../../../2.rtl/5.tlp/pio_bar2.sv): its first 4 KB.
 //
 // Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
 // Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
-//                            [-n BURST] [-m READS] [-g READ_GAP_US]
+//                            [-n BURST] [-m READS] [-g READ_GAP_US] [-c]
 //   -d  the EP (default: the first device 1397:CC00)
 //   -b  0 (default, firmware PIO) or 2 (Burst PIO in hardware)
 //   -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
 //   -n  writes in a burst (default 20000) -m reads after a burst (default 500)
 //   -g  gap between those reads, us (default 20)
+//   -c  print the EP's link counters and end; nothing is cleared
 // Exit 0 when the link held and every read came back right.
 //==========================================================================
 
@@ -44,7 +48,7 @@ static const uint16_t EP_VENDOR = 0x1397, EP_DEVICE = 0xCC00;   // 2.rtl/top_pkg
 static const size_t   WIN_SIZE = 4096;   // BAR0: the firmware's PIO window (BAR0, 64 KB, aliases it); BAR2: its first 4 KB
 
 static char ep_bdf[NAME_MAX + 1], rp_bdf[NAME_MAX + 1];
-static int  rp_cfg = -1;
+static int  rp_cfg = -1, ep_cfg = -1, ep_cnt;    // ep_cnt: the EP's link counters, 0 if it has none
 static int  rp_pcie_cap, rp_aer_cap;
 
 static double now_s(void)
@@ -125,7 +129,43 @@ static const struct { int bit; const char *name; } COR[] = {
 };
 enum { N_COR = sizeof COR / sizeof COR[0] };
 
+// The EP's link counters: 12 of 8 bits that stop at 255, in three DWs
+static const char *const CNT[] = {
+    "L0 exits", "link downs", "code errors", "disparity errors", "bad TLPs", "bad DLLPs", "Naks sent", "duplicate TLPs",
+    "Naks received", "replay timeouts", "replay rollovers", "RX buffer errors",
+};
+enum { N_CNT = sizeof CNT / sizeof CNT[0] };
+
+// its Vendor-Specific Capability: ID 09h, 16 bytes, revision 1
+static void find_counters(void)
+{
+    char p[PATH_MAX];
+    snprintf(p, sizeof p, "/sys/bus/pci/devices/%s/config", ep_bdf);
+    if ((ep_cfg = open(p, O_RDWR)) < 0) return;
+    for (int c = cfg_rd(ep_cfg, 0x34, 1) & 0xFC, n = 0; c >= 0x40 && n < 48; n++) {
+        uint32_t h = cfg_rd(ep_cfg, c, 4);
+        if ((h & 0xFFFF00FF) == 0x01100009) ep_cnt = c + 4;
+        c = (h >> 8) & 0xFC;
+    }
+}
+
+// Reads them into v[]; with clear, sets those not 0 to 0. Returns -1 if the EP
+// does not answer (all ones)
+static int read_counters(uint8_t v[N_CNT], int clear)
+{
+    uint32_t d[N_CNT / 4], ones = 0xFFFFFFFF;
+    for (int i = 0; i < N_CNT / 4; i++) ones &= d[i] = cfg_rd(ep_cfg, ep_cnt + 4 * i, 4);
+    if (ones == 0xFFFFFFFF) return -1;
+    for (int i = 0; i < N_CNT; i++) v[i] = (uint8_t)(d[i / 4] >> (8 * (i % 4)));
+    for (int i = 0; clear && i < N_CNT / 4; i++) {
+        uint32_t z = 0;
+        if (d[i] && pwrite(ep_cfg, &z, 4, ep_cnt + 4 * i) != 4) perror("link counter clear");
+    }
+    return 0;
+}
+
 struct phase {
+    int         cnt[N_CNT];
     const char *name;
     int         secs, cor[N_COR], uncor, retrains, drops;
     int         bursts, mismatches, reads;
@@ -148,6 +188,10 @@ static void tick(struct phase *p, uint16_t *ls_last)
         if (pwrite(rp_cfg, &c, 4, rp_aer_cap + 0x10) != 4 || pwrite(rp_cfg, &u, 4, rp_aer_cap + 0x04) != 4) {
             perror("AER clear");
         }
+    }
+    uint8_t v[N_CNT];
+    if (ep_cnt && !read_counters(v, 1)) {
+        for (int i = 0; i < N_CNT; i++) p->cnt[i] += v[i];
     }
     uint16_t ls = link_status();
     if ((ls & 0x0800) || (ls & 0x0F) != (*ls_last & 0x0F) || (ls & 0x03F0) != (*ls_last & 0x03F0)) p->retrains++;
@@ -190,6 +234,11 @@ static void report(const struct phase *p)
     printf("%-8s %d s:", p->name, p->secs);
     for (int i = 0; i < N_COR; i++) printf(" %s %d,", COR[i].name, p->cor[i]);
     printf(" uncorrectable %d (seconds with it set); retrains %d, link down %d s\n", p->uncor, p->retrains, p->drops);
+    if (ep_cnt) {
+        printf("         the EP counted:");
+        for (int i = 0; i < N_CNT; i++) printf("%s %s %d", i ? "," : "", CNT[i], p->cnt[i]);
+        printf("\n");
+    }
     if (p->bursts) {
         printf("         %d bursts: %.2f / %.2f / %.2f MB/s (min / mean / max); %d reads: %.2f / %.2f / %.2f us; "
                "%d mismatches\n", p->bursts, p->mbs_min, p->mbs_sum / p->bursts, p->mbs_max, p->reads, p->lat_min,
@@ -199,8 +248,8 @@ static void report(const struct phase *p)
 
 int main(int argc, char **argv)
 {
-    int idle_s = 600, traffic_s = 600, n = 20000, m = 500, gap_us = 20, bar_n = 0, o;
-    while ((o = getopt(argc, argv, "d:b:i:t:n:m:g:")) != -1) {
+    int idle_s = 600, traffic_s = 600, n = 20000, m = 500, gap_us = 20, bar_n = 0, only_cnt = 0, o;
+    while ((o = getopt(argc, argv, "d:b:i:t:n:m:g:c")) != -1) {
         switch (o) {
             case 'd': snprintf(ep_bdf, sizeof ep_bdf, "%s", optarg); break;
             case 'b': bar_n = atoi(optarg); break;
@@ -209,7 +258,8 @@ int main(int argc, char **argv)
             case 'n': n = atoi(optarg); break;
             case 'm': m = atoi(optarg); break;
             case 'g': gap_us = atoi(optarg); break;
-            default: fprintf(stderr, "usage: %s [-d BDF] [-b 0|2] [-i S] [-t S] [-n N] [-m N] [-g US]\n", argv[0]); return 2;
+            case 'c': only_cnt = 1; break;
+            default: fprintf(stderr, "usage: %s [-d BDF] [-b 0|2] [-i S] [-t S] [-n N] [-m N] [-g US] [-c]\n", argv[0]); return 2;
         }
     }
     if (bar_n != 0 && bar_n != 2) {
@@ -219,6 +269,16 @@ int main(int argc, char **argv)
     if (!ep_bdf[0] && find_ep()) {
         fprintf(stderr, "no device %04X:%04X: rescan the bus (echo 1 > /sys/bus/pci/rescan)\n", EP_VENDOR, EP_DEVICE);
         return 2;
+    }
+    find_counters();
+    if (only_cnt) {
+        uint8_t v[N_CNT];
+        if (!ep_cnt || read_counters(v, 0)) {
+            fprintf(stderr, "EP %s: no link counters (run as root; an older bitstream has none)\n", ep_bdf);
+            return 2;
+        }
+        for (int i = 0; i < N_CNT; i++) printf("%-18s %3d%s\n", CNT[i], v[i], v[i] == 255 ? " or more" : "");
+        return 0;
     }
     if (find_rp()) {
         perror("root port config (run as root)");

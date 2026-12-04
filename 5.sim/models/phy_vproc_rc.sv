@@ -58,6 +58,8 @@ module phy_vproc_rc #(
 );
   assign pipe.pclk = pclk;
 
+  assign pipe.rx_buf_err = 1'b0;  // no elastic buffer here
+
   pipe_phy_core #(
       .LANES        (1),
       .BYTES        (DATA_BYTES),

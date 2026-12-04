@@ -217,7 +217,9 @@ module soc_top
       .dmem_wdat     (mem.wdata),
       .dmem_rdat     (mem.rdata),
       .dmem_rdy      (edubos5_rdy),
-      .dmem_vld      (mem.valid)
+      .dmem_vld      (mem.valid),
+      .halt          (1'b0),                 // only the CPU writes the RAM: nothing to stop it for
+      .halted        (  /*LINT:OK*/)         // halt is never requested
   );
 
 `ifndef RISCV_FORMAL

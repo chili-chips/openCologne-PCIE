@@ -73,7 +73,9 @@ module tl_shadow
       .trn_tx (trn_tx),
       .trn_rx (trn_rx),
       .cpl_err('0),
-      .rd_pend(1'b0),
+      .rd_pend (1'b0),
+      .link_cnt ('0),
+      .link_cnt_clr (  /*LINT:OK*/),
       .cfg    (cfg)
   );
 

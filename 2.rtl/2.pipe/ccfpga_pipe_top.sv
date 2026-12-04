@@ -231,6 +231,7 @@ module ccfpga_pipe_top
 
   // Rx Electrical Idle
   assign pipe.rx_elec_idle = i_rx_elec_idle;
+  assign pipe.rx_buf_err   = i_rx_buf_err;
 
   // Buffer Support Signals
   assign o_tx_buf_err      = i_tx_buf_err;

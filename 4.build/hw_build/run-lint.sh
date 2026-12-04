@@ -416,6 +416,7 @@ tb_rx_ring:
 tb_retry:
 tb_tl_top:
 tb_pio_bar2:
+tb_link_counters:
 tb_soc:
 tb_dma_tags:
 tb_dma_tx:

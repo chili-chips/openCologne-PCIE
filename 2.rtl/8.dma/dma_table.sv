@@ -151,7 +151,7 @@ module dma_table #(
 
 `ifndef SYNTHESIS
   always @(posedge clk) begin : a_mem_rw
-    if (rst_n && push && fetch && (wp == rp)) begin
+    if (push && fetch && (wp == rp)) begin
       $error("dma_table: a read meets a write at %0d", rp);
     end
   end

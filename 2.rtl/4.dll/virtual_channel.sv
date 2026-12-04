@@ -66,7 +66,8 @@ module virtual_channel
     input  logic            skp_due,                 // the MAC needs a word without a packet
     input  logic            mps_256,                 // Max_Payload_Size 256, not 128
     output logic            retrain,                 // to the LTSSM: REPLAY_NUM rolled over
-    output dl_err_t         dl_err                   // to the TL: the errors detected
+    output dl_err_t         dl_err,                  // to the TL: the errors detected
+    output dl_ev_t          dl_ev                    // to the link counters
 );
   // FSM
   logic      initfc1_en;
@@ -140,6 +141,8 @@ module virtual_channel
   logic                           protocol_err;  // it names a TLP never sent
   logic                           bad_tlp;
   logic                           bad_dllp;
+  logic                           dup_tlp;  // a duplicate TLP received
+  logic                           nak_sent;  // a Nak went out
 
   // Parameters
   // Define cycle time based on data width
@@ -223,6 +226,7 @@ module virtual_channel
       .ack_trigger (ack_trigger),
       .ack_seq_num (ack_seq_num),
 
+      .dup_tlp  (dup_tlp),
       .bad_tlp  (bad_tlp),
       .bad_dllp (bad_dllp)
   );
@@ -496,6 +500,18 @@ module virtual_channel
     end
   end
 
+  // Naks and duplicates, for the link counters
+  always_ff @(posedge clk or posedge reset) begin
+    if (reset) begin
+      dl_ev <= '0;
+    end
+    else begin
+      dl_ev.nak_rcvd <= nak_received_flag & link_active;
+      dl_ev.nak_sent <= nak_sent;
+      dl_ev.dup_tlp  <= dup_tlp;
+    end
+  end
+
   logic  updatefc_clear;  // the UpdateFC timer runs only while the link is active
   logic  updatefc_req;
   assign updatefc_clear = ~link_active;
@@ -556,6 +572,7 @@ module virtual_channel
       .dllp_initfc1_sent (dllp_initfc1_sent),
       .dllp_initfc2_sent (dllp_initfc2_sent),
 
+      .nak_sent     (nak_sent),
       .next_seq_num (next_seq_num),
       .tlp_can_take (tlp_can_take),
       //.dllp_sent(dllp_sent),

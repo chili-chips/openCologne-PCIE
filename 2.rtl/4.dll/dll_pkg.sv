@@ -71,6 +71,14 @@ package dll_pkg;
     logic protocol;         // [0]   Data Link Protocol Error: an Ack/Nak for a TLP never sent
   } dl_err_t;
 
+  // More of what the DLL does, a one-PCLK pulse each: no errors to log, but the
+  // link counters (link_counters) count them
+  typedef struct packed {
+    logic nak_rcvd;  // [2]   a Nak received
+    logic nak_sent;  // [1]   a Nak sent
+    logic dup_tlp;   // [0]   a duplicate TLP received, Acked and dropped
+  } dl_ev_t;
+
   // DLLP Type[7:6]: the flow-control DLLPs, and the rest
   typedef enum logic [1:0] {
     DLLP_OTHER    = 2'd0,  // Ack, Nak, PM, vendor: Type[5:4] tells them apart

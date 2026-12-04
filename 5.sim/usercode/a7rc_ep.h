@@ -40,4 +40,8 @@ static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff
 // Ordered Sets starved on that once, #42)
 #define EP_STREAM_HOLD        16
 
+// Our link counters, in a Vendor-Specific Capability (2.rtl/link_counters.sv): the
+// tester's LinkCounters() compares them with what the host and the checker saw
+#define EP_LINK_COUNTERS
+
 #endif

@@ -65,19 +65,23 @@ module tl_top
   import trn_pkg::*;
   import dll_pkg::*;
 (
-    input  logic     clk,      // PCLK
-    input  logic     rst_n,    // mac_rst_n: the TL resets its parts on DL_Down
+    input logic clk,   // PCLK
+    input logic rst_n, // mac_rst_n: the TL resets its parts on DL_Down
 
-    dll_if.tl        dll,
+    dll_if.tl dll,
 
-    trn_tx_if.dst    trn_tx,   // TLPs from trn_bridge
-    trn_rx_if.src    trn_rx,   // TLPs to trn_bridge
+    trn_tx_if.dst trn_tx,  // TLPs from trn_bridge
+    trn_rx_if.src trn_rx,  // TLPs to trn_bridge
 
     // the DMA (dma_top), 0 without it
-    input  cpl_err_t cpl_err,  // its failed reads, for the Status registers
-    input  logic     rd_pend,  // it has reads outstanding: Transactions Pending
+    input cpl_err_t cpl_err,  // its failed reads, for the Status registers
+    input logic     rd_pend,  // it has reads outstanding: Transactions Pending
 
-    cfg_if.core      cfg       // status sideband to the SOC
+    // the link counters (link_counters), for configuration space
+    input  link_cnt_t                  link_cnt,
+    output logic      [LINK_CNT_N-1:0] link_cnt_clr,
+
+    cfg_if.core cfg  // status sideband to the SOC
 );
 
 
@@ -333,6 +337,8 @@ module tl_top
       .dl_err       (dll.dl_err),
       .cpl_err      (cpl_err),
       .rd_pend      (rd_pend),
+      .link_cnt     (link_cnt),
+      .link_cnt_clr (link_cnt_clr),
       .cto_dis      (cfg.cto_dis),
       .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),

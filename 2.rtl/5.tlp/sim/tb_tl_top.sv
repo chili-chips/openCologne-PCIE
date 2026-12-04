@@ -118,6 +118,10 @@ module tb_tl_top
     cfg_if cfg ();
     cpl_err_t cpl_err = '0;  // the DMA's, as dma_top drives them
     logic     rd_pend = 1'b0;
+    link_cnt_t link_cnt = {32'h1122_3344, 32'h5566_7788, 32'h99AA_BBCC};  // link_counters'
+    logic [LINK_CNT_N-1:0] link_cnt_clr;
+    logic [LINK_CNT_N-1:0] clr_seen = '0;
+    always @(posedge clk) clr_seen <= clr_seen | link_cnt_clr;
 
     tl_top dut (
         .clk(clk),
@@ -127,6 +131,8 @@ module tb_tl_top
         .trn_rx(trn_rx),
         .cpl_err(cpl_err),
         .rd_pend(rd_pend),
+        .link_cnt(link_cnt),
+        .link_cnt_clr(link_cnt_clr),
         .cfg(cfg)
     );
 
@@ -1141,7 +1147,21 @@ module tb_tl_top
         check("PCIe cap id/next", rd_val[15:0], 16'h9010);
         check("PCIe cap version/type", rd_val[23:16], 8'h02);
         cfg_read(10'h024, rd_val);
-        check("MSI cap id/next, 64-bit, 1 vector, off", rd_val, 32'h0080_0005);
+        check("MSI cap id/next, 64-bit, 1 vector, off", rd_val, 32'h0080_A005);
+        cfg_read(10'h028, rd_val);
+        check("Vendor-Specific cap: id, last, 16 bytes", rd_val, 32'h0110_0009);
+        cfg_read(10'h029, rd_val);
+        check("link counters, PHY", rd_val, 32'h99AA_BBCC);
+        cfg_read(10'h02A, rd_val);
+        check("link counters, DLL receive", rd_val, 32'h5566_7788);
+        cfg_read(10'h02B, rd_val);
+        check("link counters, DLL transmit", rd_val, 32'h1122_3344);
+        check("link counters: none cleared by a read", clr_seen, 12'h000);
+        cfg_write(10'h029, 4'b0001, 32'h0);
+        cfg_write(10'h02B, 4'b1010, 32'hFFFF_FFFF);
+        check("link counters: the bytes written cleared", clr_seen, 12'hA01);
+        cfg_write(10'h02A, 4'b1111, 32'h0);
+        check("link counters: a whole DW", clr_seen, 12'hAF1);
         cfg_read(10'h015, rd_val);
         check("DevCap MPS", rd_val[2:0], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
         check("DevCap RBER", rd_val[15], 1'b1);
@@ -1671,7 +1691,7 @@ module tb_tl_top
         check("MSI Message Data", rd_val, 32'h0000_4321);
         cfg_write(10'h024, 4'b0100, 32'h00FF_0000);   // MSI Enable; MMC, 64-bit read-only
         cfg_read(10'h024, rd_val);
-        check("MSI Message Control", rd_val, 32'h00F1_0005);
+        check("MSI Message Control", rd_val, 32'h00F1_A005);
         check("trn_compat cfg_interrupt_msienable", cfg_interrupt_msienable, 1'b1);
         check("trn_compat cfg bus/device/function", {compat_bus, compat_device, compat_func}, 16'h0300);
         // 3DW MWr: 1 DW, Message Data in bytes 0 and 1

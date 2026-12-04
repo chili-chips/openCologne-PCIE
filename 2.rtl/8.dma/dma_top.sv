@@ -270,6 +270,9 @@ module dma_top
       .src_last      (  /*LINT:OK*/)
   );
 
+  logic  to_en;  // the Completion Timeout runs
+  assign to_en = bme & ~cto_dis;
+
   dma_tags #(
       .TAGS   (TAGS),
       .MAX_DW (MAX_DW),
@@ -278,7 +281,7 @@ module dma_top
       .clk        (clk),
       .rst_n      (rst_n),
       .id         (id),
-      .to_en      (bme & ~cto_dis),
+      .to_en      (to_en),
       .req_vld    (q_vld),
       .req_rdy    (q_rdy),
       .req_addr   (q_addr),

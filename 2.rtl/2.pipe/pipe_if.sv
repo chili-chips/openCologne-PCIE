@@ -65,16 +65,19 @@ interface pipe_if
   rx_status_e   rx_status;
   logic         rx_elec_idle;
   pipe_sym_t    rx;  // RxData and RxDataK
+  // Not PIPE, which has it in RxStatus: the RX elastic buffer over- or
+  // underflowed, held until its reset. For the link counters
+  logic         rx_buf_err;
 
   modport mac(
       output reset_n, power_down, tx_detect_rx, tx_elec_idle, tx_compliance, rx_polarity,
       output tx,
-      input pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx
+      input pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
   );
   modport phy(
       input reset_n, power_down, tx_detect_rx, tx_elec_idle, tx_compliance, rx_polarity,
       input tx,
-      output pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx
+      output pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
   );
 endinterface
 

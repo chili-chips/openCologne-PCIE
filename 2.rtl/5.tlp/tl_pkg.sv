@@ -468,7 +468,11 @@ package tl_pkg;
     R_MSI_CTL   = 10'h024,  // MSI capability, 90h: ID, next, Message Control
     R_MSI_ADDR  = 10'h025,  // Message Address [31:2]
     R_MSI_UADDR = 10'h026,  // Message Upper Address
-    R_MSI_DATA  = 10'h027   // Message Data [15:0]
+    R_MSI_DATA  = 10'h027,  // Message Data [15:0]
+    R_VSC       = 10'h028,  // Vendor-Specific Capability, A0h: the link counters
+    R_CNT_PHY   = 10'h029,
+    R_CNT_RX    = 10'h02A,
+    R_CNT_TX    = 10'h02B
   } cfg_reg_e;
 
   // Max_Payload_Size, Max_Read_Request_Size (PCIe 2.1 7.8.3, 7.8.4); 6, 7 reserved
@@ -500,6 +504,7 @@ package tl_pkg;
   typedef enum logic [7:0] {
     CAP_ID_PM   = 8'h01,
     CAP_ID_MSI  = 8'h05,
+    CAP_ID_VSC  = 8'h09,
     CAP_ID_PCIE = 8'h10
   } cap_id_e;
 
@@ -667,6 +672,24 @@ package tl_pkg;
     command_t    command;            // [31:16] Command register (UG477 cfg_command)
     dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS
   } tl_cfg_t;
+
+  // The link counters (link_counters), as the host reads them: three DWs
+  typedef struct packed {
+    logic [7:0] rx_buf_err;       // [95:88] ACh
+    logic [7:0] replay_rollover;  // [87:80]
+    logic [7:0] replay_timeout;   // [79:72]
+    logic [7:0] nak_rcvd;         // [71:64]
+    logic [7:0] dup_tlp;          // [63:56] A8h
+    logic [7:0] nak_sent;         // [55:48]
+    logic [7:0] bad_dllp;         // [47:40]
+    logic [7:0] bad_tlp;          // [39:32]
+    logic [7:0] disp_err;         // [31:24] A4h
+    logic [7:0] code_err;         // [23:16]
+    logic [7:0] link_down;        // [15:8]
+    logic [7:0] l0_exit;          // [7:0]
+  } link_cnt_t;
+
+  localparam int LINK_CNT_N = $bits(link_cnt_t) / 8;
 
   typedef struct packed {
     logic [7:0]  port_number;            // [31:24]

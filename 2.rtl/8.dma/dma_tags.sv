@@ -525,7 +525,7 @@ module dma_tags
   // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
   // without read-first"): a row is read only once it is written
   always @(posedge clk) begin : a_mem_rw
-    if (rst_n && fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
+    if (fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
                              || (we1 && ({wt, wr1} == {h, rptr[RW-1:0]})))) begin
       $error("dma_tags: a read meets a write, tag %0d row %0d", h, rptr);
     end

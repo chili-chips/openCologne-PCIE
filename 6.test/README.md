@@ -4,7 +4,7 @@ Tests of our EndPoint on a board, from the Linux host it is plugged into (a Rasp
 
 | File | What it does |
 |---|---|
-| [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2 |
+| [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) |
 
 ## ep-link-test
 
@@ -37,12 +37,67 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 | `-i S`, `-t S` | 600, 600 | idle and traffic phase, seconds |
 | `-n N` | 20000 | posted writes in a burst |
 | `-m N`, `-g US` | 500, 20 | reads after a burst, and the gap between them |
+| `-c` | | print the EP's [link counters](#link-counters) and end |
 
 ### What to compare with
 
 - **Write rate:** 1-DW writes at Gen1 x1 carry 4 bytes in 24 symbols, so the line limit is 41.7 MB/s. The RC model's tester measures the same in simulation (`5.sim`, `make BURST=2400`; the `===> Probe: posted burst` line). A rate far below the limit points at the EP's credits or its receive buffer ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)).
 - **Read latency:** the host's view, from the MRd to the CplD; the RC model prints its own (`===> Probe: read`).
-- **AER:** any replay timeout or rollover means the EP's TLPs needed a replay; any bad TLP or DLLP means the line or our framing ([#27](https://github.com/chili-chips/openCologne-PCIE/issues/27) adds the EP's own counters).
+- **AER:** any replay timeout or rollover means the EP's TLPs needed a replay; any bad TLP or DLLP means the line or our framing (the EP's side: [its link counters](#link-counters)).
+
+## Link counters
+
+**When the link misbehaves, ask the EP first:**
+
+```sh
+sudo ./ep-link-test -c
+```
+
+It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, and reports them beside the root port's AER.
+
+What it looks like, here with the values of our serial co-simulation, where the host injects one fault of each kind and retrains the link (not from a board):
+
+```
+L0 exits             9
+link downs           0
+code errors          1
+disparity errors     1
+bad TLPs             2
+bad DLLPs            1
+Naks sent            4
+duplicate TLPs       2
+Naks received        2
+replay timeouts     12
+replay rollovers     1
+RX buffer errors     0
+```
+
+**On a healthy link everything but L0 exits stays 0.**
+
+| Counter | It means | Look at |
+|---|---|---|
+| L0 exits | the link retrained (Recovery), or dropped | a few at boot are normal: the host retrains for its settings |
+| link downs | the link was lost, and trained anew from Detect | power, PERST#, the signal |
+| code errors, disparity errors | a symbol arrived damaged, in L0 (8b/10b) | **the host → EP signal**: eye, REFCLK, our receiver's settings |
+| Bad TLPs, Bad DLLPs | a packet with a wrong checksum | the same, if there are 8b/10b errors too; without them, our receive logic |
+| Naks sent | we asked for a packet again | follows the Bad TLPs |
+| duplicate TLPs | the host sent a packet again that we had | our Acks got lost, or came too late for it |
+| Naks received | the host got a bad packet from us | **the EP → host signal**: TX settings, or our transmit logic |
+| replay timeouts | no answer from the host to a packet in time | the EP → host signal, or a host with slow Acks |
+| replay rollovers | four replays in a row with no answer: we retrained the link | the same, much worse |
+| RX buffer errors | the SerDes receive buffer ran over or empty | the two ends do not share REFCLK |
+
+Each stops at 255. When the host drops the link by itself, the last symbols may be damaged, so a few code errors next to a link down are no sign of a bad signal.
+
+Without the tool, as root: `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L CAP_VNDR+C.L` reads them, four to a word; a write of 0 clears:
+
+| Word | `[7:0]` | `[15:8]` | `[23:16]` | `[31:24]` |
+|---|---|---|---|---|
+| `+4` | L0 exits | link downs | code errors | disparity errors |
+| `+8` | Bad TLPs | Bad DLLPs | Naks sent | duplicate TLPs |
+| `+C` | Naks received | replay timeouts | replay rollovers | RX buffer errors |
+
+**If the link never comes up,** the host cannot read them: that takes a logic analyzer ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31)).
 
 ## Burst PIO (BAR2)
 

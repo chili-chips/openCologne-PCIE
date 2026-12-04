@@ -78,6 +78,7 @@ module virtual_channel_rx
     output logic              ack_trigger,
     output seq_num_t          ack_seq_num,
 
+    output logic              dup_tlp,          // a duplicate TLP, Acked and dropped
     output logic              bad_tlp,          // a Bad TLP, with its Nak
     output logic              bad_dllp          // a Bad DLLP: its CRC (3.5.2.1)
 );
@@ -186,6 +187,7 @@ module virtual_channel_rx
       .nak_scheduled    (nak_scheduled),
       .nak_seq_num      (nak_seq_number),
       .bad_tlp          (nak_bad),
+      .dup_tlp          (dup_tlp),
       .ack_scheduled    (ack_scheduled),
       .ack_seq_num      (ack_seq_number),
       .new_tlp_accepted (new_tlp_accepted),
