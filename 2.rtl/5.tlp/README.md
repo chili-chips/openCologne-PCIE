@@ -66,7 +66,7 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 
 <div align="center"><img alt="TLPs on TRN: MWr32, MRd32 and CplD in 64-bit beats, header DW0 in [63:32], eof on the last beat" src="0.doc/trn_format.drawio.png" width="70%"></div>
 
-- **TRN RX** (`trn_rx_if`) carries memory reads and writes that hit BAR0 (to the SOC) or BAR2 (to `pio_bar2`, `trn_rbar_hit`), and all completions.
+- **TRN RX** (`trn_rx_if`) carries memory reads and writes that hit BAR0 (to the SOC) or BAR2 (to `pio_bar2`, `trn_rbar_hit`), and all completions. Flags on every beat say where a TLP goes: `bar2`, `cpl` (a Completion), and `dma_csr` (with `PLUS_DMA`: a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF`, LitePCIe's registers), decoded with the BARs in `tlp_rx`.
   - A beat moves when `vld` and `rdy` are both high; `eof` marks the last. There is no `sof`: the first beat after `eof`, or after reset, starts a TLP. The TL holds a TLP at its first beat until `rdy`, and DL_Down resets the TL's RX side, `trn_bridge` and the SOC on the same edge, so a TLP always arrives whole.
   - `trn_bridge` turns them into `m_axis_rx`: `tdata`, `tvalid`, `tlast`. The SOC reads no more, so `tkeep` is `8'hFF` and `tuser` 0.
 - **TRN TX** (`trn_tx_if`) takes the SOC's TLPs, from `s_axis_tx` through `trn_bridge`, into the TX buffer; a TLP leaves whole, when the arbiter sends it.

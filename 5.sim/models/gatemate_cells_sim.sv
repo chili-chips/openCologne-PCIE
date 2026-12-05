@@ -11,10 +11,15 @@
 //   CC_FIFO_40K among them, come from Cologne Chip's cells_sim.v in Yosys.
 //==========================================================================
 
+// Low until the end of configuration, then high (UG1001 7.2). It starts high for
+// 1 ns: with random start values (INIT_SEED) a flip-flop's asynchronous reset
+// then sees a falling edge, as on the chip it sees the low level
 module CC_USR_RSTN (
     output logic USR_RSTN
 );
   initial begin
+    USR_RSTN = 1'b1;
+    #1ns;
     USR_RSTN = 1'b0;
     #100ns;
     USR_RSTN = 1'b1;

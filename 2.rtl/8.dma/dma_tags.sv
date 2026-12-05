@@ -472,14 +472,16 @@ module dma_tags
 `ifndef SYNTHESIS
   // the tag in turn is free: tags retire in request order
   always @(posedge clk or negedge rst_n) begin : a_tag_free
-    if (rst_n && issue && live[free_tag]) begin
+    assert (!(rst_n && issue && live[free_tag]))
+    else begin
       $error("dma_tags: tag %0d issued while in use", free_tag);
     end
   end
 
   always @(posedge clk or negedge rst_n) begin : a_req
-    if (rst_n && issue && (req_dw < cnt_t'(2) || req_dw > cnt_t'(MAX_DW) || req_dw[0]
-                  || req_addr[2:0] != 3'd0)) begin
+    assert (!(rst_n && issue && (req_dw < cnt_t'(2) || req_dw > cnt_t'(MAX_DW) || req_dw[0]
+                  || req_addr[2:0] != 3'd0)))
+    else begin
       $error("dma_tags: a request of %0d DWs at 0x%08h: 8-byte aligned, 2 .. %0d DWs, even",
              req_dw, req_addr, MAX_DW);
     end
@@ -490,8 +492,9 @@ module dma_tags
   // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
   // without read-first"): a row is read only once it is written
   always @(posedge clk or negedge rst_n) begin : a_mem_rw
-    if (rst_n && fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
-                             || (we1 && ({wt, wr1} == {h, rptr[RW-1:0]})))) begin
+    assert (!(rst_n && fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
+                             || (we1 && ({wt, wr1} == {h, rptr[RW-1:0]})))))
+    else begin
       $error("dma_tags: a read meets a write, tag %0d row %0d", h, rptr);
     end
   end

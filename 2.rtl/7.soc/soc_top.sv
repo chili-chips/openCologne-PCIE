@@ -276,7 +276,8 @@ module soc_top
 `ifndef SYNTHESIS
 `ifndef SOC_CPU_VPROC
   always @(posedge clk) begin : a_ram_rw
-    if (mem.valid && !addr.bridge && (mem.wstrb != '0) && (addr.word == imem_addr[12:2])) begin
+    assert (!(mem.valid && !addr.bridge && (mem.wstrb != '0) && (addr.word == imem_addr[12:2])))
+    else begin
       $error("soc_top: a store to word %0d meets its instruction fetch", addr.word);
     end
   end
@@ -542,17 +543,20 @@ module soc_top
   // and past the last entry the index wraps. Clocked checks, not an assert
   // property, which Icarus does not support (iverilog#120)
   always @(posedge clk or negedge resetn) begin : a_tx_max_payload
-    if (resetn && (f_state == F_DEC) && tlp_has_data(
-            f_dw0
-        ) && (tlp_length_dw(
-            f_dw0
-        ) > 11'd32)) begin
+    assert (!(resetn && (f_state == F_DEC) && tlp_has_data(
+        f_dw0
+    ) && (tlp_length_dw(
+        f_dw0
+    ) > 11'd32)))
+    else begin
       $error("SOC_TX_CHECK: payload of %0d DWORDs, over MPS (32)", tlp_length_dw(f_dw0));
     end
-    if (resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))) begin
+    assert (!(resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))))
+    else begin
       $error("SOC_TX_CHECK: the batch runs past tx_payload (%0d entries)", TX_DW);
     end
-    if (resetn && f_rd_q && (q_cnt == 3'(TX_FD)) && !q_pop) begin
+    assert (!(resetn && f_rd_q && (q_cnt == 3'(TX_FD)) && !q_pop))
+    else begin
       $error("SOC_TX_CHECK: Tx FIFO overflow");
     end
   end
@@ -724,7 +728,8 @@ module soc_top
   // full with no whole TLP in it, a TLP longer than the ring, stalls RX for
   // good. Checked on the write side: such a TLP never reaches the head
   always @(posedge clk) begin
-    if (rx_full && (rx_tlps == 8'd0)) begin
+    assert (!(rx_full && (rx_tlps == 8'd0)))
+    else begin
       $error("soc_top: an RX TLP longer than the ring (%0d beats) stalls RX", RX_DW / 2 - 1);
     end
   end

@@ -246,6 +246,8 @@ module tb_dma_loop
     cpl.eof = 1'b0;
     cpl.dat = '0;
     cpl.bar2 = 1'b0;
+    cpl.cpl = 1'b1;
+    cpl.dma_csr = 1'b0;
     forever begin
       @(posedge clk);
       if (jobs.size() != 0 && ($urandom % 2) == 0) begin

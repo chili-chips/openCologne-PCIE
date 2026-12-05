@@ -120,7 +120,8 @@ module dma_table #(
 
 `ifndef SYNTHESIS
   always @(posedge clk or negedge rst_n) begin : a_push
-    if (rst_n && we_stb && !loop_prog_n && !push_rdy) begin
+    assert (!(rst_n && we_stb && !loop_prog_n && !push_rdy))
+    else begin
       $error("dma_table: a descriptor pushed while the table resets: dropped");
     end
   end

@@ -28,9 +28,14 @@ interface trn_rx_if
   logic     bar2;  // the TLP is a MWr or MRd to BAR2, on all its beats (UG477
                    // trn_rbar_hit[2]); 0 without PLUS_BAR2_BURSTPIO
 
-  modport src(output dat, eof, vld, bar2, input rdy);  // the TL
-  modport dst(input dat, eof, vld, bar2, output rdy);  // trn_bridge
-  modport mon(input dat, eof, vld, bar2, rdy);  // a monitor
+  logic     cpl;  // the TLP is a Completion, on all its beats
+
+  logic     dma_csr;  // the TLP is a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF,
+                      // LitePCIe's registers, on all its beats; 0 without PLUS_DMA
+
+  modport src(output dat, eof, vld, bar2, cpl, dma_csr, input rdy);  // the TL
+  modport dst(input dat, eof, vld, bar2, cpl, dma_csr, output rdy);  // trn_bridge
+  modport mon(input dat, eof, vld, bar2, cpl, dma_csr, rdy);  // a monitor
 endinterface : trn_rx_if
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

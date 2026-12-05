@@ -219,7 +219,8 @@ module dma_fifo
     // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
     // without read-first"): a read never meets a write of the same word
     always @(posedge clk or negedge rst_n) begin : a_mem_rw
-      if (rst_n && push && rd && (wp == rp)) begin
+      assert (!(rst_n && push && rd && (wp == rp)))
+      else begin
         $error("dma_fifo: a read meets a write at %0d", rp);
       end
     end

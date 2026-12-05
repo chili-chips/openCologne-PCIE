@@ -18,6 +18,9 @@ module tb_glue_ep_rtl_serial #(
     parameter bit DUMP = 1'b0  // tb's
 ) ();
 
+  // the core reset, for tb.sv's $asserton
+  assign tb.dut_mac_rst_n = tb.g_ep_rtl_serial.dut.u_pcie_top.mac_rst_n;
+
   assign tb.g_ep_rtl_serial.dut.refclk  = tb.refclk;
   assign tb.g_ep_rtl_serial.dut.ser_rxp = tb.ser_dn_p;
   assign tb.g_ep_rtl_serial.dut.ser_rxn = tb.ser_dn_n;

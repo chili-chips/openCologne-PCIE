@@ -180,6 +180,8 @@ module pcie_core
     assign dm_rx.eof        = trn_rx.eof;
     assign dm_rx.vld        = trn_rx.vld;
     assign dm_rx.bar2       = trn_rx.bar2;
+    assign dm_rx.cpl        = trn_rx.cpl;
+    assign dm_rx.dma_csr    = trn_rx.dma_csr;
     assign trn_rx.rdy       = dm_rx.rdy;
     assign trn_tx.dat       = dm_tx.dat;
     assign trn_tx.sof       = dm_tx.sof;
@@ -206,6 +208,8 @@ module pcie_core
     assign br_rx.eof        = dm_rx.eof;
     assign br_rx.vld        = dm_rx.vld;
     assign br_rx.bar2       = dm_rx.bar2;
+    assign br_rx.cpl        = dm_rx.cpl;
+    assign br_rx.dma_csr    = dm_rx.dma_csr;
     assign dm_rx.rdy        = br_rx.rdy;
     assign dm_tx.dat        = br_tx.dat;
     assign dm_tx.sof        = br_tx.sof;

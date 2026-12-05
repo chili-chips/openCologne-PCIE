@@ -9,7 +9,7 @@
 //   dma_csr: LitePCIe's registers in BAR0 0x8000-0xFFFF, in hardware, so
 //   LitePCIe's Linux driver and litepcie_util run unchanged against our
 //   csr.h (the generated LiteX layout plus 0x8000). The host's MemWr and
-//   MemRd to that window come here (dma_rx_split); a MemRd gets its CplD
+//   MemRd to that window come here (the TL marks them); a MemRd gets its CplD
 //   back on tx (to dma_tx). 32-bit registers, as the driver reads and
 //   writes them: Byte Enables are not honoured (LiteX), a request of more
 //   than one DW reads or writes the registers that follow.

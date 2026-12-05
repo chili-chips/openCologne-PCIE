@@ -16,6 +16,9 @@ module tb_glue_ep_rtl #(
     parameter bit DUMP = 1'b0  // tb's
 ) ();
 
+  // the core reset, for tb.sv's $asserton
+  assign tb.dut_mac_rst_n = tb.g_ep_rtl.dut.mac_rst_n;
+
   if (DUMP) begin : g_dump
     initial begin
       $dumpfile("tb_rtl.fst");

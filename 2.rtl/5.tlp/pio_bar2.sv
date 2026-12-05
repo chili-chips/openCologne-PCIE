@@ -77,17 +77,19 @@ module pio_bar2
   hdr_dw01_t rx_dw01;
   hdr_dw23_t rx_dw23;
 
-  assign rx_beat    = trn_dw_swap(rx_tl.dat);
-  assign rx_dw01    = hdr_dw01_t'(rx_beat);
-  assign rx_dw23    = hdr_dw23_t'(rx_beat);
+  assign rx_beat       = trn_dw_swap(rx_tl.dat);
+  assign rx_dw01       = hdr_dw01_t'(rx_beat);
+  assign rx_dw23       = hdr_dw23_t'(rx_beat);
 
-  assign rx_br.dat  = rx_tl.dat;
-  assign rx_br.eof  = rx_tl.eof;
-  assign rx_br.vld  = rx_tl.vld & ~rx_tl.bar2;
-  assign rx_br.bar2 = 1'b0;
-  assign rx_tl.rdy  = rx_tl.bar2 ? rx_rdy : rx_br.rdy;
+  assign rx_br.dat     = rx_tl.dat;
+  assign rx_br.eof     = rx_tl.eof;
+  assign rx_br.vld     = rx_tl.vld & ~rx_tl.bar2;
+  assign rx_br.bar2    = 1'b0;
+  assign rx_br.cpl     = rx_tl.cpl;
+  assign rx_br.dma_csr = rx_tl.dma_csr;
+  assign rx_tl.rdy     = rx_tl.bar2 ? rx_rdy : rx_br.rdy;
 
-  assign rx_take    = rx_tl.vld & rx_tl.bar2 & rx_rdy;
+  assign rx_take       = rx_tl.vld & rx_tl.bar2 & rx_rdy;
 
   // where in the TLP the beat is
   typedef enum logic [1:0] {

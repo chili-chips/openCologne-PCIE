@@ -93,7 +93,7 @@ module tb_tlp_rx
     string       name;
     what_e       what;
     logic [31:0] dw[$];
-    bit          is_np, is_cpl, bar2, poisoned, poison_mwr;
+    bit          is_np, is_cpl, bar2, dma_csr, poisoned, poison_mwr;
     int          credits;
     int          bytes;     // a UR Completion's Byte Count and Lower Address
     int          low;
@@ -136,6 +136,8 @@ module tb_tlp_rx
       end
       for (int k = 0; k < 2; k++) if (ow + k < cur.dw.size() && app.data[32*k+:32] !== cur.dw[ow+k]) fail($sformatf("%s %0d, DW %0d", cur.name, cur.no, ow + k));
       if (app.bar2 !== cur.bar2) fail($sformatf("%s %0d: bar2 %b", cur.name, cur.no, app.bar2));
+      if (app.cpl !== cur.is_cpl) fail($sformatf("%s %0d: cpl %b", cur.name, cur.no, app.cpl));
+      if (app.dma_csr !== cur.dma_csr) fail($sformatf("%s %0d: dma_csr %b", cur.name, cur.no, app.dma_csr));
       ow += 2;
       if (app.last !== (ow >= cur.dw.size())) fail($sformatf("%s %0d: last %b at DW %0d of %0d", cur.name, cur.no, app.last, ow, cur.dw.size()));
       if (app.last) begin
@@ -439,6 +441,9 @@ module tb_tlp_rx
     if (t.name == "MRd") t.what = in_bar ? W_APP : W_UR_CPL;
     if (t.name == "MRdLk") t.what = W_UR_CPL;
     t.bar2 = (t.what == W_APP) && hit2 && !t.is_cpl;
+    // LitePCIe's registers: BAR0 0x8000-0xFFFF, 3-DW MRd and MWr only
+    t.dma_csr = PLUS_DMA && (t.what == W_APP) && hit0 && !four && (t.name == "MWr" || t.name == "MRd")
+                && a[15];
     // too long a payload: Malformed (2.2.2)
     if (pay != 0 && t.name == "MWr" && rnd(25) == 0) begin
       pay = mps / 4 + 1 + rnd(8);
@@ -526,6 +531,7 @@ module tb_tlp_rx
       t.bytes  = 4;
       t.low    = 0;
       t.bar2   = 0;
+      t.dma_csr = 0;
       t.credits = np ? 1 : by_data ? mps / 16 : 1;
       dw.push_back(np ? 32'h4400_0001 : (32'h4000_0000 | (by_data ? mps / 4 : 1)));
       dw.push_back({16'(t.no), 16'h000F});

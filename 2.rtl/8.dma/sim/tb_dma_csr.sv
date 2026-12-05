@@ -175,6 +175,8 @@ module tb_dma_csr
     rx.eof  = 1'b0;
     rx.dat  = '0;
     rx.bar2 = 1'b0;
+    rx.cpl = 1'b0;
+    rx.dma_csr = 1'b1;
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     repeat (3) @(posedge clk);

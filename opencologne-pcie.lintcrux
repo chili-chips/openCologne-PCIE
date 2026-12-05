@@ -31,7 +31,6 @@
     "2.rtl/link_counters.sv",
     "2.rtl/5.tlp/pio_bar2.sv",
     "2.rtl/8.dma/dma_top.sv",
-    "2.rtl/8.dma/dma_rx_split.sv",
     "2.rtl/8.dma/dma_csr.sv",
     "2.rtl/8.dma/dma_table.sv",
     "2.rtl/8.dma/dma_splitter.sv",

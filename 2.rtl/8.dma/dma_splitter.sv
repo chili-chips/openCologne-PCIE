@@ -95,15 +95,17 @@ module dma_splitter (
 `ifndef SYNTHESIS
   // the driver's rules above
   always @(posedge clk or negedge rst_n) begin : a_desc
-    if (rst_n && desc_vld && first
-        && ((desc_len == '0) || (desc_len[2:0] != 3'd0) || (desc_addr[2:0] != 3'd0))) begin
+    assert (!(rst_n && desc_vld && first
+        && ((desc_len == '0) || (desc_len[2:0] != 3'd0) || (desc_addr[2:0] != 3'd0))))
+    else begin
       $error("dma_splitter: a descriptor of %0d bytes at 0x%08h: 8-byte aligned, 8n bytes, n > 0",
              desc_len, desc_addr);
     end
   end
 
   always @(posedge clk or negedge rst_n) begin : a_4k
-    if (rst_n && req_vld && req_rdy && (13'(req_addr[11:0]) + req_len > 13'd4096)) begin
+    assert (!(rst_n && req_vld && req_rdy && (13'(req_addr[11:0]) + req_len > 13'd4096)))
+    else begin
       $error("dma_splitter: a request of %0d bytes at 0x%08h crosses a 4 KB boundary (2.2.7)",
              req_len, req_addr);
     end

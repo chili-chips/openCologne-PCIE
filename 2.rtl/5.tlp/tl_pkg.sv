@@ -335,10 +335,12 @@ package tl_pkg;
   } tl_beat_t;
 
   typedef struct packed {
-    logic                  valid;  // [66]
-    logic                  last;   // [65]
-    logic                  bar2;   // [64]   a MWr or MRd to BAR2, all its beats
-    logic [TRN_DATA_W-1:0] data;   // [63:0]
+    logic                  valid;    // [68]
+    logic                  last;     // [67]
+    logic                  bar2;     // [66]   a MWr or MRd to BAR2, all its beats
+    logic                  cpl;      // [65]   a Completion, all its beats
+    logic                  dma_csr;  // [64]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
+    logic [TRN_DATA_W-1:0] data;     // [63:0]
   } tl_app_rx_t;
 
   typedef struct packed {
@@ -408,9 +410,10 @@ package tl_pkg;
   // A word in the receive queues; a block RAM's has 80 bits. All but last and
   // data is the TLP's, in its first word
   typedef struct packed {
-    logic                  last;     // [74]
-    tl_act_e               act;      // [73:71]
-    logic                  bar2;     // [70]   it is for BAR2
+    logic                  last;     // [75]
+    tl_act_e               act;      // [74:72]
+    logic                  bar2;     // [71]   it is for BAR2
+    logic                  dma_csr;  // [70]   it is for LitePCIe's registers (8.dma)
     logic                  is_cpl;   // [69]   a Completion: infinite credits
     logic [4:0]            credits;  // [68:64] data credits, at most 16
     logic [TRN_DATA_W-1:0] data;     // [63:0]

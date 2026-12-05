@@ -56,6 +56,7 @@ module tlp_rx_dispatch
   logic             word_last;
   tl_act_e          act;
   logic             bar2;
+  logic             dma_csr;
   logic             is_cpl;
   logic      [ 4:0] credits;
   logic      [ 1:0] n;  // the TLP's words so far: 0 to 2, then 3
@@ -119,19 +120,21 @@ module tlp_rx_dispatch
   // ---- Its words ----------------------------------------------------------------------------
   logic to_app, take, last;
 
-  assign word         = q_head[np].data;
-  assign word_last    = q_head[np].last;
-  assign to_app       = (state == XFER) & (act == A_APP);
-  assign take         = (state == XFER) & ((act != A_APP) | app_rx_ready);
-  assign last         = take & word_last;
-  assign q_pop        = {take & np, take & ~np};
-  assign p_gone       = last & ~np & ~is_cpl;
-  assign np_gone      = last & np;
+  assign word           = q_head[np].data;
+  assign word_last      = q_head[np].last;
+  assign to_app         = (state == XFER) & (act == A_APP);
+  assign take           = (state == XFER) & ((act != A_APP) | app_rx_ready);
+  assign last           = take & word_last;
+  assign q_pop          = {take & np, take & ~np};
+  assign p_gone         = last & ~np & ~is_cpl;
+  assign np_gone        = last & np;
 
-  assign app_rx.valid = to_app;
-  assign app_rx.last  = to_app & word_last;
-  assign app_rx.bar2  = bar2;
-  assign app_rx.data  = word;
+  assign app_rx.valid   = to_app;
+  assign app_rx.last    = to_app & word_last;
+  assign app_rx.bar2    = bar2;
+  assign app_rx.cpl     = is_cpl;
+  assign app_rx.dma_csr = dma_csr;
+  assign app_rx.data    = word;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -139,6 +142,7 @@ module tlp_rx_dispatch
       np      <= 1'b0;
       act     <= A_APP;
       bar2    <= 1'b0;
+      dma_csr <= 1'b0;
       is_cpl  <= 1'b0;
       credits <= '0;
       n       <= '0;
@@ -150,6 +154,7 @@ module tlp_rx_dispatch
           np      <= go[1];
           act     <= q_head[go[1]].act;
           bar2    <= q_head[go[1]].bar2;
+          dma_csr <= q_head[go[1]].dma_csr;
           is_cpl  <= q_head[go[1]].is_cpl;
           credits <= q_head[go[1]].credits;
           n       <= '0;

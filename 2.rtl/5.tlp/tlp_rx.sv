@@ -105,7 +105,7 @@ module tlp_rx
   logic w0_v, w0_first, w0_last;
   logic      push;  // it goes on: the next word is here, or there is none
   hdr_dw23_t next;  // rx.data as a TLP's second word
-  logic bar0, bar2;
+  logic bar0, bar2, dma_csr;
 
   assign next = wire_byte_swap(rx.data);
   assign push = w0_v & (rx.valid | w0_last);
@@ -131,6 +131,14 @@ module tlp_rx
               & PLUS_BAR2_BURSTPIO
               & bar_hit(next, ctx.four_dw, cfg.bar2_base, BAR2_MASK)
               & ((ctx.kind == K_MRD) | (ctx.kind == K_MWR));
+  // With PLUS_DMA, BAR0 0x8000-0xFFFF holds LitePCIe's registers (8.dma,
+  // dma_csr): a 3-DW MRd or MWr there, address bit 15. A 4-DW one goes to the
+  // firmware, as before
+  assign dma_csr = PLUS_DMA
+                 & bar0
+                 & ~ctx.four_dw
+                 & ((ctx.kind == K_MRD) | (ctx.kind == K_MWR))
+                 & next.dw2.addr_lo.addr[13];
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -167,6 +175,7 @@ module tlp_rx
         ctx.kind, ctx.poisoned, bar0 | bar2, next.dw2.cfg.id.func == 3'd0, w0.dw1.msg.msg_code
     );
     q_word.bar2 <= bar2;
+    q_word.dma_csr <= dma_csr;
     q_word.is_cpl <= (ctx.fc_class == FC_CPL);
     q_word.credits <= ctx.credits[4:0];
   end

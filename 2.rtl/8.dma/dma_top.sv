@@ -9,9 +9,9 @@
 //   dma_top: LitePCIe's DMA, one channel, as PLUS_DMA puts it into pcie_core,
 //   on TRN between the TL and pio_bar2:
 //
-//     TL --rx_tl--> dma_rx_split --rx_dn--> pio_bar2 --> trn_bridge
-//                    |  `--> dma_csr (BAR0 0x8000-0xFFFF): registers, MSI
-//                    `-----> dma_tags (Completions) --> Reader
+//     TL --rx_tl--+--rx_dn--> pio_bar2 --> trn_bridge
+//                 |  `--> dma_csr (BAR0 0x8000-0xFFFF): registers, MSI
+//                 `-----> dma_tags (Completions) --> Reader
 //     TL <--tx_tl-- dma_tx <--tx_dn-- pio_bar2 <-- trn_bridge
 //                    ^-- MRd (dma_tags), MemWr (Writer), CplD (dma_csr)
 //
@@ -85,14 +85,29 @@ module dma_top
   trn_rx_if rx_csr ();
   trn_tx_if tx_csr ();
 
-  dma_rx_split u_rx_split (
-      .clk    (clk),
-      .rst_n  (rst_n),
-      .rx     (rx_tl),
-      .rx_req (rx_dn),
-      .rx_cpl (rx_cpl),
-      .rx_csr (rx_csr)
-  );
+  // The TL marks each TLP on all its beats (rx_tl.cpl, rx_tl.dma_csr, decoded
+  // in tlp_rx), so the way is known on the first beat: no beat waits here, as
+  // pio_bar2 splits off BAR2. rx_tl.rdy is the chosen way's rdy, in the same
+  // clock
+  assign rx_cpl.dat     = rx_tl.dat;
+  assign rx_cpl.eof     = rx_tl.eof;
+  assign rx_cpl.vld     = rx_tl.vld & rx_tl.cpl;
+  assign rx_cpl.bar2    = 1'b0;
+  assign rx_cpl.cpl     = 1'b1;
+  assign rx_cpl.dma_csr = 1'b0;
+  assign rx_csr.dat     = rx_tl.dat;
+  assign rx_csr.eof     = rx_tl.eof;
+  assign rx_csr.vld     = rx_tl.vld & rx_tl.dma_csr;
+  assign rx_csr.bar2    = 1'b0;
+  assign rx_csr.cpl     = 1'b0;
+  assign rx_csr.dma_csr = 1'b1;
+  assign rx_dn.dat      = rx_tl.dat;
+  assign rx_dn.eof      = rx_tl.eof;
+  assign rx_dn.vld      = rx_tl.vld & ~rx_tl.cpl & ~rx_tl.dma_csr;
+  assign rx_dn.bar2     = rx_tl.bar2;
+  assign rx_dn.cpl      = 1'b0;  // with the DMA in, no Completion reaches the SOC
+  assign rx_dn.dma_csr  = 1'b0;
+  assign rx_tl.rdy      = rx_tl.cpl ? rx_cpl.rdy : rx_tl.dma_csr ? rx_csr.rdy : rx_dn.rdy;
 
   // ---- Registers and MSI ---------------------------------------------------
 

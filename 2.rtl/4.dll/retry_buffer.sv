@@ -422,26 +422,32 @@ module retry_buffer
   logic rw_met;  // rdata came from a read that met a write
   always @(posedge clk or posedge reset) begin : a_buffer_rw
     rw_met <= ~reset & we & (wp == raddr);
-    if (!reset && !inactive && rw_met && tlp_sending) begin
+    assert (!(!reset && !inactive && rw_met && tlp_sending))
+    else begin
       $error("retry_buffer: word %0d is sent, but was read as it was written", rp);
     end
   end
 
   always @(posedge clk or posedge reset) begin : a_store
     if (!reset && !inactive) begin
-      if (tlp_begin && (tail0 || tail1)) begin
+      assert (!(tlp_begin && (tail0 || tail1)))
+      else begin
         $error("retry_buffer: a TLP begins before the LCRC of the one before is stored");
       end
-      if (tlp_begin && (seq_num_t'(store_seq - rel_seq) >= seq_num_t'(SLOTS))) begin
+      assert (!(tlp_begin && (seq_num_t'(store_seq - rel_seq) >= seq_num_t'(SLOTS))))
+      else begin
         $error("retry_buffer: TLP %0d has no slot", store_seq);
       end
-      if (we && (wp >= slot_addr(store_slot) + addr_t'(SLOT_WORDS))) begin
+      assert (!(we && (wp >= slot_addr(store_slot) + addr_t'(SLOT_WORDS))))
+      else begin
         $error("retry_buffer: TLP %0d is too long for its slot", store_seq);
       end
-      if (tlp_avail && empty) begin
+      assert (!(tlp_avail && empty))
+      else begin
         $error("retry_buffer: TLP %0d can start, but every TLP is Acked", tx_seq);
       end
-      if (tlp_sending && at_first && (tx_seq == store_seq)) begin
+      assert (!(tlp_sending && at_first && (tx_seq == store_seq)))
+      else begin
         $error("retry_buffer: TLP %0d is sent before it is stored", tx_seq);
       end
     end

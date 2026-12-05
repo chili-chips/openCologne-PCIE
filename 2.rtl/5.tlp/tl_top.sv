@@ -191,6 +191,8 @@ module tl_top
   assign trn_rx.eof        = app_rx.last;
   assign trn_rx.vld        = app_rx.valid;
   assign trn_rx.bar2       = app_rx.bar2;
+  assign trn_rx.cpl        = app_rx.cpl;
+  assign trn_rx.dma_csr    = app_rx.dma_csr;
 
   assign cfg.id.bus        = tl_cfg.bus_number;
   assign cfg.id.device     = tl_cfg.device_number;

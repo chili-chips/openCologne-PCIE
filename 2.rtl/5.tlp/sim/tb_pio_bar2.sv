@@ -390,6 +390,8 @@ module tb_pio_bar2
     rx_tl.vld        = 1'b0;
     rx_tl.eof        = 1'b0;
     rx_tl.bar2       = 1'b0;
+    rx_tl.cpl        = 1'b0;
+    rx_tl.dma_csr    = 1'b0;
     rx_tl.dat        = '0;
     tx_tl.rdy        = 1'b0;
     tx_tl.free_words = '0;

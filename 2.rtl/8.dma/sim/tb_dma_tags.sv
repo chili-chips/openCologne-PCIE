@@ -6,10 +6,10 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tb_dma_tags: dma_rx_split and dma_tags against a host model. Random
-//   read requests, 8-byte aligned, 2 to 128 DWs. The host answers each in
-//   CplDs split at its RCB (64 or 128 bytes, by request), the CplDs of
-//   different tags interleaved, with gaps between beats. Some requests fail:
+//   tb_dma_tags: dma_tags against a host model. Random read requests,
+//   8-byte aligned, 2 to 128 DWs. The host answers each in CplDs split at
+//   its RCB (64 or 128 bytes, by request), the CplDs of different tags
+//   interleaved, with gaps between beats. Some requests fail:
 //     - Unsupported Request, Completer Abort or a poisoned CplD, at once or
 //       after part of the data;
 //     - lost: the host stops answering, and the request must time out, not
@@ -19,11 +19,9 @@
 //   Some Completions fit no request: an unused tag, or the next part of a
 //   real one with a wrong Requester ID, Byte Count, Lower Address, Length,
 //   tag or no data. They must change nothing. At the end: no timeout while
-//   to_en is 0, and one once it is 1. Between them the host sends its own requests (MemWr,
-//   MemRd), which dma_rx_split must pass on whole, past the DMA. Random
-//   back-pressure on the MRd, on the requests passed on and on the data
-//   out. Every beat out is checked against host memory, in request order;
-//   every request beat against what was sent.
+//   to_en is 0, and one once it is 1. Random back-pressure on the MRd and
+//   on the data out. Every beat out is checked against host memory, in
+//   request order.
 //==========================================================================
 
 module tb_dma_tags
@@ -67,19 +65,7 @@ module tb_dma_tags
   cpl_err_t      cpl_err;
   logic          unexpected;
 
-  trn_rx_if rx ();  // from the TL
-  trn_rx_if rx_req ();  // requests passed on
-  trn_rx_if rx_csr ();  // requests to BAR0 0x8000-0xFFFF
-  trn_rx_if cpl ();
-
-  dma_rx_split u_split (
-      .clk    (clk),
-      .rst_n  (rst_n),
-      .rx     (rx),
-      .rx_req (rx_req),
-      .rx_cpl (cpl),
-      .rx_csr (rx_csr)
-  );
+  trn_rx_if cpl ();  // Completions, as dma_top passes them on
 
   dma_tags #(
       .TAGS   (TAGS),
@@ -214,68 +200,25 @@ module tb_dma_tags
     end
   end
 
-  // ---- The host: CplDs and its own requests -----------------------------------
+  // ---- The host: CplDs -----------------------------------------------------------
 
-  typedef struct {
-    logic [63:0] dat;
-    logic        eof;
-    bit          csr;  // its way: to dma_csr
-  } beat_t;
+  bit host_stop = 0;  // the end: the host finishes its TLP and stops
 
-  beat_t req_beats[$];  // the beats of the host's requests, as sent
-  int    n_host_req = 0;
-  bit    host_stop = 0;  // the end: the host finishes its TLP and stops
-
-  // A TLP on rx, beat by beat; a beat moves when vld and rdy. A request's
-  // beats are also kept, for the check on rx_req
-  task automatic send_tlp(input logic [31:0] dws[$], input bit is_req = 0, input bit csr = 0);
+  // A TLP on cpl, beat by beat; a beat moves when vld and rdy
+  task automatic send_tlp(input logic [31:0] dws[$]);
     for (int k = 0; k < dws.size(); k += 2) begin
       automatic logic [63:0] b = {dws[k], (k + 1 < dws.size()) ? dws[k+1] : 32'h0};  // TRN: first DW in [63:32]
       while (($urandom % 5) == 0) begin  // a gap
-        rx.vld <= 1'b0;
+        cpl.vld <= 1'b0;
         @(posedge clk);
       end
-      rx.dat <= b;
-      rx.eof <= (k + 2 >= dws.size());
-      rx.vld <= 1'b1;
-      if (is_req) req_beats.push_back('{dat: b, eof: (k + 2 >= dws.size()), csr: csr});
-      @(posedge clk);
-      while (!rx.rdy) @(posedge clk);
+      cpl.dat <= b;
+      cpl.eof <= (k + 2 >= dws.size());
+      cpl.vld <= 1'b1;
+      @(posedge clk);  // dma_tags takes every beat: cpl.rdy is checked below
     end
-    rx.vld <= 1'b0;
-    rx.eof <= 1'b0;
-  endtask
-
-  // a MemWr (1 to 8 DWs) or a MemRd of the host, to BAR0 or BAR2, 3-DW
-  // header or (1 in 4) 4-DW. A 3-DW one to BAR0 with address bit 15 set
-  // goes to dma_csr
-  int n_csr = 0;
-
-  task automatic send_host_req();
-    automatic logic [31:0] d[$];
-    automatic dw0_t        h;
-    automatic int          n = 1 + $urandom % 8;
-    automatic bit          wr = $urandom % 2;
-    automatic bit          h4 = ($urandom % 4) == 0;
-    automatic bit          b2 = $urandom % 2;
-    automatic logic [31:0] a = $urandom & ~32'h3;
-    automatic bit          csr = ~b2 & ~h4 & a[15];
-    h          = '0;
-    h.fmt      = h4 ? (wr ? TLP_FMT_4DW_DATA : TLP_FMT_4DW) : (wr ? TLP_FMT_3DW_DATA : TLP_FMT_3DW);
-    h.tlp_type = TLP_TYPE_MEM;
-    h.length   = tlp_len_t'(n);
-    d.push_back(h);
-    d.push_back($urandom);
-    if (h4) d.push_back($urandom);  // Address[63:32]: where bit 15 must not count
-    d.push_back(a);
-    if (wr) begin
-      for (int k = 0; k < n; k++) d.push_back($urandom);
-    end
-    rx.bar2 <= b2;
-    send_tlp(d, 1, csr);
-    rx.bar2 <= 1'b0;
-    n_host_req++;
-    if (csr) n_csr++;
+    cpl.vld <= 1'b0;
+    cpl.eof <= 1'b0;
   endtask
 
   function automatic logic [31:0] cpl_dw0(input bit data, input int n);
@@ -317,10 +260,12 @@ module tb_dma_tags
   endfunction
 
   initial begin
-    rx.vld  = 1'b0;
-    rx.eof  = 1'b0;
-    rx.dat  = '0;
-    rx.bar2 = 1'b0;
+    cpl.vld     = 1'b0;
+    cpl.eof     = 1'b0;
+    cpl.dat     = '0;
+    cpl.bar2    = 1'b0;
+    cpl.cpl     = 1'b1;
+    cpl.dma_csr = 1'b0;
     @(posedge rst_n);
     while (!host_stop) begin
       automatic int t[$];
@@ -342,9 +287,6 @@ module tb_dma_tags
         d.push_back(32'hBAD0_0001);
         n_unexp_sent++;
         send_tlp(d);
-      end
-      else if (($urandom % 8) == 0) begin
-        send_host_req();
       end
       else if (t.size() == 0 || ($urandom % 3) == 0) begin
         @(posedge clk);
@@ -430,34 +372,11 @@ module tb_dma_tags
   always @(posedge clk) begin
     if (rst_n) begin
       out_rdy <= ($urandom % 4) != 0;
-      rx_req.rdy <= ($urandom % 3) != 0;
-      rx_csr.rdy <= ($urandom % 3) != 0;
       if (unexpected) n_unexp_seen++;
       if (cpl_err.ur) n_ur++;
       if (cpl_err.ca) n_ca++;
       if (cpl_err.poisoned) n_ep++;
       if (cpl_err.timeout) n_to++;
-      if ((rx_req.vld && rx_req.rdy) || (rx_csr.vld && rx_csr.rdy)) begin
-        automatic bit          to_csr = rx_csr.vld && rx_csr.rdy;
-        automatic logic [63:0] dat = to_csr ? rx_csr.dat : rx_req.dat;
-        automatic logic        eof = to_csr ? rx_csr.eof : rx_req.eof;
-        if (rx_req.vld && rx_csr.vld) begin
-          $error("rx_req and rx_csr valid together");
-          errors++;
-        end
-        if (req_beats.size() == 0) begin
-          $error("a request beat with no host request sent");
-          errors++;
-        end
-        else begin
-          automatic beat_t b = req_beats.pop_front();
-          if (dat !== b.dat || eof !== b.eof || to_csr != b.csr) begin
-            $error("request beat: got %h eof %0d csr %0d, expected %h eof %0d csr %0d", dat, eof, to_csr,
-                   b.dat, b.eof, b.csr);
-            errors++;
-          end
-        end
-      end
       if (cpl.vld && !cpl.rdy) begin
         $error("cpl.rdy low");
         errors++;
@@ -523,7 +442,6 @@ module tb_dma_tags
     if ($value$plusargs("reqs=%d", n_reqs)) begin
     end
     process::self().srandom(seed);
-    rx_req.rdy = 1'b0;
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     fork
@@ -553,11 +471,7 @@ module tb_dma_tags
     end
     while (jobs.size() != 0) @(posedge clk);
     host_stop = 1;
-    repeat (200) @(posedge clk);  // its last TLP, and the request beats out
-    if (req_beats.size() != 0) begin
-      $error("rx_req: %0d beats of the host's requests never came out", req_beats.size());
-      errors++;
-    end
+    repeat (200) @(posedge clk);  // its last TLP
     if (n_unexp_seen < n_unexp_sent || n_unexp_seen > n_unexp_sent + n_unexp_may) begin
       $error("unexpected Completions: %0d sent and %0d that may be, %0d flagged", n_unexp_sent, n_unexp_may,
              n_unexp_seen);
@@ -577,12 +491,6 @@ module tb_dma_tags
     $display("tb_dma_tags: failed: %0d UR, %0d CA, %0d poisoned, %0d lost; %0d slow, %0d of them completed", n_ur,
              n_ca, n_ep, n_how[M_LOST], n_how[M_SLOW], n_slow_ok);
     $display("tb_dma_tags: unexpected: %0d, of them %0d late and %0d wrong", n_unexp_seen, n_late, n_wrong);
-    $display("tb_dma_tags: %0d host requests passed on, past the DMA, %0d of them to dma_csr", n_host_req,
-             n_csr);
-    if (n_csr == 0) begin
-      $error("no request to dma_csr");
-      errors++;
-    end
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

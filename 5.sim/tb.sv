@@ -71,6 +71,7 @@ module tb #(
   wire        clk_n;
   logic       rst_n;
   bit         pclk;
+  logic       dut_mac_rst_n;  // our EP's core reset (EP=rtl), from models/tb_glue_ep_rtl*.sv
 
   initial begin
     clk_p      = 1'b0;
@@ -82,10 +83,17 @@ module tb #(
 `ifdef VERILATOR  // only Verilator starts registers at random values (INIT_SEED)
   // Registers may start at random values (INIT_SEED in the Makefile): main()
   // (2.rtl/7.soc/sim/vmain.cpp) starts with the assertions off, and they go
-  // on here, once the reset has acted and eduBOS5 has decoded its first
-  // instruction (the decode flops have no reset)
+  // on here, once the design's own reset has acted and eduBOS5 has decoded
+  // its first instruction (the decode flops have no reset). With our EP that
+  // is mac_rst_n (PERST#, then the SerDes, then PCLK), not this bench's rst_n
   initial begin
-    @(posedge rst_n);
+    if (EP_RTL) begin
+      wait (dut_mac_rst_n === 1'b0);
+      @(posedge dut_mac_rst_n);
+    end
+    else begin
+      @(posedge rst_n);
+    end
     repeat (16) @(posedge pclk);
     $asserton;
   end
