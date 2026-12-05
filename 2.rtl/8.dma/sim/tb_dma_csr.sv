@@ -27,7 +27,11 @@ module tb_dma_csr
   localparam string ID = "openCologne-PCIE: LitePCIe DMA on GateMate";
 
   logic clk = 1'b0;
-  logic rst_n = 1'b0;
+  // the reset falls at 1 ns, not low from time 0: with registers at random
+  // start values (INIT_SEED) an asynchronous reset needs an edge, as the
+  // FPGA's power-up gives it; otherwise the first clock runs unreset
+  logic rst_n = 1'b1;
+  initial #1ns rst_n = 1'b0;
 
   always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
 

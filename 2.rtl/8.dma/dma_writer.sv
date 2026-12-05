@@ -20,8 +20,9 @@
 //     MemWr already under way ends first: dma_tx holds the Tx side until
 //     its last beat. idle: no MemWr under way (the driver reads it in
 //     writer_enable bit 1).
-//   - The stream's last (LitePCIe's early end of a descriptor, with
-//     last_disable 0) is not used: the driver always sets last_disable.
+//   - The stream is data only. LitePCIe's stream last (an early end of a
+//     descriptor, with last_disable 0) is left out: its driver always sets
+//     last_disable.
 //==========================================================================
 
 module dma_writer #(
@@ -32,8 +33,8 @@ module dma_writer #(
     input  logic          clk,
     input  logic          rst_n,
     input  logic          enable,
-    input  logic          clr,            // table reset
-    input  logic [12:0]   max_bytes,      // MPS
+    input  logic          clr,           // table reset
+    input  logic [12:0]   max_bytes,     // MPS
     output logic          idle,
 
     // the descriptor at the table's head
@@ -42,7 +43,6 @@ module dma_writer #(
     input  logic [31:0]   desc_addr,
     input  logic [23:0]   desc_len,
     input  logic          desc_irq_dis,
-    input  logic          desc_last_dis,
     input  logic          desc_first,
     output logic          retire,
     output logic          retire_first,
@@ -83,16 +83,13 @@ module dma_writer #(
       .desc_addr      (desc_addr),
       .desc_len       (desc_len),
       .desc_irq_dis   (desc_irq_dis),
-      .desc_last_dis  (desc_last_dis),
       .desc_first     (desc_first),
       .req_vld        (s_vld),
       .req_rdy        (s_rdy),
       .req_addr       (s_addr),
       .req_len        (s_len),
-      .req_first      (  /*LINT:OK*/),  // the stream's first and last: not used (see above)
       .req_last       (s_last),
       .req_irq_dis    (s_irq_dis),
-      .req_last_dis   (  /*LINT:OK*/),
       .req_desc_first (s_desc_first)
   );
 

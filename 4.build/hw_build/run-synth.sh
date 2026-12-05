@@ -44,11 +44,8 @@ for t in "$YOSYS" "$YOSYS_CONFIG"; do
   command -v "$t" >/dev/null || { echo "run-synth: $t not found" >&2; exit 2; }
 done
 
-# GateMate primitives as blackboxes, plus CC_BUFG, which Yosys has only as a
-# simulation model; synth_gatemate maps them to the real cells
-{ cat "$("$YOSYS_CONFIG" --datdir)/gatemate/cells_bb.v"
-  printf '(* blackbox *)\nmodule CC_BUFG (input I, output O);\nendmodule\n'
-} > "$W/bb.v"
+# GateMate primitives as blackboxes (gatemate_bb, sources.sh)
+gatemate_bb "$("$YOSYS_CONFIG" --datdir)" > "$W/bb.v"
 
 # the firmware is the RAM's initial content ($readmemh in soc_top)
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"

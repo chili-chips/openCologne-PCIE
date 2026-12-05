@@ -9,8 +9,10 @@
 //   dma_tags: the DMA Reader's tags and Completion reassembly, a port of
 //   LitePCIe's TLP controller (litepcie/tlp/controller.py, BSD-2).
 //
-//   - A read request gets the lowest free of TAGS tags and goes out as an
-//     MRd (mrd_*). It waits while all tags are in use.
+//   - A read request gets the next of TAGS tags, in turn, and goes out as an
+//     MRd (mrd_*). It waits while all tags are in use. Tags are freed in
+//     request order (the data leaves in that order), so the next one in
+//     turn is always the free one.
 //   - Completions (cpl, from the RX demux) land in the buffer of their tag,
 //     MAX_DW DWs each, in the order they arrive. A request split at the
 //     host's RCB comes back in several CplDs; CplDs of different tags may
@@ -102,17 +104,6 @@ module dma_tags
   logic any_free;
   logic issue;
 
-  always_comb begin
-    any_free = 1'b0;
-    free_tag = '0;
-    for (int t = TAGS - 1; t >= 0; t--) begin
-      if (!live[t]) begin
-        any_free = 1'b1;
-        free_tag = tag_t'(t);
-      end
-    end
-  end
-
   assign mrd_vld  = req_vld & any_free;
   assign req_rdy  = mrd_rdy & any_free;
   assign mrd_addr = req_addr;
@@ -120,11 +111,13 @@ module dma_tags
   assign mrd_tag  = 8'({gen[free_tag], free_tag});
   assign issue    = req_vld & req_rdy;
 
-  // the tags in request order: at most TAGS live, so it never overflows
-  tag_t        q     [TAGS];
+  // the tags in request order: the next to issue, the oldest, and how many live
   tag_t        q_wr;
   tag_t        q_rd;
   logic [TW:0] q_cnt;
+
+  assign free_tag = q_wr;
+  assign any_free = (q_cnt != (TW + 1)'(TAGS));
 
   // ---- Completions in ------------------------------------------------------
 
@@ -260,7 +253,7 @@ module dma_tags
   logic [ 1:0] e_cnt;
   logic        pop;
 
-  assign h        = q[q_rd];
+  assign h        = q_rd;
   assign head     = (q_cnt != '0);
   assign rows_len = row_t'(len[h] >> 1);
   assign rows_got = row_t'(got[h] >> 1);
@@ -361,9 +354,6 @@ module dma_tags
         gen[t]  <= '0;
         age[t]  <= '0;
       end
-      for (int t = 0; t < TAGS; t++) begin
-        q[t] <= '0;
-      end
     end
     else begin
       cpl_err    <= '0;
@@ -389,7 +379,6 @@ module dma_tags
         left[free_tag] <= req_dw;
         la[free_tag]   <= req_addr[6:2];
         age[free_tag]  <= '0;
-        q[q_wr]        <= free_tag;
         q_wr           <= q_wr + 1'b1;
       end
 
@@ -481,8 +470,15 @@ module dma_tags
   end
 
 `ifndef SYNTHESIS
-  always @(posedge clk) begin : a_req
-    if (issue && (req_dw < cnt_t'(2) || req_dw > cnt_t'(MAX_DW) || req_dw[0]
+  // the tag in turn is free: tags retire in request order
+  always @(posedge clk or negedge rst_n) begin : a_tag_free
+    if (rst_n && issue && live[free_tag]) begin
+      $error("dma_tags: tag %0d issued while in use", free_tag);
+    end
+  end
+
+  always @(posedge clk or negedge rst_n) begin : a_req
+    if (rst_n && issue && (req_dw < cnt_t'(2) || req_dw > cnt_t'(MAX_DW) || req_dw[0]
                   || req_addr[2:0] != 3'd0)) begin
       $error("dma_tags: a request of %0d DWs at 0x%08h: 8-byte aligned, 2 .. %0d DWs, even",
              req_dw, req_addr, MAX_DW);
@@ -493,8 +489,8 @@ module dma_tags
 `ifndef SYNTHESIS
   // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
   // without read-first"): a row is read only once it is written
-  always @(posedge clk) begin : a_mem_rw
-    if (fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
+  always @(posedge clk or negedge rst_n) begin : a_mem_rw
+    if (rst_n && fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
                              || (we1 && ({wt, wr1} == {h, rptr[RW-1:0]})))) begin
       $error("dma_tags: a read meets a write, tag %0d row %0d", h, rptr);
     end

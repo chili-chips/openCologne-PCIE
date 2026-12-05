@@ -14,9 +14,22 @@
 //
 //   The descriptor stays at the table's head while it is cut, and leaves it
 //   with its last request. Each request: the address and length of its
-//   piece, first and last of the descriptor, and the descriptor's flags.
-//   No 4 KB check: the driver's buffers are page aligned, and max_bytes is
-//   a power of two up to 4 KB.
+//   piece, whether it is the descriptor's last, and the descriptor's
+//   irq_disable and first flag.
+//
+//   Two rules are the driver's to keep, not checked in hardware (as in
+//   LitePCIe); a_desc and a_4k say so in simulation:
+//   - No request may cross a 4 KB boundary (Base 2.1, 2.2.7: "Requests must
+//     not specify an Address/Length combination which causes a Memory Space
+//     access to cross a 4-KB boundary", else a Malformed TLP). Pieces are
+//     cut at max_bytes, a power of two up to 4 KB, from the descriptor's
+//     address: they stay inside a page when that address is a multiple of
+//     max_bytes. LitePCIe's driver gives page-aligned buffers.
+//   - A descriptor's length must be a multiple of 8 bytes and not 0. The
+//     engines move whole 64-bit words: a piece's Length in DWs is its bytes
+//     / 4, so 0 bytes would become Length 0, which means 1024 DW (2.2.2),
+//     and the Writer would wait for a last word that never comes. The
+//     driver's buffers are DMA_BUFFER_SIZE bytes (8192, its config.h).
 //==========================================================================
 
 module dma_splitter (
@@ -31,7 +44,6 @@ module dma_splitter (
     input  logic [31:0] desc_addr,
     input  logic [23:0] desc_len,
     input  logic        desc_irq_dis,
-    input  logic        desc_last_dis,
     input  logic        desc_first,
 
     // its requests
@@ -39,10 +51,8 @@ module dma_splitter (
     input  logic        req_rdy,
     output logic [31:0] req_addr,
     output logic [12:0] req_len,        // bytes, 1 .. max_bytes
-    output logic        req_first,      // the descriptor's first request
     output logic        req_last,       // its last
     output logic        req_irq_dis,
-    output logic        req_last_dis,
     output logic        req_desc_first  // the descriptor's first flag (loop status)
 );
 
@@ -58,9 +68,7 @@ module dma_splitter (
   assign req_addr       = first ? desc_addr : addr_q;
   assign req_last       = (left <= 24'(max_bytes));
   assign req_len        = req_last ? 13'(left) : max_bytes;
-  assign req_first      = first;
   assign req_irq_dis    = desc_irq_dis;
-  assign req_last_dis   = desc_last_dis;
   assign req_desc_first = desc_first;
   assign desc_rdy       = req_rdy & req_last;
 
@@ -83,6 +91,24 @@ module dma_splitter (
       addr_q <= req_addr + 32'(max_bytes);
     end
   end
+
+`ifndef SYNTHESIS
+  // the driver's rules above
+  always @(posedge clk or negedge rst_n) begin : a_desc
+    if (rst_n && desc_vld && first
+        && ((desc_len == '0) || (desc_len[2:0] != 3'd0) || (desc_addr[2:0] != 3'd0))) begin
+      $error("dma_splitter: a descriptor of %0d bytes at 0x%08h: 8-byte aligned, 8n bytes, n > 0",
+             desc_len, desc_addr);
+    end
+  end
+
+  always @(posedge clk or negedge rst_n) begin : a_4k
+    if (rst_n && req_vld && req_rdy && (13'(req_addr[11:0]) + req_len > 13'd4096)) begin
+      $error("dma_splitter: a request of %0d bytes at 0x%08h crosses a 4 KB boundary (2.2.7)",
+             req_len, req_addr);
+    end
+  end
+`endif
 
 endmodule : dma_splitter
 

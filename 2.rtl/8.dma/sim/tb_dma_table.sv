@@ -42,7 +42,6 @@ module tb_dma_table;
   logic   [31:0] desc_addr;
   logic   [23:0] desc_len;
   logic          desc_irq_dis;
-  logic          desc_last_dis;
   logic          desc_first;
   logic          retire = 1'b0;
   logic          retire_first = 1'b0;
@@ -51,10 +50,8 @@ module tb_dma_table;
   logic          req_rdy;
   logic   [31:0] req_addr;
   logic   [12:0] req_len;
-  logic          req_first;
   logic          req_last;
   logic          req_irq_dis;
-  logic          req_last_dis;
   logic          req_desc_first;
   logic          eng_en = 1'b0;  // the engine takes requests
   logic          rdy_rand = 1'b0;
@@ -76,7 +73,6 @@ module tb_dma_table;
       .desc_addr     (desc_addr),
       .desc_len      (desc_len),
       .desc_irq_dis  (desc_irq_dis),
-      .desc_last_dis (desc_last_dis),
       .desc_first    (desc_first),
       .retire        (retire),
       .retire_first  (retire_first)
@@ -92,16 +88,13 @@ module tb_dma_table;
       .desc_addr      (desc_addr),
       .desc_len       (desc_len),
       .desc_irq_dis   (desc_irq_dis),
-      .desc_last_dis  (desc_last_dis),
       .desc_first     (desc_first),
       .req_vld        (req_vld),
       .req_rdy        (req_rdy),
       .req_addr       (req_addr),
       .req_len        (req_len),
-      .req_first      (req_first),
       .req_last       (req_last),
       .req_irq_dis    (req_irq_dis),
-      .req_last_dis   (req_last_dis),
       .req_desc_first (req_desc_first)
   );
 
@@ -113,7 +106,6 @@ module tb_dma_table;
     logic [31:0] addr;
     int          len;
     bit          irq_dis;
-    bit          last_dis;
     bit          first;
   } desc_t;
 
@@ -177,11 +169,10 @@ module tb_dma_table;
             automatic int    left = d.len - off;
             automatic int    n = (left < int'(max_bytes)) ? left : int'(max_bytes);
             automatic bit    last = (left <= int'(max_bytes));
-            if (req_addr !== d.addr + 32'(off) || int'(req_len) != n || req_first !== (off == 0)
-                || req_last !== last || req_irq_dis !== d.irq_dis || req_last_dis !== d.last_dis
-                || req_desc_first !== d.first) begin
-              $error("request: addr %h len %0d first %0d last %0d; expected %h %0d %0d %0d", req_addr, req_len,
-                     req_first, req_last, d.addr + 32'(off), n, off == 0, last);
+            if (req_addr !== d.addr + 32'(off) || int'(req_len) != n || req_last !== last
+                || req_irq_dis !== d.irq_dis || req_desc_first !== d.first) begin
+              $error("request: addr %h len %0d last %0d; expected %h %0d %0d", req_addr, req_len,
+                     req_last, d.addr + 32'(off), n, last);
               errors++;
             end
             n_req++;
@@ -204,7 +195,6 @@ module tb_dma_table;
             d.addr     = value_lo;
             d.len      = int'(value_hi[23:0]);
             d.irq_dis  = value_hi[24];
-            d.last_dis = value_hi[25];
             d.first    = first_if_pushed;
             model.push_back(d);
             n_push++;
@@ -246,6 +236,9 @@ module tb_dma_table;
     reset_stb <= 1'b1;
     @(posedge clk);
     reset_stb   <= 1'b0;
+    // the driver's next table_we comes three register writes later, each a
+    // MemWr TLP of two beats: the table (a CC_FIFO_40K) is ready again by then
+    repeat (4) @(posedge clk);
     loop_prog_n <= 1'b0;
     max_bytes   <= 13'(128 << ($urandom % 3));
     @(posedge clk);

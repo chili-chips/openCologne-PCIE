@@ -541,14 +541,18 @@ module soc_top
   // a longer TLP goes out as its header says (the host sees a Malformed TLP),
   // and past the last entry the index wraps. Clocked checks, not an assert
   // property, which Icarus does not support (iverilog#120)
-  always @(posedge clk) begin : a_tx_max_payload
-    if ((f_state == F_DEC) && tlp_has_data(f_dw0) && (tlp_length_dw(f_dw0) > 11'd32)) begin
+  always @(posedge clk or negedge resetn) begin : a_tx_max_payload
+    if (resetn && (f_state == F_DEC) && tlp_has_data(
+            f_dw0
+        ) && (tlp_length_dw(
+            f_dw0
+        ) > 11'd32)) begin
       $error("SOC_TX_CHECK: payload of %0d DWORDs, over MPS (32)", tlp_length_dw(f_dw0));
     end
-    if ((f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))) begin
+    if (resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))) begin
       $error("SOC_TX_CHECK: the batch runs past tx_payload (%0d entries)", TX_DW);
     end
-    if (f_rd_q && (q_cnt == 3'(TX_FD)) && !q_pop) begin
+    if (resetn && f_rd_q && (q_cnt == 3'(TX_FD)) && !q_pop) begin
       $error("SOC_TX_CHECK: Tx FIFO overflow");
     end
   end

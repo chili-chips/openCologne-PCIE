@@ -46,6 +46,7 @@ module dma_tx
     input  logic              rst_n,
     input  pcie_id_t          requester_id,  // cfg.id
     input  logic              pause,         // an MSI waits: no new MRd or MemWr
+    input  logic              bme,           // Bus Master Enable: MRd and MemWr may go
 
     input  logic              mrd_vld,
     output logic              mrd_rdy,
@@ -88,7 +89,15 @@ module dma_tx
   logic  dn_mid;  // a TLP from below is in flight
   logic  pend;
 
-  assign pend = (~pause & (mrd_vld | wr_vld)) | tx_csr.vld;
+  // Bus Master Enable clear: "the PCI Express Function is not allowed to issue any
+  // Memory or I/O Requests" (Base 2.1, 7.5.1.1). The TL holds such a request at the
+  // head of its TX queue until the bit is set, and so every TLP behind it: the
+  // CplDs of dma_csr and the SOC too, which may not pass a posted MemWr (2.4.1,
+  // D2a). So no MRd or MemWr is started here while it is clear; a TLP under way
+  // ends. dma_csr's CplDs still go
+  logic  hold;  // no new MRd or MemWr
+  assign hold = pause | ~bme;
+  assign pend = (~hold & (mrd_vld | wr_vld)) | tx_csr.vld;
 
   // ---- The DMA's TLPs ---------------------------------------------------------
 
@@ -107,7 +116,9 @@ module dma_tx
   cnt_t             j;  // the beat
   cnt_t             n_dw;  // its payload DWs (MemWr), or the read's (MRd)
   logic             hdr_beat;
-  hdr_dw01_t        h01;
+  logic      [ 7:0] tag;  // the MRd's
+  logic      [29:0] addr;  // its address [31:2]
+  hdr_dw01_t        h01;  // the header, from what is kept of the TLP
   dw2_t             h2;
   logic      [31:0] carry;  // the high DW of the last data word
   logic      [63:0] beat;  // first DW in [31:0]
@@ -119,13 +130,27 @@ module dma_tx
   assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.vld;
   assign pick_mrd = (st == S_DMA)
                   & (b == B_IDLE)
-                  & ~pause
+                  & ~hold
                   & mrd_vld
                   & (~wr_vld | last_wr)
                   & ~pick_csr;
-  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~pause & wr_vld & ~pick_mrd & ~pick_csr;
+  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_vld & ~pick_mrd & ~pick_csr;
   assign mrd_rdy = pick_mrd;
   assign wr_rdy = pick_wr;
+
+  // 3-DW header, all bytes on (2 DWs or more), TC 0, no attributes
+  always_comb begin
+    h01                      = '0;
+    h01.dw0.fmt              = (b == B_MRD) ? TLP_FMT_3DW : TLP_FMT_3DW_DATA;
+    h01.dw0.tlp_type         = TLP_TYPE_MEM;
+    h01.dw0.length           = tlp_len_t'(n_dw);
+    h01.dw1.req.requester_id = requester_id;
+    h01.dw1.req.tag          = (b == B_MRD) ? tag : 8'h00;
+    h01.dw1.req.first_be     = 4'hF;
+    h01.dw1.req.last_be      = 4'hF;
+    h2                       = '0;
+    h2.addr_lo.addr          = addr;
+  end
 
   // MemWr: beats 1 .. n_dw/2 take a word, the last one (n_dw/2 + 1) the carry
   assign b_word = (b == B_WR) & (j != '0) & (j <= (n_dw >> 1));
@@ -187,8 +212,8 @@ module dma_tx
       last_wr  <= 1'b0;
       j        <= '0;
       n_dw     <= '0;
-      h01      <= '0;
-      h2       <= '0;
+      tag      <= '0;
+      addr     <= '0;
       carry    <= '0;
     end
     else begin
@@ -239,20 +264,12 @@ module dma_tx
         j <= '0;
       end
       else if (pick_mrd || pick_wr) begin
-        b                        <= pick_mrd ? B_MRD : B_WR;
-        last_wr                  <= pick_wr;
-        j                        <= '0;
-        n_dw                     <= pick_mrd ? mrd_dw : wr_dw;
-        h01                      <= '0;
-        h01.dw0.fmt              <= pick_mrd ? TLP_FMT_3DW : TLP_FMT_3DW_DATA;
-        h01.dw0.tlp_type         <= TLP_TYPE_MEM;
-        h01.dw0.length           <= tlp_len_t'(pick_mrd ? mrd_dw : wr_dw);
-        h01.dw1.req.requester_id <= requester_id;
-        h01.dw1.req.tag          <= pick_mrd ? mrd_tag : 8'h00;
-        h01.dw1.req.first_be     <= 4'hF;
-        h01.dw1.req.last_be      <= 4'hF;  // 2 DWs or more
-        h2                       <= '0;
-        h2.addr_lo.addr          <= pick_mrd ? mrd_addr[31:2] : wr_addr[31:2];
+        b       <= pick_mrd ? B_MRD : B_WR;
+        last_wr <= pick_wr;
+        j       <= '0;
+        n_dw    <= pick_mrd ? mrd_dw : wr_dw;
+        tag     <= mrd_tag;
+        addr    <= pick_mrd ? mrd_addr[31:2] : wr_addr[31:2];
       end
       else if (b_go) begin
         j <= j + cnt_t'(1);
@@ -267,8 +284,8 @@ module dma_tx
   end
 
 `ifndef SYNTHESIS
-  always @(posedge clk) begin : a_cmd
-    if (pick_mrd && (mrd_dw < cnt_t'(2) || mrd_dw[0] || mrd_addr[2:0] != 3'd0)) begin
+  always @(posedge clk or negedge rst_n) begin : a_cmd
+    if (rst_n && pick_mrd && (mrd_dw < cnt_t'(2) || mrd_dw[0] || mrd_addr[2:0] != 3'd0)) begin
       $error("dma_tx: an MRd of %0d DWs at 0x%08h: 8-byte aligned, 2 DWs or more, even", mrd_dw,
              mrd_addr);
     end
@@ -279,14 +296,14 @@ module dma_tx
     end
   end
 
-  always @(posedge clk) begin : a_csr_sof
-    if (pick_csr && !tx_csr.sof) begin
+  always @(posedge clk or negedge rst_n) begin : a_csr_sof
+    if (rst_n && pick_csr && !tx_csr.sof) begin
       $error("dma_tx: a CplD from dma_csr without sof on its first beat");
     end
   end
 
-  always @(posedge clk) begin : a_dn_lost
-    if (!conn && tx_dn.vld) begin
+  always @(posedge clk or negedge rst_n) begin : a_dn_lost
+    if (rst_n && !conn && tx_dn.vld) begin
       $error("dma_tx: a beat from below while the DMA has the Tx side");
     end
   end

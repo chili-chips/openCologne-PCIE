@@ -91,11 +91,8 @@ fi
 W=$(mktemp -d); cd "$W"
 cp "$HERE/../sw_build/firmware.hex" .
 
-# GateMate primitives: the Yosys blackboxes, plus CC_BUFG, which Yosys has
-# only as a simulation model
-{ cat "$("$YOSYS_CONFIG" --datdir)/gatemate/cells_bb.v"
-  printf '(* blackbox *)\nmodule CC_BUFG (input I, output O);\nendmodule\n'
-} > bb.v
+# GateMate primitives as blackboxes (gatemate_bb, sources.sh)
+gatemate_bb "$("$YOSYS_CONFIG" --datdir)" > bb.v
 
 files() {  # $1 = 2.rtl dir, $2 = the sources.sh that lists it
   echo bb.v $(. "$2"; design_rtl "$1" "$CSR" | tr '\n' ' ')

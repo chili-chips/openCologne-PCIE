@@ -47,9 +47,11 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/6\.trn_bridge/axis_if\.sv:[0-9]+:[0-9]+
 
 # The DMA (8.dma, PLUS_DMA): byte addresses and offsets of DWs ([1:0] are
 # checked in simulation only), and LitePCIe's descriptor word, of which the
-# table keeps [25:0] (length, irq_disable, last_disable)
+# table keeps [24:0] (length, irq_disable; not last_disable)
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/(dma_tx|dma_csr)\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '(mrd_addr|wr_addr|off|wr_off)'\[1:0\]$
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_table\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'value_hi'\[31:26\]$
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_table\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'value_hi'\[31:25\]$
+# CC_FIFO_40K moves 80 bits (SDP); dma_fifo uses the W it is given (64, 58)
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_fifo\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'f_do'\[79:(64|58)\]$
 
 # cfg_if's Command and Device Control are for a requester: trn_compat
 # (cfg_command, cfg_dcommand) and the DMA read them; while PLUS_DMA is 0,

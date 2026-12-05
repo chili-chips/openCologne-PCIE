@@ -71,6 +71,13 @@ else ifeq ($(EP),rtl)
   A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE)
   EP_FILES     = rtl.f
   EP_VLT       = -F rtl.f --assert models/ep_sva.sv
+  # Cologne Chip's models of the GateMate cells, in Yosys (CC_FIFO_40K, CC_BUFG).
+  # Last in every list: the file sets `timescale 1ps/1ps for those after it
+  YOSYS_CONFIG ?= yosys-config
+  EP_CELLS     = $(shell $(YOSYS_CONFIG) --datdir)/gatemate/cells_sim.v
+  ifeq ($(wildcard $(EP_CELLS)),)
+    $(error EP=rtl needs Yosys's GateMate cell models: no $(EP_CELLS) ($(YOSYS_CONFIG) on PATH?))
+  endif
   # JanusHDL: ep_sva.sv in the list
   EP_JHDL_SV   = models/ep_sva.sv
   EP_OBJ       = _rtl
@@ -124,6 +131,9 @@ LTSSM_DIR      = $(BFM)/3.sw/ltssm
 # REGRESS_JOBS at a time, each in
 # REGRESS_DIR/<seed>/ (default obj/regress), the packet display off
 # (REGRESS_QUIET=0: kept)
+# INIT_SEED (Verilator): registers with no reset and no initial value start at
+# random values, so a missing reset shows; the seed is printed (default: a
+# random one). INIT_SEED=<n> repeats a run, INIT_SEED=off starts them at 0
 # MIX: the tester's random mix, N writes and reads (default 64), read at run
 # time (A7RC_MIX): sustained load, as the hardware BAR0 test. About 0.4 us a
 # request with the EP model
@@ -142,6 +152,11 @@ DMA           ?= 0
 LITEPCIE      ?= 0
 LITEPCIE_CSR  ?= 0x8000
 SEED          ?= 1
+ifndef INIT_SEED
+  INIT_SEED   := $(shell bash -c 'echo $$((RANDOM + 1))')
+endif
+export INIT_SEED
+INIT_ARGS      = $(if $(filter off,$(INIT_SEED)),,+verilator+rand+reset+2 +verilator+seed+$(INIT_SEED))
 MIX           ?= 64
 export A7RC_MIX = $(MIX)
 BURST         ?= 64
@@ -428,11 +443,14 @@ TB_PARAMS      = PPM=$(PPM) RX_RETIME=$(RETIME) POL_DN=$(POL) \
 # linker works everywhere. -j 0: verilate and compile on every core (the
 # default is one job); VLT_J=N: N jobs (run-regression.sh, runs side by side)
 VLT_J         ?= 0
-VLTFLAGS       = --binary -j $(VLT_J) -sv --timing --timescale 1ns/10ps --top-module tb -Mdir $(OBJDIR) $(VLTDUMP) \
+# main(): vmain.cpp, Verilator's own with the assertions off at the start
+# (tb.sv turns them on after the reset)
+VMAIN          = $(CURDIR)/../2.rtl/7.soc/sim/vmain.cpp
+VLTFLAGS       = --cc --exe --build -j $(VLT_J) -sv --timing --timescale 1ns/10ps --top-module tb -Mdir $(OBJDIR) $(VLTDUMP) \
                  -Wno-fatal -Wno-WIDTH -Wno-lint -Wno-style                     \
                  +define+VPROC_SV +define+VPROC_BYTE_ENABLE                      \
                  $(addprefix -G,$(TB_PARAMS))                                    \
-                 $(EP_VLT) $(VLTVIEWS) -F tb.f $(USRSIMFLAGS)                  \
+                 $(EP_VLT) $(VLTVIEWS) -F tb.f $(EP_CELLS) $(USRSIMFLAGS) $(VMAIN) \
                  -MAKEFLAGS "--quiet CFG_LDFLAGS_VERILATED="                    \
                  -CFLAGS "$(CPPSTD) -Wno-attributes"                            \
                  -LDFLAGS "$(LDLIBS)"
@@ -535,7 +553,8 @@ endif
 $(ICA_FILES): tb.f $(EP_FILES) FORCE | $(OBJDIR)
 	@{ echo '+timescale+1ns/10ps'; sed -e 's#$$VIP_DIR#$(VIP_DIR)#g' -e '/mem_model\.sv/d' \
 	    $(if $(filter janushdl,$(SIM)),-e 's#^[A-Za-z0-9_.]#$(CURDIR)/&#') $(EP_FILES) tb.f; \
-	  $(if $(filter janushdl,$(SIM)),$(foreach f,$(EP_JHDL_SV),echo $(CURDIR)/$(f);)) } | awk '!seen[$$0]++' > $@   # each file once: rtl.f and tb.f share the BFM package
+	  $(if $(filter janushdl,$(SIM)),$(foreach f,$(EP_JHDL_SV),echo $(CURDIR)/$(f);)) \
+	  $(if $(EP_CELLS),echo $(EP_CELLS);) } | awk '!seen[$$0]++' > $@   # each file once: rtl.f and tb.f share the BFM package
 
 ifeq ($(SIM),icarus)
 $(SIMEXE): $(VPROC_SO) $(ICA_FILES) FORCE
@@ -546,12 +565,14 @@ endif
 FORCE:
 
 ifeq ($(SIM),verilator)
-SIM_CMD        = $(SIMEXE) $(SIM_ARGS)
+SIM_CMD        = $(SIMEXE) $(SIM_ARGS) $(INIT_ARGS)
 else ifeq ($(SIM),icarus)
 SIM_CMD        = $(VVP) -n -M $(OBJDIR) -m VProc $(SIMEXE) $(VVPDUMP)
 else
 # DUMP=1: JanusHDL's own --fst, every signal
-SIM_CMD        = $(JHDL) --top tb +define+VPROC_BYTE_ENABLE $(addprefix -g,$(TB_PARAMS)) -f $(ICA_FILES) \
+# --xprop merge: an if or a case on X runs every branch and merges the
+# results, and the run lists where that happened
+SIM_CMD        = $(JHDL) --top tb --xprop merge +define+VPROC_BYTE_ENABLE $(addprefix -g,$(TB_PARAMS)) -f $(ICA_FILES) \
                  --sv-lib $(VPROC_SO) $(if $(filter 1,$(DUMP)),--fst $(WCX_FST)) $(USRSIMFLAGS)
 endif
 
@@ -564,6 +585,7 @@ RUN_IN         = $(if $(filter-out $(CURDIR),$(RUN_D)),mkdir -p $(RUN_D)/hex && 
                  cp hex/ContDisps.hex $(RUN_D)/hex/ && $(CFG_TO) $(RUN_D)/vusermain.cfg && cd $(RUN_D) &&)
 
 run: all
+	@$(if $(filter verilator,$(SIM)),echo "INIT_SEED=$(INIT_SEED)")
 	@cd $(CURDIR) && $(RUN_IN) $(FW_IN) A7RC_SEED=$(SEED) $(SIM_CMD); s=$$?; $(FW_OUT) exit $$s
 
 # The tester over seeds 1 to SEEDS, each in REGRESS_DIR/<seed>/, so seeds can
@@ -571,6 +593,7 @@ run: all
 # our EP and the EP model are Gen1, so no seed changes the speed. regress.sh
 # copies its inputs from the directory it starts in: REGRESS_DIR.in, made here
 regress: all
+	@$(if $(filter verilator,$(SIM)),echo "INIT_SEED=$(INIT_SEED)")
 	@i=$(abspath $(REGRESS_DIR)).in; rm -rf $$i && mkdir -p $$i/hex && cp hex/ContDisps.hex $$i/hex/ && $(CFG_TO) $$i/vusermain.cfg && \
 	cd $$i && $(FW_IN) REGRESS_NA="PL.SPEED PL.EIOS" bash $(BFM)/4.build/regress.sh $(SEEDS) $(REGRESS_JOBS) $(REGRESS_S) $(REGRESS_TRIES) \
 	    $(REGRESS_QUIET) $(abspath $(REGRESS_DIR)) "vusermain.cfg firmware.hex" -- $(SIM_CMD); s=$$?; $(FW_OUT) \

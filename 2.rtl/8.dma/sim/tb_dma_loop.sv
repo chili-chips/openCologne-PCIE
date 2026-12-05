@@ -70,7 +70,7 @@ module tb_dma_loop
 
   logic [31:0] r_ls, w_ls;
   logic [LW-1:0] r_level, w_level;
-  logic r_dvld, r_drdy, r_dirq, r_dlast, r_dfirst, w_dvld, w_drdy, w_dirq, w_dlast, w_dfirst;
+  logic r_dvld, r_drdy, r_dirq, r_dfirst, w_dvld, w_drdy, w_dirq, w_dfirst;
   logic [31:0] r_daddr, w_daddr;
   logic [23:0] r_dlen, w_dlen;
   logic r_ret, r_ret_first, r_irq, r_idle, w_ret, w_ret_first, w_irq, w_idle;
@@ -79,14 +79,14 @@ module tb_dma_loop
       .clk(clk), .rst_n(rst_n), .value_hi(rr.value_hi), .value_lo(rr.value_lo), .we_stb(rr.we_stb),
       .loop_prog_n(rr.loop_prog_n), .reset_stb(rr.reset_stb), .loop_status(r_ls), .level(r_level),
       .desc_vld(r_dvld), .desc_rdy(r_drdy), .desc_addr(r_daddr), .desc_len(r_dlen), .desc_irq_dis(r_dirq),
-      .desc_last_dis(r_dlast), .desc_first(r_dfirst), .retire(r_ret), .retire_first(r_ret_first)
+      .desc_first(r_dfirst), .retire(r_ret), .retire_first(r_ret_first)
   );
 
   dma_table u_wtab (
       .clk(clk), .rst_n(rst_n), .value_hi(wr.value_hi), .value_lo(wr.value_lo), .we_stb(wr.we_stb),
       .loop_prog_n(wr.loop_prog_n), .reset_stb(wr.reset_stb), .loop_status(w_ls), .level(w_level),
       .desc_vld(w_dvld), .desc_rdy(w_drdy), .desc_addr(w_daddr), .desc_len(w_dlen), .desc_irq_dis(w_dirq),
-      .desc_last_dis(w_dlast), .desc_first(w_dfirst), .retire(w_ret), .retire_first(w_ret_first)
+      .desc_first(w_dfirst), .retire(w_ret), .retire_first(w_ret_first)
   );
 
   logic          q_vld, q_rdy, t_vld, t_rdy, t_last, t_err, unexpected;
@@ -94,7 +94,7 @@ module tb_dma_loop
   logic   [31:0] q_addr;
   logic [CW-1:0] q_dw;
   logic   [63:0] t_dat;
-  logic          s_vld, s_rdy, s_first, s_last;
+  logic          s_vld, s_rdy;
   logic   [63:0] s_dat;
   logic          mrd_vld, mrd_rdy, wrc_vld, wrc_rdy, wd_vld, wd_rdy;
   logic   [31:0] mrd_addr, wrc_addr;
@@ -110,10 +110,9 @@ module tb_dma_loop
   dma_reader u_reader (
       .clk(clk), .rst_n(rst_n), .enable(rr.enable), .clr(rr.reset_stb), .max_bytes(mrrs), .idle(r_idle),
       .desc_vld(r_dvld), .desc_rdy(r_drdy), .desc_addr(r_daddr), .desc_len(r_dlen), .desc_irq_dis(r_dirq),
-      .desc_last_dis(r_dlast), .desc_first(r_dfirst), .retire(r_ret), .retire_first(r_ret_first), .irq(r_irq),
+      .desc_first(r_dfirst), .retire(r_ret), .retire_first(r_ret_first), .irq(r_irq),
       .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw), .t_vld(t_vld), .t_rdy(t_rdy),
-      .t_dat(t_dat), .t_last(t_last), .t_err(t_err), .src_vld(s_vld), .src_rdy(s_rdy), .src_dat(s_dat),
-      .src_first(s_first), .src_last(s_last)
+      .t_dat(t_dat), .t_last(t_last), .t_err(t_err), .src_vld(s_vld), .src_rdy(s_rdy), .src_dat(s_dat)
   );
 
   dma_tags #(
@@ -129,13 +128,13 @@ module tb_dma_loop
   dma_writer u_writer (
       .clk(clk), .rst_n(rst_n), .enable(wr.enable), .clr(wr.reset_stb), .max_bytes(mps), .idle(w_idle),
       .desc_vld(w_dvld), .desc_rdy(w_drdy), .desc_addr(w_daddr), .desc_len(w_dlen), .desc_irq_dis(w_dirq),
-      .desc_last_dis(w_dlast), .desc_first(w_dfirst), .retire(w_ret), .retire_first(w_ret_first), .irq(w_irq),
+      .desc_first(w_dfirst), .retire(w_ret), .retire_first(w_ret_first), .irq(w_irq),
       .snk_vld(s_vld), .snk_rdy(s_rdy), .snk_dat(s_dat), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
       .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat)
   );
 
   dma_tx u_tx (
-      .clk(clk), .rst_n(rst_n), .requester_id(REQ_ID), .pause(1'b0), .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy),
+      .clk(clk), .rst_n(rst_n), .requester_id(REQ_ID), .pause(1'b0), .bme(1'b1), .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy),
       .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
       .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat),
       .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_dn(tx_dn)
@@ -292,19 +291,8 @@ module tb_dma_loop
 
   // ---- Counting ----------------------------------------------------------------
 
-  int n_rret = 0, n_wret = 0, n_rirq = 0, n_wirq = 0, n_sfirst = 0;
+  int n_rret = 0, n_wret = 0, n_rirq = 0, n_wirq = 0;
   int n_unexp = 0, n_to = 0, n_ur = 0;
-
-  // the stream: first on each descriptor's first beat, never last (last_disable)
-  always @(posedge clk) begin
-    if (s_vld && s_rdy) begin
-      if (s_first) n_sfirst++;
-      if (s_last) begin
-        $error("stream last with last_disable set");
-        errors++;
-      end
-    end
-  end
 
   always @(posedge clk) begin
     if (r_ret) n_rret++;
@@ -342,7 +330,7 @@ module tb_dma_loop
     automatic bit early = bad && ($urandom % 3) == 0;  // lost, and the driver does not wait for the timeout
     automatic bit loop = !bad && ($urandom % 2);
     automatic int rret0, unexp0, to0, ur0, mrd0, exp_unexp;
-    automatic int wret0, wirq0, rirq0, sfirst0, exp_irq;
+    automatic int wret0, wirq0, rirq0, exp_irq;
     if (size > 4096) size = 4096;
     mps  = 13'(128 << ($urandom % 2));
     mrrs = 13'(128 << ($urandom % 3));
@@ -370,7 +358,6 @@ module tb_dma_loop
     wret0 = n_wret;
     wirq0 = n_wirq;
     rirq0 = n_rirq;
-    sfirst0 = n_sfirst;
     rret0   = n_rret;
     unexp0  = n_unexp;
     to0     = n_to;
@@ -442,10 +429,9 @@ module tb_dma_loop
       errors++;
     end
     // the tables, as the driver's MSI handler reads them
-    if (!bad && !loop && (r_ls[15:0] != 16'(nbuf) || w_ls[15:0] != 16'(nbuf) || r_level != '0 || w_level != '0
-                  || n_sfirst - sfirst0 != nbuf)) begin
-      $error("phase %0d: loop status index %0d / %0d, levels %0d / %0d, %0d first beats; expected %0d, 0, %0d", p,
-             r_ls[15:0], w_ls[15:0], r_level, w_level, n_sfirst - sfirst0, nbuf, nbuf);
+    if (!bad && !loop && (r_ls[15:0] != 16'(nbuf) || w_ls[15:0] != 16'(nbuf) || r_level != '0 || w_level != '0)) begin
+      $error("phase %0d: loop status index %0d / %0d, levels %0d / %0d; expected %0d, 0", p,
+             r_ls[15:0], w_ls[15:0], r_level, w_level, nbuf);
       errors++;
     end
     if (loop && (r_level != LW'(nbuf) || w_level != LW'(nbuf))) begin

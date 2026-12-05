@@ -256,9 +256,7 @@ EOF
 bb() {
   [ -s bb.v ] && return 0
   have "$YOSYS_CONFIG" || return 1
-  { cat "$("$YOSYS_CONFIG" --datdir)/gatemate/cells_bb.v"
-    printf '(* blackbox *)\nmodule CC_BUFG (input I, output O);\nendmodule\n'
-  } > bb.v
+  gatemate_bb "$("$YOSYS_CONFIG" --datdir)" > bb.v
 }
 
 run_verilator() {

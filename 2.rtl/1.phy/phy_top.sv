@@ -85,6 +85,9 @@ module phy_top
 
   // The SerDes. PLL, RX and TX analog: Goran Mahovlic's recipe (see the header); the
   // rest stays at the vendor defaults. TX de-emphasis: POST 5 on 12 branches.
+  // BEWARE FIXME (#35): nextpnr does not time any CC_SERDES port, inputs or
+  // outputs: a timing PASS says nothing about them. TX inputs: pipe_top drives
+  // them from falling-edge flops
   ccfpga_serdes #(
       .PLL_FCNTRL           (PLL_FCNTRL),
       .PLL_MAIN_DIVSEL      (PLL_MAIN_DIVSEL),

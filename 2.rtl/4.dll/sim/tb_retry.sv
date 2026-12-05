@@ -43,7 +43,11 @@ module tb_retry;
   int n_tlps = 4000;
 
   logic clk = 1'b0;
-  logic reset = 1'b1;
+  // the reset rises at 1 ns, not high from time 0: with registers at random
+  // start values (INIT_SEED) an asynchronous reset needs an edge, as the
+  // FPGA's power-up gives it; otherwise the first clock runs unreset
+  logic reset = 1'b0;
+  initial #1ns reset = 1'b1;
   always #5 clk = ~clk;
 
   logic linkup = 1'b0;

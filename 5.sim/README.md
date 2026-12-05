@@ -94,7 +94,7 @@ make SIM=icarus run          # Icarus Verilog
 make SIM=janushdl run        # JanusHDL (jhdl 0.25.0); EP=rtl not tried since 0.25.0 fixed #30
 make DUMP=1 run              # also write tb.fst
 make IFACE=serial run        # the EP model and the host on the serial line
-make EP=rtl run              # our EP RTL + firmware, the host at the PIPE
+make EP=rtl run              # our EP RTL + firmware, the host at the PIPE (needs yosys-config: Cologne Chip's cell models)
 make EP=rtl IFACE=serial run # the same with the real PHY, the host on the serial line
 make IFACE=phy run           # the EP model behind the real PHY, the host on the serial line
 make EP=rtl DUMP=1 run       # also write tb_rtl.fst: every layer of the EP, for WaveCrux

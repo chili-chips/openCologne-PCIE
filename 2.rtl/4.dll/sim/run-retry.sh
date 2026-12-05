@@ -48,7 +48,8 @@ ${VERILATOR} --binary --timing --assert -Wno-fatal -Wno-lint -Wno-style --timesc
     $(ls "${DLL}"/*.sv | grep -vE '_pkg|_if') \
     "${HERE}/tb_retry.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_retry +verilator+seed+"${SEED}" +seed="${SEED}" +tlps="${TLPS}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_retry +verilator+seed+"${SEED}" +seed="${SEED}" +tlps="${TLPS}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

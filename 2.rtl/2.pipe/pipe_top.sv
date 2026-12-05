@@ -116,7 +116,7 @@ module pipe_top
   end
 
   // ---- To the SerDes --------------------------------------------------------------------
-  // nextpnr does not time the CC_SERDES ports (#35), so the TX inputs come from
+  // BEWARE FIXME (#35): nextpnr does not time the CC_SERDES ports, so the TX inputs come from
   // falling-edge flops: they change half a clock before the SerDes samples them,
   // wherever the placer puts them, and no latency is added (Goran Mahovlic's find)
   always_ff @(negedge clk or negedge pipe.reset_n) begin

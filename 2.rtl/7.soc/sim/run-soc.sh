@@ -31,13 +31,13 @@ G=$R/../4.build/csr_build/generated-files
 E=$R/7.soc/CPU.eduBOS5
 B=${SOC_BUILD:-$HOME/.cache/opencologne-pcie/soc}
 mkdir -p "$B"
-verilator --binary --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
+verilator --cc --exe --build --prefix Vtb --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
   --assert -DRISCV_FORMAL --top-module tb_soc --Mdir "$B/obj" -o Vtb_soc \
   "$R/top_pkg.sv" "$R/2.pipe/pipe_pkg.sv" "$R/4.dll/dll_pkg.sv" "$R/5.tlp/trn_pkg.sv" "$R/5.tlp/tl_pkg.sv" "$R/6.trn_bridge/axis_pkg.sv" "$G/csr_pkg.sv" "$E/edubos5_pkg.sv" \
   "$R/6.trn_bridge/axis_if.sv" "$R/5.tlp/cfg_if.sv" "$R/7.soc/mem_if.sv" "$R/7.soc/rvfi_if.sv" \
   "$E/edubos5_rf.sv" "$E/edubos5_alu.sv" "$E/edubos5.sv" "$G/csr.sv" \
   "$R/7.soc/soc_csr.sv" "$R/7.soc/soc_top.sv" "$E/wavecrux/soc_cpu_view.sv" \
-  "$HERE/tb_soc.sv" > "$B/build.log" 2>&1 || { tail -20 "$B/build.log"; exit 1; }
+  "$HERE/tb_soc.sv" "$HERE/vmain.cpp" > "$B/build.log" 2>&1 || { tail -20 "$B/build.log"; exit 1; }
 ARGS=()
 RUN=$HERE  # the tracked tb_soc.fst: the default run only; a test's goes to its build folder
 if [ "${1:-}" = tx ] || [ "${1:-}" = rx ] || [ "${1:-}" = cpl ]; then
@@ -53,7 +53,8 @@ else
   cp "$R/../4.build/sw_build/firmware.hex" "$HERE/"
 fi
 cd "$RUN"
-"$B/obj/Vtb_soc" "${ARGS[@]}" 2>&1 | tee "$RUN/run.log" || true
+. "$HERE/../../init-seed.sh"
+"$B/obj/Vtb_soc" "${ARGS[@]}" "${INIT_ARGS[@]}" 2>&1 | tee "$RUN/run.log" || true
 if [ "$RUN" = "$HERE" ]; then rm -f "$HERE/firmware.hex"; fi
 echo "waveform: $RUN/tb_soc.fst"
 # a test (tx, rx, cpl) fails the script unless tb_soc printed TEST PASSED

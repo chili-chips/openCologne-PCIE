@@ -22,18 +22,21 @@ TL <--trn_tx-- dma_tx <-- pio_bar2 <-- trn_bridge <-- SOC            MRd, MemWr,
 | [`dma_top`](dma_top.sv) | `LitePCIeDMA` | the blocks below, wired; loopback; MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
 | [`dma_rx_split`](dma_rx_split.sv) | crossbar (RX) | Completions to `dma_tags`, 3-DW requests to BAR0 `0x8000`+ to `dma_csr`, the rest on, each TLP whole. The address is in the second beat, so the first waits one beat |
 | [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a request of several DWs takes the registers that follow. The single-vector MSI: enable, clear, vector |
-| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable` | 256 descriptors, Prog and Loop modes, loop status and level as the driver reads them, table reset |
-| [`dma_splitter`](dma_splitter.sv) | `LitePCIeDMADescriptorSplitter` | cuts each descriptor at MPS (Writer) or MRRS (Reader), never across a 4 KB page |
+| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable` | 256 descriptors in a `dma_fifo`, Prog and Loop modes, loop status and level as the driver reads them, table reset |
+| [`dma_splitter`](dma_splitter.sv) | `LitePCIeDMADescriptorSplitter` | cuts each descriptor at MPS (Writer) or MRRS (Reader). As in LitePCIe, the requests stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0; simulation checks both (`a_4k`, `a_desc`) |
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
 | [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order; Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start: the driver's stop resets the table under it |
-| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn |
+| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55), LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
+| [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`): no fabric logic for its pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. As `pio_bar2` does, `dma_tx` shows the ones below no Tx room, waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
 
 **MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`; one MSI serves both. The TL sends it after the TLPs before it, so it follows the Writer's last MemWr: it waits until its user TX queue is empty. A DMA in Loop mode never leaves it empty, so while an MSI waits, `dma_tx` starts no new MRd or MemWr (`pause`). Without that, the co-simulation's `dma_test` got no MSI after its first.
 
-**Block RAM.** GateMate block RAM has no read-first mode. The table, the tag buffers and the Writer's FIFO read X when a read meets a write of the same word, as the RAM does, and a check (`a_mem_rw`) says so in simulation; it never fires ([4.build](../../4.build/README.md), "Block RAM without read-first").
+**Block RAM.** GateMate block RAM has no read-first mode. The tag buffers, and `dma_fifo` in the fabric (`PLUS_CC_FIFO_HM = 0`), read X when a read meets a write of the same word, as the RAM does, and a check (`a_mem_rw`) says so in simulation; it never fires ([4.build](../../4.build/README.md), "Block RAM without read-first").
+
+**`CC_FIFO_40K`.** Its flags come from its pointers (synchronous FIFO, DS1001 2.4.9), and its output register is the head: `dma_fifo` adds only a head-valid flag and a level count. Its reset is synchronized inside the chip, so the FIFO waits 3 clocks after one; the driver's first `table_we` after a table reset comes later than that (`a_push` checks it). Simulation uses Cologne Chip's model from Yosys (`cells_sim.v`). It is new here: not yet run on the board.
 
 ## Registers
 The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
@@ -79,6 +82,7 @@ Any write clears it; 0 means all is well. LitePCIe's driver does not read it.
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
 | `PLUS_DMA` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the DMA in `pcie_core`; needs `BAR0_SIZE_BITS` 16 or more |
+| `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`; 0: in the fabric |
 | `TAGS` | `dma_top` | 4 | reads outstanding |
 | `MAX_DW` | `dma_top` | 128 | largest MRd: MRRS clamped to 512 bytes |
 | `MPS_MAX` | `dma_top` | `PCIE_MPS_BYTES` (256) | largest MemWr, bytes |
@@ -91,23 +95,23 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 
 | Who sends the packets | Method | Data per packet | Host → EP, MB/s | EP → host, MB/s |
 |---|---|---|---|---|
-| **Linux CPU** | Firmware PIO | 4 bytes | 0.50 | 0.24 |
+| **Linux CPU** | Firmware PIO | 4 bytes | 0.50 | 0.25 |
 | | Firmware PIO | 8 bytes | 0.67 | 0.46 |
-| | Burst PIO | 4 bytes | 20 | 2.1 |
-| | Burst PIO | 8 bytes | 41 | 4.0 |
+| | Burst PIO | 4 bytes | 41 | 3.1 |
+| | Burst PIO | 8 bytes | 62 | 5.7 |
 | | Firmware PIO, write-combined | 64 bytes, possible | 2.9 | 2.8 |
-| | Burst PIO, write-combined | 64 bytes, possible | 165 | 24 |
+| | Burst PIO, write-combined | 64 bytes, possible | 181 | 31 |
 | **Embedded CPU** (eduBOS5, from openPCIE) | PIO | 4 bytes | 3.8 | 0.8 |
 | | PIO | 128 bytes | 13.5 | 6.1 |
 | **Hardware**, back to back | Firmware PIO | 128 bytes | 4.2 | 5.9 |
 | | Firmware PIO | 256 bytes | 5.5 | 5.9 |
-| | Burst PIO | 128 bytes | 198 | 185 |
-| | Burst PIO | 256 bytes | 219 | 203 |
-| **Our EP** | **DMA** | 128 bytes | **167** | **137** |
+| | Burst PIO | 128 bytes | 209 | 185 |
+| | Burst PIO | 256 bytes | 227 | 203 |
+| **Our EP** | **DMA** | 128 bytes | **167** | **147** |
 | | **DMA** | 256 bytes | **167** | **167** |
 
 ### How it was measured
-Co-simulation of our RTL against the RC model: the CPU rows 2026-12-02, the rest 2026-12-03, with the retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Nothing here is measured on a board yet.
+Co-simulation of our RTL against the RC model, 2026-12-05; Firmware PIO with 8 bytes and write-combined 2026-12-02, unchanged since (its 4-byte rows measured again: the same). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Nothing here is measured on a board yet.
 
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
 - **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit.
@@ -137,7 +141,7 @@ The Prefetchable bit tells the host that reads have no side effects and that wri
 
 | | With a prefetchable BAR2 | What we offer instead |
 |---|---|---|
-| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 165 MB/s in simulation, against 41. The CPU still moves the data | **DMA:** 166 MB/s, and the CPU is free |
+| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 181 MB/s in simulation, against 62. The CPU still moves the data | **DMA:** 167 MB/s, and the CPU is free |
 | Linux CPU, reads | little gain: ordinary loads stay small, one at a time | **DMA:** the EP writes the data into host memory, so the CPU has no slow reads to wait for |
 | Embedded CPU that builds its TLPs itself | nothing: the bit is about merging loads and stores | **Burst PIO:** 128 bytes a TLP already |
 
@@ -148,17 +152,17 @@ What this means for Linux software:
 - **A program in user space** has no `resource2_wc`, so it stays at 4 or 8 bytes a TLP.
 - **A kernel driver** could still map BAR2 write-combined: `ioremap_wc()` does not check the Prefetchable bit, and BAR2 is plain RAM, so merged writes do no harm. We have not tried it.
 
-## Synthesis cost of the DMA (with BAR2_BURSTPIO also on)
-The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with `PLUS_BAR2_BURSTPIO = 1`, the default (2026-12-02; Yosys 0.71+134, nextpnr 0.11.1-127; before the timing cuts of that day and the retry buffer for several TLPs; with both, 28,492 `CPE_LT` and 8,866 `CPE_FF` with the DMA):
+## Synthesis cost of the DMA
+The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with Burst PIO (2026-12-05, one seed each):
 
 | Resource | Without DMA | With DMA | The DMA's cost |
 |---|---|---|---|
-| `CPE_LT`, of 40,960 | 23,599 (57%) | 28,509 (69%) | +4,910 (+21%) |
-| `CPE_FF`, of 40,960 | 6,890 (16%) | 8,205 (20%) | +1,315 (+19%) |
-| `RAM_HALF` (20 Kbit), of 64 | 46 (71%) | 54 (84%) | +8 (+17%) |
-| Yosys: LUTs (`CC_LUT1`, `CC_LUT2`, `CC_L2T4`, `CC_L2T5`) | 9,942 | 11,314 | +1,372 (+14%) |
-| Yosys: multiplexers (`CC_MX2`, `CC_MX4`) | 3,102 | 4,546 | +1,444 (+47%) |
-| Yosys: adder bits (`CC_ADDF`) | 1,790 | 2,465 | +675 (+38%) |
+| `CPE_LT`, of 40,960 | 14,741 (35%) | 19,195 (46%) | +4,454 |
+| `CPE_FF`, of 40,960 | 4,225 (10%) | 5,618 (13%) | +1,393 |
+| `RAM_HALF`, of 64 | 44 | 52 | +8 |
+| PCLK, target 31.25 MHz | 39.15 MHz | 39.53 MHz | |
+
+On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
 
 ## Max_Payload_Size: 128 or 256 bytes
 **Our EP supports 256 (`PCIE_MPS_BYTES` in [`top_pkg`](../top_pkg.sv)); the host picks.** It reads what each side supports, then sets one size for both in Device Control, and many leave it at 128. On Linux, `sudo lspci -vvs <BDF>` shows both: `DevCap: MaxPayload 256`, and the size in use under `DevCtl: MaxPayload`. The kernel option `pci=pcie_bus_perf` or `pci=pcie_bus_safe` makes Linux raise it where the root port allows. We have not tried that on a board.
@@ -177,8 +181,9 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 
 | Part | Status |
 |---|---|
-| Timing with the DMA in: [met](../../4.build/README.md#utilization), 37.14 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 38.16 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
 | `PLUS_DMA = 1` by default, after a run on the board | to do |
+| `CC_FIFO_40K` on the board (`PLUS_CC_FIFO_HM`); then drop `dma_fifo`'s fabric form | to do |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |
 | Max_Payload_Size 256 bytes, both ways | ✅ done |
 | Completion Timeout, every Completion checked, a stop at a failed read ([above](#when-a-read-fails), [#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | ✅ done |

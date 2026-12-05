@@ -12,10 +12,10 @@
 //   - The descriptor at the table's head is cut at max_bytes (MRRS, at
 //     most dma_tags' 512-byte buffer); each piece goes to dma_tags as a
 //     read, with a note of what it is: the descriptor's last piece or not,
-//     its first, its flags.
+//     its irq_disable and first flag.
 //   - dma_tags returns the data in request order. It goes out on the
-//     stream: first on a descriptor's first beat, last on its last unless
-//     last_disable.
+//     stream, data only: LitePCIe's stream also marks a descriptor's first
+//     and last beat, which nothing here uses (dma_writer ignores them).
 //   - A failed read (dma_tags' error beat) stops the Reader, until it is
 //     disabled: the buffer is neither retired nor reported done, the other
 //     reads out are drained, and bus_errors (dma_csr) says why.
@@ -37,8 +37,8 @@ module dma_reader #(
     input  logic          clk,
     input  logic          rst_n,
     input  logic          enable,
-    input  logic          clr,            // table reset
-    input  logic [12:0]   max_bytes,      // MRRS, at most MAX_DW * 4
+    input  logic          clr,           // table reset
+    input  logic [12:0]   max_bytes,     // MRRS, at most MAX_DW * 4
     output logic          idle,
 
     // the descriptor at the table's head
@@ -47,7 +47,6 @@ module dma_reader #(
     input  logic [31:0]   desc_addr,
     input  logic [23:0]   desc_len,
     input  logic          desc_irq_dis,
-    input  logic          desc_last_dis,
     input  logic          desc_first,
     output logic          retire,
     output logic          retire_first,
@@ -67,9 +66,7 @@ module dma_reader #(
     // the stream out
     output logic          src_vld,
     input  logic          src_rdy,
-    output logic [63:0]   src_dat,
-    output logic          src_first,
-    output logic          src_last
+    output logic [63:0]   src_dat
 );
 
   localparam int MW = $clog2(TAGS + 1);
@@ -78,10 +75,8 @@ module dma_reader #(
   logic        s_rdy;
   logic [31:0] s_addr;
   logic [12:0] s_len;
-  logic        s_first;
   logic        s_last;
   logic        s_irq_dis;
-  logic        s_last_dis;
   logic        s_desc_first;
 
   dma_splitter u_split (
@@ -94,29 +89,24 @@ module dma_reader #(
       .desc_addr      (desc_addr),
       .desc_len       (desc_len),
       .desc_irq_dis   (desc_irq_dis),
-      .desc_last_dis  (desc_last_dis),
       .desc_first     (desc_first),
       .req_vld        (s_vld),
       .req_rdy        (s_rdy),
       .req_addr       (s_addr),
       .req_len        (s_len),
-      .req_first      (s_first),
       .req_last       (s_last),
       .req_irq_dis    (s_irq_dis),
-      .req_last_dis   (s_last_dis),
       .req_desc_first (s_desc_first)
   );
 
   // what each read out is, in request order
   typedef struct packed {
-    logic first;       // [4]   the descriptor's first piece
-    logic last;        // [3]   its last piece
-    logic irq_dis;     // [2]
-    logic last_dis;    // [1]
+    logic last;        // [2]   the descriptor's last piece
+    logic irq_dis;     // [1]
     logic desc_first;  // [0]   the descriptor's first flag, for the loop status
   } meta_t;
 
-  meta_t                    meta                                      [TAGS];
+  meta_t                    meta                            [TAGS];
   logic  [          MW-1:0] m_cnt;
   logic  [$clog2(TAGS)-1:0] m_wp;
   logic  [$clog2(TAGS)-1:0] m_rp;
@@ -127,7 +117,6 @@ module dma_reader #(
   logic                     fail;  // ... this clock
   logic                     go;  // reads may go out
   logic                     issue;
-  logic                     beat0;  // the next beat is a read's first
   logic                     take;  // a beat from dma_tags
   logic                     done;  // a read's last beat
 
@@ -142,8 +131,6 @@ module dma_reader #(
   assign m            = meta[m_rp];
   assign src_vld      = t_vld & ~drop & ~t_err;
   assign src_dat      = t_dat;
-  assign src_first    = beat0 & m.first;
-  assign src_last     = t_last & m.last & ~m.last_dis;
   assign t_rdy        = drop | t_err | src_rdy;
   assign take         = t_vld & t_rdy;
   assign done         = take & t_last;
@@ -161,30 +148,20 @@ module dma_reader #(
       m_rp     <= '0;
       draining <= 1'b0;
       halt     <= 1'b0;
-      beat0    <= 1'b1;
       for (int i = 0; i < TAGS; i++) begin
         meta[i] <= '0;
       end
     end
     else begin
       if (issue) begin
-        meta[m_wp] <= '{
-            first: s_first,
-            last: s_last,
-            irq_dis: s_irq_dis,
-            last_dis: s_last_dis,
-            desc_first: s_desc_first
-        };
-        m_wp <= m_wp + 1'b1;
+        meta[m_wp] <= '{last: s_last, irq_dis: s_irq_dis, desc_first: s_desc_first};
+        m_wp       <= m_wp + 1'b1;
       end
       if (done) begin
         m_rp <= m_rp + 1'b1;
       end
       m_cnt <= m_cnt + MW'(issue) - MW'(done);
-      if (take) begin
-        beat0 <= t_last;
-      end
-      halt <= enable & (halt | fail);
+      halt  <= enable & (halt | fail);
       // drain the reads out when disabled; done when none is left. After a
       // failed read halt drops them
       if (!enable && (m_cnt != '0)) begin

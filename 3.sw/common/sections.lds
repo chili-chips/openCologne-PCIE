@@ -6,7 +6,8 @@
    openCologne-PCIE * NLnet-sponsored open-source implementation
   --------------------------------------------------------------------------
    Description:
-     sections.lds: the firmware's memory map: 8 KB, the code first.
+     sections.lds: the firmware's memory map: 8 KB, the code first, then
+     its constants and data; .bss after them, cleared by start.S.
   ========================================================================== */
 
 MEMORY {
@@ -15,7 +16,15 @@ MEMORY {
 SECTIONS {
     .text : {
         *(.vectors)
-        *(.text)
+        *(.text .text.*)
+        *(.rodata .rodata.* .srodata .srodata.*)
+        *(.data .data.* .sdata .sdata.*)
+    } > mem
+    .bss (NOLOAD) : ALIGN(4) {
+        __bss_start = .;
+        *(.sbss .sbss.* .bss .bss.* COMMON)
+        . = ALIGN(4);
+        __bss_end = .;
     } > mem
 }
 

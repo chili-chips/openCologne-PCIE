@@ -51,7 +51,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/8.dma/dma_tx.sv" \
     "${HERE}/tb_dma_tx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_dma_tx +verilator+seed+"${SEED}" +seed="${SEED}" +ops="${OPS}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_dma_tx +verilator+seed+"${SEED}" +seed="${SEED}" +ops="${OPS}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

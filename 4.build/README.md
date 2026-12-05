@@ -72,39 +72,42 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (EVB pins until 2026-11-30, then the ULX5M-M2 card's, the default since; PCLK 31.25 MHz). One row per change that moves the numbers.
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1, PCLK target 31.25 MHz; RAM in RAM_HALF. One row per change that moves the numbers. MHz: from 11-30 the mean over the seeds, Pass the seeds that meet 31.25 MHz; before that, one seed. EVB pins until 11-30, then the ULX5M-M2 card's. A seed missing from 12 did not route, except at #48: it fails setup in the DMA's writer.
 
-| Date | Design | CPE_LT | CPE_FF | RAM_HALF | PCLK | Result |
+| 2026 | Change | CPE_LT | CPE_FF | RAM | MHz | Pass |
 |---|---|---|---|---|---|---|
-| 2026-11-02 | retry buffer in flip-flops | 80,093 (195%) | 39,808 (97%) | 20 / 64 | – | does not place |
-| 2026-11-02 | retry buffer in block RAM | 22,076 (53%) | 7,261 (17%) | 22 / 64 | 12.2 MHz, 3 hold violations | routes; fails timing ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)) |
-| 2026-11-02 | no latch in the MAC scrambler | 22,181 (54%) | 7,147 (17%) | 22 / 64 | 12.75 MHz, no hold violation | routes; fails setup ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)) |
-| 2026-11-13 | the same RTL (renames and formatting only), OSS CAD Suite 2026-11-12 | 21,536 (52%) | 7,076 (17%) | 22 / 64 | 13.07 MHz | routes; fails setup ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)) |
-| 2026-11-25 | eduBOS5 register file in block RAM, `packet_handler` rewrite, OSS CAD Suite 2026-11-12, default router with `--tmg-ripup` | 19,608 (47%) | 6,199 (15%) | 24 / 64 | 22.28 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
-| 2026-11-26 | the same netlist, OSS CAD Suite 2026-11-26, static placer with `--tmg-ripup` | 19,608 (47%) | 6,199 (15%) | 24 / 64 | 24.54 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
-| 2026-11-27 | TL taken over, before the SOC RX ring; static placer | 17,240 (42%) | 5,050 (12%) | 20 / 64 | 19.46 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
-| 2026-11-27 | SOC RX ring, DLL fixes, four register cuts; router2 | 17,555 (42%) | 5,199 (12%) | 20 / 64 | 22.67 MHz | routes; fails setup ([Timing closure difficulties](#timing-closure-difficulties)) |
-| 2026-11-30 | MAC fixes #7, #8, #10 (`9b36212`); ULX5M-M2 pins, static placer, router2 | 19,692 (48%) | 6,105 (14%) | 20 / 64 | 28.10 MHz, mean of 6 seeds | routes; fails setup |
-| 2026-11-30 | TL, MAC and DLL path cuts (`8369528`) | 20,511 (50%) | 6,277 (15%) | 20 / 64 | 29.88 MHz, mean of 6 seeds | routes; fails setup |
-| 2026-11-30 | LCRC difference registered, one-hot STP pick (`1cecc60`) | 20,815 (50%) | 6,307 (15%) | 20 / 64 | 31.00 MHz, mean of 6 seeds; 3 pass, best 33.01 | routes; meets 31.25 MHz on 3 of 6 seeds |
-| 2026-11-30 | TL credit-overflow check registered | 20,807 (50%) | 6,308 (15%) | 20 / 64 | 32.42 MHz, mean of 6 seeds; 5 pass, best 34.79 | routes; meets 31.25 MHz on 5 of 6 seeds |
-| 2026-12-02 | Burst PIO and MSI; OSS CAD Suite's nextpnr `gc54af70b` | 23,599 (57%) | 6,890 (16%) | 46 / 64 | 31.34 MHz, mean of 6 seeds; 4 pass | routes; meets 31.25 MHz on 4 of 6 seeds |
-| 2026-12-02 | the same, **with the DMA** (`PLUS_DMA = 1`) | 28,509 (69%) | 8,205 (20%) | 54 / 64 | 28.27 MHz, mean of 5 seeds; none passes, a 6th does not route | fails setup |
-| 2026-12-02 | **with the DMA**: the cuts below, nextpnr `2b23279` | 27,952 (68%) | 8,632 (21%) | 54 / 64 | **35.01 MHz, mean of 12 seeds; all pass, 31.88 to 37.48** | **meets 31.25 MHz on every seed** |
-| 2026-12-03 | **with the DMA** and the retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)); two more cuts | 28,492 (69%) | 8,866 (21%) | 54 / 64 | **37.05 MHz, mean of 11 seeds; all pass, 35.61 to 39.24**; a 12th does not route | **meets 31.25 MHz on 11 of 12 seeds** |
-| 2026-12-03 | the same RTL, the default build (`PLUS_DMA = 0`) | 23,825 (58%) | 7,226 (17%) | 46 / 64 | 38.29 MHz, mean of 6 seeds; all pass, 37.31 to 39.33 | meets 31.25 MHz on every seed |
-| 2026-12-03 | **with the DMA**, Max_Payload_Size 256 | 28,416 (69%) | 8,881 (21%) | 54 / 64 | **36.91 MHz, mean of 12 seeds; all pass, 34.73 to 39.08** | **meets 31.25 MHz on every seed** |
-| 2026-12-03 | **with the DMA**: one Nak until a good TLP ([#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)), InitFC back to back ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) | 28,081 (68%) | 8,868 (21%) | 54 / 64 | 37.06 MHz, mean of 12 seeds; all pass, 34.21 to 39.43 | meets 31.25 MHz on every seed |
-| 2026-12-03 | **with the DMA**: Completion Timeout, every Completion checked ([#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | 28,804 (70%) | 9,025 (22%) | 54 / 64 | 35.96 MHz, mean of 12 seeds; all pass, 34.16 to 36.82 | meets 31.25 MHz on every seed |
-| 2026-12-03 | **with the DMA**: link counters ([#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)) | 29,290 (71%) | 9,130 (22%) | 54 / 64 | 35.65 MHz, mean of 12 seeds; all pass, 31.40 to 37.86 | meets 31.25 MHz on every seed |
-| 2026-12-04 | **with the DMA**: Recovery.RcvrLock timeout to Configuration ([#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)) | 29,112 (71%) | 9,161 (22%) | 54 / 64 | 34.95 MHz, mean of 11 seeds; all pass, 32.93 to 36.68; a 12th does not route in 45 minutes | meets 31.25 MHz on 11 of 12 seeds |
-| 2026-12-04 | **with the DMA**: a receiver gone deaf starts a Recovery ([#48](https://github.com/chili-chips/openCologne-PCIE/issues/48)) | 29,247 (71%) | 9,183 (22%) | 54 / 64 | 35.18 MHz, mean of 12 seeds, 27.25 to 37.01; one fails, in the DMA's writer | meets 31.25 MHz on 11 of 12 seeds |
-| 2026-12-04 | **with the DMA**: the DLL rewritten, 5 modules instead of 12 | 24,819 (61%) | 8,198 (20%) | 54 / 64 | **36.70 MHz, mean of 12 seeds; all pass, 33.83 to 39.40** | **meets 31.25 MHz on every seed** |
-| 2026-12-04 | **with the DMA**: the LTSSM waits for PhyStatus ([#12](https://github.com/chili-chips/openCologne-PCIE/issues/12)), an Ack at once after a Recovery | 24,598 (60%) | 8,206 (20%) | 54 / 64 | **34.28 MHz, mean of 12 seeds; all pass, 31.70 to 36.77** | **meets 31.25 MHz on every seed** |
-| 2026-12-04 | **with the DMA**: the MAC rewritten, 4 modules instead of 18 | 21,299 (51%) | 6,960 (16%) | 54 / 64 | **37.90 MHz, mean of 11 seeds; all pass, 36.50 to 40.57**; a 12th does not route in 45 minutes | **meets 31.25 MHz on every seed that routes** |
-| 2026-12-05 | **with the DMA**: the PIPE rewritten, 1 module instead of 7; it resets the SerDes' RX buffer ([#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)) | 21,405 (52%) | 6,958 (16%) | 54 / 64 | **37.72 MHz, mean of 12 seeds; all pass, 34.11 to 40.05** | **meets 31.25 MHz on every seed** |
-| 2026-12-05 | **with the DMA**: the TL's receive side rewritten; the DLL keeps no second copy of a TLP | 19,907 (48%) | 6,050 (14%) | 52 / 64 | **36.90 MHz, mean of 12 seeds; all pass, 34.20 to 38.81** | **meets 31.25 MHz on every seed** |
-| 2026-12-05 | **with the DMA**: the TL's transmit side in one block, `tlp_tx`: one credit check per TLP | 19,677 (48%) | 6,022 (14%) | 52 / 64 | **37.14 MHz, mean of 12 seeds; all pass, 31.33 to 39.28** | **meets 31.25 MHz on every seed** |
+| 11-02 | retry buffer in flip-flops | 80,093 (195%) | 39,808 | 20 | no place |  |
+| 11-02 | retry buffer in block RAM ([#15](https://github.com/chili-chips/openCologne-PCIE/issues/15)) | 22,076 (53%) | 7,261 | 22 | 12.2 | fails |
+| 11-02 | no latch in the MAC scrambler | 22,181 (54%) | 7,147 | 22 | 12.75 | fails |
+| 11-13 | newer Yosys and nextpnr | 21,536 (52%) | 7,076 | 22 | 13.07 | fails |
+| 11-25 | register file in block RAM | 19,608 (47%) | 6,199 | 24 | 22.28 | fails |
+| 11-26 | newer nextpnr, static placer | 19,608 (47%) | 6,199 | 24 | 24.54 | fails |
+| 11-27 | TL taken over | 17,240 (42%) | 5,050 | 20 | 19.46 | fails |
+| 11-27 | SOC RX ring, DLL fixes; router2 | 17,555 (42%) | 5,199 | 20 | 22.67 | fails |
+| 11-30 | MAC fixes; ULX5M-M2 pins | 19,692 (48%) | 6,105 | 20 | 28.10 | fails |
+| 11-30 | TL, MAC and DLL path cuts | 20,511 (50%) | 6,277 | 20 | 29.88 | fails |
+| 11-30 | LCRC difference registered | 20,815 (50%) | 6,307 | 20 | 31.00 | 3 of 6 |
+| 11-30 | TL credit check registered | 20,807 (50%) | 6,308 | 20 | 32.42 | 5 of 6 |
+| 12-02 | Burst PIO and MSI | 23,599 (57%) | 6,890 | 46 | 31.34 | 4 of 6 |
+| 12-03 | the RTL below, without the DMA | 23,825 (58%) | 7,226 | 46 | 38.29 | 6 of 6 |
+| 12-05 | today's RTL, without the DMA | 14,741 (35%) | 4,225 | 44 | 39.15 | 1 seed |
+| | **With the DMA** (`PLUS_DMA = 1`) | | | | | |
+| 12-02 | the DMA | 28,509 (69%) | 8,205 | 54 | 28.27 | 0 of 5 |
+| 12-02 | timing cuts; nextpnr `2b23279` | 27,952 (68%) | 8,632 | 54 | 35.01 | 12 of 12 |
+| 12-03 | retry buffer for 14 TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) | 28,492 (69%) | 8,866 | 54 | 37.05 | 11 of 12 |
+| 12-03 | Max_Payload_Size 256 | 28,416 (69%) | 8,881 | 54 | 36.91 | 12 of 12 |
+| 12-03 | Nak (#44), InitFC (#5) | 28,081 (68%) | 8,868 | 54 | 37.06 | 12 of 12 |
+| 12-03 | Completion Timeout (#45) | 28,804 (70%) | 9,025 | 54 | 35.96 | 12 of 12 |
+| 12-03 | link counters (#27) | 29,290 (71%) | 9,130 | 54 | 35.65 | 12 of 12 |
+| 12-04 | RcvrLock timeout (#46) | 29,112 (71%) | 9,161 | 54 | 34.95 | 11 of 12 |
+| 12-04 | deaf receiver: Recovery (#48) | 29,247 (71%) | 9,183 | 54 | 35.18 | 11 of 12 |
+| 12-04 | DLL rewritten | 24,819 (61%) | 8,198 | 54 | 36.70 | 12 of 12 |
+| 12-04 | LTSSM waits for PhyStatus (#12) | 24,598 (60%) | 8,206 | 54 | 34.28 | 12 of 12 |
+| 12-04 | MAC rewritten | 21,299 (51%) | 6,960 | 54 | 37.90 | 11 of 12 |
+| 12-05 | PIPE rewritten (#52) | 21,405 (52%) | 6,958 | 54 | 37.72 | 12 of 12 |
+| 12-05 | TL receive side rewritten | 19,907 (48%) | 6,050 | 52 | 36.90 | 12 of 12 |
+| 12-05 | TL transmit side in one block | 19,677 (48%) | 6,022 | 52 | 37.14 | 12 of 12 |
+| 12-05 | DMA on `CC_FIFO_40K` | **18,999 (46%)** | **5,618** | **52** | **38.16** | **12 of 12** |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 
@@ -124,7 +127,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
-> - **It meets timing, with the DMA in:** 37.14 MHz on average over 12 seeds, the worst 31.33, against 31.25 MHz (2026-12-05, [nextpnr master](#nextpnr-built-from-master)). Now and then a seed does not route (1 of 12 on the version before): router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
+> - **It meets timing, with the DMA in:** 38.16 MHz on average over 12 seeds, the worst 36.48, against 31.25 MHz (2026-12-05, [nextpnr master](#nextpnr-built-from-master)). Now and then a seed does not route (1 of 12 on the version before): router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
 > - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
 > - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).

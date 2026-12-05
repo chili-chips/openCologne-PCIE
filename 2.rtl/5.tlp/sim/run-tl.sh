@@ -64,7 +64,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/6.trn_bridge/trn_top.sv" \
     "${HERE}/tb_tl_top.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_tl_top +seed="${SEED}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_tl_top +seed="${SEED}" "${INIT_ARGS[@]}"
 if [ -n "${DUMP}" ]; then
   echo "waveform: ${BUILD}/sim/tb_tl_top.fst"
 fi

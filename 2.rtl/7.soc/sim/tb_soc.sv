@@ -26,13 +26,27 @@ module tb_soc
   localparam int RUN_NS = 20_000;
 
   logic clk = 1'b0;
-  logic resetn = 1'b0;
+  // the reset falls at 1 ns, not low from time 0: with registers at random
+  // start values (INIT_SEED) an asynchronous reset needs an edge, as the
+  // FPGA's power-up gives it; otherwise the first clock runs unreset
+  logic resetn = 1'b1;
+  initial #1ns resetn = 1'b0;
 
   always #16ns clk = ~clk;  // 31.25 MHz, the PCLK the SOC runs on in top
 
   initial begin
     repeat (10) @(posedge clk);
     resetn = 1'b1;
+  end
+
+  // Registers may start at random values (INIT_SEED in run-soc.sh): vmain.cpp
+  // starts with the assertions off, and they go on here, once the reset has
+  // acted and eduBOS5 has decoded its first instruction (the decode flops
+  // have no reset)
+  initial begin
+    @(posedge resetn);
+    repeat (16) @(posedge clk);
+    $asserton;
   end
 
   axis_if #(
@@ -351,7 +365,10 @@ module tb_soc
     $dumpvars(1, cpu_view);
     if (tx_check || rx_check) begin  // until the firmware is done, 10 ms at most
       fork
-        wait (fw_pass);
+        begin  // fw_pass comes from a register: before the reset, its start value
+          @(posedge resetn);
+          wait (fw_pass);
+        end
         #10ms;
       join_any
       repeat (50) @(posedge clk);  // the last TLP leaves, stalls and all

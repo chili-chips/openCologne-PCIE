@@ -50,6 +50,8 @@ module tb_dma_tx
   logic [CW-1:0] wr_dw = '0;
   logic          pause = 1'b0;  // random: no MRd or MemWr may start under it
   logic          pause_q = 1'b0;
+  logic          bme = 1'b1;  // random too: no MRd or MemWr may start while it is clear
+  logic          bme_q = 1'b1;
   logic          sof_wait = 1'b0;  // a header beat shown last clock, not taken
   int            n_paused = 0;
   logic          wd_vld = 1'b0;
@@ -67,6 +69,7 @@ module tb_dma_tx
       .rst_n        (rst_n),
       .requester_id (REQ_ID),
       .pause        (pause),
+      .bme          (bme),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),
@@ -259,11 +262,14 @@ module tb_dma_tx
       // pause: long stretches, now and then
       if (($urandom % 64) == 0) pause <= ~pause;
       pause_q <= pause;
+      // Bus Master Enable: clear now and then, for a short while
+      if (bme ? (($urandom % 2048) == 0) : (($urandom % 32) == 0)) bme <= ~bme;
+      bme_q <= bme;
       if (pause_q) n_paused++;
       // a DMA TLP first shown now was picked last clock: pause was low then
       sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
-      if (tx_tl.vld && tx_tl.sof && !sof_wait && pause_q && tx_tl.dat[63:56] inside {8'h00, 8'h40}) begin
-        $error("TL: a DMA TLP picked under pause: DW0 %h", tx_tl.dat[63:32]);
+      if (tx_tl.vld && tx_tl.sof && !sof_wait && (pause_q || !bme_q) && tx_tl.dat[63:56] inside {8'h00, 8'h40}) begin
+        $error("TL: a DMA TLP picked under pause or without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
         errors++;
       end
       if (tx_tl.vld && tx_tl.rdy) begin

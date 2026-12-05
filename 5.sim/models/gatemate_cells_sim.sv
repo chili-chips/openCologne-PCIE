@@ -6,8 +6,9 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   Simulation models of the GateMate primitives that clk_rst_gen uses and
-//   the Yosys library has only as blackboxes: CC_USR_RSTN, CC_BUFG.
+//   Simulation model of the GateMate primitive that the Yosys library has
+//   only as a blackbox: CC_USR_RSTN (clk_rst_gen). The others, CC_BUFG and
+//   CC_FIFO_40K among them, come from Cologne Chip's cells_sim.v in Yosys.
 //==========================================================================
 
 module CC_USR_RSTN (
@@ -19,13 +20,6 @@ module CC_USR_RSTN (
     USR_RSTN = 1'b1;
   end
 endmodule : CC_USR_RSTN
-
-module CC_BUFG (
-    input  logic I,
-    output logic O
-);
-  assign O = I;
-endmodule : CC_BUFG
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

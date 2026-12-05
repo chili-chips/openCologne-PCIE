@@ -31,7 +31,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/5.tlp/trn_pkg.sv" "${RTL}/5.tlp/tl_pkg.sv" "${RTL}/5.tlp/tlp_tx.sv" \
     "${HERE}/tb_tlp_tx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_tlp_tx "$@"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_tlp_tx "$@" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

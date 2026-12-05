@@ -100,11 +100,8 @@ mkdir -p "$GEN/bin"
 cp "$REPO/4.build/hw_build/run-lint.verible" "$REPO/2.rtl/.rules.verible_lint"
 
 # ---- black boxes: the GateMate primitives -------------------------------------
-# the Yosys blackboxes, plus CC_BUFG, which Yosys has only as a simulation
-# model (as run-lint.sh's bb)
-{ cat "$("$YOSYS_CONFIG" --datdir)/gatemate/cells_bb.v"
-  printf '(* blackbox *)\nmodule CC_BUFG (input I, output O);\nendmodule\n'
-} > "$GEN/bb.v"
+# GateMate primitives as blackboxes (gatemate_bb, hw_build/sources.sh)
+gatemate_bb "$("$YOSYS_CONFIG" --datdir)" > "$GEN/bb.v"
 # generated stubs: Verible's style rules do not apply (it reads the
 # .rules.verible_lint nearest to each file)
 printf '%s\n' -explicit-parameter-storage-type -line-length -module-filename \

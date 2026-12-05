@@ -46,7 +46,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/link_counters.sv" \
     "${HERE}/tb_link_counters.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_link_counters +verilator+seed+"${SEED}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_link_counters +verilator+seed+"${SEED}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

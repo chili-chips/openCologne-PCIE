@@ -54,6 +54,18 @@ design_rtl() {
   fi
 }
 
+# GateMate primitives for read_slang, as blackboxes: Yosys's (Cologne Chip's)
+# cells_bb.v, plus those Yosys has only as simulation models in cells_sim.v,
+# CC_BUFG and CC_FIFO_40K (its ports and parameters); synth_gatemate maps them
+# to the real cells.   usage: gatemate_bb <yosys datdir>
+gatemate_bb() {
+  cat "$1/gatemate/cells_bb.v"
+  printf '(* blackbox *)\nmodule CC_BUFG (input I, output O);\nendmodule\n'
+  printf '(* blackbox *)\n'
+  sed -n '/^module CC_FIFO_40K/,/^\tinteger i, k;/p' "$1/gatemate/cells_sim.v" | sed '$d'
+  printf 'endmodule\n'
+}
+
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE
 # Description: NLnet-sponsored open-source implementation

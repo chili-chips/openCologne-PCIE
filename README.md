@@ -141,28 +141,32 @@ Details: [2.rtl/README.md](2.rtl/README.md)
 
 A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, layer by layer: [MAC](2.rtl/README.md#2-mac-physical-layer-to-pipe), [DLL](2.rtl/README.md#3-dll-dll_if), [TL](2.rtl/README.md#4-tl-trn_tx_if-trn_rx_if), [configuration space](2.rtl/README.md#5-type-0-configuration-space).
 
-| Layer | Feature | Support | Notes |
+| Layer | Feature | | Notes |
 |---|---|---|---|
-| PHY | Speed, width | Gen1, x1 | Gen2 is future work |
+| PHY | Gen1, x1 | ✅ | Gen2 is future work |
 | PHY | Clock tolerance compensation | ❌ | common REFCLK only ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)) |
-| MAC | LTSSM | 🟠 | Detect, Polling, Configuration, L0, Recovery. No L0s, L1, L2, Loopback, Hot Reset |
+| MAC | LTSSM | 🟠 | no L0s, L1, L2, Disabled, Loopback, Hot Reset, Compliance |
 | MAC | Scrambling, lane polarity inversion | ✅ | |
-| DLL | Ack/Nak, LCRC, sequence numbers, replay | ✅ | retry buffer: 14 TLPs in block RAM |
+| DLL | Ack/Nak, LCRC, sequence numbers, replay | ✅ | retry buffer: 14 TLPs |
 | DLL | Flow control: InitFC, UpdateFC | ✅ | |
 | DLL | Power management DLLPs | ❌ | no ASPM, no L1 |
-| TL | Memory Read and Write, 32- and 64-bit address | ✅ | 32-bit, non-prefetchable BARs: BAR0, BAR2 |
-| TL | Configuration Type 0 | ✅ | answered in RTL, before the firmware runs |
-| TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | answered as Unsupported Requests |
-| TL | Messages | 🟠 | PME_Turn_Off and Set_Slot_Power_Limit in; PME_TO_Ack, ERR_COR, ERR_NONFATAL, ERR_FATAL out |
+| TL | Memory Read and Write | ✅ | 3- and 4-DW headers; 32-bit BARs |
+| TL | Configuration Type 0 | ✅ | in RTL, before the firmware runs |
+| TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | Unsupported Request |
+| TL | Messages | 🟠 | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* |
 | TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
-| TL | Max_Payload_Size, Max_Read_Request_Size | ✅ | 128 and 256 bytes; MRRS up to 512 bytes |
+| TL | Max_Payload_Size, Max_Read_Request_Size | ✅ | MPS 128 or 256; MRRS up to 512 |
 | TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| Config | MSI | ✅ | one vector, 64-bit address |
-| Config | Power Management | 🟠 | D0 and D3hot |
-| Config | AER | ❌ | errors reported without it |
-| Data | Singular PIO: BAR0, served by the firmware | ✅ | up to Max_Payload_Size |
-| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, in hardware | ✅ | `PLUS_BAR2_BURSTPIO`, 64 KB block RAM, no CPU |
-| Data | [DMA](2.rtl/8.dma/README.md) | ✅ | LitePCIe's, `PLUS_DMA`; made for its Linux driver and `dma_test`, unchanged |
+| TL | Requests only with Bus Master Enable | ✅ | the SOC's and the DMA's |
+| TL | Completion Timeout | 🟠 | the DMA's reads only |
+| TL | User interface: TRN | ✅ | as Artix-7 `PCIE_2_1` (`trn_compat`) |
+| Config | MSI | ✅ | one vector, 64-bit; no INTx, no MSI-X |
+| Config | Power Management | 🟠 | D0, D3hot |
+| Config | AER | ❌ | errors reported as ERR_* messages |
+| Config | Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
+| Data | Singular PIO: BAR0, firmware | ✅ | up to Max_Payload_Size |
+| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU |
+| Data | [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; off by default, not on a board yet |
 
 --------------------
 
@@ -208,81 +212,45 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 
 # Access Performance for our core
 
-<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.24 with 4 bytes, 0.67 and 0.46 with 8; Burst PIO 20 and 2.1 with 4, 41 and 4.0 with 8, 165 and 24 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 198 and 185; of 256 bytes: 219 and 203. DMA with 128 bytes: 167 and 137; with 256 bytes: 167 and 167" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
+<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.25 with 4 bytes, 0.67 and 0.46 with 8; Burst PIO 41 and 3.1 with 4, 62 and 5.7 with 8, 181 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 209 and 185; of 256 bytes: 227 and 203. DMA with 128 bytes: 167 and 147; with 256 bytes: 167 and 167" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
 
-- **On Linux, DMA is 4 times faster towards the EP than the usual 8-byte PIO, and over 30 times faster towards the host.** It also leaves the CPU free.
-- **Write-combined 64-byte PIO can match it, but only towards the EP**, and the CPU still moves every byte.
-- **DMA is for long transfers.** For a packet or less, use PIO ([when DMA pays off](#one-packet-or-many-when-dma-pays-off)).
+- **On Linux, DMA is almost 3 times faster towards the EP than 8-byte PIO, and 30 times faster towards the host**, and the CPU is free.
 - **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
-- **EP → host is as fast as host → EP** since 2026-12-03: our DLL sends up to 13 packets ahead of their Acks ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)), and packets can carry 256 bytes. Before, Burst PIO was at 51 MB/s and DMA at 42.
-- **256 bytes need the host to agree.** It sets Max_Payload_Size at boot, and many leave it at 128 ([how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
+- **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
+- **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
 
-The same in time, to move 1 MB (10^6 bytes), worked out from the rates above:
+### What 1 MB takes
 
-### What 1 MB takes on a Linux host
+Worked out from the rates above. Write-combined PIO is [possible](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable), not tried.
 
-| Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
-|---|---|---|---|---|
-| Firmware PIO | 4 bytes | 2.0 s | 4.1 s | busy |
-| Firmware PIO | 8 bytes | 1.5 s | 2.2 s | busy |
-| Burst PIO | 4 bytes | 50 ms | 470 ms | busy |
-| Burst PIO | 8 bytes | 24 ms | 250 ms | busy |
-| Burst PIO, write-combined | 64 bytes, possible | 6 ms | 42 ms | busy |
-| **DMA** | **128 bytes** | **6 ms** | **7 ms** | **free** |
-| **DMA** | **256 bytes**, if the host sets it | **6 ms** | **6 ms** | **free** |
-
-> **64-byte PIO** is what our EP takes, not what Linux does by default. It needs a kernel driver that maps BAR2 with `ioremap_wc()`; the reads need streaming loads too. We have not tried it on a host ([why not from user space](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable)).
-
-### What 1 MB takes on our embedded eduBOS5
-
-Here the host is [openPCIE](https://github.com/chili-chips/openPCIE)'s Root Complex: a soft RISC-V CPU, eduBOS5 at 62.5 MHz, whose firmware builds each packet.
-
-| Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
-|---|---|---|---|---|
-| PIO | 4 bytes | 260 ms | 1.2 s | busy |
-| PIO | 128 bytes, a full packet | 74 ms | 160 ms | busy |
-
-> From openPCIE's [own simulation](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests), at Gen2 and with another endpoint. The CPU is the limit, not the link, so we expect about the same with our BAR2. A full packet is 128 bytes there; our EP [takes 256](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes).
-
-### What 1 MB takes for hardware PIO bursts
-
-Here hardware in the host sends full packets back to back, so nothing waits for a CPU. This is the most our Burst PIO can do.
-
-| Method | Data per packet | Host → EP | EP → host | The host's CPU meanwhile |
-|---|---|---|---|---|
-| Burst PIO | 128 bytes | 5.1 ms | 5.4 ms | free, if the host has such hardware |
-| Burst PIO | 256 bytes | 4.6 ms | 4.9 ms | free, if the host has such hardware |
-| DMA, to compare | 256 bytes | 6 ms | 6 ms | free |
+| Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
+|---|---|---|---|---|---|
+| Linux | Firmware PIO | 8 | 1.5 s | 2.2 s | busy |
+| Linux | Burst PIO | 8 | 16 ms | 180 ms | busy |
+| Linux | Burst PIO, write-combined | 64 | 5.5 ms | 32 ms | busy |
+| eduBOS5 | PIO | 128 | 74 ms | 160 ms | busy |
+| Hardware | Burst PIO | 256 | 4.4 ms | 4.9 ms | free |
+| any | **DMA** | 128 / 256 | **6 ms** | **7 / 6 ms** | **free** |
 
 ### One packet or many: when DMA pays off
 
-The tables above are for a long transfer. A short one looks different: DMA has to be set up first, and the host has to learn that it is done. The time for **one transfer**, from the host's first access until it knows the data has arrived, in µs (packets of up to 128 bytes):
+One transfer, from the host's first access until it knows the data has arrived, in µs:
 
-**Host → EP**
+| Direction | Method | 8 B | 128 B | 1 KB | 4 KB | 64 KB |
+|---|---|---|---|---|---|---|
+| Host → EP | Linux, Burst PIO, 8 B | **1.5** | 3.4 | 18 | 67 | 1,060 |
+| | Linux, write-combined, 64 B | | **2.2** | **7.2** | **24** | **360** |
+| | eduBOS5, 128 B | | 9.5 | 76 | 300 | 4,900 |
+| | DMA | 4.1 | 5.8 | 11 | 30 | 400 |
+| EP → host | Linux, Burst PIO, 8 B | **1.4** | 23 | 180 | 720 | 11,500 |
+| | Linux, streaming loads, 64 B | | **4.1** | 33 | 130 | 2,100 |
+| | eduBOS5, 128 B | | 21 | 170 | 670 | 11,000 |
+| | DMA | 3.2 | 4.6 | **11** | **32** | **470** |
 
-| Method | 8 bytes | 128 bytes: one full packet | 1 KB: 8 packets | 4 KB: 32 packets | 64 KB: 512 packets |
-|---|---|---|---|---|---|
-| Linux, Burst PIO, 8 bytes a packet | **2.1** | 5.0 | 26 | 101 | 1,600 |
-| Linux, Burst PIO, write-combined, 64 bytes (possible) | | **3.1** | **8.5** | **27** | **400** |
-| eduBOS5, 128 bytes a packet | | 9.5 | 76 | 300 | 4,900 |
-| DMA | 5.9 | 8.0 | 13 | 32 | **400** |
+DMA rows: three register writes for the descriptor, the data, the MSI and the handler's register read; not the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
 
-**EP → host**
-
-| Method | 8 bytes | 128 bytes: one full packet | 1 KB: 8 packets | 4 KB: 32 packets | 64 KB: 512 packets |
-|---|---|---|---|---|---|
-| Linux, Burst PIO, 8 bytes a packet | **2.0** | 32 | 255 | 1,020 | 16,000 |
-| Linux, Burst PIO, streaming loads, 64 bytes (possible) | | 5.4 | 43 | 170 | 2,700 |
-| eduBOS5, 128 bytes a packet | | 21 | 170 | 670 | 11,000 |
-| DMA | 4.1 | **4.6** | **11** | **33** | **470** |
-
-> **What the DMA rows include:** three register writes for the descriptor, the data, the interrupt, and the handler's one register read. **What they do not:** the one-time set-up of the engine, and the host's software: the driver call, the interrupt's latency, filling or copying the buffer. On Linux those add microseconds to tens of microseconds to every transfer. Bold: the fastest, or level with it.
-
-**The moral of the story: DMA is not for short transfers.**
-
-- **For a packet or less, DMA is the wrong tool.** Its set-up and interrupt take longer than the data itself. Towards the EP it is slower than PIO even on raw time. Towards the host it is ahead from a few tens of bytes on, by some 28 µs for a full packet against plain 8-byte loads, but the host's software can easily eat that up. Use PIO for registers, commands, status and short messages.
-- **DMA shines when there are many packets.** One set-up then pays for all of them, each packet is full, and the CPU does other work meanwhile. Against a Linux CPU's 8-byte PIO it breaks even at a few hundred bytes towards the EP, and at a few tens of bytes towards the host. With the host's software added, expect that point in the range of a few hundred bytes to a few KB.
-- **Where PIO can send large packets too, the gain is the free CPU.** Write-combined writes are as fast as the DMA at every size. The CPU just has nothing left over for other work.
+- **For a packet or less, use PIO.** DMA's set-up and interrupt take longer than the data.
+- **For many packets, use DMA.** It breaks even with 8-byte PIO at a few hundred bytes towards the EP, a few tens towards the host; with the host's software, at a few hundred bytes to a few KB.
 
 > Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Not yet measured on a board.
 

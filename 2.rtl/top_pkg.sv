@@ -23,6 +23,11 @@ package top_pkg;
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0: no DMA
   localparam bit PLUS_DMA = 1'b0;
 
+  // FIFOs in GateMate's own block RAM FIFO controller (CC_FIFO_40K, DS1001
+  // 2.4.9): its pointers and flags, no fabric logic for them. 0: the FIFO
+  // logic in the fabric, around a plain block RAM. Not yet tried on hardware
+  localparam bit PLUS_CC_FIFO_HM = 1'b1;
+
   // TODO PLUS_EDUBOS5: 1 (default), the CPU and its firmware answer the Singular
   // PIO in BAR0, as today. 0: no CPU, a pure hardware endpoint; BAR0's Singular
   // PIO is answered in hardware, as BAR2's Burst PIO and the DMA already are

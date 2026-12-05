@@ -41,7 +41,8 @@ ${VERILATOR} --binary --timing --assert -Wno-fatal -Wno-lint -Wno-style --timesc
     "${DLL}/rx_framer.sv" "${DLL}/dll_rx.sv" \
     "${HERE}/tb_dll_rx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_dll_rx +verilator+seed+"${SEED}" +seed="${SEED}" +packets="${PACKETS}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_dll_rx +verilator+seed+"${SEED}" +seed="${SEED}" +packets="${PACKETS}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

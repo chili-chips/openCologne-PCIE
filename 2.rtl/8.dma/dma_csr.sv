@@ -31,7 +31,10 @@
 //   MSI: LitePCIe's single-vector LitePCIeMSI. irqs[0] is the Reader's,
 //   irqs[1] the Writer's (the driver's PCIE_DMA0_READER/WRITER_INTERRUPT).
 //   vector latches them while enabled, until cleared; one MSI is asked
-//   (msi_req, held until msi_rdy) while any enabled IRQ waits.
+//   (msi_req, held until msi_rdy) while any enabled IRQ waits. enable,
+//   clear and vector are 32 bits in LiteX; here only the 2 IRQs that exist
+//   are kept, the rest read 0. The driver sets and clears its own bits
+//   (read-modify-write of enable), so it sees no difference.
 //==========================================================================
 
 module dma_csr
@@ -88,10 +91,10 @@ module dma_csr
   // ---- Registers ------------------------------------------------------------
 
   logic [31:0] scratch;
-  logic [31:0] msi_enable;
-  logic [31:0] msi_vector;
+  logic [ 1:0] msi_enable;
+  logic [ 1:0] msi_vector;
   logic [ 1:0] msi_pend;
-  logic [31:0] clear_pulse;
+  logic [ 1:0] clear_pulse;
   logic [ 7:0] n_timeout;  // bus_errors
   logic [ 7:0] n_failed;
   logic [ 7:0] n_unexp;
@@ -134,10 +137,10 @@ module dma_csr
       end
       4'd3: begin  // pcie_msi
         if (r == 9'd0) begin
-          v = msi_enable;
+          v = {30'd0, msi_enable};
         end
         if (r == 9'd2) begin
-          v = msi_vector;
+          v = {30'd0, msi_vector};
         end
       end
       4'd7: begin  // identifier
@@ -407,10 +410,10 @@ module dma_csr
           end
           4'd3: begin
             if (wr_off[10:2] == 9'd0) begin
-              msi_enable <= wr_val;
+              msi_enable <= wr_val[1:0];
             end
             if (wr_off[10:2] == 9'd1) begin
-              clear_pulse <= wr_val;
+              clear_pulse <= wr_val[1:0];
             end
           end
           4'd8: begin
@@ -474,8 +477,8 @@ module dma_csr
       msi_pend   <= '0;
     end
     else begin
-      msi_vector <= msi_enable & ((msi_vector & ~clear_pulse) | {30'd0, irqs});
-      msi_pend   <= msi_rdy ? (irqs & msi_enable[1:0]) : ((msi_pend | irqs) & msi_enable[1:0]);
+      msi_vector <= msi_enable & ((msi_vector & ~clear_pulse) | irqs);
+      msi_pend   <= msi_rdy ? (irqs & msi_enable) : ((msi_pend | irqs) & msi_enable);
     end
   end
 

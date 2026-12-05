@@ -420,15 +420,15 @@ module retry_buffer
   assign empty = (store_seq == rel_seq) & ~in_tlp & ~tail0 & ~tail1;
 
   logic rw_met;  // rdata came from a read that met a write
-  always @(posedge clk) begin : a_buffer_rw
-    rw_met <= we & (wp == raddr);
-    if (!inactive && rw_met && tlp_sending) begin
+  always @(posedge clk or posedge reset) begin : a_buffer_rw
+    rw_met <= ~reset & we & (wp == raddr);
+    if (!reset && !inactive && rw_met && tlp_sending) begin
       $error("retry_buffer: word %0d is sent, but was read as it was written", rp);
     end
   end
 
-  always @(posedge clk) begin : a_store
-    if (!inactive) begin
+  always @(posedge clk or posedge reset) begin : a_store
+    if (!reset && !inactive) begin
       if (tlp_begin && (tail0 || tail1)) begin
         $error("retry_buffer: a TLP begins before the LCRC of the one before is stored");
       end

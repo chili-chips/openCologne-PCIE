@@ -34,7 +34,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/3.mac/mac_tx.sv" \
     "${HERE}/tb_mac.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_mac "$@"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_mac "$@" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

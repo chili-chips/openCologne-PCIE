@@ -24,6 +24,9 @@ DMA="${RTL}/8.dma"
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/dma_loop"
 
 VERILATOR=${VERILATOR:-verilator}
+YOSYS_CONFIG=${YOSYS_CONFIG:-yosys-config}
+# Cologne Chip's models of the GateMate cells, in Yosys: CC_FIFO_40K (dma_fifo)
+CELLS_SIM="$("${YOSYS_CONFIG}" --datdir)/gatemate/cells_sim.v"
 
 DUMP=""
 SEED=1
@@ -51,6 +54,7 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${TLP}/tl_pkg.sv" \
     "${TLP}/trn_rx_if.sv" \
     "${TLP}/trn_tx_if.sv" \
+    "${CELLS_SIM}" \
     "${DMA}/dma_fifo.sv" \
     "${DMA}/dma_table.sv" \
     "${DMA}/dma_splitter.sv" \
@@ -60,7 +64,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${DMA}/dma_tx.sv" \
     "${HERE}/tb_dma_loop.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_dma_loop +verilator+seed+"${SEED}" +seed="${SEED}" +phases="${PHASES}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_dma_loop +verilator+seed+"${SEED}" +seed="${SEED}" +phases="${PHASES}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

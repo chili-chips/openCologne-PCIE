@@ -32,7 +32,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/2.pipe/pipe_top.sv" \
     "${HERE}/tb_pipe.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_pipe
+. "${HERE}/../../init-seed.sh"
+./obj/tb_pipe "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

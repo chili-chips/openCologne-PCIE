@@ -58,7 +58,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${RTL}/6.trn_bridge/trn_top.sv" \
     "${HERE}/tb_pio_bar2.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-./obj/tb_pio_bar2 +seed="${SEED}" +ops="${OPS}"
+. "${HERE}/../../init-seed.sh"
+./obj/tb_pio_bar2 +seed="${SEED}" +ops="${OPS}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

@@ -79,6 +79,18 @@ module tb #(
     pclk       = 1'b0;
   end
 
+`ifdef VERILATOR  // only Verilator starts registers at random values (INIT_SEED)
+  // Registers may start at random values (INIT_SEED in the Makefile): main()
+  // (2.rtl/7.soc/sim/vmain.cpp) starts with the assertions off, and they go
+  // on here, once the reset has acted and eduBOS5 has decoded its first
+  // instruction (the decode flops have no reset)
+  initial begin
+    @(posedge rst_n);
+    repeat (16) @(posedge pclk);
+    $asserton;
+  end
+`endif
+
   // One clock: PCLK. Each model makes its symbol clock from it
   // (vip/openPCIE_BFM/2.rtl/PIPEx1__pcieVHost.sv)
 
