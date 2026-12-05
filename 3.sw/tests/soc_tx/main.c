@@ -3,10 +3,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// soc_tx: the SOC's Tx path with 3-DW and 4-DW requests, for tb_soc
-// (bash 2.rtl/7.soc/sim/run-soc.sh tx). Sends the requests below through
-// send_tlp() and tx_payload, then sets the pass marker; tb_soc compares
-// every s_axis_tx beat with the one it expects (the same table there).
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   soc_tx: the SOC's Tx path with 3-DW and 4-DW requests, for tb_soc
+//   (bash 2.rtl/7.soc/sim/run-soc.sh tx). Sends the requests below through
+//   send_tlp() and tx_payload, then sets the pass marker; tb_soc compares
+//   every s_axis_tx beat with the one it expects (the same table there).
 //==========================================================================
 
 #include <stdint.h>

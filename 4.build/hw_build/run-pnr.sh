@@ -2,29 +2,34 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Place and route of top for the GateMate (CCGM1A1), then the bitstream: the
+#   steps after run-synth.sh in the flow of 4.build/README.md. nextpnr-himbaechel
+#   takes the netlist, the pins and the clocks of the board, and gmpack (Project
+#   Peppercorn) writes the bitstream. BOARD picks them:
+#     m2   (default) top.M2.ccf, top.M2.sdc: the Intergalaktik ULX5M-M2 card (v002),
+#          the board the RTL runs on (Goran Mahovlic's pinout, 25 MHz CLK0)
+#     evb  top.EVB.ccf, top.EVB.sdc: a mock on the GateMate A1 EVB
 #
-# Place and route of top for the GateMate (CCGM1A1), then the bitstream: the
-# steps after run-synth.sh in the flow of 4.build/README.md. nextpnr-himbaechel
-# takes the netlist, the pins and the clocks of the board, and gmpack (Project
-# Peppercorn) writes the bitstream. BOARD picks them:
-#   m2   (default) top.M2.ccf, top.M2.sdc: the Intergalaktik ULX5M-M2 card (v002),
-#        the board the RTL runs on (Goran Mahovlic's pinout, 25 MHz CLK0)
-#   evb  top.EVB.ccf, top.EVB.sdc: a mock on the GateMate A1 EVB
+#   usage:  bash run-synth.sh && bash run-pnr.sh
+#           BOARD=evb bash run-pnr.sh
 #
-# usage:  bash run-synth.sh && bash run-pnr.sh
-#         BOARD=evb bash run-pnr.sh
-#
-# nextpnr: ~/opt/nextpnr-gatemate if it is there (the version and how to build
-# it: 4.build/README.md, "nextpnr"), else nextpnr-himbaechel and gmpack on PATH.
-# NEXTPNR and GMPACK override both, SEED the placer seed (default 1).
-# PNR_OPTS the placer and router; it replaces the default "--placer static
-# --router router2" (about 5 min a seed; Goran Mahovlic's flow).
-# The work directory is SYNTH_WORK, as for run-synth.sh (default
-# ~/.cache/opencologne-pcie/synth); it gets:
-#   top.txt       the placed and routed design
-#   top.bit       the bitstream
-#   report.json   timing and utilization
-#   nextpnr.log   the full log
+#   nextpnr: ~/opt/nextpnr-gatemate if it is there (the version and how to build
+#   it: 4.build/README.md, "nextpnr"), else nextpnr-himbaechel and gmpack on PATH.
+#   NEXTPNR and GMPACK override both, SEED the placer seed (default 1).
+#   PNR_OPTS the placer and router; it replaces the default "--placer static
+#   --router router2" (about 5 min a seed; Goran Mahovlic's flow).
+#   The work directory is SYNTH_WORK, as for run-synth.sh (default
+#   ~/.cache/opencologne-pcie/synth); it gets:
+#     top.txt       the placed and routed design
+#     top.bit       the bitstream
+#     report.json   timing and utilization
+#     nextpnr.log   the full log
+#==========================================================================
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

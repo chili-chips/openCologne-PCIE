@@ -325,7 +325,7 @@ module tb_dma_csr
     $finish;
   end
 
-endmodule
+endmodule : tb_dma_csr
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

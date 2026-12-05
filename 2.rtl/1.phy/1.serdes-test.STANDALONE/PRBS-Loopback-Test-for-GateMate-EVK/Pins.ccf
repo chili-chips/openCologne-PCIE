@@ -1,3 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Pins of the PRBS loopback test on the GateMate evaluation board.
+#==========================================================================
+
 # Sistemski Clock 10 MHz
 Pin_in "clk_10m" Loc = "IO_SB_A8";
 
@@ -14,3 +25,9 @@ Pin_out "led[5]" Loc = "IO_EB_B6";
 Pin_out "led[6]" Loc = "IO_EB_B7";
 Pin_out "led[7]" Loc = "IO_EB_B8";
 
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Jun 23, 2026
+# -----------------------------------------------------------------------------

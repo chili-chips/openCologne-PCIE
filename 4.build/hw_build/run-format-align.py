@@ -2,70 +2,76 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   run-format.sh step 2d.
+#   A signal declared next to the assign that drives it, after
+#   verible-verilog-format: in a block of adjacent logic declarations and assign
+#   statements the names share a column, and so do the '=' of the assigns.
+#   Verible aligns declarations among themselves and assigns among themselves,
+#   and starts over where the two meet:
+#       logic s_sent;                      ->    logic  s_sent;
+#       logic tx_done;                           logic  tx_done;
+#       assign tx_done = s_sent | i_done;        assign tx_done  = s_sent | i_done;
+#       logic tx2_done;                          logic  tx2_done;
+#       assign tx2_done = s_sent2 | i_done2;     assign tx2_done = s_sent2 | i_done2;
+#   A block: lines of one indentation, each a whole one-line statement; a blank
+#   line or any other code ends it, a comment line does not. Blocks of only
+#   declarations or only assigns stay as Verible made them, and so does a block
+#   that would pass the column limit.
 #
-# run-format.sh step 2d.
-# A signal declared next to the assign that drives it, after
-# verible-verilog-format: in a block of adjacent logic declarations and assign
-# statements the names share a column, and so do the '=' of the assigns.
-# Verible aligns declarations among themselves and assigns among themselves,
-# and starts over where the two meet:
-#     logic s_sent;                      ->    logic  s_sent;
-#     logic tx_done;                           logic  tx_done;
-#     assign tx_done = s_sent | i_done;        assign tx_done  = s_sent | i_done;
-#     logic tx2_done;                          logic  tx2_done;
-#     assign tx2_done = s_sent2 | i_done2;     assign tx2_done = s_sent2 | i_done2;
-# A block: lines of one indentation, each a whole one-line statement; a blank
-# line or any other code ends it, a comment line does not. Blocks of only
-# declarations or only assigns stay as Verible made them, and so does a block
-# that would pass the column limit.
+#   run-format.sh step 2e.
+#   One alignment for a module's whole port list: the direction, type, dimension,
+#   name and comment columns are the same in every group of ports. Verible
+#   aligns each group (ports between blank or comment lines) on its own:
+#       input logic i_clk,       // clock       ->    input  logic      i_clk,       // clock
+#       input logic i_link_up,   // link up           input  logic      i_link_up,   // link up
 #
-# run-format.sh step 2e.
-# One alignment for a module's whole port list: the direction, type, dimension,
-# name and comment columns are the same in every group of ports. Verible
-# aligns each group (ports between blank or comment lines) on its own:
-#     input logic i_clk,       // clock       ->    input  logic      i_clk,       // clock
-#     input logic i_link_up,   // link up           input  logic      i_link_up,   // link up
+#       output logic      o_en,  // enable            output logic      o_en,        // enable
+#       output dl_state_e o_st   // state             output dl_state_e o_st         // state
+#   An interface port has no direction: its type starts in the direction column,
+#   and its name is in the name column of the others:
+#       input  logic  clk,     // PCLK
+#       dll_if.tl     dll,
+#       trn_tx_if.dst trn_tx,  // TLPs from trn_bridge
+#   A list with a default value, or one that would pass the column limit, stays
+#   as Verible made it.
 #
-#     output logic      o_en,  // enable            output logic      o_en,        // enable
-#     output dl_state_e o_st   // state             output dl_state_e o_st         // state
-# An interface port has no direction: its type starts in the direction column,
-# and its name is in the name column of the others:
-#     input  logic  clk,     // PCLK
-#     dll_if.tl     dll,
-#     trn_tx_if.dst trn_tx,  // TLPs from trn_bridge
-# A list with a default value, or one that would pass the column limit, stays
-# as Verible made it.
+#   run-format.sh step 2f.
+#   Conditional assigns. In a block of adjacent one-line `assign x = c ? a : b;`
+#   (one indentation, the '=' already aligned by Verible) the '?' share a column,
+#   and so do the ':'. Verible does not align them:
+#       assign grant_addr = cpu_ack ? cpu.addr : uart.addr;
+#       assign grant_we   = cpu_ack ? cpu.we   : uart.we;
+#   An assign that would pass the column limit takes three lines, '?' and ':'
+#   under the '=':
+#       assign rdy = dmem_sel & uart_busy
+#                  ? dmem.rdy
+#                  : csr.rdy;
+#   Only a ternary at the top of the right-hand side, not nested in another
+#   (a part-select [7:0] is not its ':'); anything else stays as it is.
 #
-# run-format.sh step 2f.
-# Conditional assigns. In a block of adjacent one-line `assign x = c ? a : b;`
-# (one indentation, the '=' already aligned by Verible) the '?' share a column,
-# and so do the ':'. Verible does not align them:
-#     assign grant_addr = cpu_ack ? cpu.addr : uart.addr;
-#     assign grant_we   = cpu_ack ? cpu.we   : uart.we;
-# An assign that would pass the column limit takes three lines, '?' and ':'
-# under the '=':
-#     assign rdy = dmem_sel & uart_busy
-#                ? dmem.rdy
-#                : csr.rdy;
-# Only a ternary at the top of the right-hand side, not nested in another
-# (a part-select [7:0] is not its ':'); anything else stays as it is.
-#
-# run-format.sh step 2g.
-# A function or task header that does not fit on one line: one argument per
-# line, 4 spaces in, with the direction, type, dimension and name columns
-# aligned, and the ');' on its own line under the keyword. Verible packs the
-# arguments under the '(':
-#     function automatic lcrc_t lcrc_flat(input lcrc_t crc, input lcrc_data_t data,
-#                                         input lcrc_crows_t crows, input lcrc_drows_t drows);
-#   ->
-#     function automatic lcrc_t lcrc_flat(
-#         input lcrc_t       crc,
-#         input lcrc_data_t  data,
-#         input lcrc_crows_t crows,
-#         input lcrc_drows_t drows
-#     );
-# A header with a comment or a default value stays as Verible made it.
-#   usage: run-format-align.py [--check] file...   (--check: print the files it would change)
+#   run-format.sh step 2g.
+#   A function or task header that does not fit on one line: one argument per
+#   line, 4 spaces in, with the direction, type, dimension and name columns
+#   aligned, and the ');' on its own line under the keyword. Verible packs the
+#   arguments under the '(':
+#       function automatic lcrc_t lcrc_flat(input lcrc_t crc, input lcrc_data_t data,
+#                                           input lcrc_crows_t crows, input lcrc_drows_t drows);
+#     ->
+#       function automatic lcrc_t lcrc_flat(
+#           input lcrc_t       crc,
+#           input lcrc_data_t  data,
+#           input lcrc_crows_t crows,
+#           input lcrc_drows_t drows
+#       );
+#   A header with a comment or a default value stays as Verible made it.
+#     usage: run-format-align.py [--check] file...   (--check: print the files it would change)
+#==========================================================================
+
 import re, sys
 
 LIMIT = 100

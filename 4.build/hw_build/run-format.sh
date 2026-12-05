@@ -2,64 +2,69 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Format the RTL (own_rtl in sources.sh, the PIPE, MAC and DLL) in the project style:
+#     0. no CR (^M) or TAB in the HDL files the HDL list below names;
+#     1. every if, else, always, for, foreach, while, forever and initial body is
+#        a begin ... end block, also when it is a single statement (the statement
+#        positions come from the verible-verilog-syntax tree);
+#     1b. every packed-struct member carries its bit slice as a comment
+#        (eduBOS5's instruction formats keep the RISC-V instruction bit
+#        positions: SLICE_OK_FILES);
+#     2. verible-verilog-format: Verible defaults (100-column limit) plus every
+#        alignment option set to align, end and else on separate lines, LF line
+#        endings. It does not wrap lines over the limit: wrap those by hand;
+#     2b. an assignment that does not fit on one line: one operand per line, the
+#        operator first, under the '=' (run-format-wrap.py; Verible cannot);
+#     2c. at least one space before the '(' of a named parameter or port
+#        connection: .NAME (signal) (run-format-conn.py; Verible puts the '('
+#        against the longest name of a block);
+#     2d. a logic declaration next to the assign that drives it: in a block of
+#        adjacent logic and assign lines the names share a column, and so do
+#        the '=' (run-format-align.py);
+#     2e. a module's port list is one alignment: the direction, type,
+#        dimension, name and comment columns are the same in every group of
+#        ports (run-format-align.py; Verible aligns each group on its own);
+#        an interface port, which has no direction, starts in the direction column;
+#     2f. adjacent one-line conditional assigns (assign x = c ? a : b;) share
+#        the '?' and ':' columns; one too long takes three lines, '?' and ':'
+#        under the '=', also when Verible split it another way
+#        (run-format-align.py);
+#     2g. a function or task header that does not fit on one line: one
+#        argument per line, 4 spaces in, direction, type, dimension and name
+#        columns aligned, ');' on its own line (run-format-align.py);
+#     3. no expression in a port connection (reported, not fixed);
+#     4. && and || only in an if/while/for condition, & and | for bits elsewhere
+#        (reported, not fixed: run-format-ops.py --fix, then prove it with LEQ);
+#     5. package imports (reported, not fixed): a module's or interface's
+#        imports in its header (module m import p::*; (...)), not after the port
+#        list; only wildcard imports (import p::*;), no selective ones
+#        (import p::name;); no p:: prefix on a name outside an import line;
+#        no import outside a module, interface or package (at file level);
+#     6. no logical operator (&&, ||, !) outside a condition (reported, not
+#        fixed): an assign, a net declared with an expression (wire x = ...;),
+#        a procedural assignment (<= or =) and the condition of a ?: take the
+#        bitwise ones (&, |, ~) on 1-bit operands; && || ! stay in if, while,
+#        for and case conditions and in assertions; an integer parameter as a
+#        flag is (P != 0), a vector under ! is ~|v;
+#     7. no macro that stands in for code (reported, not fixed): a `define
+#        with arguments or a body over more lines; write the code (a loop,
+#        function, struct or interface). Flags, include guards and value
+#        macros are fine. eduBOS5 keeps its own (MACRO_OK_FILES).
 #
-# Format the RTL (own_rtl in sources.sh, the PIPE, MAC and DLL) in the project style:
-#   0. no CR (^M) or TAB in the HDL files the HDL list below names;
-#   1. every if, else, always, for, foreach, while, forever and initial body is
-#      a begin ... end block, also when it is a single statement (the statement
-#      positions come from the verible-verilog-syntax tree);
-#   1b. every packed-struct member carries its bit slice as a comment
-#      (eduBOS5's instruction formats keep the RISC-V instruction bit
-#      positions: SLICE_OK_FILES);
-#   2. verible-verilog-format: Verible defaults (100-column limit) plus every
-#      alignment option set to align, end and else on separate lines, LF line
-#      endings. It does not wrap lines over the limit: wrap those by hand;
-#   2b. an assignment that does not fit on one line: one operand per line, the
-#      operator first, under the '=' (run-format-wrap.py; Verible cannot);
-#   2c. at least one space before the '(' of a named parameter or port
-#      connection: .NAME (signal) (run-format-conn.py; Verible puts the '('
-#      against the longest name of a block);
-#   2d. a logic declaration next to the assign that drives it: in a block of
-#      adjacent logic and assign lines the names share a column, and so do
-#      the '=' (run-format-align.py);
-#   2e. a module's port list is one alignment: the direction, type,
-#      dimension, name and comment columns are the same in every group of
-#      ports (run-format-align.py; Verible aligns each group on its own);
-#      an interface port, which has no direction, starts in the direction column;
-#   2f. adjacent one-line conditional assigns (assign x = c ? a : b;) share
-#      the '?' and ':' columns; one too long takes three lines, '?' and ':'
-#      under the '=', also when Verible split it another way
-#      (run-format-align.py);
-#   2g. a function or task header that does not fit on one line: one
-#      argument per line, 4 spaces in, direction, type, dimension and name
-#      columns aligned, ');' on its own line (run-format-align.py);
-#   3. no expression in a port connection (reported, not fixed);
-#   4. && and || only in an if/while/for condition, & and | for bits elsewhere
-#      (reported, not fixed: run-format-ops.py --fix, then prove it with LEQ);
-#   5. package imports (reported, not fixed): a module's or interface's
-#      imports in its header (module m import p::*; (...)), not after the port
-#      list; only wildcard imports (import p::*;), no selective ones
-#      (import p::name;); no p:: prefix on a name outside an import line;
-#      no import outside a module, interface or package (at file level);
-#   6. no logical operator (&&, ||, !) outside a condition (reported, not
-#      fixed): an assign, a net declared with an expression (wire x = ...;),
-#      a procedural assignment (<= or =) and the condition of a ?: take the
-#      bitwise ones (&, |, ~) on 1-bit operands; && || ! stay in if, while,
-#      for and case conditions and in assertions; an integer parameter as a
-#      flag is (P != 0), a vector under ! is ~|v;
-#   7. no macro that stands in for code (reported, not fixed): a `define
-#      with arguments or a body over more lines; write the code (a loop,
-#      function, struct or interface). Flags, include guards and value
-#      macros are fine. eduBOS5 keeps its own (MACRO_OK_FILES).
+#   usage:  bash run-format.sh            format every RTL file in place
+#           bash run-format.sh --check    only report the files that are not
+#                                         formatted; exit 1 if there are any
 #
-# usage:  bash run-format.sh            format every RTL file in place
-#         bash run-format.sh --check    only report the files that are not
-#                                       formatted; exit 1 if there are any
-#
-# Needs python3 and Verible (VERIBLE_FORMAT, VERIBLE_SYNTAX, VERIBLE_LINT can
-# override the commands). Generated code (the PeakRDL csr.sv / csr_pkg.sv in
-# 4.build/csr_build) is left as the generator writes it; eduBOS5 is formatted
-# on openPCIE.
+#   Needs python3 and Verible (VERIBLE_FORMAT, VERIBLE_SYNTAX, VERIBLE_LINT can
+#   override the commands). Generated code (the PeakRDL csr.sv / csr_pkg.sv in
+#   4.build/csr_build) is left as the generator writes it; eduBOS5 is formatted
+#   on openPCIE.
+#==========================================================================
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -2,11 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_link_counters: the link counters (2.rtl/link_counters.sv) against a model
+#   (Verilator).
 #
-# tb_link_counters: the link counters (2.rtl/link_counters.sv) against a model
-# (Verilator).
-#
-# usage:  bash run-cnt.sh [--seed N]
+#   usage:  bash run-cnt.sh [--seed N]
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -41,3 +47,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_link_counters.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_link_counters +verilator+seed+"${SEED}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 3, 2026
+# -----------------------------------------------------------------------------

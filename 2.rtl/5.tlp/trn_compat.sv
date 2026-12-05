@@ -5,69 +5,40 @@
 //==========================================================================
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
-//                   Copyright (C) 2026 Chili.CHIPS
+// Description:
+//   trn_compat: the TRN interface of the PCIE_2_1 hard block in EP mode
+//   (UG477, 64-bit, signals active high) on the TL's trn_tx_if / trn_rx_if,
+//   for user logic written for TRN. Our RTL does not use it: trn_bridge
+//   connects to the interfaces; the TL test bench goes through it.
 //
-// Redistribution and use in source and binary forms, with or without
-// modification, are permitted provided that the following conditions
-// are met:
+//   Rebuilt here: trn_rsof (an in-packet register, as UG477 Appendix G does
+//   for AXI4-Stream), trn_rrem and trn_rbar_hit (from the TLP header),
+//   trn_tbuf_av (the largest TLPs that fit in free_words), trn_lnk_up; from
+//   the cfg sideband: cfg_bus_number, cfg_device_number, cfg_function_number,
+//   cfg_command and cfg_dcommand (Bus Master Enable, Max_Payload_Size and
+//   Max_Read_Request_Size for a requester: LitePCIe's DMA reads them there),
+//   and MSI: cfg_interrupt, cfg_interrupt_rdy, cfg_interrupt_msienable.
 //
-// 1. Redistributions of source code must retain the above copyright
-// notice, this list of conditions and the following disclaimer.
-//
-// 2. Redistributions in binary form must reproduce the above copyright
-// notice, this list of conditions and the following disclaimer in the
-// documentation and/or other materials provided with the distribution.
-//
-// 3. Neither the name of the copyright holder nor the names of its
-// contributors may be used to endorse or promote products derived
-// from this software without specific prior written permission.
-//
-// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
-// IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
-// TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-// PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-//
-//              https://opensource.org/license/bsd-3-clause
-//--------------------------------------------------------------------------
+//   Not supported:
+//     - requester / DMA: no tags, Completion Timeout or Unexpected Completion
+//       check; the user's requests pass through, their completions come back
+//       unchecked;
+//     - TX: trn_tsrc_dsc (discontinue), trn_terrfwd (poisoned TLPs), trn_tstr
+//       (streaming), trn_tecrc_gen (ECRC); trn_trem is not needed (the TL
+//       takes the length from the header). trn_terr_drop, trn_tcfg_req and
+//       trn_tcfg_gnt are not ports;
+//     - RX: trn_rerrfwd is 0 (a poisoned completion reaches the user
+//       unflagged), trn_recrc_err is 0 (no ECRC), trn_rsrc_dsc is 0 (DL_Down
+//       resets the user side with the TL's RX side); trn_rnp_ok, trn_rnp_req
+//       and trn_rfcp_ret (non-posted throttle) are not ports;
+//     - trn_fc_* (credit status) and trn_tdllp_* (user DLLPs) are not ports;
+//     - memory space only: trn_rbar_hit is BAR2 for a request to BAR2
+//       (PLUS_BAR2_BURSTPIO), else BAR0; 0 for a completion;
+//     - interrupts: MSI with one vector only. No INTx (cfg_interrupt_assert),
+//       no Multiple Message (cfg_interrupt_di, cfg_interrupt_do,
+//       cfg_interrupt_mmenable); the other cfg_* ports of UG477 are not ports.
+//==========================================================================
 
-// trn_compat: the TRN interface of the PCIE_2_1 hard block in EP mode
-// (UG477, 64-bit, signals active high) on the TL's trn_tx_if / trn_rx_if,
-// for user logic written for TRN. Our RTL does not use it: trn_bridge
-// connects to the interfaces; the TL test bench goes through it.
-//
-// Rebuilt here: trn_rsof (an in-packet register, as UG477 Appendix G does
-// for AXI4-Stream), trn_rrem and trn_rbar_hit (from the TLP header),
-// trn_tbuf_av (the largest TLPs that fit in free_words), trn_lnk_up; from
-// the cfg sideband: cfg_bus_number, cfg_device_number, cfg_function_number,
-// cfg_command and cfg_dcommand (Bus Master Enable, Max_Payload_Size and
-// Max_Read_Request_Size for a requester: LitePCIe's DMA reads them there),
-// and MSI: cfg_interrupt, cfg_interrupt_rdy, cfg_interrupt_msienable.
-//
-// Not supported:
-//   - requester / DMA: no tags, Completion Timeout or Unexpected Completion
-//     check; the user's requests pass through, their completions come back
-//     unchecked;
-//   - TX: trn_tsrc_dsc (discontinue), trn_terrfwd (poisoned TLPs), trn_tstr
-//     (streaming), trn_tecrc_gen (ECRC); trn_trem is not needed (the TL
-//     takes the length from the header). trn_terr_drop, trn_tcfg_req and
-//     trn_tcfg_gnt are not ports;
-//   - RX: trn_rerrfwd is 0 (a poisoned completion reaches the user
-//     unflagged), trn_recrc_err is 0 (no ECRC), trn_rsrc_dsc is 0 (DL_Down
-//     resets the user side with the TL's RX side); trn_rnp_ok, trn_rnp_req
-//     and trn_rfcp_ret (non-posted throttle) are not ports;
-//   - trn_fc_* (credit status) and trn_tdllp_* (user DLLPs) are not ports;
-//   - memory space only: trn_rbar_hit is BAR2 for a request to BAR2
-//     (PLUS_BAR2_BURSTPIO), else BAR0; 0 for a completion;
-//   - interrupts: MSI with one vector only. No INTx (cfg_interrupt_assert),
-//     no Multiple Message (cfg_interrupt_di, cfg_interrupt_do,
-//     cfg_interrupt_mmenable); the other cfg_* ports of UG477 are not ports.
 module trn_compat
   import trn_pkg::*;
   import tl_pkg::*;
@@ -176,7 +147,7 @@ module trn_compat
 
   assign trn_lnk_up = dll_up;
 
-endmodule
+endmodule : trn_compat
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation

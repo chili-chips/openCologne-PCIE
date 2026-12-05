@@ -1,3 +1,14 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   start.S: the firmware's entry: sets the stack pointer, calls main.
+//==========================================================================
+
 .section .vectors
 .global _start
 _start:

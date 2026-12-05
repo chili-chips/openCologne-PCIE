@@ -2,28 +2,31 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# =============================================================================
-# Co-simulation of the openCologne-PCIE test bench, in Verilator, Icarus or JanusHDL
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Co-simulation of the openCologne-PCIE test bench, in Verilator, Icarus or JanusHDL
 #
-# Run FROM THIS FOLDER, on Linux or WSL:
-#   make          build the C/C++ models and the simulation
-#   make run      build and run
-#   make clean
+#   Run FROM THIS FOLDER, on Linux or WSL:
+#     make          build the C/C++ models and the simulation
+#     make run      build and run
+#     make clean
 #
-# Open-source simulators: Verilator (default) or Icarus (SIM); JanusHDL, free but
-# closed source, is an option. The VIP is the same as on openPCIE: VProc, the
-# pcieVHost PCIE model, mem_model, from openPCIE_BFM (the submodule
-# vip/openPCIE_BFM: upstream copies, our PIPE wrappers, the host), built by its
-# 4.build/build-vip.sh into ~/.cache. models/ holds our own models.
+#   Open-source simulators: Verilator (default) or Icarus (SIM); JanusHDL, free but
+#   closed source, is an option. The VIP is the same as on openPCIE: VProc, the
+#   pcieVHost PCIE model, mem_model, from openPCIE_BFM (the submodule
+#   vip/openPCIE_BFM: upstream copies, our PIPE wrappers, the host), built by its
+#   4.build/build-vip.sh into ~/.cache. models/ holds our own models.
 #
-# Nodes: VProc node 2 is the host, RCPIPEx1__pcieVHost, a pcieVHost in RC mode
-# running openPCIE's Artix-7 RC model, from openPCIE_BFM (3.sw/a7rc):
-# VUserMain2.cpp, the checker, 3.sw/ltssm/ltssm.c, and pcieVHost and VProc built with
-# pcievhost-speed.patch and vproc-coroutine.patch. What it expects of our EP RTL: usercode/a7rc_ep.h.
-# The EP is selected with EP: the EP RTL + firmware, or the EP model
-# EPPIPEx1__pcieVHost_DUT, a pcieVHost in EP mode at node 1 (stubs/,
-# usercode/VUserMain1.cpp), which proves the test bench and the host on their own.
-# =============================================================================
+#   Nodes: VProc node 2 is the host, RCPIPEx1__pcieVHost, a pcieVHost in RC mode
+#   running openPCIE's Artix-7 RC model, from openPCIE_BFM (3.sw/a7rc):
+#   VUserMain2.cpp, the checker, 3.sw/ltssm/ltssm.c, and pcieVHost and VProc built with
+#   pcievhost-speed.patch and vproc-coroutine.patch. What it expects of our EP RTL: usercode/a7rc_ep.h.
+#   The EP is selected with EP: the EP RTL + firmware, or the EP model
+#   EPPIPEx1__pcieVHost_DUT, a pcieVHost in EP mode at node 1 (stubs/,
+#   usercode/VUserMain1.cpp), which proves the test bench and the host on their own.
+#==========================================================================
 
 # ---- simulator ------------------------------------------------------------------
 #   verilator  (default) compiled to a native executable; the models talk DPI-C

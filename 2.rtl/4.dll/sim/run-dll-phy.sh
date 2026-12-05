@@ -2,18 +2,24 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   DLL over a real PHY (tb_dll_phy.sv), Icarus Verilog: an Endpoint and a Root
+#   Complex, each DLL + MAC/LTSSM + PIPE + opensource SerDes BFM (pcie_stack.sv),
+#   connected by a bit-level serial link in both directions.
 #
-# DLL over a real PHY (tb_dll_phy.sv), Icarus Verilog: an Endpoint and a Root
-# Complex, each DLL + MAC/LTSSM + PIPE + opensource SerDes BFM (pcie_stack.sv),
-# connected by a bit-level serial link in both directions.
+#   usage:  bash run-dll-phy.sh [--dump] [--scramble] [--inject=stp|end]
 #
-# usage:  bash run-dll-phy.sh [--dump] [--scramble] [--inject=stp|end]
+#   --inject: a TLP with its STP or END corrupted at the RC's receiver, in place
+#   of steps 4 to 7: no Nak comes, the EP's REPLAY_TIMER replays it (#3).
 #
-# --inject: a TLP with its STP or END corrupted at the RC's receiver, in place
-# of steps 4 to 7: no Nak comes, the EP's REPLAY_TIMER replays it (#3).
-#
-# Build products and the waveform go to $SERDES_BUILD_DIR/dll (default
-# ~/.cache/opencologne-pcie).
+#   Build products and the waveform go to $SERDES_BUILD_DIR/dll (default
+#   ~/.cache/opencologne-pcie).
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -77,3 +83,10 @@ ${VVP} -N dll_phy.vvp ${DUMP:+-fst} ${PLUS}
 if [ -n "${DUMP}" ]; then
   echo "waveform: ${BUILD}/sim/dll_phy.fst"
 fi
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Oct 13, 2026
+# -----------------------------------------------------------------------------

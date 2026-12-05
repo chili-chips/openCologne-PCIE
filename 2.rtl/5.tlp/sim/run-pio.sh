@@ -2,11 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_pio_bar2: pio_bar2 (BAR2 Burst PIO) between a TL model and trn_bridge,
+#   random BAR2 MemWr/MemRd against a reference memory (Verilator).
 #
-# tb_pio_bar2: pio_bar2 (BAR2 Burst PIO) between a TL model and trn_bridge,
-# random BAR2 MemWr/MemRd against a reference memory (Verilator).
-#
-# usage:  bash run-pio.sh [--dump] [--seed N] [--ops N]
+#   usage:  bash run-pio.sh [--dump] [--seed N] [--ops N]
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -53,3 +59,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_pio_bar2.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_pio_bar2 +seed="${SEED}" +ops="${OPS}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Oct 21, 2026
+# -----------------------------------------------------------------------------

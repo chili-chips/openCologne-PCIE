@@ -503,7 +503,7 @@ module ltssm
     end
   end
 
-endmodule
+endmodule : ltssm
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

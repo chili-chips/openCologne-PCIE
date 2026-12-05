@@ -368,7 +368,7 @@ module ep_wavecrux_view
       .rx(dw_up)
   );
 
-endmodule: ep_wavecrux_view
+endmodule : ep_wavecrux_view
 
 bind pcie_core ep_wavecrux_view wavecrux (
     .rst_n       (core_rst_n),

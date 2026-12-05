@@ -2,22 +2,27 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Synthesis of top for the GateMate (CCGM1A1): Yosys read_slang, then
+#   synth_gatemate, the first step of the flow in 4.build/README.md. It writes
+#   the netlist and the cell statistics; run-pnr.sh then places and routes
+#   (nextpnr-himbaechel, the board's .ccf pins and .sdc timing) and runs gmpack.
 #
-# Synthesis of top for the GateMate (CCGM1A1): Yosys read_slang, then
-# synth_gatemate, the first step of the flow in 4.build/README.md. It writes
-# the netlist and the cell statistics; run-pnr.sh then places and routes
-# (nextpnr-himbaechel, the board's .ccf pins and .sdc timing) and runs gmpack.
+#   usage:  bash run-synth.sh
 #
-# usage:  bash run-synth.sh
-#
-# Needs Yosys with read_slang, built in or as a plugin. When YOSYS_ARGS is not
-# set, it is "" if the Yosys has read_slang, else "-m slang" (as run-lint.sh);
-# point it at another plugin, e.g. YOSYS_ARGS="-m ~/opt/src/sv-elab-main/build/slang.so".
-# YOSYS and YOSYS_CONFIG override the commands. The work directory is
-# SYNTH_WORK (default ~/.cache/opencologne-pcie/synth); it gets:
-#   top.json   the netlist, for nextpnr-himbaechel
-#   stat.txt   the cells used
-#   yosys.log  the full log
+#   Needs Yosys with read_slang, built in or as a plugin. When YOSYS_ARGS is not
+#   set, it is "" if the Yosys has read_slang, else "-m slang" (as run-lint.sh);
+#   point it at another plugin, e.g. YOSYS_ARGS="-m ~/opt/src/sv-elab-main/build/slang.so".
+#   YOSYS and YOSYS_CONFIG override the commands. The work directory is
+#   SYNTH_WORK (default ~/.cache/opencologne-pcie/synth); it gets:
+#     top.json   the netlist, for nextpnr-himbaechel
+#     stat.txt   the cells used
+#     yosys.log  the full log
+#==========================================================================
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

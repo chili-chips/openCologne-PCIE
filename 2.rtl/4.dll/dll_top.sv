@@ -192,7 +192,7 @@ module dll_top
       .nak_sent (tl.dl_ev.nak_sent)
   );
 
-endmodule
+endmodule : dll_top
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

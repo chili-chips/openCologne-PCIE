@@ -2,74 +2,79 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Lint of the RTL of top (sources.sh): syntax and limited semantic checks with
+#   a set of opensource tools, run in this order:
 #
-# Lint of the RTL of top (sources.sh): syntax and limited semantic checks with
-# a set of opensource tools, run in this order:
+#     tags       every /*LINT:OK*/ sits on an output port, and every unique and
+#                priority case of our RTL has a default (no tool needed)
+#     verilator  Verilator --lint-only -Wall (top, then trn_compat on its own):
+#                unused/undriven signals, widths,
+#                implicit nets, multiple drivers, blocking vs non-blocking, case
+#     yosys      Yosys check on the read_slang netlist: combinational loops,
+#                conflicting drivers, used-but-undriven wires, latches
+#     reset      Yosys netlist and run-lint-reset.py: a control flop or flag with
+#                no reset (data and address flops need none: waived by name);
+#                top, then eduBOS5 alone with RV32M and the counters
+#     ram        Yosys memory_libmap and run-lint-ram.py: a memory mapped to block
+#                RAM with read-first or transparency logic built in fabric
+#                (GateMate block RAM has neither: write, else read)
+#     iob        the reset phase's netlist and run-lint-iob.py: every data pin of
+#                top reaches its flop directly (input: pin to D; output: Q to pin
+#                and nothing else), so the flop can sit in the I/O cell; the
+#                SerDes and clock pins are skipped, the slow pins (the link LED,
+#                PERST#) waived by name
+#     slang      read_slang -Wextra: strict IEEE parse, second opinion
+#     verible    Verible style rules (run-lint.verible) on all RTL (not the BFM, csr.sv, eduBOS5): our case
+#                rule -- signals and ports lower case, constants UPPER case --
+#                and Verible's defaults
+#     bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim),
+#                with the defines it runs with: signals of the
+#                bench declared or written but never read (UNUSED*, not single
+#                bits), and errors. The benches build with -Wno-lint, so only
+#                this phase sees them. Always the sim view of the RTL
 #
-#   tags       every /*LINT:OK*/ sits on an output port, and every unique and
-#              priority case of our RTL has a default (no tool needed)
-#   verilator  Verilator --lint-only -Wall (top, then trn_compat on its own):
-#              unused/undriven signals, widths,
-#              implicit nets, multiple drivers, blocking vs non-blocking, case
-#   yosys      Yosys check on the read_slang netlist: combinational loops,
-#              conflicting drivers, used-but-undriven wires, latches
-#   reset      Yosys netlist and run-lint-reset.py: a control flop or flag with
-#              no reset (data and address flops need none: waived by name);
-#              top, then eduBOS5 alone with RV32M and the counters
-#   ram        Yosys memory_libmap and run-lint-ram.py: a memory mapped to block
-#              RAM with read-first or transparency logic built in fabric
-#              (GateMate block RAM has neither: write, else read)
-#   iob        the reset phase's netlist and run-lint-iob.py: every data pin of
-#              top reaches its flop directly (input: pin to D; output: Q to pin
-#              and nothing else), so the flop can sit in the I/O cell; the
-#              SerDes and clock pins are skipped, the slow pins (the link LED,
-#              PERST#) waived by name
-#   slang      read_slang -Wextra: strict IEEE parse, second opinion
-#   verible    Verible style rules (run-lint.verible) on all RTL (not the BFM, csr.sv, eduBOS5): our case
-#              rule -- signals and ports lower case, constants UPPER case --
-#              and Verible's defaults
-#   bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim),
-#              with the defines it runs with: signals of the
-#              bench declared or written but never read (UNUSED*, not single
-#              bits), and errors. The benches build with -Wno-lint, so only
-#              this phase sees them. Always the sim view of the RTL
+#   The phase names and helpers are those of openPCIE and wireguard-fpga. Their
+#   Vivado phases (cdc, check-timing, methodology) do not apply: GateMate has no
+#   Vivado, and there is no opensource CDC checker mature enough to replace
+#   report_cdc. Their ghdl phases lint VHDL: there is none here.
 #
-# The phase names and helpers are those of openPCIE and wireguard-fpga. Their
-# Vivado phases (cdc, check-timing, methodology) do not apply: GateMate has no
-# Vivado, and there is no opensource CDC checker mature enough to replace
-# report_cdc. Their ghdl phases lint VHDL: there is none here.
+#   usage:  bash run-lint.sh [phase ...]    default: all phases
+#           VIEW=sim bash run-lint.sh        lint the simulation view of phy_top
+#                                            (no yosys or slang: the BFM is behavioural)
+#                                            (default chip: SYNTHESIS defined)
 #
-# usage:  bash run-lint.sh [phase ...]    default: all phases
-#         VIEW=sim bash run-lint.sh        lint the simulation view of phy_top
-#                                          (no yosys or slang: the BFM is behavioural)
-#                                          (default chip: SYNTHESIS defined)
+#   A phase whose tool is not found is skipped. The tool commands can be
+#   overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, PYTHON, VERIBLE.
+#   read_slang is built into the openXC7 Yosys, a plugin in the OSS CAD Suite.
+#   When YOSYS_ARGS is not set, it is "" if the Yosys has read_slang, else
+#   "-m slang".
+#   The GateMate primitives (CC_SERDES, CC_BUFG, ...) come from the Yosys
+#   library (yosys-config --datdir), as blackboxes.
 #
-# A phase whose tool is not found is skipped. The tool commands can be
-# overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, PYTHON, VERIBLE.
-# read_slang is built into the openXC7 Yosys, a plugin in the OSS CAD Suite.
-# When YOSYS_ARGS is not set, it is "" if the Yosys has read_slang, else
-# "-m slang".
-# The GateMate primitives (CC_SERDES, CC_BUFG, ...) come from the Yosys
-# library (yosys-config --datdir), as blackboxes.
+#   All RTL is linted, the PIPE, MAC and DLL code too. The SerDes BFM
+#   (ccfpga_serdes.BFM.sv, ccfpga_serdes_pkg.sv) is a behavioural model, not
+#   RTL, and is left out; the synthesis wrapper ccfpga_serdes.SYNTH.sv is RTL
+#   and is linted like ours.
 #
-# All RTL is linted, the PIPE, MAC and DLL code too. The SerDes BFM
-# (ccfpga_serdes.BFM.sv, ccfpga_serdes_pkg.sv) is a behavioural model, not
-# RTL, and is left out; the synthesis wrapper ccfpga_serdes.SYNTH.sv is RTL
-# and is linted like ours.
+#   Sources are copied into a work directory (LINT_WORK, default mktemp -d) and
+#   every tool gets relative paths. Logs stay there: <phase>.log is the tool
+#   output, <phase>.findings the findings left after the waivers.
 #
-# Sources are copied into a work directory (LINT_WORK, default mktemp -d) and
-# every tool gets relative paths. Logs stay there: <phase>.log is the tool
-# output, <phase>.findings the findings left after the waivers.
-#
-# Accepted findings are waived in two ways, each one reviewed:
-#   - inline, on an unused output of an instance:  .PIN (/*LINT:OK*/)
-#     waives the findings about that pin, from any phase; the tags phase flags
-#     a /*LINT:OK*/ on an input, so it cannot hide a floating input
-#   - run-lint-waivers.txt (or LINT_WAIVERS=<file>), for findings without a
-#     source line of ours (generated code, ...)
-# Exit status is non-zero when any phase has findings that are not waived, or
-# when its tool fails or stops before the step it reports on (FAILED in the
-# summary): "0 finding(s)" always means the phase really ran.
+#   Accepted findings are waived in two ways, each one reviewed:
+#     - inline, on an unused output of an instance:  .PIN (/*LINT:OK*/)
+#       waives the findings about that pin, from any phase; the tags phase flags
+#       a /*LINT:OK*/ on an input, so it cannot hide a floating input
+#     - run-lint-waivers.txt (or LINT_WAIVERS=<file>), for findings without a
+#       source line of ours (generated code, ...)
+#   Exit status is non-zero when any phase has findings that are not waived, or
+#   when its tool fails or stops before the step it reports on (FAILED in the
+#   summary): "0 finding(s)" always means the phase really ran.
+#==========================================================================
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

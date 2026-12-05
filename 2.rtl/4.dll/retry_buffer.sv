@@ -448,7 +448,7 @@ module retry_buffer
   end
 `endif
 
-endmodule
+endmodule : retry_buffer
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

@@ -2,17 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# run-format.sh step 4.
-# && and || only in a Boolean condition: if (...), else if, while (...),
-# wait (...) and the condition of for (...); elsewhere (assign, an assignment,
-# return, ?:) & and |. Left alone: SVA (property ... endproperty, sequence ...
-# endsequence, assert/assume/cover statements), case (...) expressions and
-# `define bodies.
-#   usage: run-format-ops.py --report file...   list each && / || outside a condition
-#          run-format-ops.py --fix file...      replace them with & / |
-# Only safe on 1-bit operands: a multi-bit one changes the meaning, so prove a
-# --fix with an equivalence check (and Verilator WIDTH lint).
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   run-format.sh step 4.
+#   && and || only in a Boolean condition: if (...), else if, while (...),
+#   wait (...) and the condition of for (...); elsewhere (assign, an assignment,
+#   return, ?:) & and |. Left alone: SVA (property ... endproperty, sequence ...
+#   endsequence, assert/assume/cover statements), case (...) expressions and
+#   `define bodies.
+#     usage: run-format-ops.py --report file...   list each && / || outside a condition
+#            run-format-ops.py --fix file...      replace them with & / |
+#   Only safe on 1-bit operands: a multi-bit one changes the meaning, so prove a
+#   --fix with an equivalence check (and Verilator WIDTH lint).
+#==========================================================================
+
 import re, sys
 
 

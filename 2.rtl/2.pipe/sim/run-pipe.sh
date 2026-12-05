@@ -2,11 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_pipe: pipe_top on its own, with a SerDes that answers late, wrong or not at
+#   all (Verilator).
 #
-# tb_pipe: pipe_top on its own, with a SerDes that answers late, wrong or not at
-# all (Verilator).
-#
-# usage:  bash run-pipe.sh
+#   usage:  bash run-pipe.sh
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,3 +33,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_pipe.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_pipe
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 4, 2026
+# -----------------------------------------------------------------------------

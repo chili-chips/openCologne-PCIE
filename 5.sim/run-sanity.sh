@@ -2,16 +2,21 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Sanity, after every change (README.md, Sanity and regression): seven runs,
+#   about 3 minutes. Each must end RC MODEL RESULT: PASS; Verilator and Icarus must
+#   print the same ===> lines. The EP DMA stage is off (DMA=0, #14).
+#   rtl-serial is the one run through top (its SerDes nets, by hierarchy);
+#   model-phy runs the EP model behind the same PHY. Our EP's runs stop at any
+#   SVA (#6, the dropped SKP, is fixed).
+#   Prints one line per run, logs in obj/sanity/; exits 1 if any run fails.
 #
-# Sanity, after every change (README.md, Sanity and regression): seven runs,
-# about 3 minutes. Each must end RC MODEL RESULT: PASS; Verilator and Icarus must
-# print the same ===> lines. The EP DMA stage is off (DMA=0, #14).
-# rtl-serial is the one run through top (its SerDes nets, by hierarchy);
-# model-phy runs the EP model behind the same PHY. Our EP's runs stop at any
-# SVA (#6, the dropped SKP, is fixed).
-# Prints one line per run, logs in obj/sanity/; exits 1 if any run fails.
-#
-# Usage: bash run-sanity.sh [make variables, e.g. OPTFLAG=-O0]
+#   Usage: bash run-sanity.sh [make variables, e.g. OPTFLAG=-O0]
+#==========================================================================
 
 set -u
 cd "$(dirname "$0")"
@@ -47,3 +52,10 @@ else
 fi
 echo "sanity: $fails failed"
 [ $fails = 0 ]
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Nov 2, 2026
+# -----------------------------------------------------------------------------

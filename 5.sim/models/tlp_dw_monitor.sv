@@ -71,7 +71,7 @@ module tlp_dw_monitor (
         end
     end
 
-endmodule: tlp_dw_monitor
+endmodule : tlp_dw_monitor
 
 //--------------------------------------------------------------------------
 // Revision history:

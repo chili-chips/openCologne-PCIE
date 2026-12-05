@@ -2,46 +2,51 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   LintCrux (https://lintcrux.app) over our RTL: four engines in one run, their
+#   findings in one table, gated by a committed baseline.
 #
-# LintCrux (https://lintcrux.app) over our RTL: four engines in one run, their
-# findings in one table, gated by a committed baseline.
+#     verilator  Verilator --lint-only -Wall, with the waivers of run-lint.sh
+#                (lintcrux.vlt)
+#     verible    Verible with our rules (run-lint.verible, copied to
+#                2.rtl/.rules.verible_lint, which Verible finds)
+#     slang      slang elaboration: strict IEEE 1800
+#     svlint     the functional rules in .svlint.toml, no style rules
 #
-#   verilator  Verilator --lint-only -Wall, with the waivers of run-lint.sh
-#              (lintcrux.vlt)
-#   verible    Verible with our rules (run-lint.verible, copied to
-#              2.rtl/.rules.verible_lint, which Verible finds)
-#   slang      slang elaboration: strict IEEE 1800
-#   svlint     the functional rules in .svlint.toml, no style rules
+#   What is linted: the project opencologne-pcie.lintcrux at the repository
+#   root, the chip view of top (design_rtl in hw_build/sources.sh, SYNTHESIS
+#   defined) plus trn_compat, which is not under top, and the GateMate
+#   primitives as black boxes, as in run-lint.sh. The baseline,
+#   .lintcrux-baseline.json (the root too), is empty: the design has no
+#   findings, so with --fail-on-new-violations any finding fails the run
+#   (exit 2). Fix it, or waive it with its reason in lintcrux.vlt or
+#   .svlint.toml; do not baseline it. (Writing a baseline takes LintCrux Pro,
+#   which CI cannot run; the free lintcrux only reads one.)
 #
-# What is linted: the project opencologne-pcie.lintcrux at the repository
-# root, the chip view of top (design_rtl in hw_build/sources.sh, SYNTHESIS
-# defined) plus trn_compat, which is not under top, and the GateMate
-# primitives as black boxes, as in run-lint.sh. The baseline,
-# .lintcrux-baseline.json (the root too), is empty: the design has no
-# findings, so with --fail-on-new-violations any finding fails the run
-# (exit 2). Fix it, or waive it with its reason in lintcrux.vlt or
-# .svlint.toml; do not baseline it. (Writing a baseline takes LintCrux Pro,
-# which CI cannot run; the free lintcrux only reads one.)
+#   usage:  bash run-lintcrux.sh [lintcrux options]
+#             (no options)                      the table, exit 0
+#             --fail-on-new-violations          the CI gate
+#             --sarif lint.sarif                SARIF 2.1.0 for code scanning
+#             --engine slang                    one engine only (repeatable)
 #
-# usage:  bash run-lintcrux.sh [lintcrux options]
-#           (no options)                      the table, exit 0
-#           --fail-on-new-violations          the CI gate
-#           --sarif lint.sarif                SARIF 2.1.0 for code scanning
-#           --engine slang                    one engine only (repeatable)
+#   Exit status is lintcrux's: 0 clean or no gate failed, 1 findings with
+#   --exit-code, 2 new findings with --fail-on-new-violations, 3 the run failed
+#   (an engine missing or broken, or the sourceFiles of opencologne-pcie.lintcrux
+#   not those of design_rtl: never a clean result), 64 a usage error.
 #
-# Exit status is lintcrux's: 0 clean or no gate failed, 1 findings with
-# --exit-code, 2 new findings with --fail-on-new-violations, 3 the run failed
-# (an engine missing or broken, or the sourceFiles of opencologne-pcie.lintcrux
-# not those of design_rtl: never a clean result), 64 a usage error.
+#   Tools: LINTCRUX (default lintcrux, the free open-core CLI), VERILATOR,
+#   VERIBLE (verible-verilog-lint), SLANG, SVLINT, YOSYS_CONFIG (for the
+#   GateMate primitive stubs), PYTHON. CI pins the versions
+#   (.github/workflows/lintcrux.yml): the baseline matches messages, so a
+#   different engine release can word a finding differently and make it new.
+#   Run with the same versions.
 #
-# Tools: LINTCRUX (default lintcrux, the free open-core CLI), VERILATOR,
-# VERIBLE (verible-verilog-lint), SLANG, SVLINT, YOSYS_CONFIG (for the
-# GateMate primitive stubs), PYTHON. CI pins the versions
-# (.github/workflows/lintcrux.yml): the baseline matches messages, so a
-# different engine release can word a finding differently and make it new.
-# Run with the same versions.
-#
-# Generated inputs go to 4.build/lintcrux_build/generated (not tracked).
+#   Generated inputs go to 4.build/lintcrux_build/generated (not tracked).
+#==========================================================================
 
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)

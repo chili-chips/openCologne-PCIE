@@ -2,20 +2,26 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Build the standalone PRBS loopback test for the GateMate evaluation board,
+#   on its own, without the rest of the repo. The flow is the one UG1002
+#   describes (0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf):
 #
-# Build the standalone PRBS loopback test for the GateMate evaluation board,
-# on its own, without the rest of the repo. The flow is the one UG1002
-# describes (0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf):
+#     yosys (read_slang, synth_gatemate) -> nextpnr-himbaechel -> gmpack
 #
-#   yosys (read_slang, synth_gatemate) -> nextpnr-himbaechel -> gmpack
+#   usage:  bash build.sh [CCGM1A1|CCGM1A2]      (default CCGM1A1)
+#           OUT=<dir> bash build.sh              (default ./build)
 #
-# usage:  bash build.sh [CCGM1A1|CCGM1A2]      (default CCGM1A1)
-#         OUT=<dir> bash build.sh              (default ./build)
-#
-# Needs yosys with slang, nextpnr-himbaechel with the gatemate uarch, and
-# gmpack, e.g. from the OSS CAD Suite. openXC7's nextpnr-himbaechel has the
-# xilinx uarch only. Load the result over JTAG with
-#   openFPGALoader -b gatemate_evb_jtag <OUT>/serdes_top.bit
+#   Needs yosys with slang, nextpnr-himbaechel with the gatemate uarch, and
+#   gmpack, e.g. from the OSS CAD Suite. openXC7's nextpnr-himbaechel has the
+#   xilinx uarch only. Load the result over JTAG with
+#     openFPGALoader -b gatemate_evb_jtag <OUT>/serdes_top.bit
+#==========================================================================
+
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/PRBS-Loopback-Test-for-GateMate-EVK

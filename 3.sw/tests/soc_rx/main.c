@@ -1,13 +1,18 @@
-// -----------------------------------------------------------------------------
-// Project:     openCologne-PCIE
-// Description: SOC test firmware: RX ring and TX batch, in a loopback
-// -----------------------------------------------------------------------------
-// tb_soc (run-soc.sh rx) sends RX_TLPS TLPs back to back, more than the RX
-// ring holds. The firmware takes each from the ring's head, adds a copy to a
-// Tx batch (tx_add), frees it, and sends the copies back with tx_go every
-// TX_EVERY TLPs, so Tx sends while RX beats arrive and the CPU reads the
-// ring. tb_soc checks they come out as they went in.
-// -----------------------------------------------------------------------------
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   SOC test firmware: RX ring and TX batch, in a loopback
+//   tb_soc (run-soc.sh rx) sends RX_TLPS TLPs back to back, more than the RX
+//   ring holds. The firmware takes each from the ring's head, adds a copy to a
+//   Tx batch (tx_add), frees it, and sends the copies back with tx_go every
+//   TX_EVERY TLPs, so Tx sends while RX beats arrive and the CPU reads the
+//   ring. tb_soc checks they come out as they went in.
+//==========================================================================
 
 #include <stdint.h>
 #include "pcie.h"
@@ -42,3 +47,10 @@ int main(void) {
     wait_tx_ready();
     halt(0x0000FACEu);
 }
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Nov 27, 2026
+// -----------------------------------------------------------------------------

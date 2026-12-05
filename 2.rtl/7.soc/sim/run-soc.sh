@@ -2,22 +2,28 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_soc on Verilator: the SOC alone, eduBOS5 with its RVFI outputs
+#   (RISCV_FORMAL), running 4.build/sw_build/firmware.hex. Writes tb_soc.fst
+#   here, for tb_soc.RISCV-ISA.wavecrux; a test (tx, rx, cpl) writes its own
+#   into its build folder.
 #
-# tb_soc on Verilator: the SOC alone, eduBOS5 with its RVFI outputs
-# (RISCV_FORMAL), running 4.build/sw_build/firmware.hex. Writes tb_soc.fst
-# here, for tb_soc.RISCV-ISA.wavecrux; a test (tx, rx, cpl) writes its own
-# into its build folder.
+#   usage:  bash run-soc.sh       the EP firmware, 4.build/sw_build/firmware.hex
+#           bash run-soc.sh tx    the Tx test: 3.sw/tests/soc_tx (3-DW and 4-DW
+#                                 requests), built here; tb_soc checks every
+#                                 s_axis_tx beat
+#           bash run-soc.sh rx    the Rx test: 3.sw/tests/soc_rx, a burst of TLPs
+#                                 through the RX ring, sent back in Tx batches
+#           bash run-soc.sh cpl   the EP firmware (3.sw/EP), built here: MemRds
+#                                 split into CplDs at the RCB, and a UR
 #
-# usage:  bash run-soc.sh       the EP firmware, 4.build/sw_build/firmware.hex
-#         bash run-soc.sh tx    the Tx test: 3.sw/tests/soc_tx (3-DW and 4-DW
-#                               requests), built here; tb_soc checks every
-#                               s_axis_tx beat
-#         bash run-soc.sh rx    the Rx test: 3.sw/tests/soc_rx, a burst of TLPs
-#                               through the RX ring, sent back in Tx batches
-#         bash run-soc.sh cpl   the EP firmware (3.sw/EP), built here: MemRds
-#                               split into CplDs at the RCB, and a UR
-#
-# SOC_BUILD (default ~/.cache/opencologne-pcie/soc) is the build directory.
+#   SOC_BUILD (default ~/.cache/opencologne-pcie/soc) is the build directory.
+#==========================================================================
+
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$HERE/../.." && pwd)

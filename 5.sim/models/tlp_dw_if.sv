@@ -31,7 +31,7 @@ interface tlp_dw_if (
 
   modport source (input clk, output tlp_data, tlp_sop, tlp_eop, tlp_valid);
   modport sink   (input clk, input  tlp_data, tlp_sop, tlp_eop, tlp_valid);
-endinterface: tlp_dw_if
+endinterface : tlp_dw_if
 
 //--------------------------------------------------------------------------
 // Revision history:

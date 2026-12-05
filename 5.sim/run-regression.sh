@@ -2,24 +2,29 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Regression, before a push (README.md, Sanity and regression): about 8
+#   minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds (with
+#   PHY_REGRESS=1 also 20 with the EP model behind our PHY: on occasion, e.g. a
+#   PHY change), Verilator against Icarus on the serial
+#   line, our EP against the tester and with the real PHY, and the block benches
+#   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
+#   stage runs on the EP model at the PIPE only (DMA=1 in the seeds); our EP has
+#   no DMA (#14).
+#   A run that fails on open issues is reported as "known" with them; update
+#   KNOWN as they close. Prints one line per run, logs in obj/regression/;
+#   exits 1 if a run fails that should pass, or a known one passes.
+#   The runs go side by side, JOBS at a time (default: half the cores, at most
+#   one per RUN_MB of free memory), each in its own directory, with its share of
+#   the cores; runs that share a build run one after the other. The lines come in
+#   the order below. One regression at a time per checkout.
 #
-# Regression, before a push (README.md, Sanity and regression): about 8
-# minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds (with
-# PHY_REGRESS=1 also 20 with the EP model behind our PHY: on occasion, e.g. a
-# PHY change), Verilator against Icarus on the serial
-# line, our EP against the tester and with the real PHY, and the block benches
-# of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
-# stage runs on the EP model at the PIPE only (DMA=1 in the seeds); our EP has
-# no DMA (#14).
-# A run that fails on open issues is reported as "known" with them; update
-# KNOWN as they close. Prints one line per run, logs in obj/regression/;
-# exits 1 if a run fails that should pass, or a known one passes.
-# The runs go side by side, JOBS at a time (default: half the cores, at most
-# one per RUN_MB of free memory), each in its own directory, with its share of
-# the cores; runs that share a build run one after the other. The lines come in
-# the order below. One regression at a time per checkout.
-#
-# Usage: bash run-regression.sh [JOBS=N] [make variables, e.g. SIM=icarus]
+#   Usage: bash run-regression.sh [JOBS=N] [make variables, e.g. SIM=icarus]
+#==========================================================================
 
 set -u
 cd "$(dirname "$0")"
@@ -317,3 +322,10 @@ done
 
 echo "regression: $fails unexpected"
 [ $fails = 0 ]
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Nov 2, 2026
+# -----------------------------------------------------------------------------

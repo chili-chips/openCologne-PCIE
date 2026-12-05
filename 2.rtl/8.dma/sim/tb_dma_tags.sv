@@ -587,7 +587,7 @@ module tb_dma_tags
     $finish;
   end
 
-endmodule
+endmodule : tb_dma_tags
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

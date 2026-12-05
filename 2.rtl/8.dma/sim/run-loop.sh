@@ -2,12 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   DMA engines end to end (Verilator): descriptor tables, Reader, loopback,
+#   Writer, dma_tags and dma_tx against a host model at TLP level, as
+#   LitePCIe's dma_test runs them; RX buffers checked against TX buffers.
 #
-# DMA engines end to end (Verilator): descriptor tables, Reader, loopback,
-# Writer, dma_tags and dma_tx against a host model at TLP level, as
-# LitePCIe's dma_test runs them; RX buffers checked against TX buffers.
-#
-# usage: bash run-loop.sh [--dump] [--seed N] [--phases N]
+#   usage: bash run-loop.sh [--dump] [--seed N] [--phases N]
+#==========================================================================
 
 set -e
 
@@ -56,3 +61,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_dma_loop.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_dma_loop +verilator+seed+"${SEED}" +seed="${SEED}" +phases="${PHASES}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 2, 2026
+# -----------------------------------------------------------------------------

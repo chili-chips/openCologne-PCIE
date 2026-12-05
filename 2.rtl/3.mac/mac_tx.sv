@@ -140,7 +140,7 @@ module mac_tx
     end
   end
 
-endmodule
+endmodule : mac_tx
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

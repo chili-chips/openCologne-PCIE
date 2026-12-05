@@ -195,7 +195,7 @@ module pipe_top
   assign pipe.rx.data      = rx_out;
   assign pipe.rx.kcode     = rx.kcode;
 
-endmodule
+endmodule : pipe_top
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

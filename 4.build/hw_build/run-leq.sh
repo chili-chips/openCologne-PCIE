@@ -2,49 +2,55 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Formal equivalence check of the whole design (top: PHY wrapper, MAC, DLL,
+#   TL, SOC, CPU, CSR) between two versions of the RTL, with Yosys
+#   (read_slang), chip view (SYNTHESIS defined). Use it to prove that a cleanup
+#   does not change behaviour, or that an option changes nothing when it is off.
+#   About a minute when nothing changed.
 #
-# Formal equivalence check of the whole design (top: PHY wrapper, MAC, DLL,
-# TL, SOC, CPU, CSR) between two versions of the RTL, with Yosys
-# (read_slang), chip view (SYNTHESIS defined). Use it to prove that a cleanup
-# does not change behaviour, or that an option changes nothing when it is off.
-# About a minute when nothing changed.
+#   usage:  bash run-leq.sh --ref [revision] [OPTION=value ...]
+#             the working tree against a git revision (default HEAD), the options
+#             of top_pkg set to the same value in both, e.g. after work on the DMA:
+#             bash run-leq.sh --ref HEAD PLUS_DMA=0
+#           bash run-leq.sh <gold 2.rtl> <gate 2.rtl> [sed script]
+#           LEQ_EXTRA=<file> bash run-leq.sh ... Yosys commands run after equiv_make,
+#                                                e.g. equiv_add for registers that
+#                                                were regrouped into a struct
+#                                                (gold: name_gold, gate: name_gate):
+#             cd eq
+#             equiv_add -try \u_x.ng_cur_state_gold \u_x.ng_q_gate[12]
+#             cd ..
+#     <gold 2.rtl>, <gate 2.rtl>  copies of 2.rtl, e.g.
+#                                 cp -r 2.rtl /tmp/gold   (before the change)
+#     [sed script]                renames gold objects to their gate names, for a
+#                                 change that moves logic between modules, e.g.
+#                                 's|^u_pcie_top\.u_core\.u_x\.|u_pcie_top.u_core.|'
 #
-# usage:  bash run-leq.sh --ref [revision] [OPTION=value ...]
-#           the working tree against a git revision (default HEAD), the options
-#           of top_pkg set to the same value in both, e.g. after work on the DMA:
-#           bash run-leq.sh --ref HEAD PLUS_DMA=0
-#         bash run-leq.sh <gold 2.rtl> <gate 2.rtl> [sed script]
-#         LEQ_EXTRA=<file> bash run-leq.sh ... Yosys commands run after equiv_make,
-#                                              e.g. equiv_add for registers that
-#                                              were regrouped into a struct
-#                                              (gold: name_gold, gate: name_gate):
-#           cd eq
-#           equiv_add -try \u_x.ng_cur_state_gold \u_x.ng_q_gate[12]
-#           cd ..
-#   <gold 2.rtl>, <gate 2.rtl>  copies of 2.rtl, e.g.
-#                               cp -r 2.rtl /tmp/gold   (before the change)
-#   [sed script]                renames gold objects to their gate names, for a
-#                               change that moves logic between modules, e.g.
-#                               's|^u_pcie_top\.u_core\.u_x\.|u_pcie_top.u_core.|'
+#   GOLD_SOURCES=<sources.sh> lists the gold tree with an older sources.sh, for a
+#   change that moves or renames files (default: this one, for both), e.g.
+#     git show HEAD:4.build/hw_build/sources.sh > /tmp/gold-sources.sh
+#   Both versions use the same generated CSR (4.build/csr_build/generated-files)
+#   and the same firmware.hex (4.build/sw_build) for the RAM contents.
 #
-# GOLD_SOURCES=<sources.sh> lists the gold tree with an older sources.sh, for a
-# change that moves or renames files (default: this one, for both), e.g.
-#   git show HEAD:4.build/hw_build/sources.sh > /tmp/gold-sources.sh
-# Both versions use the same generated CSR (4.build/csr_build/generated-files)
-# and the same firmware.hex (4.build/sw_build) for the RAM contents.
+#   The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG) and the RAMs are
+#   black boxes turned into ports (expose -evert): their inputs are compared,
+#   their outputs are shared free inputs. The RAMs' sizes, port modes and initial
+#   contents are compared as text. With --ref, the SerDes wrapper (a submodule) is
+#   the working tree's in both. equiv_induct starts from any state, so logic
+#   that is only constant after reset shows up as unproven and needs a look by
+#   hand.
 #
-# The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG) and the RAMs are
-# black boxes turned into ports (expose -evert): their inputs are compared,
-# their outputs are shared free inputs. The RAMs' sizes, port modes and initial
-# contents are compared as text. With --ref, the SerDes wrapper (a submodule) is
-# the working tree's in both. equiv_induct starts from any state, so logic
-# that is only constant after reset shows up as unproven and needs a look by
-# hand.
-#
-# Needs Yosys with read_slang: built in (openXC7 v1.0.0), else the plugin, loaded
-# with "-m slang"; point YOSYS_ARGS at another one, e.g.
-# YOSYS_ARGS="-m ~/opt/src/sv-elab-main/build/slang.so".
-# YOSYS and YOSYS_CONFIG override the commands.
+#   Needs Yosys with read_slang: built in (openXC7 v1.0.0), else the plugin, loaded
+#   with "-m slang"; point YOSYS_ARGS at another one, e.g.
+#   YOSYS_ARGS="-m ~/opt/src/sv-elab-main/build/slang.so".
+#   YOSYS and YOSYS_CONFIG override the commands.
+#==========================================================================
+
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/sources.sh"

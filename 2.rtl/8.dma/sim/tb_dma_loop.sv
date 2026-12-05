@@ -507,7 +507,7 @@ module tb_dma_loop
     $finish;
   end
 
-endmodule
+endmodule : tb_dma_loop
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

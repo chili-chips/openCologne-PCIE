@@ -2,11 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   dma_csr block bench (Verilator): LitePCIe's registers in BAR0 0x8000-0xFFFF
+#   and its single-vector MSI, through MemWr and MemRd TLPs.
 #
-# dma_csr block bench (Verilator): LitePCIe's registers in BAR0 0x8000-0xFFFF
-# and its single-vector MSI, through MemWr and MemRd TLPs.
-#
-# usage: bash run-csr.sh [--dump] [--seed N]
+#   usage: bash run-csr.sh [--dump] [--seed N]
+#==========================================================================
 
 set -e
 
@@ -46,3 +51,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_dma_csr.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_dma_csr +verilator+seed+"${SEED}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Oct 21, 2026
+# -----------------------------------------------------------------------------

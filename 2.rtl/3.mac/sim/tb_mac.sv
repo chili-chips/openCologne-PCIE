@@ -368,7 +368,7 @@ module tb_mac
     $finish;
   end
 
-endmodule
+endmodule : tb_mac
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

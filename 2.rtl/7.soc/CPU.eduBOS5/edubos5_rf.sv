@@ -3,10 +3,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// eduBOS5 register file, reset handled in software
-// 2 read ports, asynchronous (LUT RAM) or registered (block RAM, SYNC_READ),
-// 1 synchronous write port
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   eduBOS5 register file, reset handled in software
+//   2 read ports, asynchronous (LUT RAM) or registered (block RAM, SYNC_READ),
+//   1 synchronous write port
 //==========================================================================
+
 module edubos5_rf
   import edubos5_pkg::*;
 #(

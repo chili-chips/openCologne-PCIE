@@ -106,7 +106,7 @@ module soc_cpu_vproc #(
         .Node           (NODE)
     );
 
-endmodule: soc_cpu_vproc
+endmodule : soc_cpu_vproc
 
 /*
 -----------------------------------------------------------------------------

@@ -2,12 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   dma_rx_split + dma_tags block bench (Verilator): random reads against a
+#   host model that splits its CplDs at its RCB and interleaves tags, with the
+#   host's own requests in between; every beat checked, on both ways out.
 #
-# dma_rx_split + dma_tags block bench (Verilator): random reads against a
-# host model that splits its CplDs at its RCB and interleaves tags, with the
-# host's own requests in between; every beat checked, on both ways out.
-#
-# usage: bash run-tags.sh [--dump] [--seed N] [--reqs N]
+#   usage: bash run-tags.sh [--dump] [--seed N] [--reqs N]
+#==========================================================================
 
 set -e
 
@@ -49,3 +54,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_dma_tags.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_dma_tags +verilator+seed+"${SEED}" +seed="${SEED}" +reqs="${REQS}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 2, 2026
+# -----------------------------------------------------------------------------

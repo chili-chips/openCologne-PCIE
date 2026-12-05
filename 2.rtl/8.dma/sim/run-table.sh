@@ -2,11 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   dma_table + dma_splitter block bench (Verilator): driver-like phases of
+#   Prog and Loop mode against a model of LitePCIe's descriptor table.
 #
-# dma_table + dma_splitter block bench (Verilator): driver-like phases of
-# Prog and Loop mode against a model of LitePCIe's descriptor table.
-#
-# usage: bash run-table.sh [--dump] [--seed N] [--phases N]
+#   usage: bash run-table.sh [--dump] [--seed N] [--phases N]
+#==========================================================================
 
 set -e
 
@@ -41,3 +46,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_dma_table.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_dma_table +verilator+seed+"${SEED}" +seed="${SEED}" +phases="${PHASES}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 2, 2026
+# -----------------------------------------------------------------------------

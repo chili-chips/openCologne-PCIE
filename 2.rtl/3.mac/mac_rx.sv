@@ -261,7 +261,7 @@ module mac_rx
     end
   end
 
-endmodule
+endmodule : mac_rx
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

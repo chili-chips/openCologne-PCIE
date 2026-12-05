@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// openPCIE * NLnet-sponsored open-source implementation
+// openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
 //   Simulation-only view of the SOC CPU for WaveCrux's RISC-V views: the

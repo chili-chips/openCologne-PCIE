@@ -2,11 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   dma_tx block bench (Verilator): the DMA's MRds and MemWrs and the TLPs
+#   from below (trn_bridge's way) on one Tx side; every TLP checked whole.
 #
-# dma_tx block bench (Verilator): the DMA's MRds and MemWrs and the TLPs
-# from below (trn_bridge's way) on one Tx side; every TLP checked whole.
-#
-# usage: bash run-tx.sh [--dump] [--seed N] [--ops N]
+#   usage: bash run-tx.sh [--dump] [--seed N] [--ops N]
+#==========================================================================
 
 set -e
 
@@ -47,3 +52,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_dma_tx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_dma_tx +verilator+seed+"${SEED}" +seed="${SEED}" +ops="${OPS}"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Oct 21, 2026
+# -----------------------------------------------------------------------------

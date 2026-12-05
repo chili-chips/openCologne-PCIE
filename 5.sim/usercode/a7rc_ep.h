@@ -45,3 +45,10 @@ static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff
 #define EP_LINK_COUNTERS
 
 #endif
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Nov 1, 2026
+// -----------------------------------------------------------------------------

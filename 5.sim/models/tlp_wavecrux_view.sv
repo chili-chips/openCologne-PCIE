@@ -64,7 +64,7 @@ module tlp_wavecrux_view (
         rx_peer_valid = tx.tlp_valid;
     end
 
-endmodule: tlp_wavecrux_view
+endmodule : tlp_wavecrux_view
 
 //--------------------------------------------------------------------------
 // Revision history:

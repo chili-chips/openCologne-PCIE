@@ -657,7 +657,7 @@ module tb_ltssm
     $finish;
   end
 
-endmodule
+endmodule : tb_ltssm
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

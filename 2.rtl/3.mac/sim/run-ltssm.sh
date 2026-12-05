@@ -2,10 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_ltssm: the LTSSM on its own: its counts, timeouts and ways (Verilator).
 #
-# tb_ltssm: the LTSSM on its own: its counts, timeouts and ways (Verilator).
-#
-# usage:  bash run-ltssm.sh
+#   usage:  bash run-ltssm.sh
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,3 +33,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_ltssm.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_ltssm
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 4, 2026
+# -----------------------------------------------------------------------------

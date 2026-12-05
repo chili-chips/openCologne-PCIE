@@ -600,7 +600,7 @@ module tb_retry;
     $finish;
   end
 
-endmodule
+endmodule : tb_retry
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

@@ -2,22 +2,28 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Rebind a WaveCrux session to a new FST. A session binds its signal rows,
+#   decoders and stage widgets by signal number in the file ("ref"), which
+#   changes when the dumped signals change. This maps each old ref to its path,
+#   then to the new ref. A ref numbers the FST's signal handles, in the order
+#   they first appear, not its names: all names of an alias (one net seen from
+#   several scopes, as Verilator writes interface ports) share one ref.
 #
-# Rebind a WaveCrux session to a new FST. A session binds its signal rows,
-# decoders and stage widgets by signal number in the file ("ref"), which
-# changes when the dumped signals change. This maps each old ref to its path,
-# then to the new ref. A ref numbers the FST's signal handles, in the order
-# they first appear, not its names: all names of an alias (one net seen from
-# several scopes, as Verilator writes interface ports) share one ref.
+#   usage:  python3 wavecrux-rebind.py <session> <new.fst> [<old.fst>] [-r OLD=NEW ...] [-o <out>]
+#     <old.fst>    the FST the session was made for; default: the paths in the
+#                  session's signal rows (enough when every binding is a row)
+#     -r OLD=NEW   rename a path prefix, e.g. -r tb.cpu_view=tb_soc.cpu_view
+#     -o <out>     write there (default: in place); sourceFilePath becomes the
+#                  new FST's name
 #
-# usage:  python3 wavecrux-rebind.py <session> <new.fst> [<old.fst>] [-r OLD=NEW ...] [-o <out>]
-#   <old.fst>    the FST the session was made for; default: the paths in the
-#                session's signal rows (enough when every binding is a row)
-#   -r OLD=NEW   rename a path prefix, e.g. -r tb.cpu_view=tb_soc.cpu_view
-#   -o <out>     write there (default: in place); sourceFilePath becomes the
-#                new FST's name
-#
-# Needs fst2vcd (GTKWave) on PATH.
+#   Needs fst2vcd (GTKWave) on PATH.
+#==========================================================================
+
 import argparse, json, os, subprocess, sys
 
 def fst_refs(fst):

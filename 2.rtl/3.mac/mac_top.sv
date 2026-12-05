@@ -92,7 +92,7 @@ module mac_top
       .skp_due (mac.skp_due)
   );
 
-endmodule
+endmodule : mac_top
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

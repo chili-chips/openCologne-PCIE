@@ -167,7 +167,7 @@ module rx_framer
     end
   end
 
-endmodule
+endmodule : rx_framer
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

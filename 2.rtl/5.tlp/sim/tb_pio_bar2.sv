@@ -6,24 +6,24 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tb_pio_bar2: pio_bar2 (BAR2 Burst PIO) between a model of the TL and the
-//   real trn_bridge, with a reference memory:
+//     tb_pio_bar2: pio_bar2 (BAR2 Burst PIO) between a model of the TL and the
+//     real trn_bridge, with a reference memory:
 //
-//     TL model --rx_tl--> pio_bar2 --rx_br--> trn_bridge --m_axis_rx--> SOC model
-//     TL model <--tx_tl-- pio_bar2 <--tx_br-- trn_bridge <--s_axis_tx-- SOC model
+//       TL model --rx_tl--> pio_bar2 --rx_br--> trn_bridge --m_axis_rx--> SOC model
+//       TL model <--tx_tl-- pio_bar2 <--tx_br-- trn_bridge <--s_axis_tx-- SOC model
 //
-//   - BAR2 MemWr and MemRd, 3DW and 4DW headers, random length, address and
-//     Byte Enables (inside one 4 KB page, as PCIe allows). Every CplD is
-//     checked: header (Length, Byte Count, Lower Address, IDs, tag, TC,
-//     Attr) and data, against the reference memory.
-//   - Other TLPs on rx_tl must reach m_axis_rx unchanged, and the SOC's TLPs
-//     on s_axis_tx must reach tx_tl unchanged and whole, between the CplDs.
-//   - Random back-pressure: m_axis_rx tready, gaps between TL beats, low
-//     free_words, and tx_tl.rdy low while pio_bar2 sends (trn_bridge never
-//     sees rdy low: it does not wait on it).
-//   - Prints TEST PASSED or TEST FAILED.
+//     - BAR2 MemWr and MemRd, 3DW and 4DW headers, random length, address and
+//       Byte Enables (inside one 4 KB page, as PCIe allows). Every CplD is
+//       checked: header (Length, Byte Count, Lower Address, IDs, tag, TC,
+//       Attr) and data, against the reference memory.
+//     - Other TLPs on rx_tl must reach m_axis_rx unchanged, and the SOC's TLPs
+//       on s_axis_tx must reach tx_tl unchanged and whole, between the CplDs.
+//     - Random back-pressure: m_axis_rx tready, gaps between TL beats, low
+//       free_words, and tx_tl.rdy low while pio_bar2 sends (trn_bridge never
+//       sees rdy low: it does not wait on it).
+//     - Prints TEST PASSED or TEST FAILED.
 //
-// No `timescale: 1ns/10ps from the simulator command line (run-pio.sh).
+//   No `timescale: 1ns/10ps from the simulator command line (run-pio.sh).
 //==========================================================================
 
 module tb_pio_bar2
@@ -441,7 +441,7 @@ module tb_pio_bar2
     $finish;
   end
 
-endmodule
+endmodule : tb_pio_bar2
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

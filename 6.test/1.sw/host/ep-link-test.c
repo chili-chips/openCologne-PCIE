@@ -3,33 +3,36 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// ep-link-test: a lab test of our EP from the Linux host (a Raspberry Pi
-// CM5, a PC), run as root. Two phases:
-//   idle     one 1-DW read of BAR0 a second: the link stays up
-//   traffic  every 5 s a burst of posted 1-DW writes to BAR0, timed (MB/s)
-//            and checked by reading back the last ones; then a write of a
-//            known value and single 1-DW reads of it, spaced, each timed
-//            (read latency) and checked
-// Every second, in both: the root port's AER status (read, then cleared:
-// RW1C) and its Link Status (speed, width, a retrain or a drop). The EP has
-// no AER; its own view are the link counters in its Vendor-Specific Capability
-// (../../../2.rtl/link_counters.sv), read and cleared every second too. -c only
-// prints them, as they are, and ends: what happened since power-up or the last
-// clear, also after the link was down.
-// BAR0 is the firmware's PIO memory (4 KB, ../../../3.sw/EP/main.c): any DWORD.
-// With -b 2 the same test runs in BAR2, the Burst PIO block RAM, answered in
-// hardware (../../../2.rtl/5.tlp/pio_bar2.sv): its first 4 KB.
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   ep-link-test: a lab test of our EP from the Linux host (a Raspberry Pi
+//   CM5, a PC), run as root. Two phases:
+//     idle     one 1-DW read of BAR0 a second: the link stays up
+//     traffic  every 5 s a burst of posted 1-DW writes to BAR0, timed (MB/s)
+//              and checked by reading back the last ones; then a write of a
+//              known value and single 1-DW reads of it, spaced, each timed
+//              (read latency) and checked
+//   Every second, in both: the root port's AER status (read, then cleared:
+//   RW1C) and its Link Status (speed, width, a retrain or a drop). The EP has
+//   no AER; its own view are the link counters in its Vendor-Specific Capability
+//   (../../../2.rtl/link_counters.sv), read and cleared every second too. -c only
+//   prints them, as they are, and ends: what happened since power-up or the last
+//   clear, also after the link was down.
+//   BAR0 is the firmware's PIO memory (4 KB, ../../../3.sw/EP/main.c): any DWORD.
+//   With -b 2 the same test runs in BAR2, the Burst PIO block RAM, answered in
+//   hardware (../../../2.rtl/5.tlp/pio_bar2.sv): its first 4 KB.
 //
-// Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
-// Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
-//                            [-n BURST] [-m READS] [-g READ_GAP_US] [-c]
-//   -d  the EP (default: the first device 1397:CC00)
-//   -b  0 (default, firmware PIO) or 2 (Burst PIO in hardware)
-//   -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
-//   -n  writes in a burst (default 20000) -m reads after a burst (default 500)
-//   -g  gap between those reads, us (default 20)
-//   -c  print the EP's link counters and end; nothing is cleared
-// Exit 0 when the link held and every read came back right.
+//   Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
+//   Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
+//                              [-n BURST] [-m READS] [-g READ_GAP_US] [-c]
+//     -d  the EP (default: the first device 1397:CC00)
+//     -b  0 (default, firmware PIO) or 2 (Burst PIO in hardware)
+//     -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
+//     -n  writes in a burst (default 20000) -m reads after a burst (default 500)
+//     -g  gap between those reads, us (default 20)
+//     -c  print the EP's link counters and end; nothing is cleared
+//   Exit 0 when the link held and every read came back right.
 //==========================================================================
 
 #include <dirent.h>
@@ -321,3 +324,10 @@ int main(int argc, char **argv)
     report(&traffic);
     return (idle.drops || traffic.drops || traffic.mismatches) ? 1 : 0;
 }
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Nov 24, 2026
+// -----------------------------------------------------------------------------

@@ -339,7 +339,7 @@ module dll_rx
   end
 `endif
 
-endmodule
+endmodule : dll_rx
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

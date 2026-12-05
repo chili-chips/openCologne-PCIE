@@ -2,10 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_dll_rx: the DLL's receive side with random packets, good and bad (Verilator).
 #
-# tb_dll_rx: the DLL's receive side with random packets, good and bad (Verilator).
-#
-# usage:  bash run-dll-rx.sh [--seed N] [--packets N]
+#   usage:  bash run-dll-rx.sh [--seed N] [--packets N]
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

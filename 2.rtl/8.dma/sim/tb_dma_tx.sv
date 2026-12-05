@@ -345,7 +345,7 @@ module tb_dma_tx
     $finish;
   end
 
-endmodule
+endmodule : tb_dma_tx
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

@@ -118,7 +118,7 @@ module tb_link_counters
     $finish;
   end
 
-endmodule
+endmodule : tb_link_counters
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

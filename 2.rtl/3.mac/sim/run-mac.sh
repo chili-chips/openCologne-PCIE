@@ -2,11 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_mac: mac_rx and mac_tx against a model of the spec, random symbols and
+#   orders (Verilator).
 #
-# tb_mac: mac_rx and mac_tx against a model of the spec, random symbols and
-# orders (Verilator).
-#
-# usage:  bash run-mac.sh [+seed=N] [+words=N]
+#   usage:  bash run-mac.sh [+seed=N] [+words=N]
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -29,3 +35,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${HERE}/tb_mac.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 ./obj/tb_mac "$@"
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 4, 2026
+# -----------------------------------------------------------------------------

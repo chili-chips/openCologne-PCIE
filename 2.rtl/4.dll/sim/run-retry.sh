@@ -2,12 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   The DLL's transmit side with several TLPs in flight (Verilator): the retry
+#   buffer's ring, Acks, Naks, REPLAY_TIMER, retraining and link drops, against a
+#   link partner that loses and corrupts TLPs, Acks and Naks at random.
 #
-# The DLL's transmit side with several TLPs in flight (Verilator): the retry
-# buffer's ring, Acks, Naks, REPLAY_TIMER, retraining and link drops, against a
-# link partner that loses and corrupts TLPs, Acks and Naks at random.
-#
-# usage: bash run-retry.sh [--dump] [--seed N] [--tlps N]
+#   usage: bash run-retry.sh [--dump] [--seed N] [--tlps N]
+#==========================================================================
 
 set -e
 

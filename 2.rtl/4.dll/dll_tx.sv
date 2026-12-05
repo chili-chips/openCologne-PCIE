@@ -211,7 +211,7 @@ module dll_tx
     end
   end
 
-endmodule
+endmodule : dll_tx
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

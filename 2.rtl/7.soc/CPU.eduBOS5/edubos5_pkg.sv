@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
 // Description:
-//  Common declarations used within eduBos5 processor design
+//   Common declarations used within eduBos5 processor design
 //==========================================================================
 
 package edubos5_pkg;

@@ -236,7 +236,7 @@ module tb_pipe
     $finish;
   end
 
-endmodule
+endmodule : tb_pipe
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

@@ -195,7 +195,7 @@ module ep_sva (
   else $error("**** SVA #7: in Polling, Configuration or Recovery the MAC sent a word that is no part of an ordered set (word %h, K %b)",
               tx_data, tx_datak);
 
-endmodule: ep_sva
+endmodule : ep_sva
 
 bind pcie_core ep_sva sva (
     .pclk     (pipe.pclk),
@@ -224,3 +224,10 @@ bind pcie_core ep_sva sva (
     .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::POLLING_P0,
                                            mac_pkg::CONFIG_IDLE, mac_pkg::L0, mac_pkg::RECOVERY_IDLE}))
 );
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Nov 2, 2026
+// -----------------------------------------------------------------------------

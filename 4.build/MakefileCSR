@@ -2,29 +2,32 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# =============================================================================
-# CSR compilation for openCologne-PCIE -- SystemRDL in, RTL + C header out
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   CSR compilation for openCologne-PCIE -- SystemRDL in, RTL + C header out
 #
-# Run FROM THIS FOLDER (4.build/), on Linux or WSL:
-#   make -f MakefileCSR            regenerate everything
-#   make -f MakefileCSR clean      remove temporary files only
-#   make -f MakefileCSR clean-all  also remove the generated (checked-in) files
+#   Run FROM THIS FOLDER (4.build/), on Linux or WSL:
+#     make -f MakefileCSR            regenerate everything
+#     make -f MakefileCSR clean      remove temporary files only
+#     make -f MakefileCSR clean-all  also remove the generated (checked-in) files
 #
-# Single source of truth is  csr_build/csr.rdl. Everything below is derived
-# from it and lands in  csr_build/generated-files/ :
+#   Single source of truth is  csr_build/csr.rdl. Everything below is derived
+#   from it and lands in  csr_build/generated-files/ :
 #
-#   csr.sv        : the CSR RTL for the hardware target
-#   csr_pkg.sv    : the hwif_in / hwif_out struct package for that RTL
-#   csr.h         : "peakrdl c-header" output, the layout csr_regs.h uses
-#   csr_top.h     : CSR_TOP_T, the address map's struct in csr.h, for csr_regs.h
-#   opencologne_pcie.md : the register map as markdown
-#   html/         : the register map as a browsable HTML document
+#     csr.sv        : the CSR RTL for the hardware target
+#     csr_pkg.sv    : the hwif_in / hwif_out struct package for that RTL
+#     csr.h         : "peakrdl c-header" output, the layout csr_regs.h uses
+#     csr_top.h     : CSR_TOP_T, the address map's struct in csr.h, for csr_regs.h
+#     opencologne_pcie.md : the register map as markdown
+#     html/         : the register map as a browsable HTML document
 #
-# Requires (pip install peakrdl peakrdl-regblock peakrdl-cheader \
-#                       peakrdl-html peakrdl-markdown systemrdl-compiler)
+#   Requires (pip install peakrdl peakrdl-regblock peakrdl-cheader \
+#                         peakrdl-html peakrdl-markdown systemrdl-compiler)
 #
-# Run "make -f MakefileCSR tools" to see what was picked up.
-# =============================================================================
+#   Run "make -f MakefileCSR tools" to see what was picked up.
+#==========================================================================
 
 PEAKRDL  ?= peakrdl
 

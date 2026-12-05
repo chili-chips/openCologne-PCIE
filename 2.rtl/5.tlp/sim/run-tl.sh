@@ -1,4 +1,17 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   tb_tl_top: tl_top with trn_bridge above it (Verilator).
+#
+#   usage:  bash run-tl.sh [--dump] [--seed N]
+#==========================================================================
+
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,3 +70,10 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
 if [ -n "${DUMP}" ]; then
   echo "waveform: ${BUILD}/sim/tb_tl_top.fst"
 fi
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Oct 21, 2026
+# -----------------------------------------------------------------------------

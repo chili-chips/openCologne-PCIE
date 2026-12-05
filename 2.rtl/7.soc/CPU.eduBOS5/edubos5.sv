@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// LOAD and STORE instructions
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   edubos5: the RISC-V CPU, RV32I, with a pipeline of 2 or 3 stages.
 //==========================================================================
 
 module edubos5

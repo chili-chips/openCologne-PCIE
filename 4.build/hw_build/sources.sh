@@ -1,17 +1,22 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   The RTL file lists, one place for run-lint.sh, run-format.sh and
+#   run-synth.sh. Source it, then call a function with the 2.rtl directory:
 #
-# The RTL file lists, one place for run-lint.sh, run-format.sh and
-# run-synth.sh. Source it, then call a function with the 2.rtl directory:
-#
-#   own_rtl <2.rtl>         our own RTL: what run-format.sh formats
-#   design_rtl <2.rtl> <csr generated-files dir> [sim]
-#                           every file of top, in compile order: packages,
-#                           interfaces, then modules. The SerDes
-#                           (ccfpga_serdes): ccfpga_serdes.SYNTH.sv, CC_SERDES
-#                           for the chip; with "sim", the opensource SerDes BFM
-#                           instead.
+#     own_rtl <2.rtl>         our own RTL: what run-format.sh formats
+#     design_rtl <2.rtl> <csr generated-files dir> [sim]
+#                             every file of top, in compile order: packages,
+#                             interfaces, then modules. The SerDes
+#                             (ccfpga_serdes): ccfpga_serdes.SYNTH.sv, CC_SERDES
+#                             for the chip; with "sim", the opensource SerDes BFM
+#                             instead.
+#==========================================================================
 
 own_rtl() {
   local r=$1

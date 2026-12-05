@@ -1,28 +1,33 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   The reset phase of run-lint.sh. Our rule: every control flop and flag has a
+#   reset; data and address flops need none.
 #
-# The reset phase of run-lint.sh. Our rule: every control flop and flag has a
-# reset; data and address flops need none.
+#   usage:  python3 run-lint-reset.py <netlist.json>
+#     the netlist: Yosys write_json after proc; flatten; opt_expr; opt_clean;
+#     opt_dff (a hold is an enable, not a mux loop)
 #
-# usage:  python3 run-lint-reset.py <netlist.json>
-#   the netlist: Yosys write_json after proc; flatten; opt_expr; opt_clean;
-#   opt_dff (a hold is an enable, not a mux loop)
+#   A control flop is one whose output reaches, through logic only, a control
+#   input: the enable, sync reset or async reset of a flop, the select of a mux
+#   or case, or the enable of a memory port. One with no reset ($dff, $dffe)
+#   starts at X in a 4-state simulator, and an X on a control input can lock
+#   the design up (eduBOS5 dmem_vld gated its own enable). A declaration
+#   initializer is no reset, and neither is a sync clear from logic: a sync
+#   reset counts when a net named as a reset (rst, reset, arst_n, ...) drives it.
+#   Data and address flops that end up in a control
+#   input anyway (a compare of an address, a header field) are waived by name,
+#   "reset <regex>" lines in run-lint-waivers.txt (an inline /*LINT:OK*/ cannot
+#   waive these: the name is a hierarchical path). The name reported is the one
+#   declared in the flop's own file, so a waiver does not depend on port aliases.
 #
-# A control flop is one whose output reaches, through logic only, a control
-# input: the enable, sync reset or async reset of a flop, the select of a mux
-# or case, or the enable of a memory port. One with no reset ($dff, $dffe)
-# starts at X in a 4-state simulator, and an X on a control input can lock
-# the design up (eduBOS5 dmem_vld gated its own enable). A declaration
-# initializer is no reset, and neither is a sync clear from logic: a sync
-# reset counts when a net named as a reset (rst, reset, arst_n, ...) drives it.
-# Data and address flops that end up in a control
-# input anyway (a compare of an address, a header field) are waived by name,
-# "reset <regex>" lines in run-lint-waivers.txt (an inline /*LINT:OK*/ cannot
-# waive these: the name is a hierarchical path). The name reported is the one
-# declared in the flop's own file, so a waiver does not depend on port aliases.
-#
-# Output: one line per flop, "<file>:<line>: '<signal>' ...".
+#   Output: one line per flop, "<file>:<line>: '<signal>' ...".
+#==========================================================================
 
 import json, re, sys
 from collections import defaultdict

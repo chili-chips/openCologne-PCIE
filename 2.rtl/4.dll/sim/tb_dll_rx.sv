@@ -438,7 +438,7 @@ module tb_dll_rx;
     $finish;
   end
 
-endmodule
+endmodule : tb_dll_rx
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

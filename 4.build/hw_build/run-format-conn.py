@@ -2,17 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# run-format.sh step 2c.
-# At least one space before the '(' of a named parameter or port connection,
-# after verible-verilog-format: Verible aligns the '(' of a block of
-# connections, flush against the longest name:
-#     .ALIGN_COMMA_ENABLE(ALIGN_COMMA_ENABLE),    ->    .ALIGN_COMMA_ENABLE (ALIGN_COMMA_ENABLE),
-#     .RX_EN             (rx_en),                 ->    .RX_EN              (rx_en),
-# A block (adjacent lines with the '(' in one column) moves as a whole, so it
-# stays aligned, with the comment lines that continue a connection's comment.
-# Connections that share a line, .a(a), .b(b), get the space too.
-#   usage: run-format-conn.py [--check] file...   (--check: print the files it would change)
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   run-format.sh step 2c.
+#   At least one space before the '(' of a named parameter or port connection,
+#   after verible-verilog-format: Verible aligns the '(' of a block of
+#   connections, flush against the longest name:
+#       .ALIGN_COMMA_ENABLE(ALIGN_COMMA_ENABLE),    ->    .ALIGN_COMMA_ENABLE (ALIGN_COMMA_ENABLE),
+#       .RX_EN             (rx_en),                 ->    .RX_EN              (rx_en),
+#   A block (adjacent lines with the '(' in one column) moves as a whole, so it
+#   stays aligned, with the comment lines that continue a connection's comment.
+#   Connections that share a line, .a(a), .b(b), get the space too.
+#     usage: run-format-conn.py [--check] file...   (--check: print the files it would change)
+#==========================================================================
+
 import re, sys
 
 CONN = re.compile(r'^(\s*\.\w+)(\s*)\(')          # a connection at the start of a line

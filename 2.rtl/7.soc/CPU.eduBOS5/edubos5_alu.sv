@@ -3,9 +3,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// eduBOS5 ALU: RV32I (ADD, SUB, COMPARISONS, SHIFTS)
-// 1 cycle to output - outputs are flopped
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   eduBOS5 ALU: RV32I (ADD, SUB, COMPARISONS, SHIFTS)
+//   1 cycle to output - outputs are flopped
 //==========================================================================
+
 module edubos5_alu
   import edubos5_pkg::*;
 #(
