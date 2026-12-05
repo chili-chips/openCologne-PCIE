@@ -19,7 +19,6 @@
 ../2.rtl/5.tlp/tlp_rx_dispatch.sv
 ../2.rtl/5.tlp/config_space.sv
 ../2.rtl/5.tlp/cpl_gen.sv
-../2.rtl/5.tlp/fc_credit.sv
-../2.rtl/5.tlp/tlp_tx_arbiter.sv
+../2.rtl/5.tlp/tlp_tx.sv
 ../2.rtl/5.tlp/tl_top.sv
 models/tl_shadow.sv

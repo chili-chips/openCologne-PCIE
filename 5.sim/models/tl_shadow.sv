@@ -115,7 +115,7 @@ module tl_shadow
   assign dll.rx_tlp.last  = dll_rx_tlp_last;
   assign dll.rx_tlp.ok    = dll_rx_tlp_valid & dll_rx_tlp_last;
   assign dll.rx_tlp.data  = dll_rx_data;
-  // as our DLL: every DLLP, Ack and Nak too; fc_credit keeps the FC ones
+  // as our DLL: every DLLP, Ack and Nak too; tlp_tx keeps the FC ones
   assign dll.rx_dllp.valid       = dll_rx_dllp_valid;
   assign dll.rx_dllp.packet_type = dllp_type_e'(dll_rx_packet_type);
   assign dll.rx_dllp.update_type = fc_class_e'(dll_rx_update_type);

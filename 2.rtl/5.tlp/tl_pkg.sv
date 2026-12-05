@@ -416,12 +416,15 @@ package tl_pkg;
     logic [TRN_DATA_W-1:0] data;     // [63:0]
   } tl_rxq_t;
 
-  // ... and in the transmit queue
+  // ... and in the transmit queue; fc_class to credits is the TLP's, in its first word
   typedef struct packed {
-    tlp_kind_e             kind;     // [77:74]
-    logic [8:0]            credits;  // [73:65] data credits, at most 256
-    logic                  last;     // [64]
-    logic [TRN_DATA_W-1:0] data;     // [63:0]
+    fc_class_e             fc_class;  // [78:77]
+    logic                  req;       // [76]   a request: it waits for Bus Master Enable
+    logic                  half;      // [75]   its last word has one DW
+    logic [8:0]            credits;   // [74:66] data credits, at most 256
+    logic                  first;     // [65]
+    logic                  last;      // [64]
+    logic [TRN_DATA_W-1:0] data;      // [63:0]
   } tl_txq_t;
 
   typedef struct packed {

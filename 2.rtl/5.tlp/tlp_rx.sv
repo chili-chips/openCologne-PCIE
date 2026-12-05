@@ -9,7 +9,8 @@
 //   tlp_rx: the receive side of the TL, up to the queues. The DLL hands the words
 //   over as they come, and says at the end whether the TLP is good. Here the header
 //   is decoded, the TLP checked (Malformed, Receiver Overflow), its credits counted,
-//   and it is decided what is to be done with it.
+//   and it is decided what is to be done with it. It also keeps the credits given
+//   to the host.
 //==========================================================================
 
 module tlp_rx
@@ -22,7 +23,6 @@ module tlp_rx
 
     input  tlp_rx_t        rx,             // from the DLL
     input  tl_cfg_t        cfg,            // the BARs, Max_Payload_Size
-    input  fc_cred_t [1:0] alloc,          // the credits given to the host so far, P and NP
 
     // to the queues, [0] P with the Completions, [1] NP
     output tl_rxq_t        q_word,
@@ -31,7 +31,9 @@ module tlp_rx
     output logic     [1:0] q_commit,
     output logic           p_commit,       // ... a posted one, no Completion
 
-    output fc_rel_t        rel,            // the credits of a malformed TLP
+    input  fc_rel_t        rel,            // a TLP has left the queues: its credits are free
+    output fc_cred_t [1:0] alloc,          // the credits given to the host so far, P and NP
+    output logic     [1:0] alloc_new,      // a pulse as they grow: the DLL owes an UpdateFC
     output logic           err_malformed,
     output logic           err_overflow
 );
@@ -190,13 +192,19 @@ module tlp_rx
   assign good = ok & ~malformed & ~overflow;
   assign counted = ok & known & ~overflow & (ctx.fc_class != FC_CPL);
 
+  logic     bad_rel;  // a malformed TLP's credits are free at once ...
+  logic     bad_rel_np;
+  fc_data_t bad_rel_data;
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       ok            <= 1'b0;
       recv          <= '0;
       p_commit      <= 1'b0;
       q_commit      <= '0;
-      rel           <= '0;
+      bad_rel       <= 1'b0;
+      bad_rel_np    <= 1'b0;
+      bad_rel_data  <= '0;
       err_malformed <= 1'b0;
       err_overflow  <= 1'b0;
     end
@@ -207,11 +215,41 @@ module tlp_rx
       end
       q_commit      <= {good & is_np, good & ~is_np};
       p_commit      <= good & (ctx.fc_class == FC_P);
-      rel.valid     <= counted & malformed;
-      rel.fc_class  <= ctx.fc_class;
-      rel.data      <= ctx.credits;
+      bad_rel       <= counted & malformed;
+      bad_rel_np    <= is_np;
+      bad_rel_data  <= ctx.credits;
       err_malformed <= ok & malformed & ~overflow;
       err_overflow  <= ok & overflow;
+    end
+  end
+
+  // ---- The credits given to the host (2.6.1.2) ----------------------------------------------
+  // CREDITS_ALLOCATED: the initial ones, and those of each TLP that has left the
+  // queues (rel) or was malformed (bad_rel). 0 is infinite: it never moves (2.6.1)
+  localparam fc_cred_t [1:0] INIT = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
+
+  for (genvar c = 0; c < 2; c++) begin : g_alloc  // FC_P, FC_NP
+    logic hit_a, hit_b;
+    fc_cred_t inc;
+    assign hit_a    = bad_rel & (bad_rel_np == c[0]);
+    assign hit_b    = rel.valid & (rel.fc_class == fc_class_e'(c));
+    assign inc.hdr  = 8'(hit_a) + 8'(hit_b);
+    assign inc.data = (hit_a ? bad_rel_data : 12'd0) + (hit_b ? rel.data : 12'd0);
+
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        alloc[c]     <= INIT[c];
+        alloc_new[c] <= 1'b0;
+      end
+      else begin
+        alloc_new[c] <= (INIT[c] != '0) & (hit_a | hit_b);
+        if (INIT[c].hdr != 8'd0) begin
+          alloc[c].hdr <= alloc[c].hdr + inc.hdr;
+        end
+        if (INIT[c].data != 12'd0) begin
+          alloc[c].data <= alloc[c].data + inc.data;
+        end
+      end
     end
   end
 

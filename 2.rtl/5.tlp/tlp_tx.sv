@@ -1,0 +1,192 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   tlp_tx: the transmit side of the TL. It keeps the host's credit limits and
+//   what we have used of them (2.6.1.1), chooses between cpl_gen and the user's
+//   TLPs, lets one through the credit gate, and streams it to the DLL.
+//==========================================================================
+
+module tlp_tx
+  import tl_pkg::*;
+  import dll_pkg::*;
+(
+    input  logic     clk,
+    input  logic     rst_n,              // the credits: they come in DL_Init, before DL_Up
+    input  logic     dl_up,              // the rest
+    input  logic     dl_inactive,
+    input  fc_dllp_t rx_dllp,
+
+    input  tl_src_t  int_src,            // cpl_gen
+    output logic     int_ready,
+    input  logic     app_valid,          // the user's, from the TX queue
+    input  tl_txq_t  app_head,           // ... its head word
+    output logic     app_tx_ready,
+    input  logic     bus_master_enable,
+
+    output tl_beat_t tx,                 // to the DLL
+    output logic     tx_half,
+    input  logic     tx_ready            // the retry buffer has room; low inside a TLP
+);
+
+  typedef enum logic {
+    SRC_INT = 1'b0,
+    SRC_APP = 1'b1
+  } src_e;
+
+  logic            start;  // a TLP passes the gate
+
+  // ---- The host's credits, per class (2.6.1.1) --------------------------------------------
+  // CREDIT_LIMIT is set by the first InitFC1 or InitFC2, and by each UpdateFC; 0 in
+  // InitFC is infinite (2.6.1). CREDITS_CONSUMED is 0 at initialization
+  fc_tx_t    [2:0] fc;
+  fc_data_t  [2:0] data_left;  // CREDIT_LIMIT - CREDITS_CONSUMED, a clock late
+  logic      [2:0] hdr_ok;  // room for one more header, a clock late
+  fc_class_e       c_class;  // the candidate's class ...
+  fc_data_t        c_need;  // ... and data credits
+
+  logic  fc_dllp, fc_init, fc_update;
+  assign fc_dllp   = rx_dllp.valid & (rx_dllp.update_type != FC_RSVD);
+  assign fc_init   = (rx_dllp.packet_type == DLLP_INITFC1) | (rx_dllp.packet_type == DLLP_INITFC2);
+  assign fc_update = (rx_dllp.packet_type == DLLP_UPDATEFC);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      fc <= '0;
+    end
+    else if (dl_inactive) begin
+      fc <= '0;
+    end
+    else begin
+      if (fc_dllp && fc_init && !fc[rx_dllp.update_type].init) begin
+        fc[rx_dllp.update_type].limit    <= rx_dllp.cred;
+        fc[rx_dllp.update_type].inf_hdr  <= (rx_dllp.cred.hdr == 8'd0);
+        fc[rx_dllp.update_type].inf_data <= (rx_dllp.cred.data == 12'd0);
+        fc[rx_dllp.update_type].init     <= 1'b1;
+      end
+      else if (fc_dllp && fc_update) begin  // an infinite one's limit is not looked at
+        fc[rx_dllp.update_type].limit <= rx_dllp.cred;
+      end
+      // CREDITS_CONSUMED := (CREDITS_CONSUMED + Increment) mod 2^[Field Size], for
+      // each TLP let through the gate
+      if (start) begin
+        fc[c_class].consumed.hdr  <= fc[c_class].consumed.hdr + 8'd1;
+        fc[c_class].consumed.data <= fc[c_class].consumed.data + c_need;
+      end
+    end
+  end
+
+  // The gate (2.6.1.1): (CREDIT_LIMIT - (CREDITS_CONSUMED + required)) mod 2^[Field Size]
+  // <= 2^[Field Size] / 2, unless infinite. Before InitFC, limit and consumed are 0:
+  // no room for a header
+  always_ff @(posedge clk) begin
+    for (int c = 0; c < 3; c++) begin
+      data_left[c] <= fc[c].limit.data - fc[c].consumed.data;
+      hdr_ok[c]    <= fc[c].inf_hdr | (fc[c].limit.hdr - fc[c].consumed.hdr - 8'd1 <= FC_HDR_HALF);
+    end
+  end
+
+  // ---- One candidate at a time, at the gate -------------------------------------------------
+  // Its verdict is registered (ok_q). It is safe a clock late: a limit only grows,
+  // and consumed moves only at our own start; that is in data_left 2 clocks later,
+  // while the TLP is still being sent. A head, once there, stays until it is taken:
+  // both sources hold it
+  src_e cand;
+  logic app_go, int_go;  // a TLP's first word is there, and may go
+  logic c_ok;
+  logic v_q, ok_q;  // last clock's verdict on cand, and it is about cand
+  logic flip;  // try the other source next
+
+  // D2a: a Completion must not pass a Posted Request (2.4.1). Ours: none passes
+  // the user's posted one at the head, sent or not
+  assign app_go = app_valid & app_head.first & (~app_head.req | bus_master_enable);
+  assign int_go   = int_src.valid
+                  & int_src.first
+                  & ~((int_src.fc_class == FC_CPL) & app_go & (app_head.fc_class == FC_P));
+
+  assign c_class = (cand == SRC_APP) ? app_head.fc_class : int_src.fc_class;
+  assign c_need = (cand == SRC_APP) ? fc_data_t'(app_head.credits) : int_src.data_credits;
+  assign c_ok     = ((cand == SRC_APP) ? app_go : int_go)
+                  & hdr_ok[c_class]
+                  & (fc[c_class].inf_data | (data_left[c_class] - c_need <= FC_DATA_HALF));
+
+  // to the other source when it has a TLP and this one cannot go: it has none
+  // (also once its TLP is under way), or it waits for credits
+  assign flip = ((cand == SRC_APP) ? int_go : app_go) & v_q & ~ok_q;
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      cand <= SRC_INT;
+      v_q  <= 1'b0;
+      ok_q <= 1'b0;
+    end
+    else begin
+      if (flip) begin
+        cand <= (cand == SRC_APP) ? SRC_INT : SRC_APP;
+      end
+      v_q  <= ~flip;
+      ok_q <= c_ok;
+    end
+  end
+
+  // ---- The TLP, word by word -----------------------------------------------------------------
+  // The next starts once tx_ready is back: the DLL drops it from the clock after a
+  // TLP's first word to the clock after its last
+  logic sending;
+  src_e sel;
+  logic half;  // the last word has one DW
+  logic src_valid, src_last, src_take;
+
+  assign start        = ~sending & tx_ready & v_q & ok_q;
+  assign src_valid    = (sel == SRC_APP) ? app_valid     : int_src.valid;
+  assign src_last     = (sel == SRC_APP) ? app_head.last : int_src.last;
+  assign src_take     = sending & src_valid;
+  assign int_ready    = src_take & (sel == SRC_INT);
+  assign app_tx_ready = src_take & (sel == SRC_APP);
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      sending <= 1'b0;
+      sel     <= SRC_INT;
+      half    <= 1'b0;
+    end
+    else if (start) begin
+      sending <= 1'b1;
+      sel     <= cand;
+      half    <= (cand == SRC_APP) ? app_head.half : int_src.half;
+    end
+    else if (src_take && src_last) begin
+      sending <= 1'b0;
+    end
+  end
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      tx      <= '0;
+      tx_half <= 1'b0;
+    end
+    else if (src_take) begin
+      tx.valid <= 1'b1;
+      tx.first <= (sel == SRC_APP) ? app_head.first : int_src.first;
+      tx.last  <= src_last;
+      tx.data  <= (sel == SRC_APP) ? app_head.data : int_src.data;
+      tx_half  <= src_last & half;
+    end
+    else begin
+      tx      <= '0;
+      tx_half <= 1'b0;
+    end
+  end
+
+endmodule : tlp_tx
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 5, 2026
+// -----------------------------------------------------------------------------

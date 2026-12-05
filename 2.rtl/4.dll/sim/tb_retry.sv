@@ -137,7 +137,7 @@ module tb_retry;
   int p_dllp_lost = 0;  // ... an Ack or Nak
   bit stop = 0;  // the TL sends no more
 
-  // ---- The TL: as tlp_tx_arbiter (IDLE, SEND, WAIT_LOW) ---------------------------
+  // ---- The TL: as tlp_tx, a TLP starts while tx_ready is high -----------------------
 
   typedef logic [31:0] dws_t[$];
   dws_t exp[$];  // TLPs sent and not delivered yet

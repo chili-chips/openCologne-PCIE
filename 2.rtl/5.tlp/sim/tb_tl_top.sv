@@ -1660,8 +1660,8 @@ module tb_tl_top
         $display("=== Step 23: MSI ===");
         // posted credits: plenty of headers; data for the next 3 MSIs (1 each)
         // and 4 more, too few for the SOC's 32-DW MWr at the end (8)
-        rx_dllp(DLLP_UPDATEFC, FC_P, dut.tx_fc[FC_P].consumed.hdr + 8'd64,
-                dut.tx_fc[FC_P].consumed.data + 12'd7);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd7);
         // no MSI while MSI Enable is clear: the request waits
         msi_req = 1'b1;
         expect_no_tx(200);
@@ -1713,8 +1713,8 @@ module tb_tl_top
         msi_req = 1'b1;
         expect_no_tx(300);
         check("MSI waits behind the SOC's MWr", msi_rdys, 3);
-        rx_dllp(DLLP_UPDATEFC, FC_P, dut.tx_fc[FC_P].consumed.hdr + 8'd64,
-                dut.tx_fc[FC_P].consumed.data + 12'd64);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd64);
         tx_wait(2000, got);
         check("SOC MWr first", t1[63:32], 32'h5A5A_0023);
         tx_wait(2000, got);
@@ -1722,8 +1722,8 @@ module tb_tl_top
         check("int_rdy per MSI", msi_rdys, 4);
         // the same with the request right behind the MWr's last beat, 0 to 9 clocks
         // later: the MWr is in the queue, not at its output yet
-        rx_dllp(DLLP_UPDATEFC, FC_P, dut.tx_fc[FC_P].consumed.hdr + 8'd64,
-                dut.tx_fc[FC_P].consumed.data + 12'd200);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd200);
         for (n = 0; n < 10; n = n + 1) begin
             wait_cycles(100);
             atx_mwr32(32'h8000_0200, 32'h5A5A_0100 + n, 32'h5B00_0000);

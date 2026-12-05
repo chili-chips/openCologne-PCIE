@@ -14,7 +14,7 @@
 //     - the order: a non-posted TLP behind every posted one before it, posted ones
 //       held up by no other (2.4.1)
 //     - Malformed TLPs (2.2, 2.3) and Receiver Overflow (2.6.1.2), poisoned ones (2.7.2.2)
-//     - the credits: all come back, once
+//     - the credits: all come back, once, and grow the credits given to the host
 //==========================================================================
 
 module tb_tlp_rx
@@ -29,13 +29,18 @@ module tb_tlp_rx
 
   tlp_rx_t rx = '0;
   tl_cfg_t cfg;
-  fc_cred_t [1:0] alloc = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
+  fc_cred_t [1:0] alloc;  // the DUT's credits given, ...
+  fc_cred_t [1:0] alloc_q = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};  // ... a clock ago
+  fc_cred_t [1:0] alloc_m = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};  // ... the model's
+  logic [1:0] alloc_new;
   tl_rxq_t q_word;
   logic q_start;
   logic p_commit;
   logic [1:0] q_we, q_commit, q_full, q_pop, q_valid;
   tl_rxq_t [1:0] q_head;
   fc_rel_t rel_rx, rel;
+  // a malformed TLP's credits, freed in tlp_rx
+  assign rel_rx = '{valid: u_rx.bad_rel, fc_class: u_rx.bad_rel_np ? FC_NP : FC_P, data: u_rx.bad_rel_data};
   logic err_malformed, err_overflow, ev_ur, ev_poison_mwr, ev_poisoned;
   tl_app_rx_t app;
   logic app_ready = 1'b0, cpl_ready = 1'b0, cpl_hold, cpl_req;
@@ -47,8 +52,8 @@ module tb_tlp_rx
   assign cfg_rdata = {16'hC0DE, 6'd0, acc.regnum};
 
   tlp_rx u_rx (
-      .clk(clk), .rst_n(rst_n), .rx(rx), .cfg(cfg), .alloc(alloc), .q_word(q_word), .q_start(q_start), .q_we(q_we),
-      .q_commit(q_commit), .p_commit(p_commit), .rel(rel_rx), .err_malformed(err_malformed), .err_overflow(err_overflow)
+      .clk(clk), .rst_n(rst_n), .rx(rx), .cfg(cfg), .q_word(q_word), .q_start(q_start), .q_we(q_we),
+      .q_commit(q_commit), .p_commit(p_commit), .rel(rel), .alloc(alloc), .alloc_new(alloc_new), .err_malformed(err_malformed), .err_overflow(err_overflow)
   );
   for (genvar q = 0; q < 2; q++) begin : g_q
     tlp_queue #(
@@ -176,15 +181,15 @@ module tb_tlp_rx
         if (r[i].fc_class == FC_NP) begin
           rel_np_h++;
           rel_np_d += int'(r[i].data);
-          alloc[1].hdr  <= alloc[1].hdr + 8'd1;
-          alloc[1].data <= alloc[1].data + r[i].data;
+          alloc_m[1].hdr  <= alloc_m[1].hdr + 8'd1;
+          alloc_m[1].data <= alloc_m[1].data + r[i].data;
         end
         else begin
           if (r[i].fc_class != FC_P) fail("credits of a Completion");
           rel_p_h++;
           rel_p_d += int'(r[i].data);
-          alloc[0].hdr  <= alloc[0].hdr + 8'd1;
-          alloc[0].data <= alloc[0].data + r[i].data;
+          alloc_m[0].hdr  <= alloc_m[0].hdr + 8'd1;
+          alloc_m[0].data <= alloc_m[0].data + r[i].data;
         end
       end
       if (rel.valid && rel_rx.valid) begin  // both at once
@@ -194,11 +199,15 @@ module tb_tlp_rx
           d[r[i].fc_class == FC_NP] += int'(r[i].data);
         end
         for (int q = 0; q < 2; q++) begin
-          alloc[q].hdr  <= alloc[q].hdr + 8'(h[q]);
-          alloc[q].data <= alloc[q].data + 12'(d[q]);
+          alloc_m[q].hdr  <= alloc_m[q].hdr + 8'(h[q]);
+          alloc_m[q].data <= alloc_m[q].data + 12'(d[q]);
         end
       end
     end
+    // the credits given: as the model's, and a pulse as they grow
+    if (alloc !== alloc_m) fail($sformatf("credits given %h, expected %h", alloc, alloc_m));
+    for (int c = 0; c < 2; c++) if (alloc_new[c] !== (alloc[c] != alloc_q[c])) fail($sformatf("UpdateFC pulse %0d", c));
+    alloc_q <= alloc;
     got_mal += int'(err_malformed);
     got_ovf += int'(err_overflow);
     if ((q_we & q_full) != 0) fail("a queue is full");

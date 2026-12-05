@@ -14,8 +14,8 @@
 [![DLL+PHY-Sim:Pass](https://badgen.net/badge/DLL%2BPHY%20Sim/Pass/green)](2.rtl/4.dll/sim)
 [![TopSim:WIP](https://badgen.net/badge/TopSim/WIP/orange)](5.sim)
 [![PCIE:TODO](https://badgen.net/badge/PCIE/TODO/red)](#project-status)
-[![BurstPIO:WIP](https://badgen.net/badge/BurstPIO/WIP/orange)](2.rtl/README.md#burst-pio-bar2-in-hardware)
-[![DMA:WIP](https://badgen.net/badge/DMA/WIP/orange)](2.rtl/8.dma/README.md)
+[![BurstPIO:YES](https://badgen.net/badge/BurstPIO/YES/green)](2.rtl/README.md#burst-pio-bar2-in-hardware)
+[![DMA:YES](https://badgen.net/badge/DMA/YES/green)](2.rtl/8.dma/README.md)
 [![LiteX:TODO](https://badgen.net/badge/LiteX/TODO/red)](7.litex/README.md)
 
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextPNR-himbaechel](https://github.com/YosysHQ/prjpeppercorn) _"PrjPeppercorn"_ tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
@@ -256,10 +256,37 @@ Two major elements:
 > **TRN-compatible:** the TL's user interface, `trn_tx_if` / `trn_rx_if`, is derived from the TRN interface of the AMD Artix-7 `PCIE_2_1` hard macro in EndPoint mode, cut to the signals this core uses. `trn_compat` maps it back to TRN for user logic written for that HM, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
 
 <div align="center">
-  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
+  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on TRN, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
 </div>
 
 Details: [2.rtl/README.md](2.rtl/README.md)
+
+### Feature Matrix
+
+A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, layer by layer: [MAC](2.rtl/README.md#2-mac-physical-layer-to-pipe), [DLL](2.rtl/README.md#3-dll-dll_if), [TL](2.rtl/README.md#4-tl-trn_tx_if-trn_rx_if), [configuration space](2.rtl/README.md#5-type-0-configuration-space).
+
+| Layer | Feature | Support | Notes |
+|---|---|---|---|
+| PHY | Speed, width | Gen1, x1 | Gen2 is future work |
+| PHY | Clock tolerance compensation | ❌ | common REFCLK only ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)) |
+| MAC | LTSSM | 🟠 | Detect, Polling, Configuration, L0, Recovery. No L0s, L1, L2, Loopback, Hot Reset |
+| MAC | Scrambling, lane polarity inversion | ✅ | |
+| DLL | Ack/Nak, LCRC, sequence numbers, replay | ✅ | retry buffer: 14 TLPs in block RAM |
+| DLL | Flow control: InitFC, UpdateFC | ✅ | |
+| DLL | Power management DLLPs | ❌ | no ASPM, no L1 |
+| TL | Memory Read and Write, 32- and 64-bit address | ✅ | 32-bit, non-prefetchable BARs: BAR0, BAR2 |
+| TL | Configuration Type 0 | ✅ | answered in RTL, before the firmware runs |
+| TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | answered as Unsupported Requests |
+| TL | Messages | 🟠 | PME_Turn_Off and Set_Slot_Power_Limit in; PME_TO_Ack, ERR_COR, ERR_NONFATAL, ERR_FATAL out |
+| TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
+| TL | Max_Payload_Size, Max_Read_Request_Size | ✅ | 128 and 256 bytes; MRRS up to 512 bytes |
+| TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
+| Config | MSI | ✅ | one vector, 64-bit address |
+| Config | Power Management | 🟠 | D0 and D3hot |
+| Config | AER | ❌ | errors reported without it |
+| Data | Singular PIO: BAR0, served by the firmware | ✅ | up to Max_Payload_Size |
+| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, in hardware | ✅ | `PLUS_BAR2_BURSTPIO`, 64 KB block RAM, no CPU |
+| Data | [DMA](2.rtl/8.dma/README.md) | ✅ | LitePCIe's, `PLUS_DMA`; its Linux driver and `dma_test` unchanged |
 
 --------------------
 

@@ -73,7 +73,9 @@ module tl_top
   logic               app_in;
   logic               app_we;
   hdr_dw01_t          app_q_dw01;  // the beat, a clock later
+  logic               app_q_first;
   logic               app_q_last;
+  tlp_kind_e          app_kind;
   tl_txq_t            app_word;
   logic               app_commit;
   tl_txq_t            app_head;
@@ -84,17 +86,10 @@ module tl_top
   logic               app_q_mid;
   logic               app_q_mid_next;
   logic               tx_room;
-  tl_beat_t           app_tx;
-  fc_data_t           app_credits;  // its data credits, at a TLP's first word
   logic               app_tx_ready;
-  logic               app_tx_mid;
   tl_app_rx_t         app_rx;
 
-  fc_cred_t    [ 1:0] alloc;
-  fc_rel_t            rx_rel;
   fc_rel_t            dp_rel;
-  fc_rel_t            consume;
-  fc_tx_t      [ 2:0] tx_fc;
   tl_err_t            err;
   tl_cfg_acc_t        cfg_acc;
   logic        [31:0] cfg_rdata;
@@ -127,20 +122,28 @@ module tl_top
     end
   end
 
-  assign dll.tx_tlp.data  = wire_byte_swap(tx.data);
+  assign dll.tx_tlp.data = wire_byte_swap(tx.data);
   assign dll.tx_tlp.valid = tx.valid;
   assign dll.tx_tlp.first = tx.first;
-  assign dll.tx_tlp.last  = tx.last;
-  assign dll.credits      = alloc;
-  assign dll.mps_256      = (tl_cfg.dev_control.max_payload != SZ_128B);
+  assign dll.tx_tlp.last = tx.last;
+  assign dll.mps_256 = (tl_cfg.dev_control.max_payload != SZ_128B);
 
-  // The transmit queue's word: with its kind and credits, decoded from flops on the
-  // way into the RAM
-  assign app_in           = trn_tx.vld & trn_tx.rdy;
-  assign app_word.kind    = tlp_kind(app_q_dw01.dw0);
+  // The transmit queue's word: what tlp_tx needs of the TLP, decoded from flops on
+  // the way into the RAM
+  assign app_in = trn_tx.vld & trn_tx.rdy;
+  assign app_kind = tlp_kind(app_q_dw01.dw0);
+  assign app_word.fc_class = tlp_class(app_kind);
+  assign app_word.req      = (app_kind == K_MRD)
+                           | (app_kind == K_MRDLK)
+                           | (app_kind == K_MWR)
+                           | (app_kind == K_IORD)
+                           | (app_kind == K_IOWR)
+                           | (app_kind == K_ATOMIC);
+  assign app_word.half = tlp_last_half(app_q_dw01.dw0);
   assign app_word.credits = 9'(tlp_data_credits(app_q_dw01.dw0));
-  assign app_word.last    = app_q_last;
-  assign app_word.data    = app_q_dw01;
+  assign app_word.first = app_q_first;
+  assign app_word.last = app_q_last;
+  assign app_word.data = app_q_dw01;
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -152,8 +155,9 @@ module tl_top
   end
 
   always_ff @(posedge clk) begin
-    app_q_dw01 <= trn_dw_swap(trn_tx.dat);
-    app_q_last <= trn_tx.eof;
+    app_q_dw01  <= trn_dw_swap(trn_tx.dat);
+    app_q_first <= ~app_q_mid;
+    app_q_last  <= trn_tx.eof;
   end
 
   // room for a whole TLP at its first beat: free after this clock's write,
@@ -183,50 +187,37 @@ module tl_top
 
   assign trn_tx.free_words = app_free;
 
-  always_ff @(posedge clk or negedge dl_up) begin
-    if (!dl_up) begin
-      app_tx_mid <= 1'b0;
-    end
-    else if (app_tx.valid && app_tx_ready) begin
-      app_tx_mid <= ~app_tx.last;
-    end
-  end
+  assign trn_rx.dat        = trn_dw_swap(app_rx.data);
+  assign trn_rx.eof        = app_rx.last;
+  assign trn_rx.vld        = app_rx.valid;
+  assign trn_rx.bar2       = app_rx.bar2;
 
-  assign app_tx.valid  = app_valid;
-  assign app_tx.first  = ~app_tx_mid;
-  assign app_tx.last   = app_head.last;
-  assign app_tx.data   = app_head.data;
-  assign app_credits   = {3'd0, app_head.credits};
-
-  assign trn_rx.dat    = trn_dw_swap(app_rx.data);
-  assign trn_rx.eof    = app_rx.last;
-  assign trn_rx.vld    = app_rx.valid;
-  assign trn_rx.bar2   = app_rx.bar2;
-
-  assign cfg.id.bus    = tl_cfg.bus_number;
-  assign cfg.id.device = tl_cfg.device_number;
-  assign cfg.id.func   = 3'd0;
-  assign cfg.msi_en    = msi.enable;
-  assign cfg.bme       = tl_cfg.bus_master_enable;
-  assign cfg.command   = tl_cfg.command;
-  assign cfg.dcommand  = tl_cfg.dev_control;
+  assign cfg.id.bus        = tl_cfg.bus_number;
+  assign cfg.id.device     = tl_cfg.device_number;
+  assign cfg.id.func       = 3'd0;
+  assign cfg.msi_en        = msi.enable;
+  assign cfg.bme           = tl_cfg.bus_master_enable;
+  assign cfg.command       = tl_cfg.command;
+  assign cfg.dcommand      = tl_cfg.dev_control;
 
   // no TLP of the user in the TX queue, from its first word in to its last one
-  // sent: an MSI may go, and passes no data handed over before it (2.4.1)
-  assign app_idle      = app_empty & ~app_we & ~app_tx_mid;
+  // sent (a TLP is in the queue whole before its first word goes): an MSI may
+  // go, and passes no data handed over before it (2.4.1)
+  assign app_idle          = app_empty & ~app_we;
 
   tlp_rx u_rx (
       .clk           (clk),
       .rst_n         (dl_up),
       .rx            (dll.rx_tlp),
       .cfg           (tl_cfg),
-      .alloc         (alloc),
       .q_word        (q_word),
       .q_start       (q_start),
       .q_we          (q_we),
       .q_commit      (q_commit),
       .p_commit      (p_commit),
-      .rel           (rx_rel),
+      .rel           (dp_rel),
+      .alloc         (dll.credits),
+      .alloc_new     (dll.credits_new),
       .err_malformed (err.malformed),
       .err_overflow  (err.overflow)
   );
@@ -347,32 +338,18 @@ module tl_top
       .src_ready    (int_ready)
   );
 
-  fc_credit u_fc_credit (
-      .clk         (clk),
-      .rst_n       (rst_n),
-      .rx_rst_n    (dl_up),
-      .dl_inactive (dl_inactive),
-      .rx_dllp     (dll.rx_dllp),
-      .tx_fc       (tx_fc),
-      .consume     (consume),
-      .rel_a       (rx_rel),
-      .rel_b       (dp_rel),
-      .alloc       (alloc),
-      .alloc_new   (dll.credits_new)
-  );
-
-  tlp_tx_arbiter u_tx_arbiter (
+  tlp_tx u_tx (
       .clk               (clk),
-      .rst_n             (dl_up),
+      .rst_n             (rst_n),
+      .dl_up             (dl_up),
+      .dl_inactive       (dl_inactive),
+      .rx_dllp           (dll.rx_dllp),
       .int_src           (int_src),
       .int_ready         (int_ready),
-      .app_tx            (app_tx),
-      .app_kind          (app_head.kind),
-      .app_credits       (app_credits),
+      .app_valid         (app_valid),
+      .app_head          (app_head),
       .app_tx_ready      (app_tx_ready),
       .bus_master_enable (tl_cfg.bus_master_enable),
-      .tx_fc             (tx_fc),
-      .consume           (consume),
       .tx                (tx),
       .tx_half           (dll.tx_tlp.half),
       .tx_ready          (dll.tx_tlp_ready)

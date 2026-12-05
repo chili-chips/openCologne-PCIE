@@ -233,7 +233,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 (cd ../2.rtl/2.pipe/sim && bash run-pipe.sh)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-dll-rx.sh && bash run-retry.sh)
 (cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-mac.sh)
-(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-tlp-rx.sh && bash run-pio.sh && bash run-cnt.sh)
+(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-tlp-rx.sh && bash run-tlp-tx.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```
 
@@ -249,6 +249,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `run-dll-phy.sh --inject=stp`, `--inject=end` | 6 s each | PASS (2026-11-29), 0 errors: a TLP with its STP or END hit ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | `run-tl.sh` | 26 s | PASS (2026-11-29): 23 steps (the 23rd, MSI, since 2026-12-01), among them the DLL's errors, ERR_COR and ERR_FATAL, a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | `run-tlp-rx.sh` | 1 s | PASS (2026-12-05): 20,000 random TLPs through the TL's receive side, good and bad, against a model of the spec |
+| `run-tlp-tx.sh` | 1 s | PASS (2026-12-05): 20,000 random TLPs through the TL's transmit side, with random credits, against a model of the spec |
 | `run-pio.sh` | 3 s | PASS (2026-12-01): BAR2 Burst PIO, about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, SOC TLPs alongside |
 | `run-cnt.sh` | 3 s | PASS (2026-12-03): the link counters against a model |
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 0 violations |

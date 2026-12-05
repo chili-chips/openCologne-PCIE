@@ -55,8 +55,7 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${TLP}/tlp_rx_dispatch.sv" \
     "${TLP}/config_space.sv" \
     "${TLP}/cpl_gen.sv" \
-    "${TLP}/fc_credit.sv" \
-    "${TLP}/tlp_tx_arbiter.sv" \
+    "${TLP}/tlp_tx.sv" \
     "${TLP}/tl_top.sv" \
     "${TLP}/trn_compat.sv" \
     "${RTL}/6.trn_bridge/trn_rx.sv" \

@@ -18,13 +18,12 @@ An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0 and BA
 <img alt="Transaction Layer block diagram" src="./0.doc/TL_Block_Diagram.png" width=900 />
 
 - **tl_top**: the top. It connects the blocks below to `dll_if`, `trn_tx_if`, `trn_rx_if` and `cfg_if`, swaps the byte order at the DLL boundary and the DW order at the TRN boundary, keeps the TLPs of the SOC in the TX buffer, and takes DL_Up from the DLL state.
-- **tlp_rx**: takes the TLPs from the DLL as they come, word by word, with the DLL's verdict at the end. It decodes and checks the header, counts the credits, and finds what is to be done with the TLP. A TLP is committed to its queue only if the DLL and all checks say it is good; if not, the next one overwrites it.
+- **tlp_rx**: takes the TLPs from the DLL as they come, word by word, with the DLL's verdict at the end. It decodes and checks the header, counts the credits, and finds what is to be done with the TLP. A TLP is committed to its queue only if the DLL and all checks say it is good; if not, the next one overwrites it. It also keeps the credits given to the link partner, which the DLL sends in InitFC and UpdateFC.
 - **tlp_queue**: a queue for TLPs in block RAM; the reader sees the head straight at the RAM's output. There are three: the posted/completion queue, the non-posted queue, and the TX buffer for the TLPs of the SOC. The RAM's spare bits carry what `tlp_rx` found, so the reader need not decode again.
 - **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow, and does with each what `tlp_rx` found: configuration access, forwarding to the SOC, Unsupported Request, message handling. When a TLP has been consumed, its credits are released.
 - **config_space**: Type 0 configuration header, PCI Power Management, MSI and PCI Express capabilities, error status and error message requests.
 - **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack, ERR_COR, ERR_NONFATAL and ERR_FATAL messages, and the MSI MWr.
-- **tlp_tx_arbiter**: chooses between `cpl_gen` and the SOC, checks the transmit credits, and streams one TLP at a time to the DLL.
-- **fc_credit**: credit limits of the link partner (from InitFC1, InitFC2 and UpdateFC), credits consumed by the TL, credits allocated to the link partner, which the DLL sends in InitFC and UpdateFC.
+- **tlp_tx**: keeps the credit limits of the link partner (from InitFC1, InitFC2 and UpdateFC) and the credits the TL has used of them, chooses between `cpl_gen` and the SOC, lets one TLP through the credit gate, and streams it to the DLL.
 - **tl_pkg**: the types of the TL, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...) and the configuration registers as structs. It also holds the TLP header and AXI-Stream sideband structs and the TRN widths, which openPCIE keeps in `pcie_pkg`.
 
 Next to the TL:
@@ -57,8 +56,8 @@ Next to the TL:
 </div>
 
 ### Data Link Layer (dll_if)
-- **DL_Up** is `dl_state` in DL_Init FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset: DL_Down resets the TL, as required for an upstream port. The TX credit limits are the exception: `fc_credit` takes them from InitFC1 and InitFC2 in DL_Init, and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (DL_Up, 3.2.1); a credit it releases there goes out as an UpdateFC at once, between the InitFC2s. A partner still in FC_INIT1 ignores it, and the next UpdateFC carries the cumulative count.
-- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, sends it in consecutive words, then waits for `tx_tlp_ready` to drop before the next one, matching the one-TLP DLL retry buffer. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes.
+- **DL_Up** is `dl_state` in DL_Init FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset: DL_Down resets the TL, as required for an upstream port. The TX credit limits are the exception: `tlp_tx` takes them from InitFC1 and InitFC2 in DL_Init, and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (DL_Up, 3.2.1); a credit it releases there goes out as an UpdateFC at once, between the InitFC2s. A partner still in FC_INIT1 ignores it, and the next UpdateFC carries the cumulative count.
+- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, and sends it in consecutive words. The DLL drops `tx_tlp_ready` from the clock after a TLP's first word to the clock after its last, and raises it again while its retry buffer has room for another. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes.
 - **DLLPs**: the TL requests UpdateFC DLLPs (`tx_packet_type` is always UpdateFC) and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
 
 InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 32/1008, NP 32/1, Cpl infinite). It now builds them from the `INIT_*` localparams in `dll_pkg`, which the TL reads too: both layers advertise and count the same credits.
@@ -181,11 +180,11 @@ BAR0 hits require Memory Space Enable and the function in D0. For an Unsupported
 
 <img alt="Transaction Layer transmit flow" src="./0.doc/TX_flow.png" width=900 />
 
-The arbiter alternates between `cpl_gen` and the SOC, whose TLPs come from the TX buffer. A TLP is sent only if every credit type it needs passes the gating test of section 2.6.1.1:
+`tlp_tx` alternates between `cpl_gen` and the SOC, whose TLPs come from the TX buffer. It checks one candidate at a time, the TLP at the head of one source, and moves to the other source when that one has a TLP and the candidate cannot go. A TLP is sent only if every credit type it needs passes the gating test of section 2.6.1.1:
 
 `(CREDIT_LIMIT - (CREDITS_CONSUMED + needed)) mod 2^[Field Size] <= 2^[Field Size] / 2`
 
-Credit types that were advertised as 0 in InitFC are infinite and always pass. An internal completion is not sent ahead of a posted TLP of the SOC that is waiting for credits.
+Credit types that were advertised as 0 in InitFC are infinite and always pass. An internal completion is not sent ahead of a posted TLP of the SOC at the head of the TX buffer (2.4.1, D2a), and a request of the SOC waits for Bus Master Enable.
 
 ## Flow control
 - **Transmit**: the credit limits are taken from the first InitFC1 or InitFC2 of each credit type, then from UpdateFC. They are kept during DL_Init and cleared while the DLL is in DL_Inactive.
@@ -266,6 +265,12 @@ Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/
 
 ```sh
 bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
+```
+
+[`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv) tests the transmit side alone: `tlp_tx`. Both sources send random TLPs, a host gives credits back late in UpdateFC and sends DLLPs to be ignored, the DLL is ready or not, Bus Master Enable comes and goes, and the link goes down between runs. A model of the spec checks that every TLP goes out whole and in order, never past the host's credits, with an exact count of the credits used; that a completion of ours does not pass the SOC's posted TLP; and that neither source waits for ever.
+
+```sh
+bash run-tlp-tx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
 ```
 
 [`sim/tb_pio_bar2.sv`](sim/tb_pio_bar2.sv) tests `pio_bar2` (BAR2 Burst PIO, `PLUS_BAR2_BURSTPIO`) between a model of the TL and the real `trn_bridge`. It fills BAR2, then sends random BAR2 MemWr and MemRd (3DW and 4DW headers, Byte Enables, up to 128 DWs) and checks every CplD's header and data against a reference memory. TLPs for the SOC pass both ways unchanged, under random back-pressure.
