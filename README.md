@@ -52,7 +52,7 @@
 | Go to | For |
 |---|---|
 | [1.pcb](1.pcb/README.md) | EP card and test setup |
-| [2.rtl](2.rtl/README.md) | RTL: PHY, PIPE, MAC, DLL, TL, TRN, SOC |
+| [2.rtl](2.rtl/README.md) | RTL: PHY, PIPE, MAC, DLL, TL, TRN, SOC, DMA |
 | [3.sw](3.sw/README.md) | EP firmware |
 | [4.build](4.build/README.md) | Build flow |
 | [5.sim](5.sim/README.md) | Test bench and VIP |
@@ -81,6 +81,88 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 ### References:
 
 - **[PCIE Primer](http://www.anita-simulators.org.uk/wyvernsemi/articles/pci_express.pdf) by Simon Southwell**
+
+--------------------
+
+# HW Architecture
+
+### EP card: Intergalaktik ULX5M-M2
+
+<div align="center">
+  <a href="https://canva.link/vyykwt6k7odhs3t" target="_blank" rel="noopener"><img width="70%" alt="ULX5M-M2 promo video (click to watch with sound)" src="0.doc/1.pcb/Intergalaktik-ULX5M.png"></a>
+</div>
+
+The GateMate EP card is the [ULX5M-M2](1.pcb/README.md) by [Intergalaktik](https://intergalaktik.eu) and [Radiona](https://radiona.org), in M.2 form factor. Sources: [intergalaktik/ulx5m-m2](https://github.com/intergalaktik/ulx5m-m2).
+
+### Test setup
+
+<div align="center">
+  <a href="https://www.canva.com/design/DAHXSTcjxEc/odZj_VbgU20EEeZ1zuJlJA/watch?utm_content=DAHXSTcjxEc&utm_campaign=designshare&utm_medium=link2&utm_source=uniquelinks&utlId=h8306e0024f" target="_blank" rel="noopener"><img width="70%" alt="openPCIE backplane intro video (click to watch)" src="0.doc/artwork/openPCIE-backplane.png"></a>
+</div>
+
+The card plugs into the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), where the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 is the RC. Two topologies:
+
+1. **Direct:** our EP on the RC link.
+2. **Behind Switch:** through the backplane's PCIE switch.
+
+> Why test both: the EP takes its bus and device number from the Type 0 configuration writes it receives, and must return it in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes the bus number passes Direct and fails Behind Switch.
+
+We then also test with a PC and a Raspberry Pi as the host. Details: [1.pcb/README.md](1.pcb/README.md).
+
+--------------------
+
+# PIPE is not a dream!
+
+<div align="center">
+  <img alt="PCIe physical layer sub-blocks" width="90%" src="2.rtl/1.phy/0.doc/PHY-Layers.drawio.png">
+</div>
+
+The GateMate SerDes has not been used for PCIE before, so expect PHY issues (signal integrity, jitter). The PHY and the **P**hysical **I**nterface for **P**CI **E**xpress (PIPE) are **`2.rtl/1.phy`** and **`2.rtl/2.pipe`**. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here.
+
+> PIPE keeps the generic logic apart from FPGA-specific RTL. Not all our RTL is portable to other vendors, but a port only needs to revisit the thin layer behind PIPE.
+
+--------------------
+
+# RTL Architecture
+
+Two major elements:
+- **PCIE-capable SerDes:** Cologne Chip (CC) **proprietary** mixed-signal hard IP, wrapped in a thin soft adaptation layer (_phy_top_) with an industry-standard PIPE interface. An opensource SerDes BFM, [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM), stands in for it in faster, public-domain simulations.
+- **PCIE protocol stack:** soft RTL. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here. Everything above (TL, `trn_bridge`, SOC, firmware, tests) is ours. An eduBOS5-based RISC-V SOC is the application layer.
+
+> **TRN-compatible:** the TL's user interface, `trn_tx_if` / `trn_rx_if`, is derived from the TRN interface of the AMD Artix-7 `PCIE_2_1` hard macro in EndPoint mode, cut to the signals this core uses. `trn_compat` maps it back to TRN for user logic written for that HM, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
+
+<div align="center">
+  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on TRN, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
+</div>
+
+Details: [2.rtl/README.md](2.rtl/README.md)
+
+### Feature Matrix
+
+A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, layer by layer: [MAC](2.rtl/README.md#2-mac-physical-layer-to-pipe), [DLL](2.rtl/README.md#3-dll-dll_if), [TL](2.rtl/README.md#4-tl-trn_tx_if-trn_rx_if), [configuration space](2.rtl/README.md#5-type-0-configuration-space).
+
+| Layer | Feature | Support | Notes |
+|---|---|---|---|
+| PHY | Speed, width | Gen1, x1 | Gen2 is future work |
+| PHY | Clock tolerance compensation | ❌ | common REFCLK only ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)) |
+| MAC | LTSSM | 🟠 | Detect, Polling, Configuration, L0, Recovery. No L0s, L1, L2, Loopback, Hot Reset |
+| MAC | Scrambling, lane polarity inversion | ✅ | |
+| DLL | Ack/Nak, LCRC, sequence numbers, replay | ✅ | retry buffer: 14 TLPs in block RAM |
+| DLL | Flow control: InitFC, UpdateFC | ✅ | |
+| DLL | Power management DLLPs | ❌ | no ASPM, no L1 |
+| TL | Memory Read and Write, 32- and 64-bit address | ✅ | 32-bit, non-prefetchable BARs: BAR0, BAR2 |
+| TL | Configuration Type 0 | ✅ | answered in RTL, before the firmware runs |
+| TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | answered as Unsupported Requests |
+| TL | Messages | 🟠 | PME_Turn_Off and Set_Slot_Power_Limit in; PME_TO_Ack, ERR_COR, ERR_NONFATAL, ERR_FATAL out |
+| TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
+| TL | Max_Payload_Size, Max_Read_Request_Size | ✅ | 128 and 256 bytes; MRRS up to 512 bytes |
+| TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
+| Config | MSI | ✅ | one vector, 64-bit address |
+| Config | Power Management | 🟠 | D0 and D3hot |
+| Config | AER | ❌ | errors reported without it |
+| Data | Singular PIO: BAR0, served by the firmware | ✅ | up to Max_Payload_Size |
+| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, in hardware | ✅ | `PLUS_BAR2_BURSTPIO`, 64 KB block RAM, no CPU |
+| Data | [DMA](2.rtl/8.dma/README.md) | ✅ | LitePCIe's, `PLUS_DMA`; its Linux driver and `dma_test` unchanged |
 
 --------------------
 
@@ -205,88 +287,6 @@ The tables above are for a long transfer. A short one looks different: DMA has t
 > Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Not yet measured on a board.
 
 The exact numbers, how they were measured and what limits them: [8.dma](2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart).
-
---------------------
-
-# HW Architecture
-
-### EP card: Intergalaktik ULX5M-M2
-
-<div align="center">
-  <a href="https://canva.link/vyykwt6k7odhs3t" target="_blank" rel="noopener"><img width="70%" alt="ULX5M-M2 promo video (click to watch with sound)" src="0.doc/1.pcb/Intergalaktik-ULX5M.png"></a>
-</div>
-
-The GateMate EP card is the [ULX5M-M2](1.pcb/README.md) by [Intergalaktik](https://intergalaktik.eu) and [Radiona](https://radiona.org), in M.2 form factor. Sources: [intergalaktik/ulx5m-m2](https://github.com/intergalaktik/ulx5m-m2).
-
-### Test setup
-
-<div align="center">
-  <a href="https://www.canva.com/design/DAHXSTcjxEc/odZj_VbgU20EEeZ1zuJlJA/watch?utm_content=DAHXSTcjxEc&utm_campaign=designshare&utm_medium=link2&utm_source=uniquelinks&utlId=h8306e0024f" target="_blank" rel="noopener"><img width="70%" alt="openPCIE backplane intro video (click to watch)" src="0.doc/artwork/openPCIE-backplane.png"></a>
-</div>
-
-The card plugs into the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), where the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 is the RC. Two topologies:
-
-1. **Direct:** our EP on the RC link.
-2. **Behind Switch:** through the backplane's PCIE switch.
-
-> Why test both: the EP takes its bus and device number from the Type 0 configuration writes it receives, and must return it in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes the bus number passes Direct and fails Behind Switch.
-
-We then also test with a PC and a Raspberry Pi as the host. Details: [1.pcb/README.md](1.pcb/README.md).
-
---------------------
-
-# PIPE is not a dream!
-
-<div align="center">
-  <img alt="PCIe physical layer sub-blocks" width="90%" src="2.rtl/1.phy/0.doc/PHY-Layers.drawio.png">
-</div>
-
-The GateMate SerDes has not been used for PCIE before, so expect PHY issues (signal integrity, jitter). The PHY and the **P**hysical **I**nterface for **P**CI **E**xpress (PIPE) are **`2.rtl/1.phy`** and **`2.rtl/2.pipe`**. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here.
-
-> PIPE keeps the generic logic apart from FPGA-specific RTL. Not all our RTL is portable to other vendors, but a port only needs to revisit the thin layer behind PIPE.
-
---------------------
-
-# RTL Architecture
-
-Two major elements:
-- **PCIE-capable SerDes:** Cologne Chip (CC) **proprietary** mixed-signal hard IP, wrapped in a thin soft adaptation layer (_phy_top_) with an industry-standard PIPE interface. An opensource SerDes BFM, [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM), stands in for it in faster, public-domain simulations.
-- **PCIE protocol stack:** soft RTL. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here. Everything above (TL, `trn_bridge`, SOC, firmware, tests) is ours. An eduBOS5-based RISC-V SOC is the application layer.
-
-> **TRN-compatible:** the TL's user interface, `trn_tx_if` / `trn_rx_if`, is derived from the TRN interface of the AMD Artix-7 `PCIE_2_1` hard macro in EndPoint mode, cut to the signals this core uses. `trn_compat` maps it back to TRN for user logic written for that HM, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
-
-<div align="center">
-  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on TRN, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
-</div>
-
-Details: [2.rtl/README.md](2.rtl/README.md)
-
-### Feature Matrix
-
-A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, layer by layer: [MAC](2.rtl/README.md#2-mac-physical-layer-to-pipe), [DLL](2.rtl/README.md#3-dll-dll_if), [TL](2.rtl/README.md#4-tl-trn_tx_if-trn_rx_if), [configuration space](2.rtl/README.md#5-type-0-configuration-space).
-
-| Layer | Feature | Support | Notes |
-|---|---|---|---|
-| PHY | Speed, width | Gen1, x1 | Gen2 is future work |
-| PHY | Clock tolerance compensation | ❌ | common REFCLK only ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)) |
-| MAC | LTSSM | 🟠 | Detect, Polling, Configuration, L0, Recovery. No L0s, L1, L2, Loopback, Hot Reset |
-| MAC | Scrambling, lane polarity inversion | ✅ | |
-| DLL | Ack/Nak, LCRC, sequence numbers, replay | ✅ | retry buffer: 14 TLPs in block RAM |
-| DLL | Flow control: InitFC, UpdateFC | ✅ | |
-| DLL | Power management DLLPs | ❌ | no ASPM, no L1 |
-| TL | Memory Read and Write, 32- and 64-bit address | ✅ | 32-bit, non-prefetchable BARs: BAR0, BAR2 |
-| TL | Configuration Type 0 | ✅ | answered in RTL, before the firmware runs |
-| TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | answered as Unsupported Requests |
-| TL | Messages | 🟠 | PME_Turn_Off and Set_Slot_Power_Limit in; PME_TO_Ack, ERR_COR, ERR_NONFATAL, ERR_FATAL out |
-| TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
-| TL | Max_Payload_Size, Max_Read_Request_Size | ✅ | 128 and 256 bytes; MRRS up to 512 bytes |
-| TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| Config | MSI | ✅ | one vector, 64-bit address |
-| Config | Power Management | 🟠 | D0 and D3hot |
-| Config | AER | ❌ | errors reported without it |
-| Data | Singular PIO: BAR0, served by the firmware | ✅ | up to Max_Payload_Size |
-| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, in hardware | ✅ | `PLUS_BAR2_BURSTPIO`, 64 KB block RAM, no CPU |
-| Data | [DMA](2.rtl/8.dma/README.md) | ✅ | LitePCIe's, `PLUS_DMA`; its Linux driver and `dma_test` unchanged |
 
 --------------------
 
