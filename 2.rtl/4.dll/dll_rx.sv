@@ -14,21 +14,18 @@
 //   TLPs (3.5.3.1), in three steps, a word a PCLK:
 //     1. the LCRC takes the word in
 //     2. at END: what it differs from a good one
-//     3. the word goes into the ring; at END, the one decision about the TLP:
-//        accept, Ack a duplicate, Nak, or drop it quietly (nullified)
+//     3. the word goes to the TL; at END, the one decision about the TLP: accept,
+//        Ack a duplicate, Nak, or drop it quietly (nullified)
 //   The next TLP reaches step 3 a PCLK later at the soonest, so it finds the
 //   decision taken: TLPs may follow each other with no gap.
 //
-//   The ring is one block RAM. A TLP is written behind the good ones, and
-//   counts (good_end) only once it is accepted; a bad one is overwritten by the
-//   next. So what lies before good_end goes to the TL, word by word, with no
-//   more bookkeeping: the last word of each TLP is marked in the RAM.
+//   The TL gets every TLP, good or not, as it comes, and the verdict at the end. Its
+//   queue keeps only what is good, so there is no buffer here.
 //==========================================================================
 
 module dll_rx
   import pipe_pkg::*;
   import dll_pkg::*;
-  import top_pkg::*;
 (
     input  logic      clk,
     input  logic      reset,
@@ -38,7 +35,7 @@ module dll_rx
     input  logic      link_active,     // TLPs are taken (DL_Init: FC_INIT2 too, 3.3.1)
     input  logic      link_inactive,   // the sequence numbers start over
 
-    output tlp_beat_t rx_tlp,          // to the TL
+    output tlp_rx_t   rx_tlp,          // to the TL
     output fc_dllp_t  rx_dllp,         // a good DLLP: to the TL, and for Ack and Nak
     output logic      tlp_seen,        // a TLP starts: FC_INIT2 may end (3.3.1)
 
@@ -157,11 +154,7 @@ module dll_rx
     seq2  <= {w1.bytes[11:8], w1.bytes[23:16]};
   end
 
-  // ---- Step 3: the ring, and the decision at END -----------------------------------
-  localparam int ADDR_W = RX_BUF_ADDR_WIDTH;
-  localparam int ROOM   = 1 << CNT_W;         // words free for a TLP to come in
-  typedef logic [ADDR_W-1:0] addr_t;
-
+  // ---- Step 3: the word to the TL, and the decision at END -------------------------
   logic tlp3, stp3, end3, end3_7, edb3, err3, cut3;
   logic       cut_err3;  // cut3, and the TLP cut had a Receiver Error
   pipe_data_t data3;
@@ -204,38 +197,27 @@ module dll_rx
     data3 <= data2;
   end
 
-  addr_t    good_end;  // behind the last good TLP
-  addr_t    wr_ptr;  // the next word of the TLP coming in
-  addr_t    wr_addr;
-  addr_t    wr_next;
-  addr_t    rd_ptr;
-  logic     we;
-  logic     last3;  // data3 is the TLP's last word
-  logic     room;  // for this TLP, from its first word on
-  logic     room_q;
   seq_num_t behind;  // last_seq - the TLP's number: 4095 the next one, 0 to 2047 a duplicate
   logic bad3, good3, is_next, is_dup;
   logic accept;
   logic nak_held;  // NAK_SCHEDULED (3.5.3.1): one Nak until a good TLP
 
-  assign room    = stp3 ? ((rd_ptr - good_end - 1'b1) >= addr_t'(ROOM)) : room_q;
-  assign wr_addr = stp3 ? good_end                                      : wr_ptr;
-  assign we      = tlp3 & room & ~(end3 & end3_7);  // END in byte 7: no TLP bytes in this word
-  assign wr_next = we ? wr_addr + 1'b1 : wr_addr;
-  assign last3   = (end3 & ~end3_7) | (end2 & end2_7);
-
-  assign behind  = last_seq - seq3;
+  assign behind = last_seq - seq3;
   assign is_next = (behind == '1);
-  assign is_dup  = ~behind[11];
-  assign bad3    = end3 & ((diff3 != '0) | err3);
-  assign good3   = end3 & ~bad3 & ~edb3;  // EDB and the inverted LCRC: nullified, no Ack, no Nak
-  assign accept  = good3 & is_next & room;
+  assign is_dup = ~behind[11];
+  assign bad3 = end3 & ((diff3 != '0) | err3);
+  assign good3 = end3 & ~bad3 & ~edb3;  // EDB and the inverted LCRC: nullified, no Ack, no Nak
+  assign accept = good3 & is_next;
+
+  // END in byte 7: no TLP bytes in this word, the last ones came a clock before
+  assign rx_tlp.valid = tlp3 & ~(end3 & end3_7);
+  assign rx_tlp.first = stp3;
+  assign rx_tlp.last = (end3 & ~end3_7) | (end2 & end2_7);
+  assign rx_tlp.ok = accept;
+  assign rx_tlp.data = data3;
 
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
-      good_end       <= '0;
-      wr_ptr         <= '0;
-      room_q         <= 1'b0;
       last_seq       <= '1;
       nak_held       <= 1'b0;
       ack_due        <= 1'b0;
@@ -245,15 +227,12 @@ module dll_rx
       receiver_error <= 1'b0;
     end
     else begin
-      wr_ptr         <= wr_next;
-      room_q         <= room;
       ack_due        <= 1'b0;
       nak_due        <= 1'b0;
       dup_tlp        <= 1'b0;
       bad_tlp        <= 1'b0;
       receiver_error <= (end3 & err3) | cut_err3 | (w1.sdp & w1.err);
       if (accept) begin
-        good_end <= wr_next;
         last_seq <= last_seq + 1'b1;
         nak_held <= 1'b0;
         ack_due  <= 1'b1;
@@ -262,7 +241,7 @@ module dll_rx
         ack_due <= 1'b1;
         dup_tlp <= 1'b1;
       end
-      else if (bad3 || good3 || cut3) begin  // bad, out of sequence, no room, or END lost
+      else if (bad3 || good3 || cut3) begin  // bad, out of sequence, or END lost
         nak_held <= 1'b1;
         nak_due  <= ~nak_held;
         // a Receiver Error is logged as one, also when END is lost behind it; out of
@@ -275,69 +254,6 @@ module dll_rx
       end
     end
   end
-
-  // ---- The ring, and out of it to the TL ------------------------------------------
-  typedef struct packed {
-    logic       last;  // [64]
-    pipe_data_t data;  // [63:0]
-  } ring_t;
-
-  ring_t ring     [1 << ADDR_W];
-  ring_t rd_word;
-  logic  rd_valid;
-  logic  rd_first;
-  logic  rd_go;
-
-  assign rd_go = (rd_ptr != good_end);
-
-  // GateMate block RAM has no read-first mode: a read that meets a write of the
-  // same word reads X here, as it does in the RAM. They never meet in what is
-  // used: the reader stays before good_end, the writer behind it
-  always_ff @(posedge clk) begin
-    if (we) begin
-      ring[wr_addr] <= {last3, data3};
-    end
-    rd_word <= (we & (wr_addr == rd_ptr)) ? 'x : ring[rd_ptr];
-  end
-
-  always_ff @(posedge clk or posedge reset) begin
-    if (reset) begin
-      rd_ptr   <= '0;
-      rd_valid <= 1'b0;
-      rd_first <= 1'b1;
-    end
-    else begin
-      rd_valid <= rd_go;
-      if (rd_go) begin
-        rd_ptr <= rd_ptr + 1'b1;
-      end
-      if (rd_valid) begin
-        rd_first <= rd_word.last;
-      end
-    end
-  end
-
-  always_comb begin
-    rx_tlp.valid = rd_valid;
-    rx_tlp.first = rd_first;
-    rx_tlp.last  = rd_word.last;
-    rx_tlp.half  = 1'b0;
-    rx_tlp.data  = rd_word.data;
-  end
-
-`ifndef SYNTHESIS
-  logic  no_room;  // ep_sva's RXBUSY reads it
-  assign no_room = tlp3 & stp3 & ~room;
-
-  always @(posedge clk) begin : a_ring
-    if (no_room) begin
-      $error("dll_rx: no room for TLP %0d", seq3);
-    end
-    if (we && (wr_addr == rd_ptr) && rd_go) begin
-      $error("dll_rx: a write meets the read of word %0d", rd_ptr);
-    end
-  end
-`endif
 
 endmodule : dll_rx
 

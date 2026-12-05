@@ -24,10 +24,6 @@ verilator ^%Warning-UNUSEDSIGNAL: .*'NC_[A-Za-z0-9_]+'
 # The SOC CPU address (soc_addr_t): its nc_ fields are not decoded
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/7\.soc/soc_top\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'addr'\[31:29,27:13,1:0\]$
 
-# dll_if: an RX TLP beat carries no half word (rx_tlp.half is 0): the TL
-# does not read it
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/4\.dll/dll_if\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'rx_tlp'\[64\]$
-
 # KEEPME: the SOC's rvfi (the CPU's retired instructions) is read only by
 # WaveCrux's RISC-V views (tb_soc, 5.sim) and formal checks, never by the RTL
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/7\.soc/rvfi_if\.sv:[0-9]+:[0-9]+: Signal is not used: 'rvfi_[a-z0-9_]+'$
@@ -70,9 +66,8 @@ bench ^%Warning-PINCONNECTEMPTY: 2\.rtl/8\.dma/dma_writer\.sv:[0-9]+:[0-9]+: Ins
 # logic written for TRN connects unchanged
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/trn_compat\.sv:[0-9]+:[0-9]+: Signal is not used: 'trn_(trem|tsrc_dsc|terrfwd|tstr|tecrc_gen)'$
 
-# The TX buffer is read one word at a time: the look-ahead word of tlp_queue
-# (rd.next, with its BAR hits) is for tlp_rx_dispatch
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/tl_top\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'app_q_rd'\[65:0\]$
+# tlp_rx takes the BARs and Max_Payload_Size out of what the configuration space says
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/tlp_rx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'cfg'\[[0-9:,]+\]$
 
 # Wire-format structs read field by field: the framing symbols (STP, SDP,
 # END) were already matched by rx_framer; a TS's N_FTS and data rate are
@@ -103,14 +98,15 @@ reset 'u_pcie_top\.u_soc\.rx_pl_q'
 # eduBOS5's store data: tx.send's TLP count, loaded into f_left (which has
 # a reset) only on the tx.send write strobe
 reset 'u_pcie_top\.u_soc\.cpu\.dmem_wdat'
-# a TL queue's word on its way into the RAM: decoded into the RAM's spare
-# bits, written only with write_q (which has a reset)
-reset 'u_pcie_top\.u_core\.u_tl\.u_(app|p|np)_queue\.word_(q|dw01)'
+# a TLP's words on their way through the TL: each goes with a valid flag, which has
+# a reset: out of the DLL, on hold, into a queue's RAM, its output, and the two header
+# words kept while the TLP is handled; and a CplD's from the Burst PIO RAM
+reset 'u_pcie_top\.u_core\.u_dll\.u_rx\.data3'
+reset 'u_pcie_top\.u_core\.u_tl\.(app_q_(dw01|last)|u_rx\.w0|u_(app|p|np)_queue\.head|u_rx_dispatch\.dw(01|23))'
+reset 'u_pcie_top\.u_core\.g_bar2\.u_pio_bar2\.rd_dat[01]'
 # the retry buffer's last-word mark, a block RAM output, is used only while
 # tlp_sending (which has a reset), and that starts a clock after the read
 reset 'u_pcie_top\.u_core\.u_dll\.u_retry\.tlp_last'
-# the receive ring's word, a block RAM output too: used only with rd_valid
-reset 'u_pcie_top\.u_core\.u_dll\.u_rx\.rd_word'
 # eduBOS5 checked alone (USE_HW_MUL=1, EN_COUNTERS=1), as on openPCIE: the
 # same data flops, plus rs2_reg and the RV32M divider's data path
 reset '(rs1_reg|rs2_reg|ls_offset_reg|dmem_addr|g_md\.(div_res|dvs|r_sh))'

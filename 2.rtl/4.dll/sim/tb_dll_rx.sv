@@ -39,7 +39,7 @@ module tb_dll_rx;
   pipe_sym_t rx = '0;
   logic rx_err = 1'b0;
   logic link_active = 1'b0, link_inactive = 1'b1;
-  tlp_beat_t rx_tlp;
+  tlp_rx_t rx_tlp;
   fc_dllp_t  rx_dllp;
   logic      ack_due, nak_due, receiver_error, bad_tlp, bad_dllp, dup_tlp, tlp_seen;
   seq_num_t  last_seq;
@@ -90,25 +90,27 @@ module tb_dll_rx;
   int          got_seen = 0, n_stp = 1;  // TLPs that start: FC_INIT2 may end with one
   int          got_bad = 0, got_dup = 0, got_bad_dllp = 0, got_rcv = 0, n_tlps = 0;
 
-  int        ow = 0;  // the DW that comes next
+  logic [31:0] got[$];  // the TLP coming in
+  bit got_last = 0;
   always @(posedge clk) begin
     if (!reset) begin
       if (rx_tlp.valid) begin
+        if (rx_tlp.first) got.delete();
+        got.push_back(rx_tlp.data[31:0]);
+        got.push_back(rx_tlp.data[63:32]);
+        got_last = rx_tlp.last;
+      end
+      if (rx_tlp.ok) begin
         if (want_tlp.size() == 0) fail("a TLP nobody sent");
         else begin
-          automatic int n = want_tlp[0].dw.size();
-          if (rx_tlp.first != (ow == 0)) fail($sformatf("first at DW %0d", ow));
-          if (rx_tlp.last != (ow + 2 >= n)) fail($sformatf("last %0d at DW %0d of %0d", rx_tlp.last, ow, n));
-          if (rx_tlp.data[31:0] !== want_tlp[0].dw[ow]) fail($sformatf("DW %0d: %h, sent %h", ow, rx_tlp.data[31:0], want_tlp[0].dw[ow]));
-          if (ow + 1 < n && rx_tlp.data[63:32] !== want_tlp[0].dw[ow+1])
-            fail($sformatf("DW %0d: %h, sent %h", ow + 1, rx_tlp.data[63:32], want_tlp[0].dw[ow+1]));
-          ow += 2;
-          if (ow >= n || rx_tlp.last) begin
-            void'(want_tlp.pop_front());
-            ow = 0;
-            n_tlps++;
-          end
+          automatic tlp_t w = want_tlp.pop_front();
+          automatic int   n = w.dw.size();
+          if (!got_last || got.size() != (n + 1) / 2 * 2) fail($sformatf("%0d DWs and last %0d, %0d sent", got.size(), got_last, n));
+          else for (int i = 0; i < n; i++) if (got[i] !== w.dw[i]) fail($sformatf("DW %0d of %0d: %h, sent %h", i, n, got[i], w.dw[i]));
+          n_tlps++;
         end
+        got.delete();  // an ok for nothing would show
+        got_last = 0;
       end
       if (ack_due && nak_due) fail("an Ack and a Nak");
       if (ack_due || nak_due) begin

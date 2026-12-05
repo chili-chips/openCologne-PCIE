@@ -30,7 +30,7 @@ lint_off -rule UNUSEDSIGNAL -file "*" -match "*'NC_*'"
 
 // Address and header bits a block does not decode, by design
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/soc_top.sv" -match "Bits of signal are not used: 'addr'*"
-lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/dll_if.sv" -match "Bits of signal are not used: 'rx_tlp'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/tlp_rx.sv" -match "Bits of signal are not used: 'cfg'*"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/rvfi_if.sv" -match "Signal is not used: 'rvfi_*'"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/*.sv" -match "Bits of * are not used: '*_dw*'*"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/*.sv" -match "Bits of * are not used: '*_hdr_*'*"

@@ -351,38 +351,78 @@ package tl_pkg;
     logic [TRN_DATA_W-1:0] data;          // [63:0]
   } tl_src_t;
 
-  typedef struct packed {
-    logic                  last;  // [64]
-    logic [TRN_DATA_W-1:0] data;  // [63:0]
-  } tl_qword_t;
+  // What is to be done with a received TLP
+  typedef enum logic [2:0] {
+    A_APP     = 3'd0,  // to the user
+    A_CFG_RD  = 3'd1,
+    A_CFG_WR  = 3'd2,
+    A_UR_CPL  = 3'd3,  // an Unsupported Request, with a Completion that says so
+    A_UR_DROP = 3'd4,  // ... a posted one
+    A_DROP    = 3'd5,
+    A_PME     = 3'd6,  // PME_Turn_Off: PME_TO_Ack
+    A_SSPL    = 3'd7   // Set_Slot_Power_Limit
+  } tl_act_e;
 
-  // A queue's RAM word: the word, and what its header says, decoded on the way
-  // in (kind and credits in a TLP's first word, the BAR hits in its second; the
-  // rest: no meaning). A 64-bit wide block RAM has 80 bits, so these are free,
-  // and the reader starts from the answer (#15)
+  function automatic tl_act_e tlp_action(input tlp_kind_e kind, input logic poisoned,
+                                         input logic hit,  // the address is in a BAR
+                                         input logic func0,
+                                         input logic      [7:0] code       // a Message's
+  );
+    tl_act_e act;
+    act = A_UR_CPL;
+    unique0 case (kind)
+      K_MRD:         act = hit ? A_APP : A_UR_CPL;
+      // A poisoned MWr to a BAR (memory, no control registers): dropped, a
+      // Poisoned TLP Received (2.7.2.2); Non-Fatal, not Advisory, as the data
+      // is lost (6.2.3.2.4.3); not an Unsupported Request
+      K_MWR:         act = ~hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
+      K_CFGRD0:      act = func0 ? A_CFG_RD : A_UR_CPL;
+      K_CFGWR0:      act = (func0 & ~poisoned) ? A_CFG_WR : A_UR_CPL;
+      K_CPL, K_CPLD: act = A_APP;
+      K_MSG, K_MSGD: begin
+        act = A_UR_DROP;
+        if (code == MSG_VENDOR_TYPE1 || code == MSG_UNLOCK || code == MSG_PM_ASPM_NAK ||
+            (code >= MSG_IGNORED_FIRST && code <= MSG_IGNORED_LAST)) begin
+          act = A_DROP;
+        end
+        else if (kind == K_MSG && code == MSG_PME_TURN_OFF) begin
+          act = A_PME;
+        end
+        else if (kind == K_MSGD && code == MSG_SET_SLOT_POWER && !poisoned) begin
+          act = A_SSPL;
+        end
+      end
+    endcase
+    return act;
+  endfunction
+
+  // Bytes off before the first, and after the last one that is on
+  function automatic logic [1:0] be_first_on(input logic [2:0] be);
+    return be[0] ? 2'd0 : be[1] ? 2'd1 : be[2] ? 2'd2 : 2'd3;
+  endfunction
+
+  function automatic logic [1:0] be_last_on(input logic [3:1] be);
+    return be[3] ? 2'd0 : be[2] ? 2'd1 : be[1] ? 2'd2 : 2'd3;
+  endfunction
+
+  // A word in the receive queues; a block RAM's has 80 bits. All but last and
+  // data is the TLP's, in its first word
   typedef struct packed {
-    logic                  bar2;     // [79]   DW2 and DW3 are an address in BAR2
-    logic                  bar0;     // [78]   ... in BAR0
+    logic                  last;     // [74]
+    tl_act_e               act;      // [73:71]
+    logic                  bar2;     // [70]   it is for BAR2
+    logic                  is_cpl;   // [69]   a Completion: infinite credits
+    logic [4:0]            credits;  // [68:64] data credits, at most 16
+    logic [TRN_DATA_W-1:0] data;     // [63:0]
+  } tl_rxq_t;
+
+  // ... and in the transmit queue
+  typedef struct packed {
     tlp_kind_e             kind;     // [77:74]
     logic [8:0]            credits;  // [73:65] data credits, at most 256
     logic                  last;     // [64]
     logic [TRN_DATA_W-1:0] data;     // [63:0]
-  } tl_qmem_t;
-
-  typedef struct packed {
-    logic      en;    // [66]
-    logic      drop;  // [65]
-    tl_qword_t word;  // [64:0]
-  } tl_qwr_t;
-
-  typedef struct packed {
-    logic                  avail;      // [147]
-    logic                  valid;      // [146]
-    tl_qmem_t              head;       // [145:66]
-    logic                  next_bar2;  // [65]
-    logic                  next_bar0;  // [64]
-    logic [TRN_DATA_W-1:0] next;       // [63:0]
-  } tl_qrd_t;
+  } tl_txq_t;
 
   typedef struct packed {
     logic      valid;     // [14]

@@ -37,7 +37,7 @@ design_rtl() {
   # MAC and DLL
   echo "$r"/top.sv "$r"/pcie_top.sv "$r"/clk_rst_gen.sv "$r"/pcie_core.sv "$r"/link_counters.sv "$r"/5.tlp/pio_bar2.sv "$r"/5.tlp/tl_top.sv \
        "$r"/1.phy/phy_top.sv
-  echo "$r"/5.tlp/tlp_rx_handler.sv "$r"/5.tlp/tlp_queue.sv "$r"/5.tlp/tlp_order.sv \
+  echo "$r"/5.tlp/tlp_rx.sv "$r"/5.tlp/tlp_queue.sv \
        "$r"/5.tlp/tlp_rx_dispatch.sv "$r"/5.tlp/config_space.sv "$r"/5.tlp/cpl_gen.sv \
        "$r"/5.tlp/fc_credit.sv "$r"/5.tlp/tlp_tx_arbiter.sv
   echo "$r"/8.dma/dma_top.sv "$r"/8.dma/dma_rx_split.sv "$r"/8.dma/dma_csr.sv "$r"/8.dma/dma_table.sv "$r"/8.dma/dma_splitter.sv "$r"/8.dma/dma_reader.sv "$r"/8.dma/dma_tags.sv "$r"/8.dma/dma_writer.sv "$r"/8.dma/dma_fifo.sv "$r"/8.dma/dma_tx.sv

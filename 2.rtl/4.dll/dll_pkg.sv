@@ -66,6 +66,17 @@ package dll_pkg;
     pipe_data_t data;   // [63:0]
   } tlp_beat_t;
 
+  // A received TLP on its way to the TL, as the words come. ok says that it is good and
+  // the next in sequence: with its last word, or in the clock behind it. A TLP without an
+  // ok does not count
+  typedef struct packed {
+    logic       valid;  // [67]
+    logic       first;  // [66]
+    logic       last;   // [65]
+    logic       ok;     // [64]
+    pipe_data_t data;   // [63:0]
+  } tlp_rx_t;
+
   // A TLP's sequence number (12 bits)
   typedef logic [11:0] seq_num_t;
 

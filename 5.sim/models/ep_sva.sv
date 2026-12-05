@@ -25,9 +25,7 @@
 //     FCINIT  when the DLL enters DL_Active, the TL holds the TX credit
 //             limits of P, NP and Cpl, taken in DL_Init: the DLL leaves
 //             FC_INIT1 only with an InitFC of each type (3.2.1, 3.3.1)
-//     RXBUSY  no STP that the DLL's RX ring (dll_rx) has no room for:
-//             it would be Naked. The ring takes an STP right after an END
-//             (#4), and its reader forwards as fast as TLPs come in
+//     RXFULL  no received word finds the TL's queue full: the credits see to that
 //     IDLE    Configuration.Idle and Recovery.Idle go on to L0 only after
 //             eight D0.0 data symbols in a row received since the state
 //             began, across PCLK words (4.2.6.3.6, 4.2.6.4.5): not the body
@@ -56,7 +54,7 @@ module ep_sva (
     input logic [11:0] tlp_seq,   // ... its sequence number
     input logic [11:0] ackd_seq,  // the last one Acked
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
-    input logic rx_stp_busy,    // an STP dll_rx has no room for
+    input logic rx_full,        // a received word the TL's queue has no room for
     input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
     input logic [63:0] rx_data,   // the MAC's received word, descrambled
     input logic [ 7:0] rx_datak,
@@ -122,9 +120,9 @@ module ep_sva (
   else $error("**** SVA FCINIT: DL_Active, but the TL has not taken the InitFC credit limits (Cpl, NP, P: %b)",
               fc_init);
 
-  a_rx_stp_busy :
-  assert property (@(posedge pclk) disable iff (!rst_n) !rx_stp_busy)
-  else $error("**** SVA #4: an STP while the DLL's RX buffer still handles the TLP before: this TLP is lost");
+  a_rx_full :
+  assert property (@(posedge pclk) disable iff (!rst_n) !rx_full)
+  else $error("**** SVA RXFULL: a received word finds the TL's queue full, though the credits should see to that");
 
   // Idle data symbol by symbol, symbol 0 first: the run in a row, and
   // whether it reached eight since the Idle state began
@@ -214,8 +212,7 @@ bind pcie_core ep_sva sva (
     .ackd_seq (u_dll.u_retry.ackd_seq),
     .fc_init  ({u_tl.u_fc_credit.tx_fc[2].init, u_tl.u_fc_credit.tx_fc[1].init,
                 u_tl.u_fc_credit.tx_fc[0].init}),
-    // an STP the ring had no room for
-    .rx_stp_busy(u_dll.u_rx.no_room),
+    .rx_full    ((u_tl.u_p_queue.we && u_tl.u_p_queue.full) || (u_tl.u_np_queue.we && u_tl.u_np_queue.full)),
     .idle_state (mac.ltssm_state == mac_pkg::CONFIG_IDLE || mac.ltssm_state == mac_pkg::RECOVERY_IDLE),
     .rx_data    (mac.rx.data),
     .rx_datak   (mac.rx.kcode),

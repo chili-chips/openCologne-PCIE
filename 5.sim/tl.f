@@ -15,8 +15,7 @@
 ../2.rtl/5.tlp/cfg_if.sv
 ../2.rtl/4.dll/dll_if.sv
 ../2.rtl/5.tlp/tlp_queue.sv
-../2.rtl/5.tlp/tlp_order.sv
-../2.rtl/5.tlp/tlp_rx_handler.sv
+../2.rtl/5.tlp/tlp_rx.sv
 ../2.rtl/5.tlp/tlp_rx_dispatch.sv
 ../2.rtl/5.tlp/config_space.sv
 ../2.rtl/5.tlp/cpl_gen.sv

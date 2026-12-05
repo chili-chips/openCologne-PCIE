@@ -64,7 +64,6 @@ package top_pkg;
   // ---- Buffers --------------------------------------------------------------------
 
   localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit: 14 TLPs at 9
-  localparam int RX_BUF_ADDR_WIDTH = 9;  // DLL RX TLP buffer, 2^N x 64 bit
   // TL posted/completion queue, 2^N x 64 bit. 9 takes the same block RAM as 7,
   // and holds all that can come: the posted credits (dll_pkg INIT_PH, INIT_PD:
   // 144 words) and the Completions of the DMA's reads, which have infinite

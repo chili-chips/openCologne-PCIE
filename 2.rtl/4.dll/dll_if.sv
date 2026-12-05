@@ -38,7 +38,7 @@ interface dll_if
   logic      [1:0] credits_new;
 
   // DLL -> TL: TLPs
-  tlp_beat_t       rx_tlp;
+  tlp_rx_t         rx_tlp;
 
   fc_dllp_t        rx_dllp;  // DLL -> TL: a flow-control DLLP received
 

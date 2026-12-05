@@ -47,9 +47,8 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 ../2.rtl/8.dma/dma_fifo.sv
 ../2.rtl/8.dma/dma_tx.sv
 ../2.rtl/5.tlp/tl_top.sv
-../2.rtl/5.tlp/tlp_rx_handler.sv
+../2.rtl/5.tlp/tlp_rx.sv
 ../2.rtl/5.tlp/tlp_queue.sv
-../2.rtl/5.tlp/tlp_order.sv
 ../2.rtl/5.tlp/tlp_rx_dispatch.sv
 ../2.rtl/5.tlp/config_space.sv
 ../2.rtl/5.tlp/cpl_gen.sv

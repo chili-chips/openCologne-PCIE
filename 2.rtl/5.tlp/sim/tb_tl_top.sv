@@ -48,6 +48,7 @@ module tb_tl_top
     reg                   tl_rx_tlp_valid;
     reg                   tl_rx_tlp_first;
     reg                   tl_rx_tlp_last;
+    reg                   tl_rx_tlp_ok = 1'b0;  // the DLL's verdict
 
     reg             [7:0] tl_rx_hdr_credit;
     reg            [11:0] tl_rx_data_credit;
@@ -209,7 +210,7 @@ module tb_tl_top
     assign dll.rx_tlp.valid     = tl_rx_tlp_valid;
     assign dll.rx_tlp.first     = tl_rx_tlp_first;
     assign dll.rx_tlp.last      = tl_rx_tlp_last;
-    assign dll.rx_tlp.half      = 1'b0;
+    assign dll.rx_tlp.ok        = tl_rx_tlp_ok;
     assign dll.rx_dllp = {tl_rx_dllp_valid, dllp_type_e'(tl_rx_packet_type), fc_class_e'(tl_rx_update_type),
                           tl_rx_hdr_credit, tl_rx_data_credit};
     assign dll.dl_state         = dl_state_e'(dl_state);
@@ -357,23 +358,44 @@ module tb_tl_top
         end
     endtask
 
+    bit ok_now = 1;
     task rx_send;
         integer i;
         begin
             count_credits;
             pack_tlp;
             @(posedge clk); #1ns;
+            // now and then a TLP the DLL does not find good, any words: it must not count
+            if ($urandom % 4 == 0) begin
+                for (i = 0; i < 1 + $urandom % 20; i = i + 1) begin
+                    tl_rx_data      = {$urandom, $urandom};
+                    tl_rx_tlp_valid = 1'b1;
+                    tl_rx_tlp_first = (i == 0);
+                    tl_rx_tlp_last  = ($urandom % 8 == 0);
+                    @(posedge clk); #1ns;
+                    if (tl_rx_tlp_last) i = 100;
+                end
+                tl_rx_tlp_valid = 1'b0;
+                repeat ($urandom % 3) begin @(posedge clk); #1ns; end
+            end
             for (i = 0; i < rx_len; i = i + 1) begin
                 tl_rx_data      = rx_words[i];
                 tl_rx_tlp_valid = 1'b1;
                 tl_rx_tlp_first = (i == 0);
                 tl_rx_tlp_last  = (i == rx_len - 1);
+                tl_rx_tlp_ok    = (i == rx_len - 1) && ok_now;
                 @(posedge clk); #1ns;
             end
+            tl_rx_tlp_ok    = ~ok_now;  // END in byte 7: a clock behind the last word
             tl_rx_data      = {DATA_WIDTH{1'b0}};
             tl_rx_tlp_valid = 1'b0;
             tl_rx_tlp_first = 1'b0;
             tl_rx_tlp_last  = 1'b0;
+            if (!ok_now) begin
+                @(posedge clk); #1ns;
+            end
+            tl_rx_tlp_ok = 1'b0;
+            ok_now       = ($urandom % 2 == 0);
         end
     endtask
 
@@ -753,7 +775,7 @@ module tb_tl_top
             errors = errors + 1;
             $display("[%0t] ERROR: TRN TX beat from trn_bridge lost, rdy low", $time);
         end
-        if (!reset && trn_tx.vld && trn_tx.rdy && dut.u_app_queue.wr_full) begin
+        if (!reset && trn_tx.vld && trn_tx.rdy && dut.u_app_queue.full) begin
             errors = errors + 1;
             $display("[%0t] ERROR: TRN TX word from trn_bridge lost, the TX buffer is full", $time);
         end
@@ -1394,13 +1416,12 @@ module tb_tl_top
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
         // 32-DW MWrs (18 beats) until the TX buffer is full: trn_bridge starts one
         // with 38 of its 511 beats free (a largest TLP, 34, and 4), so 27 go in,
-        // and it holds the 28th. 27 stay free: 25, and the 2 words tlp_queue
-        // holds ahead in registers
+        // and it holds the 28th. 25 stay free
         for (m = 0; m < 30; m = m + 1) begin
             atx_mwr32(32'h8000_0000 + 128 * m, 32'h0000_0042 + m, 32'h4200_0000);
         end
         expect_no_tx(800);
-        check("TX buffer full: free_words", trn_tx.free_words, 9'd27);
+        check("TX buffer full: free_words", trn_tx.free_words, 9'd25);
         check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
         check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
         rx_dllp(DLLP_UPDATEFC, FC_P, 8'd72, 12'd768);  // posted credits for the 30 MWrs

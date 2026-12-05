@@ -18,7 +18,7 @@ Five blocks. What goes to the MAC and the TL comes straight from registers or a 
 
 ```mermaid
 flowchart LR
-  mac_rx([MAC, received]) --> framer[rx_framer<br>aligns the packets] --> rx[dll_rx<br>CRC, LCRC, sequence number,<br>ring of good TLPs]
+  mac_rx([MAC, received]) --> framer[rx_framer<br>aligns the packets] --> rx[dll_rx<br>CRC, LCRC, sequence number]
   rx -- TLPs, credits --> tl_rx([TL])
   rx -- Ack or Nak due --> tx[dll_tx<br>what goes out next]
   rx -- Ack or Nak received --> retry[retry_buffer<br>TLPs kept until Acked,<br>when to replay]
@@ -30,7 +30,7 @@ flowchart LR
 | --- | --- |
 | [`dll_top`](dll_top.sv) | the link's state: `DL_Inactive`, FC_INIT1, FC_INIT2, `DL_Active`; connects the rest |
 | [`rx_framer`](rx_framer.sv) | finds STP and SDP at any byte and hands the packet on as it was on the wire, STP or SDP in byte 0. So END can only be in byte 7, or in byte 11, the middle of the next word |
-| [`dll_rx`](dll_rx.sv) | checks DLLPs and TLPs, keeps good TLPs in a ring (one block RAM) and gives them to the TL, asks for Acks and Naks |
+| [`dll_rx`](dll_rx.sv) | checks DLLPs and TLPs, gives the TLPs to the TL as they come, with a verdict at the end, asks for Acks and Naks |
 | [`retry_buffer`](retry_buffer.sv) | the TLPs to send (one block RAM), their sequence numbers and LCRC; acts on Acks and Naks; `REPLAY_TIMER`, `REPLAY_NUM` |
 | [`dll_tx`](dll_tx.sv) | picks the next packet by priority, makes the DLLPs |
 
@@ -46,7 +46,7 @@ flowchart LR
 | out       | `tl.tx_tlp_ready`   | Retry buffer can take a TLP                  | 1 bit      |
 | in        | `tl.credits`        | Credits given to the host so far, for P and NP (`fc_cred_t`: header, data) | 2 × 20 bits |
 | in        | `tl.credits_new`    | A pulse as they grow: an UpdateFC is due     | 2 bits     |
-| out       | `tl.rx_tlp`         | TLP word to TL (`tlp_beat_t`; half is 0)     | 68 bits    |
+| out       | `tl.rx_tlp`         | TLP word to TL as it comes (`tlp_rx_t`: valid, first, last, data), and ok: the TLP is good, with its last word or a clock behind | 68 bits    |
 | out       | `tl.rx_dllp`        | Flow-control DLLP received (`fc_dllp_t`)     | 25 bits    |
 | out       | `tl.dl_state`        | DL state of VC0 (debug)                      | 3 bits     |
 
@@ -147,7 +147,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed). A packet starts only in L0, InitFC1/InitFC2 aside: in Recovery the MAC sends ordered sets, so what is due waits for L0. One in progress as the LTSSM leaves L0 is cut (4.2.6.5 permits completing it, does not require it): a TLP is replayed, and back in L0 an Ack and an UpdateFC of every class go at once, in case one was cut ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the Acks, Naks and DLLPs scheduled.
 
 ### RX
-A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). Until then it lies in the ring behind the good ones, and the next one overwrites it if it is bad.
+A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). The TL has its words by then: its queue keeps them if the verdict is good, and the next TLP overwrites them if not. So the DLL needs no receive buffer.
 
 | The TLP | Answer |
 | --- | --- |
@@ -184,11 +184,11 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). Until then i
 - **Replay**, on a NAK or when `REPLAY_TIMER` expires (3.5.2.1), goes back to the first TLP not Acked, once the TLP in flight is out. If an Ack comes meanwhile, the replay skips what it covers (5.sim SVA `a_release`).
 - **`REPLAY_TIMER`** runs while a TLP sent is not Acked, in L0 only, from the last Symbol of the first one. An Ack that releases a TLP restarts it, and so does a replay. It expires after 1400 Symbol Times at Max_Payload_Size 128 and 2480 at 256, just inside Table 3-4's 711 and 1248 +100% (x1): so a host with slow Acks, as a Raspberry Pi CM5 (about 1000), causes no replays.
 - **`REPLAY_NUM`** counts the replays, cleared by an Ack or Nak that releases a TLP. When it rolls over from 3 to 0, the DLL asks the LTSSM for Recovery (`mac.retrain`, L0 to Recovery as 4.2.6.5 allows) and replays once the link is back in L0. A replay asked while the partner retrains waits for L0 too.
-- **Link down:** the ring is emptied and the sequence numbers start over, so no old TLP goes out on the new link.
+- **Link down:** the sequence numbers start over, and the TL empties its queues.
 
 ## Errors to the TL
 `tl.dl_err` (`dl_err_t`) gives the TL a one-PCLK pulse per error; the TL logs and signals them (6.2.5, [5.tlp](../5.tlp/README.md#error-handling)):
-- **Correctable**: Receiver Error (an 8b/10b error in a TLP or DLLP); Bad TLP (its Nak: a bad LCRC, a sequence number out of order, an STP before END; not a full ring, not a nullified TLP); Bad DLLP (a bad CRC); `REPLAY_NUM` Rollover; Replay Timer Timeout.
+- **Correctable**: Receiver Error (an 8b/10b error in a TLP or DLLP); Bad TLP (its Nak: a bad LCRC, a sequence number out of order, an STP before END; not a nullified TLP); Bad DLLP (a bad CRC); `REPLAY_NUM` Rollover; Replay Timer Timeout.
 - **Fatal**: Data Link Protocol Error.
 
 ## Where it departs from PCIe 2.1
@@ -231,7 +231,7 @@ Ferrite's [PCIe PIPE and Data Link Layer decoders](https://github.com/Ferrite-En
 To reproduce, from `2.rtl/4.dll`:
 
 ```
-verilator --binary --timing --trace-fst --trace-structs -O0 -Wno-fatal --top-module tb_dll_wavecrux ../top_pkg.sv ../2.pipe/pipe_pkg.sv ../3.mac/mac_pkg.sv dll_pkg.sv ../3.mac/mac_if.sv $(ls *.sv | grep -v _pkg.sv) sim/tb_dll_wavecrux.sv sim/dll_wavecrux_view.sv
+verilator --binary --timing --trace-fst --trace-structs -O0 -Wno-fatal --top-module tb_dll_wavecrux ../top_pkg.sv ../2.pipe/pipe_pkg.sv ../3.mac/mac_pkg.sv dll_pkg.sv ../3.mac/mac_if.sv $(ls *.sv | grep -v _pkg.sv) sim/rx_good.sv sim/tb_dll_wavecrux.sv sim/dll_wavecrux_view.sv
 ./obj_dir/Vtb_dll_wavecrux          # writes sim/dll_wavecrux.fst
 ```
 

@@ -113,7 +113,7 @@ module tl_shadow
   assign dll.rx_tlp.valid = dll_rx_tlp_valid;
   assign dll.rx_tlp.first = dll_rx_tlp_first;
   assign dll.rx_tlp.last  = dll_rx_tlp_last;
-  assign dll.rx_tlp.half  = 1'b0;
+  assign dll.rx_tlp.ok    = dll_rx_tlp_valid & dll_rx_tlp_last;
   assign dll.rx_tlp.data  = dll_rx_data;
   // as our DLL: every DLLP, Ack and Nak too; fc_credit keeps the FC ones
   assign dll.rx_dllp.valid       = dll_rx_dllp_valid;

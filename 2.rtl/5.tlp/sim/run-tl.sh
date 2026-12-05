@@ -51,8 +51,7 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${TLP}/cfg_if.sv" \
     "${RTL}/4.dll/dll_if.sv" \
     "${TLP}/tlp_queue.sv" \
-    "${TLP}/tlp_order.sv" \
-    "${TLP}/tlp_rx_handler.sv" \
+    "${TLP}/tlp_rx.sv" \
     "${TLP}/tlp_rx_dispatch.sv" \
     "${TLP}/config_space.sv" \
     "${TLP}/cpl_gen.sv" \

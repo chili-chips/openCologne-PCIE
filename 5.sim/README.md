@@ -136,7 +136,7 @@ It replaced our own host: upstream's pcieVHost 1.9.3 in RC mode, unmodified, wit
 |---|---|---|
 | Link training | to L0, shortened (`LTSSM_ABBREVIATED`: 16 TS1 in Polling.Active) | to L0 as the lab RC: full length, its TS counts and timeouts; Gen2 if the EP offers it |
 | FC init against the one InitFC1 and one InitFC2 set our DLL sent then ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) | hangs: after FC_INIT1 it waits for all three InitFC types again | completes on our first InitFC2 or UpdateFC, as the spec has it |
-| Requests | as fast as the model can send them, back to back (the DLL's RX ring takes them, [#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)) | the RC firmware's, with its think times, as on the lab RC; then, in the default tester mode, the tester's stages, below (`A7RC=1`: the lab RC's requests only) |
+| Requests | as fast as the model can send them, back to back ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)) | the RC firmware's, with its think times, as on the lab RC; then, in the default tester mode, the tester's stages, below (`A7RC=1`: the lab RC's requests only) |
 | Spec checks | none | every TLP and DLLP, against PCIe Base 2.1 rules ([drive and check](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check)) |
 | Result | stops in FC init, no TLP sent | `RC MODEL RESULT: PASS`, `fw_pass` set, no violation, in both modes (`A7RC=1` and the default tester) |
 
@@ -233,7 +233,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 (cd ../2.rtl/2.pipe/sim && bash run-pipe.sh)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-dll-rx.sh && bash run-retry.sh)
 (cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-mac.sh)
-(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
+(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-tlp-rx.sh && bash run-pio.sh && bash run-cnt.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 ```
 
@@ -248,6 +248,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `run-dll-phy.sh` | 6 s | PASS: a corrupted sequence number, TLP byte or LCRC is Naked and replayed, a DLLP with a bad CRC dropped |
 | `run-dll-phy.sh --inject=stp`, `--inject=end` | 6 s each | PASS (2026-11-29), 0 errors: a TLP with its STP or END hit ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | `run-tl.sh` | 26 s | PASS (2026-11-29): 23 steps (the 23rd, MSI, since 2026-12-01), among them the DLL's errors, ERR_COR and ERR_FATAL, a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
+| `run-tlp-rx.sh` | 1 s | PASS (2026-12-05): 20,000 random TLPs through the TL's receive side, good and bad, against a model of the spec |
 | `run-pio.sh` | 3 s | PASS (2026-12-01): BAR2 Burst PIO, about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, SOC TLPs alongside |
 | `run-cnt.sh` | 3 s | PASS (2026-12-03): the link counters against a model |
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 0 violations |
@@ -266,7 +267,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `a_replay`, `a_replay_256` | TLPs sent are not Acked, and for the REPLAY_TIMER limit, 2 × 711 Symbol Times at Max_Payload_Size 128 and 2 × 1248 at 256 (3.5.2.1) in L0, no Ack releases one and no replay starts | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) |
 | `a_release` | a TLP goes out again 4 PCLK or more after its Ack came in | [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3), [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42) |
 | `a_fc_init` | the DLL enters DL_Active, but the TL does not hold the InitFC credit limits of P, NP and Cpl (3.2.1) | none: fixed, the TL runs on `mac_rst_n` |
-| `a_rx_stp_busy` | an STP the DLL's RX ring (`dll_rx`) has no room for: it would be Naked. The ring takes an STP right after an END (#4), and its reader forwards as fast as TLPs come in |
+| `a_rx_full` | a received word finds the TL's queue full, which the credits should never let happen | |
 | `a_idle` | Configuration.Idle or Recovery.Idle goes on to L0 without eight D0.0 data symbols in a row received since it began (4.2.6.3.6, 4.2.6.4.5) | [#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed: the MAC took a TS2's body as Idle data |
 | `a_dis_scr` | Disable Scrambling, once set by the partner's TS2, drops outside Detect and a new Configuration (4.2.6.3.5); run with `SCRAMBLE=0` | [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed: the MAC took the bit from each PCLK of Configuration.Complete |
 | `a_tx_os` | in Polling, Configuration or Recovery (not their Idle states), from the EP's first TS there, a PIPE word that is no TS half and no K word of two 4-symbol ordered sets: a TS cut short, data or an empty word next to an SKP (4.2.7.1) | [#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed: TS flag a PCLK early, empty words around an SKP and between states, half-empty SKP word |

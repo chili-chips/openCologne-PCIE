@@ -257,6 +257,7 @@ bench mac     ../2.rtl/3.mac/sim   "run-mac.sh"     'TEST PASSED'  # the symbols
 bench dll-rx  ../2.rtl/4.dll/sim   "run-dll-rx.sh"     'TEST PASSED'  # random packets, good and bad (#4, #29, #44)
 bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several TLPs in flight (#42)
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'
+bench tlp-rx  ../2.rtl/5.tlp/sim    "run-tlp-rx.sh"  'TEST PASSED'  # the TL's receive side, random TLPs
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # BAR2 Burst PIO
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)

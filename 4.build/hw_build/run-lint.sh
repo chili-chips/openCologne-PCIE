@@ -419,6 +419,7 @@ tb_dll_phy:
 tb_dll_wavecrux:
 tb_dll_rx:
 tb_retry:
+tb_tlp_rx:
 tb_tl_top:
 tb_pio_bar2:
 tb_link_counters:

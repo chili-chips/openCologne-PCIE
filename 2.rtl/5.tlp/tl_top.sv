@@ -57,14 +57,30 @@ module tl_top
   logic               dl_up;
   logic               dl_inactive;
 
-  tl_beat_t           rx;
   tl_beat_t           tx;
 
-  tl_qwr_t            app_q_wr;
-  tl_qrd_t            app_q_rd;
-  trn_words_t         app_q_free;
-  trn_words_t         app_q_free_next;
-  logic               app_q_empty;
+  // the receive queues, [0] P with the Completions, [1] NP
+  tl_rxq_t            q_word;
+  logic               q_start;
+  logic        [ 1:0] q_we;
+  logic        [ 1:0] q_commit;
+  logic               p_commit;
+  logic        [ 1:0] q_pop;
+  logic        [ 1:0] q_valid;
+  tl_rxq_t     [ 1:0] q_head;
+
+  // the transmit queue
+  logic               app_in;
+  logic               app_we;
+  hdr_dw01_t          app_q_dw01;  // the beat, a clock later
+  logic               app_q_last;
+  tl_txq_t            app_word;
+  logic               app_commit;
+  tl_txq_t            app_head;
+  logic               app_valid;
+  trn_words_t         app_free;  // words there is room for
+  trn_words_t         app_free_next;
+  logic               app_empty;
   logic               app_q_mid;
   logic               app_q_mid_next;
   logic               tx_room;
@@ -73,20 +89,6 @@ module tl_top
   logic               app_tx_ready;
   logic               app_tx_mid;
   tl_app_rx_t         app_rx;
-
-  tl_qwr_t            p_wr;
-  tl_qwr_t            np_wr;
-  logic               p_full;
-  logic               np_full;
-  logic               p_commit;
-  logic               np_commit;
-  logic               p_pop;
-  logic               np_pop;
-  tl_qrd_t            p_rd;
-  tl_qrd_t            np_rd;
-  logic               p_done;
-  logic               np_done;
-  logic               np_ready;
 
   fc_cred_t    [ 1:0] alloc;
   fc_rel_t            rx_rel;
@@ -125,28 +127,50 @@ module tl_top
     end
   end
 
-  assign rx.valid           = dll.rx_tlp.valid;
-  assign rx.first           = dll.rx_tlp.first;
-  assign rx.last            = dll.rx_tlp.last;
-  assign rx.data            = wire_byte_swap(dll.rx_tlp.data);
+  assign dll.tx_tlp.data  = wire_byte_swap(tx.data);
+  assign dll.tx_tlp.valid = tx.valid;
+  assign dll.tx_tlp.first = tx.first;
+  assign dll.tx_tlp.last  = tx.last;
+  assign dll.credits      = alloc;
+  assign dll.mps_256      = (tl_cfg.dev_control.max_payload != SZ_128B);
 
-  assign dll.tx_tlp.data    = wire_byte_swap(tx.data);
-  assign dll.tx_tlp.valid   = tx.valid;
-  assign dll.tx_tlp.first   = tx.first;
-  assign dll.tx_tlp.last    = tx.last;
-  assign dll.credits        = alloc;
-  assign dll.mps_256        = (tl_cfg.dev_control.max_payload != SZ_128B);
+  // The transmit queue's word: with its kind and credits, decoded from flops on the
+  // way into the RAM
+  assign app_in           = trn_tx.vld & trn_tx.rdy;
+  assign app_word.kind    = tlp_kind(app_q_dw01.dw0);
+  assign app_word.credits = 9'(tlp_data_credits(app_q_dw01.dw0));
+  assign app_word.last    = app_q_last;
+  assign app_word.data    = app_q_dw01;
 
-  assign app_q_wr.en        = trn_tx.vld & trn_tx.rdy;
-  assign app_q_wr.drop      = 1'b0;
-  assign app_q_wr.word.last = trn_tx.eof;
-  assign app_q_wr.word.data = trn_dw_swap(trn_tx.dat);
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      app_we <= 1'b0;
+    end
+    else begin
+      app_we <= app_in;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    app_q_dw01 <= trn_dw_swap(trn_tx.dat);
+    app_q_last <= trn_tx.eof;
+  end
 
   // room for a whole TLP at its first beat: free after this clock's write,
   // without the beats the queue reads out (an underestimate, never over)
-  assign app_q_mid_next     = app_q_wr.en ? ~trn_tx.eof : app_q_mid;
-  assign app_q_free_next    = app_q_free - trn_words_t'(app_q_wr.en);
-  assign tx_room            = app_q_mid_next | (app_q_free_next >= trn_words_t'(TRN_TLP_MAX_BEATS));
+  assign app_commit     = app_we & app_q_last;
+  assign app_q_mid_next = app_in ? ~trn_tx.eof : app_q_mid;
+  assign app_free_next  = app_free - trn_words_t'(app_in);
+  assign tx_room        = app_q_mid_next | (app_free_next >= trn_words_t'(TRN_TLP_MAX_BEATS));
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      app_free <= '1;  // the RAM's words, less one
+    end
+    else begin
+      app_free <= app_free_next + trn_words_t'(app_tx_ready);
+    end
+  end
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -157,7 +181,7 @@ module tl_top
     end
   end
 
-  assign trn_tx.free_words = app_q_free;
+  assign trn_tx.free_words = app_free;
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -168,11 +192,11 @@ module tl_top
     end
   end
 
-  assign app_tx.valid  = app_tx_mid ? app_q_rd.valid : app_q_rd.avail;
+  assign app_tx.valid  = app_valid;
   assign app_tx.first  = ~app_tx_mid;
-  assign app_tx.last   = app_q_rd.head.last;
-  assign app_tx.data   = app_q_rd.head.data;
-  assign app_credits   = {3'd0, app_q_rd.head.credits};
+  assign app_tx.last   = app_head.last;
+  assign app_tx.data   = app_head.data;
+  assign app_credits   = {3'd0, app_head.credits};
 
   assign trn_rx.dat    = trn_dw_swap(app_rx.data);
   assign trn_rx.eof    = app_rx.last;
@@ -189,95 +213,83 @@ module tl_top
 
   // no TLP of the user in the TX queue, from its first word in to its last one
   // sent: an MSI may go, and passes no data handed over before it (2.4.1)
-  assign app_idle      = app_q_empty & ~app_tx_mid;
+  assign app_idle      = app_empty & ~app_we & ~app_tx_mid;
 
-  tlp_rx_handler u_rx_handler (
-      .clk              (clk),
-      .rst_n            (dl_up),
-      .rx               (rx),
-      .max_payload_size (tl_cfg.dev_control.max_payload),
-      .alloc            (alloc),
-      .p_wr             (p_wr),
-      .p_full           (p_full),
-      .np_wr            (np_wr),
-      .np_full          (np_full),
-      .rel              (rx_rel),
-      .err_malformed    (err.malformed),
-      .err_overflow     (err.overflow)
+  tlp_rx u_rx (
+      .clk           (clk),
+      .rst_n         (dl_up),
+      .rx            (dll.rx_tlp),
+      .cfg           (tl_cfg),
+      .alloc         (alloc),
+      .q_word        (q_word),
+      .q_start       (q_start),
+      .q_we          (q_we),
+      .q_commit      (q_commit),
+      .p_commit      (p_commit),
+      .rel           (rx_rel),
+      .err_malformed (err.malformed),
+      .err_overflow  (err.overflow)
   );
 
   tlp_queue #(
-      .ADDR_W (TL_P_ADDR_W)
+      .ADDR_W (TL_P_ADDR_W),
+      .W      ($bits(tl_rxq_t))
   ) u_p_queue (
-      .clk           (clk),
-      .rst_n         (dl_up),
-      .memory_enable (tl_cfg.memory_enable),
-      .bar0_base     (tl_cfg.bar0_base),
-      .bar2_base     (tl_cfg.bar2_base),
-      .wr            (p_wr),
-      .wr_full       (p_full),
-      .free          (  /*LINT:OK*/),
-      .commit        (p_commit),
-      .empty         (  /*LINT:OK*/),
-      .pop           (p_pop),
-      .rd            (p_rd),
-      .done          (p_done)
+      .clk    (clk),
+      .rst_n  (dl_up),
+      .we     (q_we[0]),
+      .start  (q_start),
+      .wdata  (q_word),
+      .commit (q_commit[0]),
+      .full   (  /*LINT:OK*/),
+      .pop    (q_pop[0]),
+      .valid  (q_valid[0]),
+      .head   (q_head[0]),
+      .empty  (  /*LINT:OK*/)
   );
 
   tlp_queue #(
-      .ADDR_W (TL_NP_ADDR_W)
+      .ADDR_W (TL_NP_ADDR_W),
+      .W      ($bits(tl_rxq_t))
   ) u_np_queue (
-      .clk           (clk),
-      .rst_n         (dl_up),
-      .memory_enable (tl_cfg.memory_enable),
-      .bar0_base     (tl_cfg.bar0_base),
-      .bar2_base     (tl_cfg.bar2_base),
-      .wr            (np_wr),
-      .wr_full       (np_full),
-      .free          (  /*LINT:OK*/),
-      .commit        (np_commit),
-      .empty         (  /*LINT:OK*/),
-      .pop           (np_pop),
-      .rd            (np_rd),
-      .done          (np_done)
+      .clk    (clk),
+      .rst_n  (dl_up),
+      .we     (q_we[1]),
+      .start  (q_start),
+      .wdata  (q_word),
+      .commit (q_commit[1]),
+      .full   (  /*LINT:OK*/),
+      .pop    (q_pop[1]),
+      .valid  (q_valid[1]),
+      .head   (q_head[1]),
+      .empty  (  /*LINT:OK*/)
   );
 
   tlp_queue #(
-      .ADDR_W (TRN_TX_ADDR_W)
+      .ADDR_W (TRN_TX_ADDR_W),
+      .W      ($bits(tl_txq_t))
   ) u_app_queue (
-      .clk           (clk),
-      .rst_n         (dl_up),
-      .memory_enable (1'b0),           // TLPs to the host: no BARs
-      .bar0_base     ('0),
-      .bar2_base     ('0),
-      .wr            (app_q_wr),
-      .wr_full       (  /*LINT:OK*/),
-      .free          (app_q_free),
-      .commit        (  /*LINT:OK*/),
-      .empty         (app_q_empty),
-      .pop           (app_tx_ready),
-      .rd            (app_q_rd),
-      .done          (  /*LINT:OK*/)
-  );
-
-  tlp_order u_order (
-      .clk       (clk),
-      .rst_n     (dl_up),
-      .p_commit  (p_commit),
-      .p_done    (p_done),
-      .np_commit (np_commit),
-      .np_done   (np_done),
-      .np_ready  (np_ready)
+      .clk    (clk),
+      .rst_n  (dl_up),
+      .we     (app_we),
+      .start  (1'b0),           // no TLP is taken back
+      .wdata  (app_word),
+      .commit (app_commit),
+      .full   (  /*LINT:OK*/),
+      .pop    (app_tx_ready),
+      .valid  (app_valid),
+      .head   (app_head),
+      .empty  (app_empty)
   );
 
   tlp_rx_dispatch u_rx_dispatch (
       .clk           (clk),
       .rst_n         (dl_up),
-      .p_rd          (p_rd),
-      .p_pop         (p_pop),
-      .np_rd         (np_rd),
-      .np_ready      (np_ready),
-      .np_pop        (np_pop),
+      .q_head        (q_head),
+      .q_valid       (q_valid),
+      .q_pop         (q_pop),
+      .p_commit      (p_commit),
+      .np_commit     (q_commit[1]),
       .app_rx        (app_rx),
       .app_rx_ready  (trn_rx.rdy),
       .cfg_acc       (cfg_acc),
@@ -355,7 +367,7 @@ module tl_top
       .int_src           (int_src),
       .int_ready         (int_ready),
       .app_tx            (app_tx),
-      .app_kind          (app_q_rd.head.kind),
+      .app_kind          (app_head.kind),
       .app_credits       (app_credits),
       .app_tx_ready      (app_tx_ready),
       .bus_master_enable (tl_cfg.bus_master_enable),

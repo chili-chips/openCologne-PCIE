@@ -75,6 +75,7 @@ ${IVL} -g2012 -c <(echo +timescale+1ns/10ps) -gspecify -Ttyp ${DUMP} ${DEFS} \
        "${MODEL_DIR}/ccfpga_serdes_pkg.sv" \
        "${MODEL_DIR}/ccfpga_serdes.BFM.sv" \
        "${PHY_DIR}/phy_top.sv" \
+       "${HERE}/rx_good.sv" \
        "${HERE}/pcie_stack.sv" \
        "${HERE}/tb_dll_phy.sv"
 

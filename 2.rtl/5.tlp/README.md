@@ -18,10 +18,9 @@ An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0 and BA
 <img alt="Transaction Layer block diagram" src="./0.doc/TL_Block_Diagram.png" width=900 />
 
 - **tl_top**: the top. It connects the blocks below to `dll_if`, `trn_tx_if`, `trn_rx_if` and `cfg_if`, swaps the byte order at the DLL boundary and the DW order at the TRN boundary, keeps the TLPs of the SOC in the TX buffer, and takes DL_Up from the DLL state.
-- **tlp_rx_handler**: takes TLPs from the DLL, decodes the header, checks it and writes the TLP into the posted/completion queue or the non-posted queue. A TLP is committed only after its last word has been received and all checks passed; otherwise it is discarded.
-- **tlp_queue**: TLP buffer in block RAM. Two words of the head TLP are held in registers, so the header can be decoded before the TLP is taken out of the queue. There are three: the posted/completion queue, the non-posted queue, and the TX buffer for the TLPs of the SOC.
-- **tlp_order**: remembers, for every non-posted TLP, how many posted TLPs were received before it, and releases the head of the non-posted queue once all of them are done.
-- **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow, decodes them and executes them: configuration access, forwarding to the SOC, Unsupported Request, message handling. When a TLP has been consumed, its credits are released.
+- **tlp_rx**: takes the TLPs from the DLL as they come, word by word, with the DLL's verdict at the end. It decodes and checks the header, counts the credits, and finds what is to be done with the TLP. A TLP is committed to its queue only if the DLL and all checks say it is good; if not, the next one overwrites it.
+- **tlp_queue**: a queue for TLPs in block RAM; the reader sees the head straight at the RAM's output. There are three: the posted/completion queue, the non-posted queue, and the TX buffer for the TLPs of the SOC. The RAM's spare bits carry what `tlp_rx` found, so the reader need not decode again.
+- **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow, and does with each what `tlp_rx` found: configuration access, forwarding to the SOC, Unsupported Request, message handling. When a TLP has been consumed, its credits are released.
 - **config_space**: Type 0 configuration header, PCI Power Management, MSI and PCI Express capabilities, error status and error message requests.
 - **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack, ERR_COR, ERR_NONFATAL and ERR_FATAL messages, and the MSI MWr.
 - **tlp_tx_arbiter**: chooses between `cpl_gen` and the SOC, checks the transmit credits, and streams one TLP at a time to the DLL.
@@ -153,7 +152,7 @@ Every received TLP is checked before it is committed to a queue; a failed check 
 The digest of a TLP with TD set is not checked (no ECRC support); it is accounted for in the length.
 
 ### Queues and ordering
-Posted requests and completions go to one queue, non-posted requests to the other. `tlp_order` releases a non-posted TLP only after all posted TLPs received before it, so it never passes a posted one. A waiting non-posted request never holds back posted requests and completions: if the non-posted head cannot be served (e.g. the SOC is not ready), the posted queue keeps going.
+Posted requests and completions go to one queue, non-posted requests to the other. A non-posted TLP has the number of posted ones received before it with it in its queue, and waits until so many are gone: it never passes a posted one. A waiting non-posted request never holds back posted requests and completions: if the non-posted head cannot be served (e.g. the SOC is not ready), the posted queue keeps going.
 
 ### What happens to a TLP
 | TLP                                         | Action                                                      |
@@ -263,6 +262,12 @@ bash run-tl.sh --dump       # with a waveform
 
 Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/opencologne-pcie`).
 
+[`sim/tb_tlp_rx.sv`](sim/tb_tlp_rx.sv) tests the receive side alone: `tlp_rx`, its two queues and `tlp_rx_dispatch`. It sends random TLPs of every kind, good, malformed, past the credits or not good for the DLL, to a user that is ready or not. A model of the spec says what must come of each: words to the SOC, a Configuration access, the fields of a Completion, an error, nothing; in which order; and that every credit comes back.
+
+```sh
+bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
+```
+
 [`sim/tb_pio_bar2.sv`](sim/tb_pio_bar2.sv) tests `pio_bar2` (BAR2 Burst PIO, `PLUS_BAR2_BURSTPIO`) between a model of the TL and the real `trn_bridge`. It fills BAR2, then sends random BAR2 MemWr and MemRd (3DW and 4DW headers, Byte Enables, up to 128 DWs) and checks every CplD's header and data against a reference memory. TLPs for the SOC pass both ways unchanged, under random back-pressure.
 
 ```sh
@@ -318,7 +323,7 @@ The pictures are from the run with the DLL issues worked around locally, as desc
 
 The host reads the IDs (`0x00011234` in this run: Device ID 0001, Vendor ID 1234; 1397h:CC00h now), the class code (`0xFF000000`) and the header type, then sizes the BARs: it writes 0xFFFFFFFF and reads back `BAR0 = 0xFFFFF000`, 4 KB of 32-bit memory (`BAR0_SIZE_BITS` in this run; 64 KB, 0xFFFF0000, now), and 0 for BAR1 to BAR5 (BAR2 is in now) (the picture ends at BAR4). None of this reaches TRN: `config_space` answers, `cpl_gen` builds the completions, 11 PCLK after the request.
 
-**Memory requests go on to the SOC.** The first MWr32 and MRd32 to BAR0 pass from `dll_if` to TRN in 6 PCLK (`tlp_rx_handler`, the queues, `tlp_order`, `tlp_rx_dispatch`), and the MWr32 on to the AXI-Stream with `bar_hit` BAR0 (the MRd32 gets there only at 345 µs, below). The decoder flags the MRd32 red at `dll_if` and TRN: a completion timeout, as its CplD comes 264 µs later and the decoder's default limit is 50 µs:
+**Memory requests go on to the SOC.** The first MWr32 and MRd32 to BAR0 pass from `dll_if` to TRN in 6 PCLK (`tlp_rx`, the queues, `tlp_rx_dispatch`), and the MWr32 on to the AXI-Stream with `bar_hit` BAR0 (the MRd32 gets there only at 345 µs, below). The decoder flags the MRd32 red at `dll_if` and TRN: a completion timeout, as its CplD comes 264 µs later and the decoder's default limit is 50 µs:
 
 <img alt="WaveCrux, the first MWr32 and MRd32 to BAR0, from the link to the AXI-Stream of the SOC" src="./0.doc/wavecrux-tl-mem.png" width=900 />
 
