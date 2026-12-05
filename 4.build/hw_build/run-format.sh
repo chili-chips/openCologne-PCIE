@@ -66,9 +66,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # ---- this repository: paths are shown relative to ROOT -----------------------
 ROOT=$(cd "$HERE/../../2.rtl" && pwd)
 . "$HERE/sources.sh"
-# ours, and Cologne Chip's PIPE (still theirs, refined here)
-FILES=($(own_rtl "$ROOT") $(ls "$ROOT"/2.pipe/*.sv |
-  grep -v -E '_(if|pkg)\.sv'))
+FILES=($(own_rtl "$ROOT"))
 # CR and TABs: every HDL file under 2.rtl, Cologne Chip's code included
 HDL=($(find "$ROOT" \( -name '*.sv' -o -name '*.v' -o -name '*.svh' -o -name '*.vh' \) -not -path '*/obj/*'))
 # ------------------------------------------------------------------------------

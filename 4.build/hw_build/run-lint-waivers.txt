@@ -122,7 +122,3 @@ reset 'u_alu\.(alu_minus_reg|aluin_[12]_31_reg)'
 iob ^2\.rtl/clk_rst_gen\.sv:[0-9]+: 'perst_n' input: no flop takes it directly
 # iob: link_up drives an LED, a slow status pin, not data (pcie_core.sv)
 iob ^2\.rtl/pcie_core\.sv:[0-9]+: 'link_up' output: driven by logic
-
-# tb_phy equivalence test: the comma flags it captures are compared only
-# against Cologne Chip's SerDes model (HAVE_VENDOR_SERDES), not in the repo
-bench ^%Warning-UNUSEDSIGNAL: 2\.rtl/1\.phy/3\.sim/tb_phy\.sv:[0-9]+:[0-9]+: Signal is not used: 'bhv_cap_c'$

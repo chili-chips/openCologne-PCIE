@@ -68,7 +68,7 @@ ${IVL} -g2012 -c <(echo +timescale+1ns/10ps) -gspecify -Ttyp ${DUMP} ${DEFS} \
        ${DLL_SRC} \
        "${MODEL_DIR}/ccfpga_serdes_pkg.sv" \
        "${MODEL_DIR}/ccfpga_serdes.BFM.sv" \
-       "${HERE}/phy_model.sv" \
+       "${PHY_DIR}/phy_top.sv" \
        "${HERE}/pcie_stack.sv" \
        "${HERE}/tb_dll_phy.sv"
 

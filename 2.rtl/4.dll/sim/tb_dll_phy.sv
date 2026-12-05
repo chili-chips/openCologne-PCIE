@@ -47,7 +47,6 @@ module tb_dll_phy
 
    localparam real CLKPERIOD_REF   = 10.0;
    localparam real CLKPERIOD_REG   =  8.0;
-   localparam real CLKPERIOD_CFG   = 40.0;
    localparam real WIRE_DELAY_NS   = 10.0;
 
    localparam EP = 0;
@@ -92,15 +91,13 @@ module tb_dll_phy
       endcase
    endfunction
 
-   logic clk_ref, clk_aon, clk_cfg;
+   logic clk_ref, clk_aon;
    logic reset_n;
 
    initial clk_ref = 1'b1;
    always #(CLKPERIOD_REF/2.0 * 1ns) clk_ref = ~clk_ref;
    initial clk_aon = 1'b1;
    always #(CLKPERIOD_REG/2.0 * 1ns) clk_aon = ~clk_aon;
-   initial clk_cfg = 1'b1;
-   always #(CLKPERIOD_CFG/2.0 * 1ns) clk_cfg = ~clk_cfg;
 
    initial begin
       reset_n = 1'b0;
@@ -118,7 +115,6 @@ module tb_dll_phy
    logic                  pclk        [0:1];
    logic            [3:0] ltssm       [0:1];
    logic                  serdes_rdy  [0:1];
-   logic                  tx_buf_err  [0:1];
 
    pipe_data_t  tx_data     [0:1];
    logic                   tx_valid    [0:1];
@@ -145,16 +141,11 @@ module tb_dll_phy
    pcie_stack ep (
       .clk_ref           ( clk_ref        ),
       .clk_aon           ( clk_aon        ),
-      .clk_cfg           ( clk_cfg        ),
       .reset_n           ( reset_n        ),
       .o_pclk            ( pclk[EP]       ),
       .o_link_up          (/*LINT:OK*/   ),
       .o_ltssm_state     ( ltssm[EP]      ),
       .o_serdes_ready    ( serdes_rdy[EP] ),
-      .o_rx_valid         (/*LINT:OK*/   ),
-      .o_rx_disp_err   (/*LINT:OK*/   ),
-      .o_rx_dec_err    (/*LINT:OK*/   ),
-      .o_tx_buf_err      ( tx_buf_err[EP] ),
       .tl_tx_data        ( tx_data[EP]    ),
       .tl_tx_tlp_valid   ( tx_valid[EP]   ),
       .tl_tx_tlp_first   ( tx_first[EP]   ),
@@ -188,16 +179,11 @@ module tb_dll_phy
    ) rc (
       .clk_ref           ( clk_ref        ),
       .clk_aon           ( clk_aon        ),
-      .clk_cfg           ( clk_cfg        ),
       .reset_n           ( reset_n        ),
       .o_pclk            ( pclk[RC]       ),
       .o_link_up          (/*LINT:OK*/   ),
       .o_ltssm_state     ( ltssm[RC]      ),
       .o_serdes_ready    ( serdes_rdy[RC] ),
-      .o_rx_valid         (/*LINT:OK*/   ),
-      .o_rx_disp_err   (/*LINT:OK*/   ),
-      .o_rx_dec_err    (/*LINT:OK*/   ),
-      .o_tx_buf_err      ( tx_buf_err[RC] ),
       .tl_tx_data        ( tx_data[RC]    ),
       .tl_tx_tlp_valid   ( tx_valid[RC]   ),
       .tl_tx_tlp_first   ( tx_first[RC]   ),
@@ -869,10 +855,6 @@ module tb_dll_phy
       if (ltssm[EP] != L0 || ltssm[RC] != L0) begin
          errors = errors + 1;
          $display("[%10.1f ns] ERROR: link left L0", $realtime / 1ns);
-      end
-      if (tx_buf_err[EP] || tx_buf_err[RC]) begin
-         errors = errors + 1;
-         $display("[%10.1f ns] ERROR: TX elastic buffer error", $realtime / 1ns);
       end
 
       $display("");

@@ -4,10 +4,9 @@ Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), Cologne Chip's 
 
 | Here | What |
 |---|---|
-| [`phy_top.sv`](phy_top.sv) | the PHY: `ccfpga_pipe_top` + one `ccfpga_serdes` |
+| [`phy_top.sv`](phy_top.sv) | the PHY: `pipe_top` + one `ccfpga_serdes` |
 | [`1.serdes-test.STANDALONE`](1.serdes-test.STANDALONE/README.md) | SerDes PRBS loopback on the GateMate EVB, tested on the board |
 | `2.openSERDES_BFM` | git submodule: [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM), the SerDes BFM (simulation) and `ccfpga_serdes.SYNTH.sv` (chip), in `1.gatemate/1.model` |
-| [`3.sim`](3.sim/README.md) | PHY tests |
 
 #### References:
 - [gatemate-pipe](https://github.com/colognechip/gatemate-pipe) by Cologne Chip (`dll_test`): where the PIPE, MAC and DLL sources started. We forked them and maintain them here
@@ -31,7 +30,7 @@ Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), Cologne Chip's 
 
 - **PCLK** is the SerDes PLL clock, `PLL_CLK_O`: 31.25 MHz at 2.5 Gb/s with the 64-bit PIPE. It is also the SerDes TX and RX core clock.
 - **Set up by parameters**, as on the chip; no register-file writes (`clk_reg_i` tied to 0): the SerDes and PLL on from reset (`SERDES_ENABLE`, `PLL_EN_ADPLL_CTRL`, `PLL_CONFIG_SEL`), the PLL for 2.5 Gb/s (`PLL_FCNTRL` 0x3A), a 64-bit datapath, the comma aligned on a 32-bit word, the RX electrical-idle detector on (`RX_EI_BIAS` 4).
-- **`ccfpga_pipe_top`** runs the SerDes resets and comma alignment, receiver detection, the power states (P1 in Detect, P0 otherwise), PhyStatus and RxStatus ([2.pipe](../2.pipe/README.md)).
+- **`pipe_top`** runs the SerDes resets and comma alignment, receiver detection, the power states (P1 in Detect, P0 otherwise), PhyStatus and RxStatus ([2.pipe](../2.pipe/README.md)).
 - **`phy_rdy`** is the SerDes `TX_RESET_DONE_O`.
 
 <div align="center">
@@ -43,7 +42,7 @@ Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), Cologne Chip's 
 | What | Spec | Note |
 |---|---|---|
 | TX de-emphasis level not measured | 4.3.3 (-3.5 dB at 2.5 GT/s) | `phy_top` sets Goran Mahovlic's board-proven recipe (`TX_SEL_POST` 5, `TX_BRANCH_EN_POST` 12, `TX_AMP` 12); its dB is not measured |
-| No clock tolerance compensation: `phy_top` leaves `RX_CLKCOR_USE` at 0 (as Cologne Chip's wrapper), so the RX buffer adds or removes no SKP | 4.2.7 | fine with a common REFCLK, which most PCIe systems use: the slot's 100 MHz goes to both ends. Only two separate oscillators (up to 600 ppm apart) would over- or underflow the RX buffer: at +300 ppm the link goes deaf both ways (`5.sim`, `make IFACE=phy CDR=ACCURATE PPM=300`) |
+| No clock tolerance compensation: `phy_top` leaves `RX_CLKCOR_USE` at 0 (as Cologne Chip's wrapper), so the RX buffer adds or removes no SKP | 4.2.7 | fine with a common REFCLK, which most PCIe systems use: the slot's 100 MHz goes to both ends. Only two separate oscillators (up to 600 ppm apart) would over- or underflow the RX buffer: at +300 ppm it does so every 0.1 ms, and we reset it each time ([2.pipe](../2.pipe/README.md#when-the-serdes-does-not-do-its-part)) |
 | RxStatus only 000, 011 (receiver detected), 100 (decode error), 111 (disparity error); no SKP added/removed, no buffer error | PIPE | the RX buffer error goes to the [link counters](../../6.test/README.md#link-counters) instead |
 | Power states P0 and P1 only | 4.2.6 | no L0s, L1, L2 |
 | 2.5 GT/s, x1 | 4.2.6.4.2 | no speed change |
@@ -66,7 +65,7 @@ A lane is a differential pair, P and N. Keeping P on P from pin to pin often mea
 The GateMate SerDes makes these crossings unnecessary:
 
 - **RX:** every PCIe receiver must take a swapped pair (Base 2.1, 4.2.4.4). Our MAC finds inverted TS1/TS2 in Polling and drives PIPE `RxPolarity`; `phy_top` passes it to `rx_polarity_i`, and the SerDes inverts the incoming bits (DS1001 Table 2.49). No fabric logic, no board change.
-- **TX:** PCIe never inverts on transmit, but a pair swapped on the board can be undone with `tx_polarity_i` (DS1001 Table 2.35), one static setting per board. `ccfpga_pipe_top.sv` ties it to 0 today.
+- **TX:** PCIe never inverts on transmit, but a pair swapped on the board can be undone with `tx_polarity_i` (DS1001 Table 2.35), one static setting per board. `phy_top` ties it to 0 today.
 
 So a GateMate board can route each pair the short way: no crossing vias, no stubs.
 
@@ -77,10 +76,10 @@ The submodule `2.openSERDES_BFM` is the open-source **SerDes BFM**, at the level
 
 | flow | result |
 |---|---|
-| PIPE test, 64-bit (`3.sim/run-phy.sh pipe64`) | PASSED |
+| PIPE alone (`2.pipe/sim/run-pipe.sh`) | PASSED |
 | DLL, MAC, PIPE and SerDes, two link partners (`4.dll/sim/run-dll-phy.sh`) | PASSED, also with `--inject=stp` or `end` (2026-11-29, [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 
-PHY flows: [3.sim/README.md](3.sim/README.md). DLL over this PHY: [4.dll/sim/README.md](../4.dll/sim/README.md); its test-bench PHY (SerDes model + PIPE + bring-up FSM) is [`phy_model.sv`](../4.dll/sim/phy_model.sv).
+The SerDes model has its own tests, in its repo. DLL over this PHY: [4.dll/sim/README.md](../4.dll/sim/README.md).
 
 --------------------
 ## ccfpga_serdes I/O
@@ -95,7 +94,7 @@ All 117 parameters, their defaults and what the BFM models: [openSERDES_BFM, par
 
 Where the datasheet, the vendor simulation model, our BFM and the SYNTH wrapper differ (ports, parameters, defaults) is listed with the model, in [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM/blob/main/1.gatemate/README.md#ds1001-vendor-model-bfm-and-synth-where-they-differ).
 
-What matters here: `phy_top` sets `RX_EI_BIAS = 4` and `PLL_SET_OP_LOCK = 0`. Left unset, simulation and chip would differ: the BFM's RX electrical-idle detector runs (4, as DS1001), the chip gets the Yosys default (0, detector off), and `rx_ei_en_o` is the PIPE's `RxElecIdle` (`ccfpga_pipe_top.sv`).
+What matters here: `phy_top` sets `RX_EI_BIAS = 4` and `PLL_SET_OP_LOCK = 0`. Left unset, simulation and chip would differ: the BFM's RX electrical-idle detector runs (4, as DS1001), the chip gets the Yosys default (0, detector off), and `rx_ei_en_o` is the PIPE's `RxElecIdle`.
 
 --------------------
 #### End of Document

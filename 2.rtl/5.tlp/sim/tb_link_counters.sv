@@ -90,7 +90,7 @@ module tb_link_counters
       e[8]  = dl_ev.nak_rcvd;
       e[9]  = replay_timeout;
       e[10] = replay_rollover;
-      e[11] = be_1 && !be_2;
+      e[11] = up_1 && be_1 && !be_2;
       for (int i = 0; i < 12; i++) begin
         if (clr[i]) m[i] = int'(e[i]);
         else if (e[i] && m[i] < 255) m[i]++;

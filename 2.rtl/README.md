@@ -7,7 +7,7 @@
 ### Partitioning: Recipe for slicing this monster into manageable pieces
 
 <div align="center">
-  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, phy_top with the Cologne Chip soft wrapper and the GateMate SerDes, its BFM below" src="../0.doc/2.rtl/block-diagram.drawio.png" width="100%">
+  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="../0.doc/2.rtl/block-diagram.drawio.png" width="100%">
 </div>
 
 ### Clock and Reset
@@ -48,7 +48,7 @@ To its user, our EP looks like the AMD Artix-7 EP, the `PCIE_2_1` hard macro in 
 | openPCIE (Artix-7 RC) | openCologne-PCIE (GateMate EP) |
 |---|---|
 | `PCIE_2_1` hard macro: TL, DLL, LTSSM, MAC | soft RTL: MAC/LTSSM ([3.mac](3.mac)), DLL ([4.dll](4.dll)) and TL ([5.tlp](5.tlp)). PIPE, MAC/LTSSM and DLL started as Cologne Chip's gatemate-pipe; we forked them and maintain them here; the TL is ours |
-| `phy_top`: `mac2phy` + GTP wrapper + `GTPE2` hard macros | `phy_top`: Cologne Chip soft wrapper ([2.pipe](2.pipe)) + GateMate SerDes `CC_SERDES` ([1.phy](1.phy)), one `ccfpga_serdes` instance: `CC_SERDES` behind it for the chip, the open [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) (submodule `1.phy/2.openSERDES_BFM`) for simulation |
+| `phy_top`: `mac2phy` + GTP wrapper + `GTPE2` hard macros | `phy_top`: [`pipe_top`](2.pipe) + GateMate SerDes `CC_SERDES` ([1.phy](1.phy)), one `ccfpga_serdes` instance: `CC_SERDES` behind it for the chip, the open [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) (submodule `1.phy/2.openSERDES_BFM`) for simulation |
 | `trn_bridge`, `trn_if`, `axis_if`, `cfg_if`, `pcie_pkg` | the same ([6.trn_bridge](6.trn_bridge), [5.tlp](5.tlp)), `pcie_pkg` merged into our `tl_pkg`; `trn_if` split into `trn_tx_if` / `trn_rx_if`, only the signals we use ([`trn_compat`](5.tlp/trn_compat.sv) maps them back), and `trn_bridge` on them instead of `PCIE_2_1` |
 | SOC `soc_top` + PeakRDL CSR | the same ([7.soc](7.soc)), with the Rx window capturing any TLP, as an EP must see Memory requests |
 | eduBOS5 RISC-V core | copied from openPCIE, unchanged ([`7.soc/CPU.eduBOS5`](7.soc/CPU.eduBOS5)); more on eduBOS5, such as the CPU comparison, formal proofs and WaveCrux views, is in [openPCIE](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/CPU.eduBOS5/README.md) |
@@ -103,7 +103,7 @@ A `Posted` transaction: no response.
 
 | Layer | RX: the MemWr comes in | TX: what goes back |
 |---|---|---|
-| SerDes + PHY | 8b/10b decode, elastic buffer, comma alignment; `ccfpga_pipe_fsm` hands the words to the MAC on `pipe_if` | |
+| SerDes + PHY | 8b/10b decode, elastic buffer, comma alignment; `pipe_top` hands the words to the MAC on `pipe_if` | |
 | MAC | descrambles, follows the ordered sets, passes the words to the DLL | scrambles the DLL's Ack and UpdateFC DLLPs; inserts SKP ordered sets |
 | DLL | finds STP, checks LCRC and sequence number, strips the framing, hands the TLP to the TL on `dll_if` | schedules an Ack for it |
 | TL | checks the TLP (Malformed, Receiver Overflow), queues it as posted, decodes the BAR0 hit | an UpdateFC-P once the TLP has left its queue |
@@ -398,7 +398,7 @@ A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [f
 
 ### RTL coding guidelines
 
-IEEE 1800-2009 SystemVerilog, the same rules as on [openPCIE](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#rtl-coding-rules), for our RTL and the models standing in for it. The PIPE sources (`2.pipe`) keep their own style for now. [`run-lint`](../4.build/hw_build/run-lint.sh), [`run-format`](../4.build/hw_build/run-format.sh) and [`run-leq`](../4.build/hw_build/run-leq.sh) are in `4.build/hw_build`.
+IEEE 1800-2009 SystemVerilog, the same rules as on [openPCIE](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#rtl-coding-rules), for our RTL and the models standing in for it. [`run-lint`](../4.build/hw_build/run-lint.sh), [`run-format`](../4.build/hw_build/run-format.sh) and [`run-leq`](../4.build/hw_build/run-leq.sh) are in `4.build/hw_build`.
 
 - **One place for bit positions:** TLP header fields and sideband bits are packed structs in a `_pkg` (openPCIE: [`pcie_pkg.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/pcie_pkg.sv)). Use their members, never raw slices like `tdata[30:29]`. Reserved bits `rsvd0`, `rsvd1`, ... make each struct span its full width.
 - **Declare and size once:** widths, constants and types live in a `_pkg` (e.g. `TRN_DATA_W` in `trn_pkg`); no module redeclares them.
@@ -499,8 +499,7 @@ These test benches cover the EP, layer by layer, each checking its layer against
 
 | Layer | Simulation | DUT | Checked against | Simulator | pcieVHost | Status |
 |---|---|---|---|---|---|---|
-| PIPE + PHY | [`1.phy/3.sim`](1.phy/3.sim) `run-phy.sh pipe64` | Cologne Chip's PIPE logic over the opensource SerDes BFM, 64-bit | the vendor's PIPE test case | Icarus | no | passes |
-| | `run-phy.sh equiv` | the opensource SerDes BFM | itself, looped back; the vendor model with `--ref` (NDA, not in the repo) | Icarus | no | passes: 400 words, 0 mismatches |
+| PIPE | [`2.pipe/sim`](2.pipe/sim) `run-pipe.sh` | `pipe_top` | a SerDes that answers late, wrong or not at all | Verilator | no | passes |
 | DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, end to end on the serial line | a second copy of the same stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a DLLP with a bad CRC dropped, UpdateFC | Icarus | no | passes, also with `--inject=stp` or `end` (2026-11-29, [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | DLL, receive side | [`4.dll/sim`](4.dll/sim) `run-dll-rx.sh` | `dll_rx` and `rx_framer`, fed as the MAC does | a random stream of TLPs and DLLPs at any byte, with everything that goes wrong on a line; a model of 3.5.3.1 says what must come out | Verilator | no | passes (2026-12-04) |
 | DLL, several TLPs in flight | [`4.dll/sim`](4.dll/sim) `run-retry.sh` | `dll_top`, between a TL that sends whenever it may and the link | a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, retrains and drops the link; each TLP must arrive once, whole and in order | Verilator | no | passes (2026-12-03, [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) |

@@ -54,7 +54,6 @@ interface pipe_if
   power_state_e power_down;
   logic         tx_detect_rx;  // receiver detection (in P1)
   logic         tx_elec_idle;
-  pipe_flags_t  tx_compliance;
   logic         rx_polarity;  // invert the received bits
   pipe_sym_t    tx;  // TxData and TxDataK
 
@@ -70,12 +69,12 @@ interface pipe_if
   logic         rx_buf_err;
 
   modport mac(
-      output reset_n, power_down, tx_detect_rx, tx_elec_idle, tx_compliance, rx_polarity,
+      output reset_n, power_down, tx_detect_rx, tx_elec_idle, rx_polarity,
       output tx,
       input pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
   );
   modport phy(
-      input reset_n, power_down, tx_detect_rx, tx_elec_idle, tx_compliance, rx_polarity,
+      input reset_n, power_down, tx_detect_rx, tx_elec_idle, rx_polarity,
       input tx,
       output pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
   );

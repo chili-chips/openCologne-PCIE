@@ -19,13 +19,13 @@ Two complete stacks, an Endpoint and a Root Complex, connected by a bit-level se
        |                                                     |
   mac_top               2.rtl/3.mac                     mac_top
        |                                                     |
-  phy_model             2.rtl/4.dll/sim                 phy_model
-  (ccfpga_pipe_top + ccfpga_serdes model)
+  phy_top               2.rtl/1.phy                     phy_top
+  (pipe_top + ccfpga_serdes model)
        |                                                     |
        +--------------- serial link, 2.5 Gb/s ---------------+
 ```
 
-`pcie_stack.sv` is one side: the DLL, the MAC and the test-bench PHY [`phy_model.sv`](phy_model.sv), which is the PIPE logic, the SerDes model and a small SerDes bring-up FSM, so the layers above see a plain PIPE interface. The synthesizable `phy_top` will be the same with the `CC_SERDES` primitive in place of the SerDes model.
+`pcie_stack.sv` is one side: the DLL, the MAC and `phy_top`, as on the chip, with the open SerDes model in place of `CC_SERDES`.
 
 ```sh
 bash 2.rtl/4.dll/sim/run-dll-phy.sh           # ~15 s

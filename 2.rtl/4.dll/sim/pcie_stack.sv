@@ -45,17 +45,12 @@ module pcie_stack
    (
    input  logic                   clk_ref,
    input  logic                   clk_aon,
-   input  logic                   clk_cfg,
    input  logic                   reset_n,
 
    output logic                   o_pclk,
    output logic                   o_link_up,
    output logic             [3:0] o_ltssm_state,
    output logic                   o_serdes_ready,
-   output logic                   o_rx_valid,
-   output pipe_flags_t o_rx_disp_err,
-   output pipe_flags_t o_rx_dec_err,
-   output logic                   o_tx_buf_err,
 
    input  pipe_data_t  tl_tx_data,
    input  logic                   tl_tx_tlp_valid,
@@ -107,12 +102,10 @@ module pcie_stack
          mac_rst_sync <= {mac_rst_sync[0], 1'b1};
    end
 
-   logic                  phy_rx_valid;
 
    pipe_data_t  dll_tx_data;
    pipe_flags_t dll_tx_datak;
 
-   assign o_rx_valid     = phy_rx_valid;
    assign o_ltssm_state = mac2dll.ltssm_state;
 
 pipe_if pipe ();
@@ -169,30 +162,17 @@ assign pipe.reset_n = pipe_reset_n;
    );
    assign o_link_up = mac2dll.link_up;
 
-   phy_model phy (
-      .clk_ref           ( clk_ref           ),
-      .clk_aon           ( clk_aon           ),
-      .clk_cfg           ( clk_cfg           ),
-      .reset_n           ( reset_n           ),
-
-      .pipe (pipe),
-
-.o_fsm_state_pipe  (                   ),
-      .o_fsm_state_align (                   ),
-      .o_rx_comma     (                   ),
-      .o_rx_disp_err   ( o_rx_disp_err   ),
-      .o_rx_dec_err    ( o_rx_dec_err    ),
-      .o_tx_buf_err      ( o_tx_buf_err      ),
-      .o_rx_buf_err      (                   ),
-      .o_serdes_ready    ( o_serdes_ready    ),
-
-      .RX_SERIO_P        ( RX_SERIO_P        ),
-      .RX_SERIO_N        ( RX_SERIO_N        ),
-      .TX_SERIO_P        ( TX_SERIO_P        ),
-      .TX_SERIO_N        ( TX_SERIO_N        )
+   phy_top phy (
+      .clk_ref    ( clk_ref        ),
+      .rst_pipe_n ( pipe_reset_n   ),
+      .ser_rxp    ( RX_SERIO_P     ),
+      .ser_rxn    ( RX_SERIO_N     ),
+      .ser_txp    ( TX_SERIO_P     ),
+      .ser_txn    ( TX_SERIO_N     ),
+      .pipe       ( pipe           ),
+      .phy_rdy    ( o_serdes_ready )
    );
    assign o_pclk = pipe.pclk;
-   assign phy_rx_valid = pipe.rx_valid;
 
 endmodule
 

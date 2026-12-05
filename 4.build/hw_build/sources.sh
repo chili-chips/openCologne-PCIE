@@ -17,7 +17,7 @@ own_rtl() {
   local r=$1
   echo "$r"/5.tlp/*.sv "$r"/6.trn_bridge/*.sv "$r"/7.soc/*.sv "$r"/8.dma/*.sv \
        "$r"/1.phy/phy_top.sv "$r"/*.sv \
-       "$r"/2.pipe/pipe_pkg.sv "$r"/2.pipe/pipe_if.sv "$r"/3.mac/*.sv \
+       "$r"/2.pipe/*.sv "$r"/3.mac/*.sv \
        "$r"/4.dll/*.sv
 }
 
@@ -28,7 +28,7 @@ design_rtl() {
   # interfaces
   echo "$r"/6.trn_bridge/axis_if.sv "$r"/5.tlp/trn_tx_if.sv "$r"/5.tlp/trn_rx_if.sv "$r"/5.tlp/cfg_if.sv "$r"/7.soc/mem_if.sv "$r"/7.soc/rvfi_if.sv \
        "$p"/pipe_if.sv "$m"/mac_if.sv "$d"/dll_if.sv
-  # modules: ours, the generated CSRs, eduBOS5, Cologne Chip's PIPE logic,
+  # modules: ours, the generated CSRs, eduBOS5, the PIPE,
   # MAC and DLL
   echo "$r"/top.sv "$r"/pcie_top.sv "$r"/clk_rst_gen.sv "$r"/pcie_core.sv "$r"/link_counters.sv "$r"/5.tlp/pio_bar2.sv "$r"/5.tlp/tl_top.sv \
        "$r"/1.phy/phy_top.sv

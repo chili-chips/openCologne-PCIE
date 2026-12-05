@@ -107,7 +107,7 @@ module link_counters
   logic [LINK_CNT_N-1:0] ev;
 
   assign ev = {
-    buf_err_q & ~buf_err_q2,
+    up_q & buf_err_q & ~buf_err_q2,
     replay_rollover,
     replay_timeout,
     dl_ev.nak_rcvd,

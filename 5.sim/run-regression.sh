@@ -215,6 +215,9 @@ run rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_T
 run rtl-lock-to    EP=rtl LOCK_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=40000 OBJ_TAG=lock "$@"
 # A host whose SKP Ordered Sets stop: our EP must go to Recovery by itself (#48)
 run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_TAG=noskp "$@"
+# The endpoint's REFCLK 300 ppm off the host's: the SerDes' RX buffer slips, is
+# reset each time, and the host's software notices nothing (#52)
+run rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its
@@ -240,8 +243,7 @@ else
     check echo "mutants: skipped, the openPCIE_BFM submodule has no 4.build/mutants.py yet"
 fi
 
-bench pipe64  ../2.rtl/1.phy/3.sim "run-phy.sh pipe64" '^ ####    ###    ####  ####  #####  ####'  # the PASSED banner
-bench equiv   ../2.rtl/1.phy/3.sim "run-phy.sh equiv"  'RESULT: PASSED'
+bench pipe    ../2.rtl/2.pipe/sim  "run-pipe.sh"    'TEST PASSED'  # the PIPE, a SerDes that answers late or not (#52, #53)
 bench dll-phy ../2.rtl/4.dll/sim   "run-dll-phy.sh"    'TEST PASSED'
 bench dll-stp ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=stp" 'TEST PASSED'
 bench dll-end ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=end" 'TEST PASSED'

@@ -59,7 +59,7 @@ Every layer is covered twice, on purpose: block-level test benches debug each un
 |---|---|---|---|
 | Top | `5.sim` (here) | validates the units together: MAC + DLL + TL RTL and firmware (enumeration, configuration, PIO); with `IFACE=serial`, also Cologne Chip's PIPE and SerDes | openPCIE's Artix-7 RC model, in `RCPIPEx1__pcieVHost` |
 | DLL over PIPE + PHY | [`2.rtl/4.dll/sim`](../2.rtl/4.dll/sim) | unit debug: DLL, MAC/LTSSM, PIPE and SerDes BFM on the serial line | a second copy of the same stack |
-| PIPE + PHY | [`2.rtl/1.phy/3.sim`](../2.rtl/1.phy/3.sim) | unit debug: Cologne Chip's PIPE logic over the GateMate SerDes; the [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) against the vendor model | the vendor's PIPE test case; the BFM, looped back |
+| PIPE | [`2.rtl/2.pipe/sim`](../2.rtl/2.pipe/sim) | unit debug: `pipe_top` | a SerDes that answers late, wrong or not at all |
 
 How to run each, and today's status: [Simulation, layer by layer](../2.rtl/README.md#simulation-layer-by-layer).
 
@@ -82,7 +82,7 @@ Speaking the same PCIE is not behaving the same: as the RC, pcieVHost runs its o
 
 ## Block-level flows
 
-The layers below have their own Icarus Verilog flows, next to their RTL: the PHY (PIPE + SerDes, and the open-source SerDes BFM) in [2.rtl/1.phy/3.sim](../2.rtl/1.phy/3.sim/), the DLL over that PHY in [2.rtl/4.dll/sim](../2.rtl/4.dll/sim/).
+The layers below have their own flows, next to their RTL: [PIPE](../2.rtl/2.pipe/sim/), [MAC](../2.rtl/3.mac/sim/), [DLL](../2.rtl/4.dll/sim/), the last one with two link partners over their PHYs.
 
 ## Running the co-simulation
 
@@ -230,7 +230,7 @@ make MIX=1000 run                                     # sustained load, EP model
 make TL=1 run                                         # our TL beside the EP model
 make mutants                                          # the checker against broken EP models
 make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the EP model misbehaves
-(cd ../2.rtl/1.phy/3.sim && bash run-phy.sh pipe64 && bash run-phy.sh equiv)
+(cd ../2.rtl/2.pipe/sim && bash run-pipe.sh)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-dll-rx.sh && bash run-retry.sh)
 (cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-mac.sh)
 (cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-pio.sh && bash run-cnt.sh)
@@ -244,7 +244,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | Verilator against Icarus | 3 min (Icarus serial) | the same `===>` lines, on the serial line |
 | `make EP=rtl run` | 9 s | PASS (2026-11-29): the tester's faults, Recovery stage and Device Status after them ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13) fixed); `IFACE=serial` too (84 s) |
 | `make EP=rtl IFACE=serial A7RC=1 run` | 76 s | PASS (2026-11-24): 0 violations; SKP Ordered Sets 1168-1216 symbol times apart ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6) fixed) |
-| `run-phy.sh pipe64`, `equiv` | 5 s | PASS |
+| `run-pipe.sh` | 5 s | PASS |
 | `run-dll-phy.sh` | 6 s | PASS: a corrupted sequence number, TLP byte or LCRC is Naked and replayed, a DLLP with a bad CRC dropped |
 | `run-dll-phy.sh --inject=stp`, `--inject=end` | 6 s each | PASS (2026-11-29), 0 errors: a TLP with its STP or END hit ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
 | `run-tl.sh` | 26 s | PASS (2026-11-29): 23 steps (the 23rd, MSI, since 2026-12-01), among them the DLL's errors, ERR_COR and ERR_FATAL, a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |

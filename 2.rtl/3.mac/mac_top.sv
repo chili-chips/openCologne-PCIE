@@ -37,8 +37,7 @@ module mac_top
   logic    descramble;
   logic    sent;
 
-  assign descramble         = ~dis_scr;
-  assign pipe.tx_compliance = '0;  // no Polling.Compliance
+  assign descramble = ~dis_scr;
 
   mac_rx u_rx (
       .clk        (pipe.pclk),

@@ -44,9 +44,7 @@
 
 package pipe_pkg;
 
-  // The datapath: DATA_BYTES symbols per PCLK, for every layer from the PIPE
-  // up. 8 (64-bit) is the build and the only width tested; the PIPE also
-  // takes 4, 2 and 1 (32, 16, 8 bits): placeholders for later, not built
+  // The datapath: 8 symbols, 64 bits, per PCLK, for every layer from the PIPE up
   localparam int DATA_BYTES = 8;
   localparam int DATA_WIDTH = DATA_BYTES * 8;
 
@@ -60,33 +58,21 @@ package pipe_pkg;
     pipe_data_t  data;   // [71:8]
     pipe_flags_t kcode;  // [7:0]  per symbol: 1 = K (control) symbol
   } pipe_sym_t;
-  // verilog_format: off
 
-  // The SerDes word, fixed by the CC_SERDES ports: 64 data bits, one flag per
-  // symbol, as SERDES_SLICES PCLK words: 1 (64-bit PIPE), 2, 4 or 8
-  localparam int SERDES_SLICES = 8 / DATA_BYTES;
-
-  typedef logic [SERDES_SLICES-1:0][DATA_WIDTH-1:0] serdes_data_t;
-  typedef logic [SERDES_SLICES-1:0][DATA_BYTES-1:0] serdes_flags_t;
-  // verilog_format: on
-
-  // The SerDes receive word: the symbols and, per symbol, the decoder's flags
+  // From the SerDes: the symbols and, per symbol, its decoder's flags
   typedef struct packed {
-    serdes_data_t  data;      // [95:32]
-    serdes_flags_t kcode;     // [31:24] K symbol
-    serdes_flags_t comma;     // [23:16] comma symbol
-    serdes_flags_t disp_err;  // [15:8] disparity error
-    serdes_flags_t dec_err;   // [7:0]  8b/10b decode error (not in table)
+    pipe_data_t  data;      // [87:24]
+    pipe_flags_t kcode;     // [23:16] K symbol
+    pipe_flags_t disp_err;  // [15:8] disparity error
+    pipe_flags_t dec_err;   // [7:0]  8b/10b decode error (not in table)
   } serdes_rx_t;
 
-  // The SerDes transmit word: the symbols, per symbol K and disparity mode
+  // To the SerDes
   typedef struct packed {
-    serdes_data_t  data;      // [79:16]
-    serdes_flags_t kcode;     // [15:8] K symbol
-    serdes_flags_t dispmode;  // [7:0]  disparity mode
+    pipe_sym_t sym;        // [73:2]
+    logic      elec_idle;  // [1]
+    logic      detect_rx;  // [0]    receiver detection
   } serdes_tx_t;
-  // verilog_format: off
-  // verilog_format: on
 
   // PowerDown[1:0]; we use P0 and P1
   typedef enum logic [1:0] {
@@ -132,32 +118,6 @@ package pipe_pkg;
     EB_UNDERFLOW = 3'd6,
     DISP_ERR     = 3'd7
   } rx_status_e;
-
-  // State of the PIPE FSM (ccfpga_pipe_fsm)
-  typedef enum logic [3:0] {
-    PS_RESET         = 4'd0,
-    PS_P0_NORMAL     = 4'd1,
-    PS_P0_LOOP       = 4'd2,
-    PS_P0_IDLE       = 4'd3,
-    PS_P1_IDLE       = 4'd4,
-    PS_P1_DET_START  = 4'd5,
-    PS_P1_DET_GOOD   = 4'd6,
-    PS_P1_DET_BAD    = 4'd7,
-    PS_P1_DET_WAIT   = 4'd8,
-    PS_P0_PRE_NORMAL = 4'd9,   // Used for PhyStatus Generation
-    PS_P0_PRE_LOOP   = 4'd10,  // Used for PhyStatus Generation
-    PS_P0_PRE_IDLE   = 4'd11,  // Used for PhyStatus Generation
-    PS_P1_SET_IDLE   = 4'd12,  // Used to wait for Tx Idle
-    PS_P1_PRE_IDLE   = 4'd13   // Used for Phystatus Generation
-  } pipe_fsm_state_e;
-
-  // State of the word-align FSM (ccfpga_pipe_fsm_word_align)
-  typedef enum logic [1:0] {
-    WA_WAIT        = 2'd0,
-    WA_ALIGN_START = 2'd1,
-    WA_COUNT_START = 2'd2,
-    WA_RX_VALID    = 2'd3
-  } align_state_e;
 
 endpackage
 

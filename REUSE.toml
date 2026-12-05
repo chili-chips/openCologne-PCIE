@@ -8,7 +8,6 @@
 #   precedence = "closest"  -> a file's own SPDX header wins; this is the fallback
 #   precedence = "override" -> this annotation applies even if the file says otherwise
 #
-# Cologne Chip's PIPE (2.rtl/2.pipe) comes from gatemate-pipe: see section 2.
 
 version = 1
 
@@ -34,14 +33,6 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
-# PHY testbench: its PIPE test is merged from gatemate-pipe's
-# tb_ccfpga_serdes.v and testcase_pipe.v (authors in the file header).
-[[annotations]]
-path = ["2.rtl/1.phy/3.sim/tb_phy.sv"]
-precedence = "closest"
-SPDX-FileCopyrightText = ["2026 CHILI.CHIPS.LLC", "Cologne Chip AG and RacyICs GmbH (original PIPE testbench)"]
-SPDX-License-Identifier = "BSD-3-Clause"
-
 # =============================================================================
 # 2. Third-party code (redistributable under its own license)
 # =============================================================================
@@ -60,16 +51,6 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 path = ["5.sim/vip/README.md"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
-SPDX-License-Identifier = "BSD-3-Clause"
-
-# Cologne Chip's PIPE, from gatemate-pipe (BSD-3-Clause).
-# Published by Cologne Chip without a license header; BSD-3-Clause as a
-# participant in this project.
-# Our interfaces in them carry their own header.
-[[annotations]]
-path = ["2.rtl/2.pipe/**"]
-precedence = "closest"
-SPDX-FileCopyrightText = "Cologne Chip AG"
 SPDX-License-Identifier = "BSD-3-Clause"
 
 # =============================================================================

@@ -51,7 +51,7 @@
 //   The resets are those of clk_rst_gen: rst_pipe_n (PIPE Reset#) released
 //   on a free-running clock, the MAC side released on PCLK once phy_rdy is
 //   high. The adapter's own PIPE Reset (mac_reset) stays open: in this PHY
-//   PIPE Reset# is also the SerDes PLL reset (ccfpga_pipe_top), so PCLK only
+//   PIPE Reset# is also the SerDes PLL reset (pipe_top), so PCLK only
 //   runs once it is released, and a reset counted on PCLK would never end.
 //==========================================================================
 
@@ -130,7 +130,6 @@ module ep_model_phy
   assign pipe_mac.power_down    = power_state_e'(powerdown);
   assign pipe_mac.tx_detect_rx  = tx_detect_rx;
   assign pipe_mac.tx_elec_idle  = tx_elec_idle;
-  assign pipe_mac.tx_compliance = '0;
   assign pipe_mac.rx_polarity   = 1'b0;
   assign pipe_mac.tx.data       = tx_data;
   assign pipe_mac.tx.kcode      = tx_datak;

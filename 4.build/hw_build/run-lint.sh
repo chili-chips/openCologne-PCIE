@@ -28,8 +28,8 @@
 #   verible    Verible style rules (run-lint.verible) on all RTL (not the BFM, csr.sv, eduBOS5): our case
 #              rule -- signals and ports lower case, constants UPPER case --
 #              and Verible's defaults
-#   bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim,
-#              2.rtl/1.phy/3.sim), with the defines it runs with: signals of the
+#   bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim),
+#              with the defines it runs with: signals of the
 #              bench declared or written but never read (UNUSED*, not single
 #              bits), and errors. The benches build with -Wno-lint, so only
 #              this phase sees them. Always the sim view of the RTL
@@ -109,14 +109,14 @@ done
 # reset's netlist when both run)
 rm -rf "$W/2.rtl" "$W/csr" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/1.phy/phy_top.sv 2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
-   2.rtl/1.phy/3.sim/*.sv 2.rtl/2.pipe/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
+   2.rtl/2.pipe/*.sv 2.rtl/2.pipe/sim/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
    2.rtl/6.trn_bridge 2.rtl/7.soc 2.rtl/8.dma "$W/")
 mkdir -p "$W/csr"
 cp "$REPO"/4.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/csr/"
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
 cd "$W"
 SV=$(design_rtl 2.rtl csr $SIM | tr '\n' ' ')
-OWN="$(own_rtl 2.rtl) $(ls 2.rtl/2.pipe/*.sv | grep -v -E '_(if|pkg)\.sv')"
+OWN="$(own_rtl 2.rtl)"
 EDUBOS5_SV=$(for f in pkg rf alu; do echo 2.rtl/7.soc/CPU.eduBOS5/edubos5_$f.sv; done
              echo 2.rtl/7.soc/CPU.eduBOS5/edubos5.sv)
 
@@ -403,13 +403,11 @@ run_verible() {
   exit_check verible $rc any
 }
 
-# The block benches, each with the defines its run script gives it (tb_phy:
-# run-phy.sh, PIPE test and equivalence test). Sources: the sim view of the
+# The block benches, each with the defines its run script gives it. Sources: the sim view of the
 # RTL (with the DMA blocks, 8.dma: top leaves them out while PLUS_DMA is 0,
 # so their RTL findings count here), trn_compat, the WaveCrux views, and the
 # bench directory's helpers
-BENCHES="tb_phy:-DPIPE
-tb_phy:-DTB_PHY_EQUIV -DPIPE -DBHV_RX_WORD_PHASE_RANDOM=0
+BENCHES="tb_pipe:
 tb_ltssm:
 tb_mac:
 tb_dll_phy:
@@ -432,7 +430,7 @@ run_bench() {
   sv_sim=$(design_rtl 2.rtl csr sim | tr '\n' ' ')
   : > bench.log
   while IFS=: read -r top defs; do
-    tb=$(ls 2.rtl/*/sim/$top.sv 2.rtl/1.phy/3.sim/$top.sv 2>/dev/null | head -1)
+    tb=$(ls 2.rtl/*/sim/$top.sv 2>/dev/null | head -1)
     [ -n "$tb" ] || { failed bench "$top.sv not found"; return; }
     dir=$(dirname "$tb")
     n=$((n + 1))

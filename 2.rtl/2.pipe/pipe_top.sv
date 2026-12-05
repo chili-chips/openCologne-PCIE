@@ -1,0 +1,205 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   pipe_top: the PIPE, between the MAC and the SerDes. The SerDes does the 8b/10b
+//   coding and finds COM; here are the power states P0 and P1, receiver detection,
+//   RxValid and RxStatus. The data go straight through, 64 bits a PCLK.
+//==========================================================================
+
+module pipe_top
+  import pipe_pkg::*;
+(
+    pipe_if.phy        pipe,
+
+    // the SerDes
+    input  logic       clk,             // its PLL clock at the word rate, 31.25 MHz: PCLK
+    input  logic       tx_reset_done,
+    output serdes_tx_t tx,
+    input  logic       rx_detect_done,  // held until the next detection is asked for
+    input  logic       rx_present,
+    input  serdes_rx_t rx,
+    input  logic       rx_aligned,      // symbol lock
+    output logic       rx_align,        // look for COM
+    input  logic       rx_elec_idle,
+    input  logic       rx_buf_err,      // held until the buffer's reset
+    output logic       rx_buf_reset
+);
+
+  // ---- Power states and receiver detection (PIPE 7.1, 8.2, 8.3.1, 8.7) ------------------
+  typedef enum logic [2:0] {
+    S_RESET    = 3'd0,  // until the SerDes TX is out of reset
+    S_P1       = 3'd1,
+    S_DETECT   = 3'd2,  // receiver detection under way
+    S_DETECTED = 3'd3,  // ... over, until the MAC takes TxDetectRx back
+    S_P0       = 3'd4,
+    S_TO_P1    = 3'd5   // the transmitter goes to electrical idle
+  } state_e;
+
+  // PhyStatus is high from reset on, then a pulse as each request is done
+  state_e           state;
+  logic             phy_status;
+  rx_status_e       det_status;  // the last detection's result
+  logic             done_q;
+  logic             done;  // its rise: the level may still be the last detection's
+  logic       [9:0] cnt;  // clocks in S_DETECT or S_TO_P1
+  logic             in_p0;
+
+  assign in_p0 = (state == S_P0);
+  assign done  = rx_detect_done & ~done_q;
+
+  always_ff @(posedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      state      <= S_RESET;
+      phy_status <= 1'b1;
+      det_status <= RX_OK;
+      done_q     <= 1'b0;
+      cnt        <= '0;
+    end
+    else begin
+      done_q     <= rx_detect_done;
+      phy_status <= 1'b0;
+      cnt        <= '0;
+      unique case (state)
+        S_RESET: begin
+          phy_status <= ~tx_reset_done;
+          if (tx_reset_done) begin
+            state <= S_P1;
+          end
+        end
+        S_P1: begin
+          if (pipe.power_down == P0) begin
+            state      <= S_P0;
+            phy_status <= 1'b1;
+          end
+          else if (pipe.tx_detect_rx) begin
+            state <= S_DETECT;
+          end
+        end
+        // A SerDes that does not answer in 1023 clocks, 33 us (it takes about 1.5):
+        // "detected" (#53). With nobody there, Polling times out and asks again
+        S_DETECT: begin
+          cnt <= cnt + 1'b1;
+          if (done || (cnt == '1)) begin
+            state      <= S_DETECTED;
+            phy_status <= 1'b1;
+            det_status <= RX_OK;
+            if (!done || rx_present) begin
+              det_status <= RX_DETECTED;
+            end
+          end
+        end
+        S_DETECTED: begin
+          if (!pipe.tx_detect_rx) begin
+            state <= S_P1;
+          end
+        end
+        S_P0: begin
+          if (pipe.power_down == P1) begin
+            state <= S_TO_P1;
+          end
+        end
+        S_TO_P1: begin
+          cnt <= cnt + 1'b1;
+          if (cnt[1]) begin
+            state      <= S_P1;
+            phy_status <= 1'b1;
+          end
+        end
+        default: state <= S_RESET;
+      endcase
+    end
+  end
+
+  // ---- To the SerDes --------------------------------------------------------------------
+  // nextpnr does not time the CC_SERDES ports (#35), so the TX inputs come from
+  // falling-edge flops: they change half a clock before the SerDes samples them,
+  // wherever the placer puts them, and no latency is added (Goran Mahovlic's find)
+  always_ff @(negedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      tx.sym       <= '0;
+      tx.elec_idle <= 1'b1;
+      tx.detect_rx <= 1'b0;
+    end
+    else begin
+      tx.sym       <= pipe.tx;
+      tx.elec_idle <= pipe.tx_elec_idle;  // high outside P0: the MAC's part (8.3.1)
+      tx.detect_rx <= (state == S_DETECT);
+    end
+  end
+
+  // ---- RxValid --------------------------------------------------------------------------
+  // Symbol lock for 8 clocks, and an elastic buffer that is all right. If it over- or
+  // underflowed, its data is undefined until its reset (DS1001, 2.5.6.8), so it
+  // gets one (#52). The SerDes takes RX_BUF_RESET_TIME for that, 3 * 9 clocks with our
+  // prescaler, and a few to take the flag back, so we look at it again 48 clocks
+  // later: RxValid is low for 1.8 us, and the link need not go to Recovery for it
+  logic [5:0] wait_cnt;
+  logic       near_end;
+  assign      near_end = ~(|wait_cnt[5:3]);
+
+  always_ff @(posedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      wait_cnt     <= '0;
+      rx_buf_reset <= 1'b0;
+      rx_align     <= 1'b0;
+    end
+    else begin
+      rx_align     <= in_p0 & ~rx_aligned;  // not in the noise of a line nobody drives
+      rx_buf_reset <= (wait_cnt[5:3] == 3'd6);  // 8 clocks
+      if (near_end && rx_buf_err) begin
+        wait_cnt <= 6'd55;
+      end
+      else if (near_end && !rx_aligned) begin
+        wait_cnt <= 6'd7;
+      end
+      else if (wait_cnt != '0) begin
+        wait_cnt <= wait_cnt - 1'b1;
+      end
+    end
+  end
+
+  // ---- To the MAC -------------------------------------------------------------------------
+  // Plain vectors: Icarus takes no variable part-select of a struct member
+  pipe_data_t  rx_data;
+  pipe_flags_t rx_dec_err;
+  pipe_data_t  rx_out;
+  assign rx_data    = rx.data;
+  assign rx_dec_err = rx.dec_err;
+
+  always_comb begin
+    for (int b = 0; b < DATA_BYTES; b++) begin  // a symbol that did not decode becomes EDB (8.15.1)
+      rx_out[8*b+:8] = rx_dec_err[b] ? K_EDB : rx_data[8*b+:8];
+    end
+    pipe.rx_status = det_status;
+    if (in_p0) begin
+      pipe.rx_status = RX_OK;
+      if (|rx.dec_err) begin
+        pipe.rx_status = DECODE_ERR;
+      end
+      else if (|rx.disp_err) begin
+        pipe.rx_status = DISP_ERR;
+      end
+    end
+  end
+
+  assign pipe.pclk         = clk;
+  assign pipe.phy_status   = phy_status;
+  assign pipe.rx_valid     = (wait_cnt == '0);
+  assign pipe.rx_elec_idle = rx_elec_idle;
+  assign pipe.rx_buf_err   = rx_buf_err;
+  assign pipe.rx.data      = rx_out;
+  assign pipe.rx.kcode     = rx.kcode;
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 5, 2026
+// -----------------------------------------------------------------------------

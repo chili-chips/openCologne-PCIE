@@ -1,0 +1,246 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   tb_pipe: pipe_top with a SerDes that answers as told:
+//     - PhyStatus out of reset, and one pulse for each request (PIPE 7.1, 8.2, 8.3.1, 8.7)
+//     - receiver detection: found, nobody, the last DONE still there, no answer (#53)
+//     - electrical idle before P1, none after P0
+//     - RxValid: 8 clocks of symbol lock; an elastic buffer that is reset once, or again
+//       and again (#52)
+//     - every word both ways, EDB for a symbol that did not decode, RxStatus
+//==========================================================================
+
+module tb_pipe
+  import pipe_pkg::*;
+;
+
+  logic clk = 1'b0;
+  always #16ns clk = ~clk;
+
+  pipe_if pipe ();
+  serdes_tx_t tx;
+  serdes_rx_t rx = '0;
+  logic tx_reset_done = 1'b0, present = 1'b1, aligned = 1'b0, rx_align, elec_idle = 1'b1, buf_err = 1'b0, buf_reset;
+  logic done = 1'b0;
+
+  pipe_top dut (
+      .pipe(pipe), .clk(clk), .tx_reset_done(tx_reset_done), .tx(tx), .rx_detect_done(done), .rx_present(present),
+      .rx(rx), .rx_aligned(aligned), .rx_align(rx_align), .rx_elec_idle(elec_idle), .rx_buf_err(buf_err),
+      .rx_buf_reset(buf_reset)
+  );
+
+  int errors = 0;
+  task automatic fail(input string what);
+    $display("[%0t] ERROR: %s", $time, what);
+    errors++;
+    if (errors > 20) begin
+      $display("TEST FAILED");
+      $finish;
+    end
+  endtask
+
+  task automatic is(input string what, input int got, input int want);
+    if (got != want) fail($sformatf("%s: %0d, expected %0d", what, got, want));
+  endtask
+
+  // ---- The SerDes: receiver detection, and its elastic buffer's reset ----------------------
+  bit mute = 0;  // it does not answer
+  initial begin : detection
+    forever begin
+      @(posedge tx.detect_rx);
+      repeat (4) @(posedge clk);
+      done <= 1'b0;  // the level of the last one stays so long
+      repeat (40) @(posedge clk);
+      if (!mute) done <= 1'b1;
+    end
+  end
+
+  bit sick = 0;  // the buffer's reset does not help
+  int n_reset = 0;
+  initial begin : buffer
+    forever begin
+      @(posedge buf_reset);
+      n_reset++;
+      repeat (36) @(posedge clk);
+      if (!sick) buf_err <= 1'b0;
+    end
+  end
+
+  // ---- The data, word by word: TX half a clock early, RX at once --------------------------
+  int n_words = 0;
+  bit up = 0;  // in P0, PhyStatus has come
+  always @(negedge clk) begin : drive
+    #1ns;
+    pipe.tx     = {$urandom, $urandom, 8'($urandom)};
+    rx.data     = {$urandom, $urandom};
+    rx.kcode    = 8'($urandom);
+    rx.dec_err  = ($urandom % 3 == 0) ? 8'($urandom) : 8'h00;
+    rx.disp_err = ($urandom % 3 == 0) ? 8'($urandom) : 8'h00;
+  end
+
+  always @(negedge clk) begin : check
+    automatic pipe_data_t want = rx.data;
+    automatic pipe_sym_t  was  = pipe.tx;
+    for (int b = 0; b < 8; b++) if (rx.dec_err[b]) want[8*b+:8] = 8'hFE;
+    if (pipe.rx.data !== want || pipe.rx.kcode !== rx.kcode) fail("a received word");
+    if (up) begin
+      if (pipe.rx_status !== ((rx.dec_err != 0) ? DECODE_ERR : (rx.disp_err != 0) ? DISP_ERR : RX_OK)) fail("RxStatus");
+      n_words++;
+    end
+    #500ps;
+    if (pipe.reset_n && tx.sym !== was) fail("a word to send");
+  end
+
+  // ---- The MAC's side ------------------------------------------------------------------------
+  int pulses = 0;
+  always @(posedge clk) if (pipe.phy_status) pulses++;
+
+  task automatic clocks(input int n);
+    repeat (n) @(negedge clk);
+  endtask
+
+  task automatic wait_status(input string what, input int least, input int most);
+    int n;
+    n = 0;
+    while (!pipe.phy_status && n <= most) begin
+      @(negedge clk);
+      n++;
+    end
+    if (n < least || n > most) fail($sformatf("%s: PhyStatus after %0d clocks, expected %0d to %0d", what, n, least, most));
+  endtask
+
+  task automatic detect(input string what, input rx_status_e want, input int least, input int most);
+    pulses            = 0;
+    pipe.tx_detect_rx = 1'b1;
+    wait_status(what, least, most);
+    is({what, ", RxStatus"}, int'(pipe.rx_status), int'(want));
+    clocks(5);
+    is({what, ", asked once"}, int'(tx.detect_rx), 0);
+    pipe.tx_detect_rx = 1'b0;
+    clocks(5);
+    is({what, ", one pulse"}, pulses, 1);
+  endtask
+
+  task automatic to_p0();
+    pulses            = 0;
+    pipe.power_down   = P0;
+    wait_status("to P0", 1, 2);
+    up                = 1;
+    pipe.tx_elec_idle = 1'b0;
+    clocks(5);
+    is("to P0, one pulse", pulses, 1);
+    is("out of electrical idle", int'(tx.elec_idle), 0);
+  endtask
+
+  task automatic to_p1();
+    pulses            = 0;
+    up                = 0;
+    pipe.power_down   = P1;
+    pipe.tx_elec_idle = 1'b1;
+    clocks(1);
+    is("electrical idle first", int'(tx.elec_idle), 1);
+    is("no PhyStatus yet", int'(pipe.phy_status), 0);
+    wait_status("to P1", 2, 5);
+    clocks(5);
+    is("to P1, one pulse", pulses, 1);
+  endtask
+
+  // until RxValid is there: so many clocks
+  task automatic wait_valid(input string what, input int least, input int most);
+    int n;
+    n = 0;
+    while (!pipe.rx_valid && n <= most) begin
+      @(negedge clk);
+      n++;
+    end
+    if (n < least || n > most) fail($sformatf("%s: RxValid after %0d clocks, expected %0d to %0d", what, n, least, most));
+  endtask
+
+  initial begin
+    pipe.reset_n      = 1'b0;
+    pipe.power_down   = P1;
+    pipe.tx_detect_rx = 1'b0;
+    pipe.tx_elec_idle = 1'b1;
+    pipe.rx_polarity  = 1'b0;
+    clocks(5);
+    pipe.reset_n = 1'b1;
+    clocks(50);
+    is("PhyStatus in reset", int'(pipe.phy_status), 1);
+    is("electrical idle in reset", int'(tx.elec_idle), 1);
+    tx_reset_done = 1'b1;
+    clocks(3);
+    is("PhyStatus, the SerDes ready", int'(pipe.phy_status), 0);
+
+    // receiver detection (PIPE 7.1, 8.7)
+    detect("found", RX_DETECTED, 40, 60);
+    detect("again: not the old DONE", RX_DETECTED, 40, 60);
+    present = 1'b0;
+    detect("nobody there", RX_OK, 40, 60);
+    mute = 1'b1;  // a SerDes that does not answer (#53)
+    detect("no answer: found", RX_DETECTED, 1000, 1030);
+    mute    = 1'b0;
+    present = 1'b1;
+    detect("it answers again", RX_DETECTED, 40, 60);
+
+    // power states
+    for (int i = 0; i < 3; i++) begin
+      to_p0();
+      clocks(10);
+      to_p1();
+    end
+    is("no look for COM in P1", int'(rx_align), 0);
+
+    // symbol lock
+    to_p0();
+    is("looks for COM", int'(rx_align), 1);
+    is("no RxValid yet", int'(pipe.rx_valid), 0);
+    aligned = 1'b1;
+    wait_valid("lock", 7, 9);
+    is("COM found", int'(rx_align), 0);
+    clocks(100);
+    is("RxValid stays", int'(pipe.rx_valid), 1);
+    aligned = 1'b0;
+    clocks(2);
+    is("lock lost", int'(pipe.rx_valid), 0);
+    is("looks for COM again", int'(rx_align), 1);
+    clocks(100);
+    aligned = 1'b1;
+    wait_valid("lock again", 7, 9);
+
+    // the elastic buffer (#52)
+    n_reset = 0;
+    buf_err = 1'b1;
+    clocks(2);
+    is("no RxValid with a bad buffer", int'(pipe.rx_valid), 0);
+    wait_valid("the buffer reset once", 45, 62);  // under the 64 clocks the LTSSM waits
+    is("resets", n_reset, 1);
+    clocks(200);
+    is("no more", n_reset, 1);
+    sick    = 1'b1;
+    buf_err = 1'b1;
+    clocks(500);
+    is("no RxValid with a bad buffer", int'(pipe.rx_valid), 0);
+    if (n_reset < 8) fail($sformatf("only %0d resets", n_reset));
+    sick = 1'b0;
+    wait_valid("it helps at last", 10, 120);
+    to_p1();
+    clocks(200);
+    is("words seen", int'(n_words > 500), 1);
+
+    $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
+    $finish;
+  end
+
+endmodule
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 5, 2026
+// -----------------------------------------------------------------------------
