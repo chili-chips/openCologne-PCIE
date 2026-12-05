@@ -230,7 +230,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
 | Singular PIO (RISC-V) | ✅ | MemWr of up to Max_Payload_Size (128 or 256 bytes) and MemRd to BAR0, served by the firmware; a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
 | Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
-| DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs LitePCIe's driver and `dma_test` on it ([DMA](#dma-the-ep-moves-the-data)) |
+| DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it ([DMA](#dma-the-ep-moves-the-data)) |
 | Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
 | BARs | ✅ | 32-bit, non-prefetchable: BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`. 64-bit ❌, not planned; so no prefetchable BAR either, as that one must support 64-bit addressing (7.5.2.1) |
@@ -358,7 +358,7 @@ Firmware PIO, Burst PIO and DMA side by side, and which one to use: [Access Type
 ---
 # DMA: the EP moves the data
 
-**Status: built, off by default** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Block benches, and LitePCIe's driver and `dma_test` pass in the co-simulation, end to end. Not yet on hardware.
+**Status: built, off by default** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Block benches, and a model of what LitePCIe's driver and `dma_test` do passes in the co-simulation, end to end. Not yet on hardware, nor with the real driver.
 
 Burst PIO still needs the host's CPU for every byte. With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs. The host's CPU only fills in descriptors and takes an MSI when a block is done.
 

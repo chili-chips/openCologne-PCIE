@@ -1,11 +1,11 @@
 # DMA: LitePCIe's DMA on openCologne-PCIE
 
 ## Description
-A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-2) to SystemVerilog, one channel, with LitePCIe's register map kept as is. Its Linux driver (`litepcie.ko`) and `litepcie_util dma_test` then work with our EP unchanged ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
+A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-2) to SystemVerilog, one channel, with LitePCIe's register map kept as is. Its Linux driver (`litepcie.ko`) and `litepcie_util dma_test` are meant to work with our EP unchanged: so far checked against a model of what they do, not yet with the real driver ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
 
 With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs, once Bus Master Enable is set. The host's CPU only fills in descriptors and takes an MSI when a block is done. Burst PIO ([BAR2](../README.md#burst-pio-bar2-in-hardware)) still needs the host's CPU for every byte.
 
-**Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs LitePCIe's driver and `dma_test` on it, end to end, and passes ([Simulation](#simulation)). Not yet on hardware.
+**Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it, end to end, and passes ([Simulation](#simulation)). The real driver has not run on it yet. Not yet on hardware.
 
 ## Architecture
 [`dma_top`](dma_top.sv) sits on TRN between the TL and `pio_bar2`, in [`pcie_core`](../pcie_core.sv):

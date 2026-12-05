@@ -608,7 +608,7 @@ help:
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
-	@echo "make EP=rtl LITEPCIE=1 run         the tester's LitePCIe stage: driver and dma_test on our DMA (top_pkg PLUS_DMA = 1)"
+	@echo "make EP=rtl LITEPCIE=1 run         the tester's LitePCIe stage: a model of the driver and dma_test on our DMA (top_pkg PLUS_DMA = 1)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
 	@echo "make SOAK=N run                    the tester's read soak: N 1-DW reads at the highest rate (default 0, off), no rebuild"
 	@echo "make EP=rtl LOCK_TO=1 USRSIMFLAGS=-GRUN_SIM_US=40000 run   the RC's TS1s broken for 24 ms: our EP must go to Configuration, LinkUp held (#46)"

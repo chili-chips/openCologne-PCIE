@@ -162,7 +162,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, lay
 | Config | AER | ❌ | errors reported without it |
 | Data | Singular PIO: BAR0, served by the firmware | ✅ | up to Max_Payload_Size |
 | Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, in hardware | ✅ | `PLUS_BAR2_BURSTPIO`, 64 KB block RAM, no CPU |
-| Data | [DMA](2.rtl/8.dma/README.md) | ✅ | LitePCIe's, `PLUS_DMA`; its Linux driver and `dma_test` unchanged |
+| Data | [DMA](2.rtl/8.dma/README.md) | ✅ | LitePCIe's, `PLUS_DMA`; made for its Linux driver and `dma_test`, unchanged |
 
 --------------------
 
@@ -436,11 +436,11 @@ See [7.litex/README.md](7.litex/README.md)
 > - ✅ Simulation: block bench and co-simulation
 > - ⬜ Board test with openPCIE's RC
 
-- 🟠 [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible: its Linux driver and `dma_test` unchanged
+- 🟠 [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible: made for its Linux driver and `dma_test`, unchanged
 > - ✅ MSI, Bus Master Enable, MPS and MRRS to the core
 > - ✅ Tags and Completion reassembly
 > - ✅ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
-> - ✅ Co-simulation: LitePCIe's driver and `dma_test`, end to end
+> - ✅ Co-simulation: a model of LitePCIe's driver and `dma_test`, end to end
 > - ✅ Timing closure with the DMA in
 > - ✅ Max_Payload_Size 256
 > - ✅ DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster
