@@ -105,7 +105,8 @@ module tb_tlp_rx
 
   // ---- The reader's side: one TLP after the other -------------------------------------------
   // A TLP shows by its first word to the user, by what is done, or by its credits
-  tlp_t cur;
+  tlp_t cur;   // the TLP going to the user
+  tlp_t curd;  // the TLP the TL takes itself: its done may come while a user TLP is still on its way
   bit   in_app = 0;
   int   ow;
 
@@ -123,6 +124,8 @@ module tb_tlp_rx
   endtask
 
   bit [1:0] hold_q = '0;
+  bit       pois_app = 1'b0;  // ev_poisoned at the dispatcher's last word of a user TLP: its
+                              // output register shows that word a clock later
   bit [13:0] id_got = '0;  // captured since the last TLP was done
   always @(posedge clk) if (rst_n) begin : check
     if (app.valid && app_ready) begin
@@ -142,35 +145,36 @@ module tb_tlp_rx
       if (app.last !== (ow >= cur.dw.size())) fail($sformatf("%s %0d: last %b at DW %0d of %0d", cur.name, cur.no, app.last, ow, cur.dw.size()));
       if (app.last) begin
         in_app = 0;
-        if (ev_poisoned !== cur.poisoned) fail($sformatf("%s %0d: Poisoned TLP %b", cur.name, cur.no, ev_poisoned));
+        if (pois_app !== cur.poisoned) fail($sformatf("%s %0d: Poisoned TLP %b", cur.name, cur.no, pois_app));
       end
     end
-    else if (ev_poisoned && !u_dp.done) fail("Poisoned TLP for nothing");
+    else if (ev_poisoned && !u_dp.done && !(u_dp.last && u_dp.to_app)) fail("Poisoned TLP for nothing");
+    if (u_dp.last && u_dp.to_app) pois_app <= ev_poisoned;
     if (u_dp.done) begin
-      take(u_dp.np, cur);
-      if (cur.what == W_APP) fail($sformatf("%s %0d did not go to the user", cur.name, cur.no));
-      if (cpl_req !== (cur.what inside {W_CFGRD, W_CFGWR, W_UR_CPL, W_PME})) fail($sformatf("%s %0d: a Completion %b", cur.name, cur.no, cpl_req));
-      if (acc.write !== (cur.what == W_CFGWR)) fail($sformatf("%s %0d: a Configuration Write %b", cur.name, cur.no, acc.write));
-      if (ev_ur !== (cur.what == W_UR)) fail($sformatf("%s %0d: Unsupported Request %b", cur.name, cur.no, ev_ur));
-      if (ev_poisoned !== cur.poisoned || ev_poison_mwr !== cur.poison_mwr) fail($sformatf("%s %0d: poisoned %b %b", cur.name, cur.no, ev_poisoned, ev_poison_mwr));
+      take(u_dp.np, curd);
+      if (curd.what == W_APP) fail($sformatf("%s %0d did not go to the user", curd.name, curd.no));
+      if (cpl_req !== (curd.what inside {W_CFGRD, W_CFGWR, W_UR_CPL, W_PME})) fail($sformatf("%s %0d: a Completion %b", curd.name, curd.no, cpl_req));
+      if (acc.write !== (curd.what == W_CFGWR)) fail($sformatf("%s %0d: a Configuration Write %b", curd.name, curd.no, acc.write));
+      if (ev_ur !== (curd.what == W_UR)) fail($sformatf("%s %0d: Unsupported Request %b", curd.name, curd.no, ev_ur));
+      if (ev_poisoned !== curd.poisoned || ev_poison_mwr !== curd.poison_mwr) fail($sformatf("%s %0d: poisoned %b %b", curd.name, curd.no, ev_poisoned, ev_poison_mwr));
       // our number, with its word: from a CfgWr0 to function 0 (2.2.6.2)
-      if (id_got[13] !== (cur.name == "CfgWr" && cur.dw[0][28:24] == 5'd4 && cur.dw[2][18:16] == 0)) fail($sformatf("%s %0d: our ID taken %b", cur.name, cur.no, id_got[13]));
-      if (id_got[13] && id_got[12:0] !== cur.dw[2][31:19]) fail("our ID");
+      if (id_got[13] !== (curd.name == "CfgWr" && curd.dw[0][28:24] == 5'd4 && curd.dw[2][18:16] == 0)) fail($sformatf("%s %0d: our ID taken %b", curd.name, curd.no, id_got[13]));
+      if (id_got[13] && id_got[12:0] !== curd.dw[2][31:19]) fail("our ID");
       id_got = '0;
-      if (sspl.capture !== (cur.what == W_SSPL)) fail($sformatf("%s %0d: slot power %b", cur.name, cur.no, sspl.capture));
-      if (cur.what == W_SSPL && {sspl.scale, sspl.value} !== {cur.dw[4][17:16], cur.dw[4][31:24]}) fail("slot power value");
-      if (cur.what inside {W_CFGRD, W_CFGWR}) begin
-        if (acc.regnum !== cur.dw[2][11:2] || acc.be !== cur.dw[1][3:0]) fail("Configuration register");
-        if (cur.what == W_CFGWR && acc.wdata !== {cur.dw[3][7:0], cur.dw[3][15:8], cur.dw[3][23:16], cur.dw[3][31:24]}) fail("Configuration data");
+      if (sspl.capture !== (curd.what == W_SSPL)) fail($sformatf("%s %0d: slot power %b", curd.name, curd.no, sspl.capture));
+      if (curd.what == W_SSPL && {sspl.scale, sspl.value} !== {curd.dw[4][17:16], curd.dw[4][31:24]}) fail("slot power value");
+      if (curd.what inside {W_CFGRD, W_CFGWR}) begin
+        if (acc.regnum !== curd.dw[2][11:2] || acc.be !== curd.dw[1][3:0]) fail("Configuration register");
+        if (curd.what == W_CFGWR && acc.wdata !== {curd.dw[3][7:0], curd.dw[3][15:8], curd.dw[3][23:16], curd.dw[3][31:24]}) fail("Configuration data");
       end
       if (cpl_req) begin
-        if (cpl.is_msg !== (cur.what == W_PME)) fail("PME_TO_Ack");
+        if (cpl.is_msg !== (curd.what == W_PME)) fail("PME_TO_Ack");
         else if (!cpl.is_msg) begin
-          if ({cpl.requester_id, cpl.tag, cpl.tc, cpl.attr} !== {cur.dw[1][31:8], cur.dw[0][22:20], cur.dw[0][13:12]}) fail($sformatf("%s %0d: whose Completion", cur.name, cur.no));
-          if (cpl.status !== (cur.what == W_UR_CPL ? CPL_UR : CPL_SC) || cpl.with_data !== (cur.what == W_CFGRD)) fail($sformatf("%s %0d: Completion Status", cur.name, cur.no));
-          if (cpl.locked !== (cur.name == "MRdLk")) fail("a locked Completion");
-          if (int'(cpl.byte_count) != cur.bytes % 4096 || int'(cpl.lower_addr) != cur.low) fail($sformatf("%s %0d: Byte Count %0d, Lower Address %0d, expected %0d, %0d", cur.name, cur.no, cpl.byte_count, cpl.lower_addr, cur.bytes, cur.low));
-          if (cur.what == W_CFGRD && cpl.data !== {16'hC0DE, 6'd0, cur.dw[2][11:2]}) fail("CfgRd data");
+          if ({cpl.requester_id, cpl.tag, cpl.tc, cpl.attr} !== {curd.dw[1][31:8], curd.dw[0][22:20], curd.dw[0][13:12]}) fail($sformatf("%s %0d: whose Completion", curd.name, curd.no));
+          if (cpl.status !== (curd.what == W_UR_CPL ? CPL_UR : CPL_SC) || cpl.with_data !== (curd.what == W_CFGRD)) fail($sformatf("%s %0d: Completion Status", curd.name, curd.no));
+          if (cpl.locked !== (curd.name == "MRdLk")) fail("a locked Completion");
+          if (int'(cpl.byte_count) != curd.bytes % 4096 || int'(cpl.lower_addr) != curd.low) fail($sformatf("%s %0d: Byte Count %0d, Lower Address %0d, expected %0d, %0d", curd.name, curd.no, cpl.byte_count, cpl.lower_addr, curd.bytes, curd.low));
+          if (curd.what == W_CFGRD && cpl.data !== {16'hC0DE, 6'd0, curd.dw[2][11:2]}) fail("CfgRd data");
         end
       end
     end

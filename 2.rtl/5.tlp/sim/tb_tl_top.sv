@@ -1356,9 +1356,11 @@ module tb_tl_top
         $display("=== Step 14: receiver overflow ===");
         app_rx_ready <= 1'b0;
         base_app = app_wr;
+        // 8 DWs: 6 beats, more than the TL's output and trn_compat hold, so no
+        // MemWr leaves the queue while the user is not ready
         for (n = 0; n < INIT_PH + 1; n = n + 1) begin
             rx_no_count = (n == INIT_PH);
-            mem_wr(BAR0 + 32'h100 + n * 8, 2, 32'hC000_0000 + n);
+            mem_wr(BAR0 + 32'h100 + n * 32, 8, 32'hC000_0000 + n);
         end
         rx_no_count = 1'b0;
         wait_cycles(20);

@@ -111,7 +111,8 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 | 12-05 | TL flags instead of `dma_rx_split` | 18,955 (46%) | 5,417 | 52 | 36.28 | 12 of 12 |
 | 12-06 | `dma_tags`: no output buffer | 18,838 (46%) | 5,281 | 52 | 35.65 | 12 of 12 |
 | 12-06 | the splitter in `dma_table` | 18,638 (46%) | 5,262 | 52 | 34.65 | 11 of 12 |
-| 12-06 | `dma_csr` reads into the output beat | **18,720 (46%)** | **5,198** | **52** | **36.75** | **11 of 12** |
+| 12-06 | `dma_csr` reads into the output beat | 18,720 (46%) | 5,198 | 52 | 36.75 | 11 of 12 |
+| 12-06 | the TL's user RX from flip-flops | **18,752 (46%)** | **5,267** | **52** | **37.92** | **12 of 12** |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 
@@ -131,7 +132,7 @@ Neither Yosys nor nextpnr reports a flat build per block. These numbers come fro
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes most of each clock period.
-> - **It meets timing, with the DMA in:** 34.65 MHz on average over 12 seeds; 11 pass, the worst 30.54, against 31.25 MHz (2026-12-06, [nextpnr master](#nextpnr-built-from-master)). The DMA's RX split on TL flags gave up about 2 MHz for 203 flip-flops: the TL's queue RAM now sees the DMA's `rdy` in the same clock. Now and then a seed does not route (1 of 12 on the version before): router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
+> - **It meets timing, with the DMA in:** 37.92 MHz on average over 12 seeds, the worst 35.55, against 31.25 MHz (2026-12-06, [nextpnr master](#nextpnr-built-from-master)). The DMA's RX split on TL flags had cost about 3 MHz: the TL's queue RAM fed the DMA's Completion checks in the same clock, until the TL's user RX came from flip-flops. Now and then a seed does not route (1 of 12 on the version before): router2 goes round in circles over some 30 wires; take another seed. With older nextpnr versions the margin was thin, about 30 to 35 MHz by seed.
 > - **We went from 12.2 to 32.42 MHz in November** (2026-11-30, a 6-seed mean on the ULX5M-M2 pins; 5 of 6 seeds pass, best 34.79): register cuts and fan-out copies on each worst path in turn, many from Goran Mahovlic's proposals ([progress](#progress)).
 > - **Routing is 75 to 87% of every worst path.** They sit in all three blocks, within a few levels of each other, so the seed decides which one is critical: one netlist spans up to 5 MHz between seeds. Data posted upstream on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us.** Since OSS CAD Suite 2026-11-26 it converges in 65 iterations (7 min), where it diverged before (the chart below).

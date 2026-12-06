@@ -110,6 +110,7 @@ module tlp_rx_dispatch
     for (int q = 0; q < 2; q++) begin
       can[q] = q_valid[q]
              & ((q_head[q].act != A_APP) | app_rx_ready)
+             & (~needs_cpl(q_head[q].act) | ~app_rx.valid)
              & (~needs_cpl(q_head[q].act) | cpl_ready);
     end
   end
@@ -120,21 +121,36 @@ module tlp_rx_dispatch
   // ---- Its words ----------------------------------------------------------------------------
   logic to_app, take, last;
 
-  assign word           = q_head[np].data;
-  assign word_last      = q_head[np].last;
-  assign to_app         = (state == XFER) & (act == A_APP);
-  assign take           = (state == XFER) & ((act != A_APP) | app_rx_ready);
-  assign last           = take & word_last;
-  assign q_pop          = {take & np, take & ~np};
-  assign p_gone         = last & ~np & ~is_cpl;
-  assign np_gone        = last & np;
+  assign word      = q_head[np].data;
+  assign word_last = q_head[np].last;
+  assign to_app    = (state == XFER) & (act == A_APP);
+  assign take      = (state == XFER) & ((act != A_APP) | ~app_rx.valid | app_rx_ready);
+  assign last      = take & word_last;
+  assign q_pop     = {take & np, take & ~np};
+  assign p_gone    = last & ~np & ~is_cpl;
+  assign np_gone   = last & np;
 
-  assign app_rx.valid   = to_app;
-  assign app_rx.last    = to_app & word_last;
-  assign app_rx.bar2    = bar2;
-  assign app_rx.cpl     = is_cpl;
-  assign app_rx.dma_csr = dma_csr;
-  assign app_rx.data    = word;
+  // The user's beat, from flip-flops (a block's outputs are registered): the
+  // queue RAM's word passes the queue mux on its way out, and the DMA checks a
+  // Completion's tag in the clock its beat arrives. A user TLP starts when the
+  // user is ready, as before, and its beats move while this register is free
+  // or taken: one beat a clock, a clock later. A Request the TL answers
+  // itself waits until the register is empty: no read passes a write still on
+  // its way to the user (2.4.1). A posted TLP the TL takes itself does not:
+  // a read is what would show the order, and a read waits
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      app_rx <= '0;
+    end
+    else if (~app_rx.valid | app_rx_ready) begin
+      app_rx.valid   <= to_app;
+      app_rx.last    <= to_app & word_last;
+      app_rx.bar2    <= bar2;
+      app_rx.cpl     <= is_cpl;
+      app_rx.dma_csr <= dma_csr;
+      app_rx.data    <= word;
+    end
+  end
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
