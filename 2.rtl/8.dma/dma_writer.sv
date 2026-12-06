@@ -10,8 +10,8 @@
 //   LitePCIeDMAWriter (frontend/dma.py, BSD-2).
 //
 //   - The stream fills a FIFO (FIFO_DEPTH 64-bit words, LitePCIe's 4 x 512
-//     bytes). The descriptor at the table's head is cut at max_bytes
-//     (Max_Payload_Size); a piece goes out as one MemWr (dma_tx) once the
+//     bytes). dma_table cuts the descriptor at its head into pieces of at
+//     most Max_Payload_Size; a piece goes out as one MemWr (dma_tx) once the
 //     FIFO holds all its data, so the MemWr never waits in the middle.
 //   - When a descriptor's last MemWr has sent its last beat, the table
 //     retires it, and an IRQ pulses unless irq_disable. The MemWr is then
@@ -34,16 +34,16 @@ module dma_writer #(
     input  logic          rst_n,
     input  logic          enable,
     input  logic          clr,           // table reset
-    input  logic [12:0]   max_bytes,     // MPS
     output logic          idle,
 
-    // the descriptor at the table's head
-    input  logic          desc_vld,
-    output logic          desc_rdy,
-    input  logic [31:0]   desc_addr,
-    input  logic [23:0]   desc_len,
-    input  logic          desc_irq_dis,
-    input  logic          desc_first,
+    // the next piece of the table's head (dma_table)
+    input  logic          pc_vld,
+    output logic          pc_rdy,
+    input  logic [31:0]   pc_addr,
+    input  logic [ 9:0]   pc_words,      // 64-bit words
+    input  logic          pc_last,
+    input  logic          pc_irq_dis,
+    input  logic          pc_first,
     output logic          retire,
     output logic          retire_first,
     output logic          irq,
@@ -65,33 +65,6 @@ module dma_writer #(
 
   localparam int LW = $clog2(FIFO_DEPTH + 3);
 
-  logic        s_vld;
-  logic        s_rdy;
-  logic [31:0] s_addr;
-  logic [12:0] s_len;
-  logic        s_last;
-  logic        s_irq_dis;
-  logic        s_desc_first;
-
-  dma_splitter u_split (
-      .clk            (clk),
-      .rst_n          (rst_n),
-      .clr            (clr),
-      .max_bytes      (max_bytes),
-      .desc_vld       (desc_vld),
-      .desc_rdy       (desc_rdy),
-      .desc_addr      (desc_addr),
-      .desc_len       (desc_len),
-      .desc_irq_dis   (desc_irq_dis),
-      .desc_first     (desc_first),
-      .req_vld        (s_vld),
-      .req_rdy        (s_rdy),
-      .req_addr       (s_addr),
-      .req_len        (s_len),
-      .req_last       (s_last),
-      .req_irq_dis    (s_irq_dis),
-      .req_desc_first (s_desc_first)
-  );
 
   logic          f_in_vld;
   logic          f_in_rdy;
@@ -126,29 +99,27 @@ module dma_writer #(
   } w_state_e;
 
   w_state_e st;
-  logic [12:0] words;  // the piece's 64-bit words
-  logic [12:0] left;  // its words still to send
+  logic [9:0] left;  // the piece's 64-bit words still to send
   logic beat;
 
   // The piece under way, held from its start: a table reset (the driver's
-  // stop) changes what the table and splitter show, not this MemWr
+  // stop) changes what the table shows, not this MemWr
   logic [31:0] c_addr;
-  logic [12:0] c_len;
+  logic [9:0] c_words;
   logic c_last;
   logic c_irq_dis;
   logic c_desc_first;
-  logic c_gone;  // the table was reset under it: it neither advances the splitter nor retires
+  logic c_gone;  // the table was reset under it: it neither advances the table nor retires
 
   assign f_clr = ~enable & (st == W_IDLE);
-  assign words = s_len >> 3;
   assign wr_vld = (st == W_CMD);
   assign wr_addr = c_addr;
-  assign wr_dw = CW'(c_len >> 2);
+  assign wr_dw = CW'({c_words, 1'b0});
   assign wd_vld = (st == W_DATA) & f_out_vld;
   assign f_out_rdy = (st == W_DATA) & wd_rdy;
   assign beat = wd_vld & wd_rdy;
-  assign s_rdy = beat & (left == 13'd1) & ~c_gone & ~clr;  // the piece's last beat: the next one
-  assign retire = s_rdy & c_last;
+  assign pc_rdy = beat & (left == 10'd1) & ~c_gone & ~clr;  // the piece's last beat: the next one
+  assign retire = pc_rdy & c_last;
   assign retire_first = c_desc_first;
   assign irq = retire & ~c_irq_dis;
   assign idle = (st == W_IDLE);
@@ -158,7 +129,7 @@ module dma_writer #(
       st           <= W_IDLE;
       left         <= '0;
       c_addr       <= '0;
-      c_len        <= '0;
+      c_words      <= '0;
       c_last       <= 1'b0;
       c_irq_dis    <= 1'b0;
       c_desc_first <= 1'b0;
@@ -170,13 +141,13 @@ module dma_writer #(
       end
       unique case (st)
         W_IDLE: begin
-          if (enable && s_vld && !clr && (13'(f_level) >= words)) begin
+          if (enable && pc_vld && !clr && (13'(f_level) >= 13'(pc_words))) begin
             st           <= W_CMD;
-            c_addr       <= s_addr;
-            c_len        <= s_len;
-            c_last       <= s_last;
-            c_irq_dis    <= s_irq_dis;
-            c_desc_first <= s_desc_first;
+            c_addr       <= pc_addr;
+            c_words      <= pc_words;
+            c_last       <= pc_last;
+            c_irq_dis    <= pc_irq_dis;
+            c_desc_first <= pc_first;
             c_gone       <= 1'b0;
           end
         end
@@ -186,13 +157,13 @@ module dma_writer #(
           end
           else if (wr_rdy) begin
             st   <= W_DATA;
-            left <= c_len >> 3;
+            left <= c_words;
           end
         end
         W_DATA: begin
           if (beat) begin
-            left <= left - 13'd1;
-            if (left == 13'd1) begin
+            left <= left - 10'd1;
+            if (left == 10'd1) begin
               st <= W_IDLE;
             end
           end

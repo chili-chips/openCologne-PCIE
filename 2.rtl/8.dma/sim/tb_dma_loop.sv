@@ -70,23 +70,23 @@ module tb_dma_loop
 
   logic [31:0] r_ls, w_ls;
   logic [LW-1:0] r_level, w_level;
-  logic r_dvld, r_drdy, r_dirq, r_dfirst, w_dvld, w_drdy, w_dirq, w_dfirst;
-  logic [31:0] r_daddr, w_daddr;
-  logic [23:0] r_dlen, w_dlen;
+  logic r_pvld, r_prdy, r_plast, r_pirq, r_pfirst, w_pvld, w_prdy, w_plast, w_pirq, w_pfirst;
+  logic [31:0] r_paddr, w_paddr;
+  logic [ 9:0] r_pwords, w_pwords;
   logic r_ret, r_ret_first, r_irq, r_idle, w_ret, w_ret_first, w_irq, w_idle;
 
   dma_table u_rtab (
-      .clk(clk), .rst_n(rst_n), .value_hi(rr.value_hi), .value_lo(rr.value_lo), .we_stb(rr.we_stb),
+      .clk(clk), .rst_n(rst_n), .max_bytes(mrrs), .value_hi(rr.value_hi), .value_lo(rr.value_lo), .we_stb(rr.we_stb),
       .loop_prog_n(rr.loop_prog_n), .reset_stb(rr.reset_stb), .loop_status(r_ls), .level(r_level),
-      .desc_vld(r_dvld), .desc_rdy(r_drdy), .desc_addr(r_daddr), .desc_len(r_dlen), .desc_irq_dis(r_dirq),
-      .desc_first(r_dfirst), .retire(r_ret), .retire_first(r_ret_first)
+      .pc_vld(r_pvld), .pc_rdy(r_prdy), .pc_addr(r_paddr), .pc_words(r_pwords), .pc_last(r_plast),
+      .pc_irq_dis(r_pirq), .pc_first(r_pfirst), .retire(r_ret), .retire_first(r_ret_first)
   );
 
   dma_table u_wtab (
-      .clk(clk), .rst_n(rst_n), .value_hi(wr.value_hi), .value_lo(wr.value_lo), .we_stb(wr.we_stb),
+      .clk(clk), .rst_n(rst_n), .max_bytes(mps), .value_hi(wr.value_hi), .value_lo(wr.value_lo), .we_stb(wr.we_stb),
       .loop_prog_n(wr.loop_prog_n), .reset_stb(wr.reset_stb), .loop_status(w_ls), .level(w_level),
-      .desc_vld(w_dvld), .desc_rdy(w_drdy), .desc_addr(w_daddr), .desc_len(w_dlen), .desc_irq_dis(w_dirq),
-      .desc_first(w_dfirst), .retire(w_ret), .retire_first(w_ret_first)
+      .pc_vld(w_pvld), .pc_rdy(w_prdy), .pc_addr(w_paddr), .pc_words(w_pwords), .pc_last(w_plast),
+      .pc_irq_dis(w_pirq), .pc_first(w_pfirst), .retire(w_ret), .retire_first(w_ret_first)
   );
 
   logic          q_vld, q_rdy, t_vld, t_rdy, t_last, t_err, unexpected;
@@ -108,9 +108,9 @@ module tb_dma_loop
   trn_tx_if tx_csr ();
 
   dma_reader u_reader (
-      .clk(clk), .rst_n(rst_n), .enable(rr.enable), .clr(rr.reset_stb), .max_bytes(mrrs), .idle(r_idle),
-      .desc_vld(r_dvld), .desc_rdy(r_drdy), .desc_addr(r_daddr), .desc_len(r_dlen), .desc_irq_dis(r_dirq),
-      .desc_first(r_dfirst), .retire(r_ret), .retire_first(r_ret_first), .irq(r_irq),
+      .clk(clk), .rst_n(rst_n), .enable(rr.enable), .idle(r_idle),
+      .pc_vld(r_pvld), .pc_rdy(r_prdy), .pc_addr(r_paddr), .pc_words(r_pwords), .pc_last(r_plast),
+      .pc_irq_dis(r_pirq), .pc_first(r_pfirst), .retire(r_ret), .retire_first(r_ret_first), .irq(r_irq),
       .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw), .t_vld(t_vld), .t_rdy(t_rdy),
       .t_dat(t_dat), .t_last(t_last), .t_err(t_err), .src_vld(s_vld), .src_rdy(s_rdy), .src_dat(s_dat)
   );
@@ -126,9 +126,9 @@ module tb_dma_loop
 
   // loopback: the Reader's stream into the Writer
   dma_writer u_writer (
-      .clk(clk), .rst_n(rst_n), .enable(wr.enable), .clr(wr.reset_stb), .max_bytes(mps), .idle(w_idle),
-      .desc_vld(w_dvld), .desc_rdy(w_drdy), .desc_addr(w_daddr), .desc_len(w_dlen), .desc_irq_dis(w_dirq),
-      .desc_first(w_dfirst), .retire(w_ret), .retire_first(w_ret_first), .irq(w_irq),
+      .clk(clk), .rst_n(rst_n), .enable(wr.enable), .clr(wr.reset_stb), .idle(w_idle),
+      .pc_vld(w_pvld), .pc_rdy(w_prdy), .pc_addr(w_paddr), .pc_words(w_pwords), .pc_last(w_plast),
+      .pc_irq_dis(w_pirq), .pc_first(w_pfirst), .retire(w_ret), .retire_first(w_ret_first), .irq(w_irq),
       .snk_vld(s_vld), .snk_rdy(s_rdy), .snk_dat(s_dat), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
       .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat)
   );

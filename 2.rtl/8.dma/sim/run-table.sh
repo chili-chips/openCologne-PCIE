@@ -7,7 +7,7 @@
 # openCologne-PCIE * NLnet-sponsored open-source implementation
 #--------------------------------------------------------------------------
 # Description:
-#   dma_table + dma_splitter block bench (Verilator): driver-like phases of
+#   dma_table block bench (Verilator): driver-like phases of
 #   Prog and Loop mode against a model of LitePCIe's descriptor table.
 #
 #   usage: bash run-table.sh [--dump] [--seed N] [--phases N]
@@ -48,7 +48,6 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${CELLS_SIM}" \
     "${RTL}/8.dma/dma_fifo.sv" \
     "${RTL}/8.dma/dma_table.sv" \
-    "${RTL}/8.dma/dma_splitter.sv" \
     "${HERE}/tb_dma_table.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"

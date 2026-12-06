@@ -23,8 +23,7 @@ The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 |---|---|---|
 | [`dma_top`](dma_top.sv) | `LitePCIeDMA` | the blocks below, wired; loopback; MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
 | [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a request of several DWs takes the registers that follow. The single-vector MSI: enable, clear, vector |
-| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable` | 256 descriptors in a `dma_fifo`, Prog and Loop modes, loop status and level as the driver reads them, table reset |
-| [`dma_splitter`](dma_splitter.sv) | `LitePCIeDMADescriptorSplitter` | cuts each descriptor at MPS (Writer) or MRRS (Reader). As in LitePCIe, the requests stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0; simulation checks both (`a_4k`, `a_desc`) |
+| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable`, `LitePCIeDMADescriptorSplitter` | 256 descriptors in a `dma_fifo`, Prog and Loop modes, loop status and level as the driver reads them, table reset; the head cut into pieces of MPS (Writer) or MRRS (Reader), counted in 64-bit words. As in LitePCIe, the pieces stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0; simulation checks both (`a_4k`, `a_desc`) |
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
 | [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order, straight from the buffer RAM's read register; Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start: the driver's stop resets the table under it |
@@ -163,7 +162,7 @@ The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with Burst PIO (2026-1
 | `RAM_HALF`, of 64 | 44 | 52 | +8 |
 | PCLK, target 31.25 MHz | 39.15 MHz | 39.53 MHz | |
 
-On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA; then `dma_tags` without its output buffer: 18,838 and 5,281. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
+On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA; then `dma_tags` without its output buffer: 18,838 and 5,281; then the splitter in `dma_table`: 18,638 and 5,262. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
 
 ## Max_Payload_Size: 128 or 256 bytes
 **Our EP supports 256 (`PCIE_MPS_BYTES` in [`top_pkg`](../top_pkg.sv)); the host picks.** It reads what each side supports, then sets one size for both in Device Control, and many leave it at 128. On Linux, `sudo lspci -vvs <BDF>` shows both: `DevCap: MaxPayload 256`, and the size in use under `DevCtl: MaxPayload`. The kernel option `pci=pcie_bus_perf` or `pci=pcie_bus_safe` makes Linux raise it where the root port allows. We have not tried that on a board.
@@ -182,7 +181,7 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 
 | Part | Status |
 |---|---|
-| Timing with the DMA in: [met](../../4.build/README.md#utilization), 35.65 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 34.65 MHz mean of 12 seeds, 11 pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
 | `PLUS_DMA = 1` by default, after a run on the board | to do |
 | `CC_FIFO_40K` on the board (`PLUS_CC_FIFO_HM`); then drop `dma_fifo`'s fabric form | to do |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |
@@ -197,7 +196,7 @@ Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<
 |---|---|
 | [`run-tags.sh`](sim/run-tags.sh) | `dma_tags` against a host model: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, random back-pressure; every beat against host memory, in request order. Some reads fail: UR, CA, poisoned, or lost and answered late; or their CplDs cross the timeout. Some Completions fit no request, or have one field wrong. Which TLPs reach the DMA: `tb_tlp_rx` checks the TL's `cpl` and `dma_csr` flags |
 | [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a model of `trn_bridge` (a TLP whole once started, whatever `rdy` says); random MRds and MemWrs, and CplDs as `dma_csr` sends them; every TLP on the Tx side checked whole, in each source's order, no beat from below lost |
-| [`run-table.sh`](sim/run-table.sh) | `dma_table` and `dma_splitter` against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each request, the level and the loop status checked every clock |
+| [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each piece, the level and the loop status checked every clock |
 | [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved); Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence; TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean |
 | [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped |
 

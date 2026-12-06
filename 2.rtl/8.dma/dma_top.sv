@@ -158,14 +158,15 @@ module dma_top
 
   // ---- Descriptor tables -----------------------------------------------------
 
-  logic r_dvld, r_drdy, r_dirq, r_dfirst, r_ret, r_ret_first;
-  logic w_dvld, w_drdy, w_dirq, w_dfirst, w_ret, w_ret_first;
-  logic [31:0] r_daddr, w_daddr;
-  logic [23:0] r_dlen, w_dlen;
+  logic r_pvld, r_prdy, r_plast, r_pirq, r_pfirst, r_ret, r_ret_first;
+  logic w_pvld, w_prdy, w_plast, w_pirq, w_pfirst, w_ret, w_ret_first;
+  logic [31:0] r_paddr, w_paddr;
+  logic [9:0] r_pwords, w_pwords;
 
   dma_table u_rtab (
       .clk          (clk),
       .rst_n        (rst_n),
+      .max_bytes    (mrrs_bytes),
       .value_hi     (r_value_hi),
       .value_lo     (r_value_lo),
       .we_stb       (r_we_stb),
@@ -173,12 +174,13 @@ module dma_top
       .reset_stb    (r_reset_stb),
       .loop_status  (r_loop_status),
       .level        (r_level),
-      .desc_vld     (r_dvld),
-      .desc_rdy     (r_drdy),
-      .desc_addr    (r_daddr),
-      .desc_len     (r_dlen),
-      .desc_irq_dis (r_dirq),
-      .desc_first   (r_dfirst),
+      .pc_vld       (r_pvld),
+      .pc_rdy       (r_prdy),
+      .pc_addr      (r_paddr),
+      .pc_words     (r_pwords),
+      .pc_last      (r_plast),
+      .pc_irq_dis   (r_pirq),
+      .pc_first     (r_pfirst),
       .retire       (r_ret),
       .retire_first (r_ret_first)
   );
@@ -186,6 +188,7 @@ module dma_top
   dma_table u_wtab (
       .clk          (clk),
       .rst_n        (rst_n),
+      .max_bytes    (mps_bytes),
       .value_hi     (w_value_hi),
       .value_lo     (w_value_lo),
       .we_stb       (w_we_stb),
@@ -193,12 +196,13 @@ module dma_top
       .reset_stb    (w_reset_stb),
       .loop_status  (w_loop_status),
       .level        (w_level),
-      .desc_vld     (w_dvld),
-      .desc_rdy     (w_drdy),
-      .desc_addr    (w_daddr),
-      .desc_len     (w_dlen),
-      .desc_irq_dis (w_dirq),
-      .desc_first   (w_dfirst),
+      .pc_vld       (w_pvld),
+      .pc_rdy       (w_prdy),
+      .pc_addr      (w_paddr),
+      .pc_words     (w_pwords),
+      .pc_last      (w_plast),
+      .pc_irq_dis   (w_pirq),
+      .pc_first     (w_pfirst),
       .retire       (w_ret),
       .retire_first (w_ret_first)
   );
@@ -223,15 +227,14 @@ module dma_top
       .clk          (clk),
       .rst_n        (rst_n),
       .enable       (r_enable),
-      .clr          (r_reset_stb),
-      .max_bytes    (mrrs_bytes),
       .idle         (r_idle),
-      .desc_vld     (r_dvld),
-      .desc_rdy     (r_drdy),
-      .desc_addr    (r_daddr),
-      .desc_len     (r_dlen),
-      .desc_irq_dis (r_dirq),
-      .desc_first   (r_dfirst),
+      .pc_vld       (r_pvld),
+      .pc_rdy       (r_prdy),
+      .pc_addr      (r_paddr),
+      .pc_words     (r_pwords),
+      .pc_last      (r_plast),
+      .pc_irq_dis   (r_pirq),
+      .pc_first     (r_pfirst),
       .retire       (r_ret),
       .retire_first (r_ret_first),
       .irq          (r_irq),
@@ -299,14 +302,14 @@ module dma_top
       .rst_n        (rst_n),
       .enable       (w_enable),
       .clr          (w_reset_stb),
-      .max_bytes    (mps_bytes),
       .idle         (w_idle),
-      .desc_vld     (w_dvld),
-      .desc_rdy     (w_drdy),
-      .desc_addr    (w_daddr),
-      .desc_len     (w_dlen),
-      .desc_irq_dis (w_dirq),
-      .desc_first   (w_dfirst),
+      .pc_vld       (w_pvld),
+      .pc_rdy       (w_prdy),
+      .pc_addr      (w_paddr),
+      .pc_words     (w_pwords),
+      .pc_last      (w_plast),
+      .pc_irq_dis   (w_pirq),
+      .pc_first     (w_pfirst),
       .retire       (w_ret),
       .retire_first (w_ret_first),
       .irq          (w_irq),

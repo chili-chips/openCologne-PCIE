@@ -57,7 +57,6 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     "${CELLS_SIM}" \
     "${DMA}/dma_fifo.sv" \
     "${DMA}/dma_table.sv" \
-    "${DMA}/dma_splitter.sv" \
     "${DMA}/dma_reader.sv" \
     "${DMA}/dma_writer.sv" \
     "${DMA}/dma_tags.sv" \

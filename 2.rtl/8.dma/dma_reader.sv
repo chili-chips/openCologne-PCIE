@@ -9,10 +9,10 @@
 //   dma_reader: host memory to a stream, a port of LitePCIe's
 //   LitePCIeDMAReader (frontend/dma.py, BSD-2).
 //
-//   - The descriptor at the table's head is cut at max_bytes (MRRS, at
-//     most dma_tags' 512-byte buffer); each piece goes to dma_tags as a
-//     read, with a note of what it is: the descriptor's last piece or not,
-//     its irq_disable and first flag.
+//   - dma_table cuts the descriptor at its head into pieces of at most
+//     MRRS (at most dma_tags' 512-byte buffer); each piece goes to dma_tags
+//     as a read, with a note of what it is: the descriptor's last piece or
+//     not, its irq_disable and first flag.
 //   - dma_tags returns the data in request order. It goes out on the
 //     stream, data only: LitePCIe's stream also marks a descriptor's first
 //     and last beat, which nothing here uses (dma_writer ignores them).
@@ -37,17 +37,16 @@ module dma_reader #(
     input  logic          clk,
     input  logic          rst_n,
     input  logic          enable,
-    input  logic          clr,           // table reset
-    input  logic [12:0]   max_bytes,     // MRRS, at most MAX_DW * 4
     output logic          idle,
 
-    // the descriptor at the table's head
-    input  logic          desc_vld,
-    output logic          desc_rdy,
-    input  logic [31:0]   desc_addr,
-    input  logic [23:0]   desc_len,
-    input  logic          desc_irq_dis,
-    input  logic          desc_first,
+    // the next piece of the table's head (dma_table)
+    input  logic          pc_vld,
+    output logic          pc_rdy,
+    input  logic [31:0]   pc_addr,
+    input  logic [ 9:0]   pc_words,      // 64-bit words
+    input  logic          pc_last,
+    input  logic          pc_irq_dis,
+    input  logic          pc_first,
     output logic          retire,
     output logic          retire_first,
     output logic          irq,
@@ -71,33 +70,6 @@ module dma_reader #(
 
   localparam int MW = $clog2(TAGS + 1);
 
-  logic        s_vld;
-  logic        s_rdy;
-  logic [31:0] s_addr;
-  logic [12:0] s_len;
-  logic        s_last;
-  logic        s_irq_dis;
-  logic        s_desc_first;
-
-  dma_splitter u_split (
-      .clk            (clk),
-      .rst_n          (rst_n),
-      .clr            (clr),
-      .max_bytes      (max_bytes),
-      .desc_vld       (desc_vld),
-      .desc_rdy       (desc_rdy),
-      .desc_addr      (desc_addr),
-      .desc_len       (desc_len),
-      .desc_irq_dis   (desc_irq_dis),
-      .desc_first     (desc_first),
-      .req_vld        (s_vld),
-      .req_rdy        (s_rdy),
-      .req_addr       (s_addr),
-      .req_len        (s_len),
-      .req_last       (s_last),
-      .req_irq_dis    (s_irq_dis),
-      .req_desc_first (s_desc_first)
-  );
 
   // what each read out is, in request order
   typedef struct packed {
@@ -122,11 +94,11 @@ module dma_reader #(
 
   assign drop         = draining | halt;
   assign go           = enable & ~drop;
-  assign req_vld      = s_vld & go & (m_cnt != MW'(TAGS));
-  assign req_addr     = s_addr;
-  assign req_dw       = CW'(s_len >> 2);
-  assign s_rdy        = req_rdy & go & (m_cnt != MW'(TAGS));
-  assign issue        = s_vld & s_rdy;
+  assign req_vld      = pc_vld & go & (m_cnt != MW'(TAGS));
+  assign req_addr     = pc_addr;
+  assign req_dw       = CW'({pc_words, 1'b0});
+  assign pc_rdy       = req_rdy & go & (m_cnt != MW'(TAGS));
+  assign issue        = pc_vld & pc_rdy;
 
   assign m            = meta[m_rp];
   assign src_vld      = t_vld & ~drop & ~t_err;
@@ -154,7 +126,7 @@ module dma_reader #(
     end
     else begin
       if (issue) begin
-        meta[m_wp] <= '{last: s_last, irq_dis: s_irq_dis, desc_first: s_desc_first};
+        meta[m_wp] <= '{last: pc_last, irq_dis: pc_irq_dis, desc_first: pc_first};
         m_wp       <= m_wp + 1'b1;
       end
       if (done) begin

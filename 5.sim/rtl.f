@@ -39,7 +39,6 @@ vip/openPCIE_BFM/2.rtl/openPCIE_BFM_pkg.sv
 ../2.rtl/8.dma/dma_top.sv
 ../2.rtl/8.dma/dma_csr.sv
 ../2.rtl/8.dma/dma_table.sv
-../2.rtl/8.dma/dma_splitter.sv
 ../2.rtl/8.dma/dma_reader.sv
 ../2.rtl/8.dma/dma_tags.sv
 ../2.rtl/8.dma/dma_writer.sv

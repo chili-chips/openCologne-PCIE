@@ -6,13 +6,13 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tb_dma_table: dma_table and dma_splitter against a model of LitePCIe's
+//   tb_dma_table: dma_table, its table and its cut, against a model of LitePCIe's
 //   rules. Phases as the driver runs them: a table reset, Prog mode and
 //   descriptors pushed (some into a running engine, some past a full
 //   table), then Loop mode or not; max_bytes 128, 256 or 512 a phase. The
-//   engine takes the requests with random back-pressure and retires each
-//   descriptor after its last request, a random while later, in order.
-//   Checked every clock: each request against the model's head descriptor,
+//   engine takes the pieces with random back-pressure and retires each
+//   descriptor after its last piece, a random while later, in order.
+//   Checked every clock: each piece against the model's head descriptor,
 //   the level, and the loop status after each retirement.
 //==========================================================================
 
@@ -37,22 +37,16 @@ module tb_dma_table;
   logic          reset_stb = 1'b0;
   logic   [31:0] loop_status;
   logic [LW-1:0] level;
-  logic          desc_vld;
-  logic          desc_rdy;
-  logic   [31:0] desc_addr;
-  logic   [23:0] desc_len;
-  logic          desc_irq_dis;
-  logic          desc_first;
   logic          retire = 1'b0;
   logic          retire_first = 1'b0;
   logic   [12:0] max_bytes = 13'd128;
-  logic          req_vld;
-  logic          req_rdy;
-  logic   [31:0] req_addr;
-  logic   [12:0] req_len;
-  logic          req_last;
-  logic          req_irq_dis;
-  logic          req_desc_first;
+  logic          pc_vld;
+  logic          pc_rdy;
+  logic   [31:0] pc_addr;
+  logic   [ 9:0] pc_words;
+  logic          pc_last;
+  logic          pc_irq_dis;
+  logic          pc_first;
   logic          eng_en = 1'b0;  // the engine takes requests
   logic          rdy_rand = 1'b0;
 
@@ -61,6 +55,7 @@ module tb_dma_table;
   ) u_table (
       .clk           (clk),
       .rst_n         (rst_n),
+      .max_bytes     (max_bytes),
       .value_hi      (value_hi),
       .value_lo      (value_lo),
       .we_stb        (we_stb),
@@ -68,37 +63,18 @@ module tb_dma_table;
       .reset_stb     (reset_stb),
       .loop_status   (loop_status),
       .level         (level),
-      .desc_vld      (desc_vld),
-      .desc_rdy      (desc_rdy),
-      .desc_addr     (desc_addr),
-      .desc_len      (desc_len),
-      .desc_irq_dis  (desc_irq_dis),
-      .desc_first    (desc_first),
+      .pc_vld        (pc_vld),
+      .pc_rdy        (pc_rdy),
+      .pc_addr       (pc_addr),
+      .pc_words      (pc_words),
+      .pc_last       (pc_last),
+      .pc_irq_dis    (pc_irq_dis),
+      .pc_first      (pc_first),
       .retire        (retire),
       .retire_first  (retire_first)
   );
 
-  dma_splitter u_split (
-      .clk            (clk),
-      .rst_n          (rst_n),
-      .clr            (reset_stb),
-      .max_bytes      (max_bytes),
-      .desc_vld       (desc_vld),
-      .desc_rdy       (desc_rdy),
-      .desc_addr      (desc_addr),
-      .desc_len       (desc_len),
-      .desc_irq_dis   (desc_irq_dis),
-      .desc_first     (desc_first),
-      .req_vld        (req_vld),
-      .req_rdy        (req_rdy),
-      .req_addr       (req_addr),
-      .req_len        (req_len),
-      .req_last       (req_last),
-      .req_irq_dis    (req_irq_dis),
-      .req_desc_first (req_desc_first)
-  );
-
-  assign req_rdy = eng_en & rdy_rand;
+  assign pc_rdy = eng_en & rdy_rand;
 
   // ---- The model -----------------------------------------------------------
 
@@ -158,10 +134,10 @@ module tb_dma_table;
           m_loop_first = 0;
           n_ret++;
         end
-        // a request
-        if (req_vld && req_rdy) begin
+        // a piece
+        if (pc_vld && pc_rdy) begin
           if (model.size() == 0) begin
-            $error("a request from an empty table");
+            $error("a piece from an empty table");
             errors++;
           end
           else begin
@@ -169,10 +145,10 @@ module tb_dma_table;
             automatic int    left = d.len - off;
             automatic int    n = (left < int'(max_bytes)) ? left : int'(max_bytes);
             automatic bit    last = (left <= int'(max_bytes));
-            if (req_addr !== d.addr + 32'(off) || int'(req_len) != n || req_last !== last
-                || req_irq_dis !== d.irq_dis || req_desc_first !== d.first) begin
-              $error("request: addr %h len %0d last %0d; expected %h %0d %0d", req_addr, req_len,
-                     req_last, d.addr + 32'(off), n, last);
+            if (pc_addr !== d.addr + 32'(off) || 8 * int'(pc_words) != n || pc_last !== last
+                || pc_irq_dis !== d.irq_dis || pc_first !== d.first) begin
+              $error("piece: addr %h %0d bytes last %0d; expected %h %0d %0d", pc_addr, 8 * pc_words,
+                     pc_last, d.addr + 32'(off), n, last);
               errors++;
             end
             n_req++;
@@ -262,7 +238,7 @@ module tb_dma_table;
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     repeat (n_phases) phase();
-    $display("tb_dma_table: seed %0d, %0d phases, %0d descriptors pushed (%0d lost to a full table), %0d requests, %0d retired",
+    $display("tb_dma_table: seed %0d, %0d phases, %0d descriptors pushed (%0d lost to a full table), %0d pieces, %0d retired",
              seed, n_phases, n_push, n_lost, n_req, n_ret);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
