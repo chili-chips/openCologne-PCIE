@@ -212,6 +212,10 @@ SIM_FAULT     ?= none
 # 0: it samples on its own clock). CDR: the SerDes BFM's receiver, FAST
 # (default) or ACCURATE, which tracks a frequency offset (use it with PPM)
 PPM           ?= 0
+# The host's checker: our EP has a common REFCLK only (#26), so with PPM its RX
+# buffer slips and the Naks that follow are expected (openPCIE_BFM, A7RC_CLOCKING)
+export A7RC_PPM = $(PPM)
+export A7RC_CLOCKING = $(if $(filter rtl,$(EP)),common)
 RETIME        ?= 1
 CDR           ?= FAST
 # POL (EP=rtl IFACE=serial): 1 swaps P and N on the host -> EP pair, so our

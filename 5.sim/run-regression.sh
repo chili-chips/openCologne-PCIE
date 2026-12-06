@@ -221,11 +221,10 @@ run rtl-lock-to    EP=rtl LOCK_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSI
 # A host whose SKP Ordered Sets stop: our EP must go to Recovery by itself (#48)
 run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_TAG=noskp "$@"
 # The endpoint's REFCLK 300 ppm off the host's: the SerDes' RX buffer slips, is
-# reset each time, and the host's software notices nothing (#52). Fixed start
-# values: a slip can land in a TLP (no clock tolerance compensation, #26); the
-# DLL Naks it and the replay recovers, but the host's DL.NAK check takes the
-# line as error-free. Which TLP a slip hits depends on the start values
-run rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf INIT_SEED=off "$@"
+# reset each time, and the host's software notices nothing (#52). A slip can
+# land in a TLP (no clock tolerance compensation, #26): the DLL Naks it, the
+# replay recovers, and the host's checker expects it (A7RC_CLOCKING, Makefile)
+run rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its
