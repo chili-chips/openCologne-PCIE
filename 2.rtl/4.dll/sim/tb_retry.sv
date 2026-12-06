@@ -518,7 +518,11 @@ module tb_retry;
     stop = 1;
     for (int t = 0; t < 60000 && exp.size() != 0; t++) @(posedge clk);
     if (exp.size() != 0) fail($sformatf("%s: %0d TLPs never delivered", what, exp.size()));
-    repeat (600) @(posedge clk);
+    // The partner may still lose Acks (p_dllp_lost) while it drains: the last TLP
+    // is then Acked only after a replay ("REPLAY_TIMER - Counts time that
+    // determines when a replay is required", 3.5.2.1), whose Ack may be lost too.
+    // So wait for the Ack, over several replay rounds, not a fixed time
+    for (int t = 0; t < 600 || ((unacked != 0 || !dut.u_retry.empty) && t < 8000); t++) @(posedge clk);
     if (dut.u_retry.next_seq != next_rcv || unacked != 0)
       fail($sformatf("%s: NEXT_TRANSMIT_SEQ %0d, %0d not Acked; the partner expects %0d", what, dut.u_retry.next_seq, unacked, next_rcv));
     if (!dut.u_retry.empty) fail($sformatf("%s: the retry buffer is not empty", what));
