@@ -26,7 +26,7 @@ The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 | [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable` | 256 descriptors in a `dma_fifo`, Prog and Loop modes, loop status and level as the driver reads them, table reset |
 | [`dma_splitter`](dma_splitter.sv) | `LitePCIeDMADescriptorSplitter` | cuts each descriptor at MPS (Writer) or MRRS (Reader). As in LitePCIe, the requests stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0; simulation checks both (`a_4k`, `a_desc`) |
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
-| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order; Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
+| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order, straight from the buffer RAM's read register; Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start: the driver's stop resets the table under it |
 | [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55), LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`): no fabric logic for its pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
@@ -163,7 +163,7 @@ The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with Burst PIO (2026-1
 | `RAM_HALF`, of 64 | 44 | 52 | +8 |
 | PCLK, target 31.25 MHz | 39.15 MHz | 39.53 MHz | |
 
-On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
+On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA; then `dma_tags` without its output buffer: 18,838 and 5,281. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
 
 ## Max_Payload_Size: 128 or 256 bytes
 **Our EP supports 256 (`PCIE_MPS_BYTES` in [`top_pkg`](../top_pkg.sv)); the host picks.** It reads what each side supports, then sets one size for both in Device Control, and many leave it at 128. On Linux, `sudo lspci -vvs <BDF>` shows both: `DevCap: MaxPayload 256`, and the size in use under `DevCtl: MaxPayload`. The kernel option `pci=pcie_bus_perf` or `pci=pcie_bus_safe` makes Linux raise it where the root port allows. We have not tried that on a board.
@@ -182,7 +182,7 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 
 | Part | Status |
 |---|---|
-| Timing with the DMA in: [met](../../4.build/README.md#utilization), 36.28 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 35.65 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
 | `PLUS_DMA = 1` by default, after a run on the board | to do |
 | `CC_FIFO_40K` on the board (`PLUS_CC_FIFO_HM`); then drop `dma_fifo`'s fabric form | to do |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |

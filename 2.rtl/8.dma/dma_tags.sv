@@ -239,18 +239,13 @@ module dma_tags
   logic        retire;
   logic        last_row;
 
-  // the read in flight, and a 2-entry output buffer
-  logic        rd_q;
-  logic        rd_last_q;
-  logic        rd_err_q;
+  // The RAM's read register is the output: a read goes once the beat on the
+  // output is taken, or there is none, as in dma_fifo
   logic [31:0] rd0_q;
   logic [31:0] rd1_q;
-  logic [63:0] e_dat                          [2];
-  logic [ 1:0] e_last;
-  logic [ 1:0] e_err;
-  logic        e_wp;
-  logic        e_rp;
-  logic [ 1:0] e_cnt;
+  logic        hv;  // a beat is on the output
+  logic        hv_last;
+  logic        hv_err;
   logic        pop;
 
   assign h        = q_rd;
@@ -260,7 +255,7 @@ module dma_tags
   assign err_out  = head & err[h] & done[h];
   assign can_rd   = head & ~err[h] & (rptr < rows_got);
   assign last_row = (rptr + row_t'(1) == rows_len);
-  assign space    = (2'(rd_q) + e_cnt) < 2'd2;
+  assign space    = ~hv | pop;
   assign fire_rd  = can_rd & space;
   assign fire_err = err_out & space;
   assign retire   = (fire_rd & last_row) | fire_err;
@@ -273,16 +268,10 @@ module dma_tags
     end
   end
 
-  always_ff @(posedge clk) begin
-    if (rd_q) begin
-      e_dat[e_wp] <= {dw_byte_swap(rd1_q), dw_byte_swap(rd0_q)};
-    end
-  end
-
-  assign out_vld  = (e_cnt != '0);
-  assign out_dat  = e_dat[e_rp];
-  assign out_last = e_last[e_rp];
-  assign out_err  = e_err[e_rp];
+  assign out_vld  = hv;
+  assign out_dat  = {dw_byte_swap(rd1_q), dw_byte_swap(rd0_q)};
+  assign out_last = hv_last;
+  assign out_err  = hv_err;
 
   // ---- Completion Timeout ------------------------------------------------------
 
@@ -338,14 +327,9 @@ module dma_tags
       cpl_err    <= '0;
       unexpected <= 1'b0;
       rptr       <= '0;
-      rd_q       <= 1'b0;
-      rd_last_q  <= 1'b0;
-      rd_err_q   <= 1'b0;
-      e_last     <= '0;
-      e_err      <= '0;
-      e_wp       <= 1'b0;
-      e_rp       <= 1'b0;
-      e_cnt      <= '0;
+      hv         <= 1'b0;
+      hv_last    <= 1'b0;
+      hv_err     <= 1'b0;
       for (int t = 0; t < TAGS; t++) begin
         len[t]  <= '0;
         got[t]  <= '0;
@@ -441,9 +425,11 @@ module dma_tags
       end
 
       // data out
-      rd_q      <= fire_rd | fire_err;
-      rd_last_q <= retire;
-      rd_err_q  <= fire_err;
+      hv <= fire_rd | fire_err | (hv & ~pop);
+      if (fire_rd || fire_err) begin
+        hv_last <= retire;
+        hv_err  <= fire_err;
+      end
       if (fire_rd) begin
         rptr <= last_row ? '0 : rptr + row_t'(1);
       end
@@ -456,16 +442,6 @@ module dma_tags
         q_rd    <= q_rd + 1'b1;
       end
       q_cnt <= q_cnt + (TW + 1)'(issue) - (TW + 1)'(retire);
-
-      if (rd_q) begin
-        e_last[e_wp] <= rd_last_q;
-        e_err[e_wp]  <= rd_err_q;
-        e_wp         <= ~e_wp;
-      end
-      if (pop) begin
-        e_rp <= ~e_rp;
-      end
-      e_cnt <= e_cnt + 2'(rd_q) - 2'(pop);
     end
   end
 
