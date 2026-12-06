@@ -98,7 +98,7 @@ module dma_tags
   cnt_t left[TAGS];  // its DWs still due: len - got, in flip-flops (timing)
   logic [4:0] la[TAGS];  // Lower Address [6:2] of its next DW
   logic [GW-1:0] gen[TAGS];  // the tag's upper bits
-  logic [1:0] age[TAGS];  // ticks since it went out
+  logic [1:0] age[TAGS];  // ticks since it went out, up to 3
 
   tag_t free_tag;
   logic any_free;
@@ -275,17 +275,20 @@ module dma_tags
 
   // ---- Completion Timeout ------------------------------------------------------
 
+  // The timer of a request starts "when the Request is transmitted" (2.8): its
+  // age counts the prescaler's ticks from its issue, 3 of them 2 to 3 times
+  // 2^TO_W clocks. Only the expiry waits until no Completion is under way; a
+  // tick that waited for one counted for requests issued while it waited, and
+  // they expired early
   logic [TO_W-1:0] to_cnt;
-  logic            tick;  // the requests get older, once no Completion is under way
-  logic            tick_go;
+  logic            tick;  // the requests get older
   logic [TAGS-1:0] expire;
 
-  assign tick_go = tick & (c_st == C_H01);
-  assign pend    = (live != '0);
+  assign pend = (live != '0);
 
   always_comb begin
     for (int t = 0; t < TAGS; t++) begin
-      expire[t] = tick_go & live[t] & ~done[t] & (age[t] == 2'd2);
+      expire[t] = (c_st == C_H01) & live[t] & ~done[t] & (age[t] == 2'd3);
     end
   end
 
@@ -298,7 +301,7 @@ module dma_tags
       if (to_en) begin
         to_cnt <= to_cnt + 1'b1;
       end
-      tick <= (to_en & (to_cnt == '1)) | (tick & ~tick_go);
+      tick <= to_en & (to_cnt == '1);
     end
   end
 
@@ -344,9 +347,9 @@ module dma_tags
       unexpected <= 1'b0;
 
       // the Completion Timeout
-      if (tick_go) begin
+      if (tick) begin
         for (int t = 0; t < TAGS; t++) begin
-          age[t] <= age[t] + 2'd1;
+          age[t] <= age[t] + 2'(age[t] != 2'd3);
         end
       end
       err             <= err | expire;
