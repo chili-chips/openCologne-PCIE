@@ -110,7 +110,8 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 | 12-05 | DMA on `CC_FIFO_40K` | 18,999 (46%) | 5,618 | 52 | 38.16 | 12 of 12 |
 | 12-05 | TL flags instead of `dma_rx_split` | 18,955 (46%) | 5,417 | 52 | 36.28 | 12 of 12 |
 | 12-06 | `dma_tags`: no output buffer | 18,838 (46%) | 5,281 | 52 | 35.65 | 12 of 12 |
-| 12-06 | the splitter in `dma_table` | **18,638 (46%)** | **5,262** | **52** | **34.65** | **11 of 12** |
+| 12-06 | the splitter in `dma_table` | 18,638 (46%) | 5,262 | 52 | 34.65 | 11 of 12 |
+| 12-06 | `dma_csr` reads into the output beat | **18,720 (46%)** | **5,198** | **52** | **36.75** | **11 of 12** |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 

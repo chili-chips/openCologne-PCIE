@@ -199,15 +199,15 @@ module dma_csr
 
   assign beat = trn_dw_swap(rx.dat);
 
-  // the CplD: its header, then the registers from q_off on, read one a clock
-  // into rd_q. Its beats go out from flip-flops (timing: the register mux, the
-  // TL's Tx side and their routing do not share a clock)
+  // the CplD: its header, then the registers from q_off on, one a clock,
+  // straight from the register mux into the half of the output beat it
+  // belongs in. The beats go out from those flip-flops (timing: the register
+  // mux, the TL's Tx side and their routing do not share a clock)
   dw0_t            c_dw0;
   dw1_cpl_t        c_dw1;
   dw2_cpl_t        c_dw2;
   logic     [ 1:0] c_lo;
-  logic     [31:0] rd_q;  // the register at q_off a clock ago, as on the wire
-  logic     [31:0] lo_q;  // a beat's first register
+  logic     [31:0] rd;  // the register at q_off, as on the wire
   logic     [63:0] o_dat;  // first DW in [31:0]
   logic            o_sof;
   logic            o_eof;
@@ -234,6 +234,7 @@ module dma_csr
     c_dw2.lower_addr = q_la;
   end
 
+  assign rd     = dw_byte_swap(rd_reg(q_off));
   assign tx.dat = trn_dw_swap(o_dat);
   assign tx.sof = o_vld & o_sof;
   assign tx.eof = o_vld & o_eof;
@@ -274,15 +275,12 @@ module dma_csr
       q_left <= '0;
       q_hi   <= 1'b0;
       q_la   <= '0;
-      rd_q   <= '0;
-      lo_q   <= '0;
       o_dat  <= '0;
       o_sof  <= 1'b0;
       o_eof  <= 1'b0;
       o_vld  <= 1'b0;
     end
     else begin
-      rd_q <= dw_byte_swap(rd_reg(q_off));
       if (tx.rdy) begin
         o_vld <= 1'b0;
       end
@@ -331,38 +329,31 @@ module dma_csr
           o_vld <= 1'b1;
           st    <= Q_C1;
         end
-        Q_C1: begin  // rd_q: the first register, q_off stands until it is taken
+        Q_C1: begin  // DW2 and the first register
           if (o_go) begin
-            o_dat  <= {rd_q, c_dw2};
+            o_dat  <= {rd, c_dw2};
             o_sof  <= 1'b0;
             o_eof  <= (q_left == 11'd1);
             o_vld  <= 1'b1;
             q_left <= q_left - 11'd1;
             q_off  <= q_off + 15'd4;
             st     <= (q_left == 11'd1) ? Q_H01 : Q_CLO;
-            q_hi   <= 1'b0;  // the next register is not in rd_q yet
           end
         end
-        Q_CLO: begin
-          q_hi <= 1'b1;
-          if (q_hi) begin
-            lo_q  <= rd_q;
-            q_off <= q_off + 15'd4;
-            q_hi  <= 1'b0;
-            st    <= Q_CHI;
+        Q_CLO: begin  // a beat's first register, once the beat before is taken
+          if (o_go) begin
+            o_dat[31:0] <= rd;
+            q_off       <= q_off + 15'd4;
+            st          <= Q_CHI;
           end
         end
-        Q_CHI: begin
-          q_hi <= 1'b1;
-          if (q_hi && o_go) begin
-            o_dat  <= {(q_left == 11'd1) ? 32'h0 : rd_q, lo_q};
-            o_eof  <= (q_left <= 11'd2);
-            o_vld  <= 1'b1;
-            q_left <= q_left - 11'd2;
-            q_off  <= q_off + 15'd4;
-            q_hi   <= 1'b0;
-            st     <= (q_left <= 11'd2) ? Q_H01 : Q_CLO;
-          end
+        Q_CHI: begin  // its second one, 0 past the Length; o_vld is 0 here
+          o_dat[63:32] <= (q_left == 11'd1) ? 32'h0 : rd;
+          o_eof        <= (q_left <= 11'd2);
+          o_vld        <= 1'b1;
+          q_left       <= q_left - 11'd2;
+          q_off        <= q_off + 15'd4;
+          st           <= (q_left <= 11'd2) ? Q_H01 : Q_CLO;
         end
         Q_DROP: begin
           if (take && rx.eof) begin
