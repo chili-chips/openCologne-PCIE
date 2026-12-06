@@ -13,6 +13,10 @@
 //     - RxValid: 8 clocks of symbol lock; an elastic buffer that is reset once, or again
 //       and again (#52)
 //     - every word both ways, EDB for a symbol that did not decode, RxStatus
+//     - the receiver kept listening: the EQA reset 8 us after the signal comes, once,
+//       again only after 2 us of electrical idle; COM looked for again after 4 words
+//       with errors in 16 clocks, not after fewer; the CDR reset every 131 us with a
+//       signal and no symbol lock
 //==========================================================================
 
 module tb_pipe
@@ -27,12 +31,43 @@ module tb_pipe
   serdes_rx_t rx = '0;
   logic tx_reset_done = 1'b0, present = 1'b1, aligned = 1'b0, rx_align, elec_idle = 1'b1, buf_err = 1'b0, buf_reset;
   logic done = 1'b0;
+  logic eqa_reset, cdr_reset;
 
   pipe_top dut (
       .pipe(pipe), .clk(clk), .tx_reset_done(tx_reset_done), .tx(tx), .rx_detect_done(done), .rx_present(present),
       .rx(rx), .rx_aligned(aligned), .rx_align(rx_align), .rx_elec_idle(elec_idle), .rx_buf_err(buf_err),
-      .rx_buf_reset(buf_reset)
+      .rx_buf_reset(buf_reset), .rx_eqa_reset(eqa_reset), .rx_cdr_reset(cdr_reset)
   );
+
+  // the EQA and CDR resets: pulses, and the length of the last
+  int n_eqa = 0, n_cdr = 0, len_eqa = 0, len_cdr = 0;
+  bit eqa_q = 0, cdr_q = 0;
+  always @(posedge clk) begin : resets  // from reset on: the start values are random
+    if (pipe.reset_n !== 1'b1) begin
+      eqa_q = 1'b0;
+      cdr_q = 1'b0;
+    end
+    else begin
+      if (eqa_reset) len_eqa = eqa_q ? len_eqa + 1 : 1;
+      if (eqa_reset && !eqa_q) n_eqa++;
+      if (cdr_reset) len_cdr = cdr_q ? len_cdr + 1 : 1;
+      if (cdr_reset && !cdr_q) n_cdr++;
+      eqa_q = eqa_reset;
+      cdr_q = cdr_reset;
+    end
+  end
+
+  // clocks until the next EQA (or CDR) reset starts; most + 1 if none
+  task automatic wait_eqa(input string what, input int least, input int most);
+    int n, n0;
+    n  = 0;
+    n0 = n_eqa;
+    while (n_eqa == n0 && n <= most) begin
+      @(negedge clk);
+      n++;
+    end
+    if (n < least || n > most) fail($sformatf("%s: EQA reset after %0d clocks, expected %0d to %0d", what, n, least, most));
+  endtask
 
   int errors = 0;
   task automatic fail(input string what);
@@ -74,14 +109,25 @@ module tb_pipe
   // ---- The data, word by word: TX half a clock early, RX at once --------------------------
   int n_words = 0;
   bit up = 0;  // in P0, PhyStatus has come
+  bit noisy = 1;  // errors at random, in one word of 3; else only where 'err' says
+  bit err = 0;
   always @(negedge clk) begin : drive
     #1ns;
     pipe.tx     = {$urandom, $urandom, 8'($urandom)};
     rx.data     = {$urandom, $urandom};
     rx.kcode    = 8'($urandom);
-    rx.dec_err  = ($urandom % 3 == 0) ? 8'($urandom) : 8'h00;
-    rx.disp_err = ($urandom % 3 == 0) ? 8'($urandom) : 8'h00;
+    rx.dec_err  = (noisy && $urandom % 3 == 0) ? 8'($urandom) : {7'd0, err};
+    rx.disp_err = (noisy && $urandom % 3 == 0) ? 8'($urandom) : 8'h00;
   end
+
+  // so many words with an error in a row
+  task automatic errs(input int n);
+    repeat (n) begin
+      err = 1'b1;
+      @(negedge clk);
+    end
+    err = 1'b0;
+  endtask
 
   always @(negedge clk) begin : check
     automatic pipe_data_t want = rx.data;
@@ -195,7 +241,8 @@ module tb_pipe
     end
     is("no look for COM in P1", int'(rx_align), 0);
 
-    // symbol lock
+    // symbol lock: errors only where wanted from here on
+    noisy = 0;
     to_p0();
     is("looks for COM", int'(rx_align), 1);
     is("no RxValid yet", int'(pipe.rx_valid), 0);
@@ -228,6 +275,61 @@ module tb_pipe
     if (n_reset < 8) fail($sformatf("only %0d resets", n_reset));
     sick = 1'b0;
     wait_valid("it helps at last", 10, 120);
+
+    // the equaliser starts again 8 us after the signal comes (electrical idle since reset)
+    is("no EQA reset without a signal", n_eqa, 0);
+    elec_idle = 1'b0;
+    wait_eqa("the signal comes", 255, 265);
+    clocks(20);
+    is("EQA reset, 8 clocks", len_eqa, 8);
+    clocks(1000);
+    is("EQA reset once", n_eqa, 1);
+    elec_idle = 1'b1;
+    clocks(20);
+    elec_idle = 1'b0;
+    clocks(400);
+    is("no EQA reset after a short idle", n_eqa, 1);
+    elec_idle = 1'b1;
+    clocks(100);
+    elec_idle = 1'b0;
+    wait_eqa("after a long idle", 255, 265);
+    clocks(20);
+
+    // COM looked for again after an error burst, for 1024 clocks
+    is("aligned: no look for COM", int'(rx_align), 0);
+    errs(3);
+    clocks(40);
+    is("3 errors: no look for COM", int'(rx_align), 0);
+    for (int i = 0; i < 6; i++) begin
+      errs(1);
+      clocks(15);
+    end
+    is("errors apart: no look for COM", int'(rx_align), 0);
+    errs(8);
+    clocks(3);
+    is("an error burst: looks for COM", int'(rx_align), 1);
+    clocks(1000);
+    is("still looks", int'(rx_align), 1);
+    clocks(40);
+    is("for 1024 clocks", int'(rx_align), 0);
+
+    // a signal and no symbol lock: the CDR reset every 4096 clocks, 8 long
+    aligned = 1'b0;
+    clocks(4000);
+    is("no CDR reset yet", n_cdr, 0);
+    clocks(120);
+    is("a CDR reset", n_cdr, 1);
+    is("CDR reset, 8 clocks", len_cdr, 8);
+    clocks(4096);
+    is("and again", n_cdr, 2);
+    aligned = 1'b1;
+    clocks(5000);
+    is("none with symbol lock", n_cdr, 2);
+    elec_idle = 1'b1;
+    aligned   = 1'b0;
+    clocks(5000);
+    is("none without a signal", n_cdr, 2);
+    aligned = 1'b1;
     to_p1();
     clocks(200);
     is("words seen", int'(n_words > 500), 1);

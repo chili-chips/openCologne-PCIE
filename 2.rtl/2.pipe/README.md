@@ -55,6 +55,9 @@ P1 in Detect, P0 in every other state. The full LTSSM, with all four PIPE power 
 |---|---|
 | Receiver detection: the SerDes never says it is done | after 33 µs the answer is "detected" ([#53](https://github.com/chili-chips/openCologne-PCIE/issues/53)). If nobody is there, Polling times out after 24 ms and the LTSSM asks again |
 | The SerDes' own RX elastic buffer over- or underflows | its data is undefined until its reset, so it gets one, as often as it takes ([#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)). `rx_valid` is low for 1.8 µs, what was lost meanwhile is replayed, and the link counters count it. It should not happen on a common REFCLK |
+| The equalizer adapted to a line nobody drove (from reset, or after 2 µs of electrical idle) | 8 µs after the signal comes, the EQA reset: it adapts again, then the CDR, PCS and buffer resets follow |
+| Symbol lock on a wrong boundary (a false COM from a bit error, while COM alignment was on) | 4 words with errors within 16 clocks, with symbol lock: it looks for COM again, for 1024 clocks. A COM on the right boundary changes nothing |
+| No symbol lock with a signal on the line | after 131 µs the CDR reset, and again every 131 µs, so the receiver is not deaf until the LTSSM gives up |
 
 Test: [`sim/tb_pipe.sv`](sim/tb_pipe.sv), `bash run-pipe.sh`; on the serial line, with a REFCLK of its own for the endpoint, `make EP=rtl IFACE=serial PPM=300` in [5.sim](../../5.sim/README.md).
 

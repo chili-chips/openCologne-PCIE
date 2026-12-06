@@ -8,7 +8,8 @@
 // Description:
 //   pipe_top: the PIPE, between the MAC and the SerDes. The SerDes does the 8b/10b
 //   coding and finds COM; here are the power states P0 and P1, receiver detection,
-//   RxValid and RxStatus. The data go straight through, 64 bits a PCLK.
+//   RxValid and RxStatus, and the RX resets that keep the receiver listening. The
+//   data go straight through, 64 bits a PCLK.
 //==========================================================================
 
 module pipe_top
@@ -27,7 +28,9 @@ module pipe_top
     output logic       rx_align,        // look for COM
     input  logic       rx_elec_idle,
     input  logic       rx_buf_err,      // held until the buffer's reset
-    output logic       rx_buf_reset
+    output logic       rx_buf_reset,
+    output logic       rx_eqa_reset,    // each runs the later RX reset stages after it:
+    output logic       rx_cdr_reset     // EQA, CDR, PCS, buffer
 );
 
   // ---- Power states and receiver detection (PIPE 7.1, 8.2, 8.3.1, 8.7) ------------------
@@ -142,6 +145,69 @@ module pipe_top
   logic       near_end;
   assign      near_end = ~(|wait_cnt[5:3]);
 
+  // ---- The receiver, kept listening (our choice) ----------------------------------------
+  // - The equaliser (RX_EN_EQA) adapts, then locks (RX_EQA_LOCK_CFG). From reset, or after
+  //   a long electrical idle, it may have locked on a line nobody drove: 8 us after the
+  //   signal comes, it starts again (the EQA reset).
+  // - COM alignment is off once aligned, so a false COM from a bit error during the search
+  //   leaves a wrong symbol boundary with symbol lock held: every word an error. 4 words
+  //   with errors in 16 clocks, with symbol lock in P0, look for COM again, for 1024
+  //   clocks. A COM on the right boundary changes nothing.
+  // - No symbol lock for 131 us with a signal: the CDR reset, again every 131 us.
+  //   Without, the receiver could stay deaf until the LTSSM gave up on the link.
+  logic [ 8:0] sig_cnt;  // clocks since rx_elec_idle last changed, at most 511
+  logic        idle_q;
+  logic        eqa_armed;  // after reset, and after 2 us of electrical idle
+  logic [ 3:0] win_cnt;  // a window of 16 clocks
+  logic [ 2:0] err_cnt;  // words with an error in it, at most 7
+  logic        err_word;
+  logic [ 9:0] align_cnt;  // clocks to look for COM
+  logic [11:0] dog_cnt;  // clocks with a signal and no symbol lock
+  assign       err_word = (|rx.dec_err) | (|rx.disp_err);
+
+  always_ff @(posedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      sig_cnt      <= '0;
+      idle_q       <= 1'b1;
+      eqa_armed    <= 1'b1;
+      rx_eqa_reset <= 1'b0;
+      win_cnt      <= '0;
+      err_cnt      <= '0;
+      align_cnt    <= '0;
+      dog_cnt      <= '0;
+      rx_cdr_reset <= 1'b0;
+    end
+    else begin
+      idle_q       <= rx_elec_idle;
+      sig_cnt      <= (rx_elec_idle != idle_q) ? 9'd0 : sig_cnt + {8'd0, ~&sig_cnt};
+      // sig_cnt counts the level since the last clock's. The pulse: 8 clocks, at 8.2 us
+      rx_eqa_reset <= eqa_armed & ~rx_elec_idle & ~idle_q & (sig_cnt[8:3] == 6'h20);
+      if (rx_elec_idle && idle_q && sig_cnt[6]) begin
+        eqa_armed <= 1'b1;
+      end
+      else if (!rx_elec_idle && (sig_cnt[8:3] == 6'h21)) begin  // the pulse is over
+        eqa_armed <= 1'b0;
+      end
+
+      win_cnt <= win_cnt + 1'b1;
+      // errors with symbol lock: before it, they are no news
+      err_cnt <= ((win_cnt == '0) | ~in_p0 | ~rx_aligned) ? 3'd0
+                                                         : err_cnt + {2'd0, err_word & ~&err_cnt};
+      if (!in_p0) begin
+        align_cnt <= '0;
+      end
+      else if (err_cnt[2]) begin
+        align_cnt <= '1;
+      end
+      else if (align_cnt != '0) begin
+        align_cnt <= align_cnt - 1'b1;
+      end
+
+      dog_cnt      <= (in_p0 & ~rx_aligned & ~rx_elec_idle) ? dog_cnt + 1'b1 : 12'd0;
+      rx_cdr_reset <= &dog_cnt[11:3];  // the last 8 clocks of each 4096
+    end
+  end
+
   always_ff @(posedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
       wait_cnt     <= '0;
@@ -149,7 +215,8 @@ module pipe_top
       rx_align     <= 1'b0;
     end
     else begin
-      rx_align     <= in_p0 & ~rx_aligned;  // not in the noise of a line nobody drives
+      // not in the noise of a line nobody drives
+      rx_align     <= in_p0 & (~rx_aligned | (align_cnt != '0));
       rx_buf_reset <= (wait_cnt[5:3] == 3'd6);  // 8 clocks
       if (near_end && rx_buf_err) begin
         wait_cnt <= 6'd55;

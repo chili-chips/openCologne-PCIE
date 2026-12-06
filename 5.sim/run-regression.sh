@@ -13,8 +13,8 @@
 #   PHY change), Verilator against Icarus on the serial
 #   line, our EP against the tester and with the real PHY, and the block benches
 #   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
-#   stage runs on the EP model at the PIPE only (DMA=1 in the seeds); our EP has
-#   no DMA (#14).
+#   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
+#   in run-perf.sh, at Max_Payload_Size 128 and 256.
 #   A run that fails on open issues is reported as "known" with them; update
 #   KNOWN as they close. Prints one line per run, logs in obj/regression/;
 #   exits 1 if a run fails that should pass, or a known one passes.
@@ -214,17 +214,20 @@ run rtl-noscr      EP=rtl A7RC=1 SCRAMBLE=0 "$@"
 run rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
 # Recovery.Idle without Idle data from the RC: our EP must time out to
 # Recovery.RcvrLock, not Detect (PL.IDLE-TO, #34)
-run rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_TAG=idle "$@"
+run rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=idle "$@"
 # A disturbed link: never 8 good TS1 in a row for 24 ms. Our EP must go from
 # Recovery.RcvrLock to Configuration, LinkUp held, not to Detect (#46)
 run rtl-lock-to    EP=rtl LOCK_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=40000 OBJ_TAG=lock "$@"
 # A host whose SKP Ordered Sets stop: our EP must go to Recovery by itself (#48)
-run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 OBJ_TAG=noskp "$@"
+run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=noskp "$@"
 # The endpoint's REFCLK 300 ppm off the host's: the SerDes' RX buffer slips, is
 # reset each time, and the host's software notices nothing (#52). A slip can
 # land in a TLP (no clock tolerance compensation, #26): the DLL Naks it, the
 # replay recovers, and the host's checker expects it (A7RC_CLOCKING, Makefile)
 run rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf "$@"
+# Our EP with its DMA (PLUS_DMA set in a copy), Max_Payload_Size 128 and 256: the
+# tester, LitePCIe's dma_test with every buffer checked word by word, the MB/s
+bench perf    .                    "run-perf.sh"       'perf: 0 failed'
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its

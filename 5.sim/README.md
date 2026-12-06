@@ -259,6 +259,8 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 
 `make DMA=1 run` adds the DMA stage: the EP model passes it.
 
+**Throughput**, after a change on the data path: `bash run-perf.sh`, about a minute. Our EP with the DMA (`PLUS_DMA` set in a copy in `~/.cache`), one run at Max_Payload_Size 128 and one at 256. It prints the MB/s behind the [chart](../2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart): a CPU's 4-, 8- and 64-byte writes and reads on BAR0 and BAR2, the long transfers on BAR2 (`Stream()`), and LitePCIe's `dma_test` with 8 KB buffers, every word checked. Logs in `obj/perf/`. The regression runs it too (`perf`).
+
 **Assertions inside our EP** ([`models/ep_sva.sv`](models/ep_sva.sv), `EP=rtl`, Verilator `--assert`), bound into `pcie_core`, simulation only. Each stops the run at the clock an open issue happens, so it is reached whatever the timing; the host's checker sees the effect only later, if at all:
 
 | Assertion | Fails when | Issue |

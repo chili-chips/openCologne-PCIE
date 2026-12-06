@@ -4,7 +4,8 @@
 #
 # RTL lint gate: 4.build/hw_build/run-lint.sh on top. Chip view: phases tags,
 # verilator, yosys, reset, ram, iob, slang and bench (the block benches,
-# always on the sim view); simulation view: tags and verilator. The verible
+# always on the sim view); simulation view: tags and verilator. Both views
+# again with PLUS_DMA = 1, so the DMA is linted too. The verible
 # phase is gated in verible.yml. Tools: OSS CAD Suite
 # 2026-11-26 for Yosys with the yosys-slang plugin, and Verilator built from
 # master at VERILATOR_REV (cached), the revision of the local runs
@@ -75,6 +76,28 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/sim
+          VIEW: sim
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
+
+      # The DMA is in only with PLUS_DMA = 1 (top_pkg): both views again with it
+      - name: PLUS_DMA = 1
+        if: always()
+        run: |
+          sed -i "s/localparam bit PLUS_DMA = 1'b0;/localparam bit PLUS_DMA = 1'b1;/" 2.rtl/top_pkg.sv
+          grep -q "PLUS_DMA = 1'b1" 2.rtl/top_pkg.sv
+
+      - name: run-lint (chip view, PLUS_DMA = 1)
+        if: always()
+        env:
+          YOSYS_ARGS: -m slang
+          LINT_WORK: ${{ runner.temp }}/lint/chip-dma
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset ram iob slang
+
+      - name: run-lint (simulation view, PLUS_DMA = 1)
+        if: always()
+        env:
+          YOSYS_ARGS: -m slang
+          LINT_WORK: ${{ runner.temp }}/lint/sim-dma
           VIEW: sim
         run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
 

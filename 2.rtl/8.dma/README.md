@@ -96,32 +96,32 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 | Who sends the packets | Method | Data per packet | Host → EP, MB/s | EP → host, MB/s |
 |---|---|---|---|---|
 | **Linux CPU** | Firmware PIO | 4 bytes | 0.50 | 0.25 |
-| | Firmware PIO | 8 bytes | 0.67 | 0.46 |
-| | Burst PIO | 4 bytes | 41 | 3.1 |
-| | Burst PIO | 8 bytes | 62 | 5.7 |
-| | Firmware PIO, write-combined | 64 bytes, possible | 2.9 | 2.8 |
-| | Burst PIO, write-combined | 64 bytes, possible | 181 | 31 |
+| | Firmware PIO | 8 bytes | 0.68 | 0.47 |
+| | Burst PIO | 4 bytes | 41 | 3.2 |
+| | Burst PIO | 8 bytes | 62 | 5.8 |
+| | Firmware PIO, write-combined | 64 bytes, possible | 3.0 | 2.9 |
+| | Burst PIO, write-combined | 64 bytes, possible | 178 | 31 |
 | **Embedded CPU** (eduBOS5, from openPCIE) | PIO | 4 bytes | 3.8 | 0.8 |
 | | PIO | 128 bytes | 13.5 | 6.1 |
 | **Hardware**, back to back | Firmware PIO | 128 bytes | 4.2 | 5.9 |
 | | Firmware PIO | 256 bytes | 5.5 | 5.9 |
-| | Burst PIO | 128 bytes | 209 | 185 |
-| | Burst PIO | 256 bytes | 227 | 203 |
-| **Our EP** | **DMA** | 128 bytes | **167** | **147** |
-| | **DMA** | 256 bytes | **167** | **167** |
+| | Burst PIO | 128 bytes | 204 | 182 |
+| | Burst PIO | 256 bytes | 220 | 197 |
+| **Our EP** | **DMA** | 128 bytes | **139** | **138** |
+| | **DMA** | 256 bytes | **173** | **170** |
 
 ### How it was measured
-Co-simulation of our RTL against the RC model, 2026-12-05; Firmware PIO with 8 bytes and write-combined 2026-12-02, unchanged since (its 4-byte rows measured again: the same). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Nothing here is measured on a board yet.
+Co-simulation of our RTL against the RC model. Linux CPU, Hardware and DMA: [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-06 (the Linux CPU rows from its run at 256 bytes; at 128 they differ by 2% at most). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Nothing here is measured on a board yet.
 
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
 - **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit.
 - **Embedded CPU:** not our measurement. openPCIE's [own](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests): eduBOS5 at 62.5 MHz as the Root Complex, Gen2, another endpoint. Its firmware fills each packet, which is what takes the time.
-- **DMA:** 8 KB buffers, as `dma_test`. Host → EP is the Reader alone; EP → host is the Writer in loopback, with the Reader running at the same time.
+- **DMA:** 8 KB buffers, as `dma_test`: Reader and Writer at once, in loopback, from their start to the MSI of the last buffer.
 
 - **One transfer, short or long** ([the table](../../README.md#one-packet-or-many-when-dma-pays-off)): from the host's first access until it knows the data has arrived. PIO writes end with a 4-byte read of the same BAR, which comes back behind them; PIO reads go one at a time. DMA: the engine is already on, with an empty table. The clock runs over the descriptor's three register writes, the data, the MSI, and the handler's read of the MSI vector. Towards the host, the data already waits in the EP. The 64 KB PIO figures and the eduBOS5 rows are worked out from the rates.
 
 ### What limits it
-- **EP → host: the line, since 2026-12-03** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 185 MB/s of the about 210 the line can carry with 128-byte packets, and 203 of about 228 with 256. Until then the DLL's [retry buffer](../4.dll/README.md#retry-buffer) held one TLP, and each waited for the Ack of the one before: 78 PCLKs for 128 bytes, against about 19 on the line, so 51 MB/s for Burst PIO and 42 for the DMA. The DMA's EP → host figures are with both directions at once, the Writer fed by the Reader: at 256 bytes it keeps up with the Reader's 167. The Writer alone is not measured.
+- **EP → host: the line, since 2026-12-03** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the about 210 the line can carry with 128-byte packets, and 197 of about 228 with 256. Until then the DLL's [retry buffer](../4.dll/README.md#retry-buffer) held one TLP, and each waited for the Ack of the one before: 78 PCLKs for 128 bytes, against about 19 on the line, so 51 MB/s for Burst PIO and 42 for the DMA. The DMA's figures are with both directions at once, the Writer fed by the Reader: it keeps up with the Reader. At 128 bytes the Reader's reads and the Writer's MemWrs share the EP's side of the line, so both run at 139. The engines alone are not measured.
 - **Host → EP: the read size the host allows** (Max_Read_Request_Size). The Reader alone, 4 KB buffers: 62 MB/s at 128 bytes, 117 at 256, 169 at 512.
 
 ### 8-byte accesses and 32-bit BARs: data width is not address width
@@ -141,7 +141,7 @@ The Prefetchable bit tells the host that reads have no side effects and that wri
 
 | | With a prefetchable BAR2 | What we offer instead |
 |---|---|---|
-| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 181 MB/s in simulation, against 62. The CPU still moves the data | **DMA:** 167 MB/s, and the CPU is free |
+| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 178 MB/s in simulation, against 62. The CPU still moves the data | **DMA:** 173 MB/s, and the CPU is free |
 | Linux CPU, reads | little gain: ordinary loads stay small, one at a time | **DMA:** the EP writes the data into host memory, so the CPU has no slow reads to wait for |
 | Embedded CPU that builds its TLPs itself | nothing: the bit is about merging loads and stores | **Burst PIO:** 128 bytes a TLP already |
 

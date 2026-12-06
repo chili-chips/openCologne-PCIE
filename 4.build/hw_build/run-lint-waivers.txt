@@ -49,9 +49,10 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/6\.trn_bridge/axis_if\.sv:[0-9]+:[0-9]+
 # checked in simulation only), and LitePCIe's descriptor words, of which the
 # table keeps length and address in 64-bit words and irq_disable (not
 # last_disable; [2:0] are 0 by the driver's rule, checked in simulation:
-# a_desc), and max_bytes, a power of two of 128 or more
+# a_desc), and max_bytes, a power of two of 128 or more. In the simulation
+# view a_desc reads value_hi[2:0], so only [31:25] are left
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/(dma_tx|dma_csr)\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '(mrd_addr|wr_addr|off|wr_off)'\[1:0\]$
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_table\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(value_hi'\[31:25,2:0\]|value_lo'\[2:0\]|max_bytes'\[2:0\])$
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_table\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(value_hi'\[31:25(,2:0)?\]|value_lo'\[2:0\]|max_bytes'\[2:0\])$
 # CC_FIFO_40K moves 80 bits (SDP); dma_fifo uses the W it is given (64, 52)
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_fifo\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'f_do'\[79:(64|52)\]$
 

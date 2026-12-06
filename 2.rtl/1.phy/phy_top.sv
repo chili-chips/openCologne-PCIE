@@ -62,6 +62,7 @@ module phy_top
   logic rx_aligned, rx_align;
   logic rx_elec_idle;
   logic rx_buf_err, rx_buf_reset;
+  logic rx_eqa_reset, rx_cdr_reset;
   logic rx_polarity;
 
   assign phy_rdy     = tx_reset_done;  // CC_SERDES TX_RESET_DONE_O
@@ -80,7 +81,9 @@ module phy_top
       .rx_align       (rx_align),
       .rx_elec_idle   (rx_elec_idle),
       .rx_buf_err     (rx_buf_err),
-      .rx_buf_reset   (rx_buf_reset)
+      .rx_buf_reset   (rx_buf_reset),
+      .rx_eqa_reset   (rx_eqa_reset),
+      .rx_cdr_reset   (rx_cdr_reset)
   );
 
   // The SerDes. PLL, RX and TX analog: Goran Mahovlic's recipe (see the header); the
@@ -195,8 +198,8 @@ module phy_top
       .TERM_SERIO_O         (  /*LINT:OK*/),
       .rx_reset_i           (1'b0),
       .rx_pma_reset_i       (1'b0),
-      .rx_eqa_reset_i       (1'b0),
-      .rx_cdr_reset_i       (1'b0),
+      .rx_eqa_reset_i       (rx_eqa_reset),
+      .rx_cdr_reset_i       (rx_cdr_reset),
       .rx_pcs_reset_i       (1'b0),
       .rx_buf_reset_i       (rx_buf_reset),
       .rx_prbs_sel_i        (3'h0),

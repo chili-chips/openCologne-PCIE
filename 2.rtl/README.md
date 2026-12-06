@@ -345,10 +345,10 @@ BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing 
 
 | Who sends the TLPs | Data per TLP | Host → EP | EP → host |
 |---|---|---|---|
-| Hardware, back to back | 256 bytes | 227 MB/s | 203 MB/s |
-| Hardware, back to back | 128 bytes | 209 MB/s | 185 MB/s |
-| Linux CPU, write-combined (possible) | 64 bytes | 181 MB/s | 31 MB/s |
-| Linux CPU, plain loads and stores | 8 bytes at most | 62 MB/s | 5.7 MB/s |
+| Hardware, back to back | 256 bytes | 220 MB/s | 197 MB/s |
+| Hardware, back to back | 128 bytes | 204 MB/s | 182 MB/s |
+| Linux CPU, write-combined (possible) | 64 bytes | 178 MB/s | 31 MB/s |
+| Linux CPU, plain loads and stores | 8 bytes at most | 62 MB/s | 5.8 MB/s |
 | Embedded eduBOS5, builds them in software | 128 bytes | 13.5 MB/s | 6.1 MB/s |
 
 Firmware PIO, Burst PIO and DMA side by side, and which one to use: [Access Types](../README.md#access-types).
