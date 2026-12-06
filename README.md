@@ -440,6 +440,7 @@ This project was funded through the NGI0 Commons Fund, a fund established by NLn
 <div align="center">
   <a href="https://intergalaktik.eu"><img width="50%" alt="Intergalaktik logo" src="0.doc/artwork/Intergalaktik.logo.png"></a>
   <a href="https://radiona.org"><img width="20%" alt="Radiona logo" src="0.doc/artwork/Radiona.logo.png"></a>
+  <a href="https://www.fractas.com"><img width="20%" alt="Fractas logo" src="0.doc/artwork/Fractas.logo.png"></a>
 </div>
 
 <div align="center">
