@@ -58,13 +58,21 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/sources.sh"
+# the work directory (and the --ref copies) go when the run passes; when it
+# fails or is stopped, they stay and their paths are printed
+LEQ_PASSED=0; W=""; V=""
+leq_leave() {
+  if [ $LEQ_PASSED = 1 ]; then rm -rf "$W" "$V"
+  elif [ -n "$W$V" ]; then echo "run-leq: work directory kept: $W${V:+ (--ref copies: $V)}"; fi
+}
+trap leq_leave EXIT
+trap 'echo; echo "run-leq: stopped"; exit 130' INT TERM
 if [ "${1:-}" = --ref ]; then
   shift
   REF=HEAD
   case "${1:-}" in ""|*=*) ;; *) REF=$1; shift ;; esac
   REPO=$(cd "$HERE/../.." && pwd)
   V=$(mktemp -d)
-  trap 'rm -rf "$V"' EXIT
   mkdir "$V/gold" "$V/gate"
   # sources.sh, and the renderer it reads the lists with when REF has one
   SRC_SH=4.build/hw_build/sources.sh
@@ -167,7 +175,6 @@ rc=0
 "$YOSYS" $YOSYS_ARGS -q -l eq.log eq.ys >/dev/null || rc=$?
 grep -E "Found [0-9]+ .equiv|Of those cells|successfully proven|^ERROR" eq.log | tail -3
 grep "Unproven" eq.log | sed -E 's/.*: .([^ ]*)_gold.*/\1/; s/\[[0-9]+\]//g' | sort | uniq -c
-echo "log: $W/eq.log"
 
 # The RAMs by name (MEMID): size, port modes, initial contents; the hard FIFOs
 # by cell name: their parameters. Yosys's own ROMs have no name; they are
@@ -189,9 +196,11 @@ fi
 # Pass only if Yosys got through equiv_status and proved every $equiv cell
 unproven=$(sed -nE 's/.*Of those cells [0-9]+ are proven and ([0-9]+) are unproven.*/\1/p' eq.log | tail -1)
 if [ $rc -ne 0 ] || [ $ram_rc -ne 0 ] || [ -z "$unproven" ] || [ "$unproven" -ne 0 ]; then
+  echo "log: $W/eq.log"
   echo "LEQ: FAILED (yosys exit $rc, unproven: ${unproven:-no equiv_status result})"
   exit 1
 fi
+LEQ_PASSED=1
 echo "LEQ: PASS"
 
 # -----------------------------------------------------------------------------

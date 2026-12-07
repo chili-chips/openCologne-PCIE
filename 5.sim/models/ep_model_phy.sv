@@ -39,10 +39,11 @@ module ep_model_phy
   // Resets, as clk_rst_gen
   //------------------------------------------------------------------
   // rst_pipe_n: PERST#, released on refclk (clk_rst_gen: on the board clock).
-  // 4-state: from X to 0 it falls, and so resets pipe_top, whose PCLK does
-  // not run in reset (a bit starts at 0 and never falls: RxStatus stayed X
-  // until the first detection, seen on Icarus)
-  logic rst_pipe_meta, rst_pipe_n;
+  // It starts at 1 and falls at the first refclk edge (or PERST#'s fall), and
+  // so resets pipe_top, whose PCLK does not run in reset. Started at 0 (a bit,
+  // or a random start value, INIT_SEED) it never falls: RxStatus stayed X
+  // until the first detection, seen on Icarus
+  logic rst_pipe_meta = 1'b1, rst_pipe_n = 1'b1;
 
   always_ff @(posedge refclk or negedge rst_n) begin
     if (!rst_n) begin
