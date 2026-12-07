@@ -81,7 +81,7 @@ module mac_top
   );
 
   // Out of L0 (to Recovery), a TLP or DLLP the DLL has begun goes out whole:
-  // "the Transmitter may complete any TLP or DLLP in progress" (4.2.6.4); our
+  // "the Transmitter may complete any TLP or DLLP in progress" (4.2.6.5); our
   // choice, as a cut one is lost to the host until its Nak or our replay. The
   // DLL sees L0 a clock late and its words follow a clock later (dll_top l0,
   // dll_tx): its words go for DRAIN clocks after L0, and on while they hold a
