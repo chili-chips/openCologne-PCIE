@@ -371,15 +371,37 @@ package tl_pkg;
                                          input logic      [7:0] code       // a Message's
   );
     tl_act_e act;
-    act = A_UR_CPL;
+    act = A_UR_CPL;  // if/else: Icarus takes no ?: of enum values (#18)
     unique0 case (kind)
-      K_MRD:         act = hit ? A_APP : A_UR_CPL;
+      K_MRD: begin
+        if (hit) begin
+          act = A_APP;
+        end
+      end
       // A poisoned MWr to a BAR (memory, no control registers): dropped, a
       // Poisoned TLP Received (2.7.2.2); Non-Fatal, not Advisory, as the data
       // is lost (6.2.3.2.4.3); not an Unsupported Request
-      K_MWR:         act = ~hit ? A_UR_DROP : poisoned ? A_DROP : A_APP;
-      K_CFGRD0:      act = func0 ? A_CFG_RD : A_UR_CPL;
-      K_CFGWR0:      act = (func0 & ~poisoned) ? A_CFG_WR : A_UR_CPL;
+      K_MWR: begin
+        if (!hit) begin
+          act = A_UR_DROP;
+        end
+        else if (poisoned) begin
+          act = A_DROP;
+        end
+        else begin
+          act = A_APP;
+        end
+      end
+      K_CFGRD0: begin
+        if (func0) begin
+          act = A_CFG_RD;
+        end
+      end
+      K_CFGWR0: begin
+        if (func0 && !poisoned) begin
+          act = A_CFG_WR;
+        end
+      end
       K_CPL, K_CPLD: act = A_APP;
       K_MSG, K_MSGD: begin
         act = A_UR_DROP;

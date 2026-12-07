@@ -108,7 +108,7 @@ reset 'u_pcie_top\.u_soc\.cpu\.dmem_wdat'
 # words kept while the TLP is handled; and a CplD's from the Burst PIO RAM
 reset 'u_pcie_top\.u_core\.u_dll\.u_rx\.data3'
 reset 'u_pcie_top\.u_core\.u_tl\.(app_q_(dw01|last)|u_rx\.w0|u_(app|p|np)_queue\.head|u_rx_dispatch\.dw(01|23))'
-reset 'u_pcie_top\.u_core\.g_bar2\.u_pio_bar2\.rd_dat[01]'
+reset 'u_pcie_top\.u_core\.u_pio_bar2\.rd_dat[01]'
 # the retry buffer's last-word mark, a block RAM output, is used only while
 # tlp_sending (which has a reset), and that starts a clock after the read
 reset 'u_pcie_top\.u_core\.u_dll\.u_retry\.tlp_last'

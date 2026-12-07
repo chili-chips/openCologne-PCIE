@@ -30,6 +30,7 @@
 #     [sed script]                renames gold objects to their gate names, for a
 #                                 change that moves logic between modules, e.g.
 #                                 's|^u_pcie_top\.u_core\.u_x\.|u_pcie_top.u_core.|'
+#           LEQ_MAP=<sed script> bash run-leq.sh --ref ...  the same with --ref
 #
 #   Each tree is listed by its own file lists (2.rtl/top.filelist); with --ref,
 #   by the gold revision's own sources.sh. GOLD_SOURCES=<sources.sh> lists a
@@ -62,7 +63,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # fails or is stopped, they stay and their paths are printed
 LEQ_PASSED=0; W=""; V=""
 leq_leave() {
-  if [ $LEQ_PASSED = 1 ]; then rm -rf "$W" "$V"
+  if [ $LEQ_PASSED = 1 ]; then rm -rf ${W:+"$W"} ${V:+"$V"}
   elif [ -n "$W$V" ]; then echo "run-leq: work directory kept: $W${V:+ (--ref copies: $V)}"; fi
 }
 trap leq_leave EXIT
@@ -91,7 +92,7 @@ if [ "${1:-}" = --ref ]; then
   echo "working tree against $(git -C "$REPO" rev-parse --short "$REF") $*"
   set -- "$V/gold/2.rtl" "$V/gate/2.rtl"
 fi
-GOLD=$(cd "$1" && pwd); GATE=$(cd "$2" && pwd); MAP=${3:-}
+GOLD=$(cd "$1" && pwd); GATE=$(cd "$2" && pwd); MAP=${3:-${LEQ_MAP:-}}
 CSR=$(cd "$HERE/../csr_build/generated-files" && pwd)
 TOP=top
 YOSYS=${YOSYS:-yosys}
@@ -189,7 +190,9 @@ ram_rc=0
 if [ ! -s gold.rams ] || [ ! -s gate.rams ]; then  # Yosys did not get that far
   ram_rc=1
 else
-  diff <(rams gold.rams) <(rams gate.rams) > rams.diff || ram_rc=1
+  # by plain name, the gold's renamed as its logic (MAP)
+  plain='s/^"\\\\\([^"]*\)"/\1/'
+  diff <(rams gold.rams | sed "$plain" | sed "${MAP:-}" | sort) <(rams gate.rams | sed "$plain" | sort) > rams.diff || ram_rc=1
 fi
 [ ! -s rams.diff ] || { echo "RAMs differ:"; cut -c1-150 rams.diff | head -8; }
 

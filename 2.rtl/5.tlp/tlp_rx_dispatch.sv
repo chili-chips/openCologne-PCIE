@@ -182,14 +182,23 @@ module tlp_rx_dispatch
           if (take && (n != 2'd3)) begin
             n <= n + 1'b1;
           end
-          if (last) begin
-            state <= (act == A_APP) ? IDLE : DONE;
+          // if/else here and below: Icarus takes no ?: of enum values (#18)
+          if (last && (act == A_APP)) begin
+            state <= IDLE;
+          end
+          else if (last) begin
+            state <= DONE;
           end
         end
         default: state <= IDLE;
       endcase
       rel.valid    <= last & ~is_cpl;
-      rel.fc_class <= np ? FC_NP : FC_P;
+      if (np) begin
+        rel.fc_class <= FC_NP;
+      end
+      else begin
+        rel.fc_class <= FC_P;
+      end
       rel.data     <= {7'd0, credits};
     end
   end

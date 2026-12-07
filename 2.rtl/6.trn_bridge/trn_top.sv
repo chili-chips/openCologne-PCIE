@@ -29,13 +29,8 @@ module trn_top (
   );
 
 
-  trn_tx u_trn_tx (
-      .s_axis_tx  (s_axis_tx),
-      .trn_tx     (trn_tx),
-      .clk        (clk),
-      .core_rst_n (core_rst_n)
-  );
-
+  // before u_trn_tx: once s_axis_tx goes on to an instance, Icarus 14 reads no
+  // member of it here
   trn_tx_throttle u_trn_tx_throttle (
       .s_axis_tx_tvalid (s_axis_tx.tvalid),
       .s_axis_tx_tlast  (s_axis_tx.tlast),
@@ -43,6 +38,13 @@ module trn_top (
       .trn_tx           (trn_tx),
       .clk              (clk),
       .core_rst_n       (core_rst_n)
+  );
+
+  trn_tx u_trn_tx (
+      .s_axis_tx  (s_axis_tx),
+      .trn_tx     (trn_tx),
+      .clk        (clk),
+      .core_rst_n (core_rst_n)
   );
 
 endmodule : trn_top

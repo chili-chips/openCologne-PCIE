@@ -26,6 +26,9 @@
 //     serves both).
 //   - pio_bar2 (PLUS_BAR2_BURSTPIO): BAR2 Burst PIO in block RAM, on TRN
 //     between the TL and trn_bridge; it serves BAR2 MemWr and MemRd itself.
+//   - fw_bar0 (PLUS_EDUBOS5 0, no CPU): BAR0 as the firmware serves it, in
+//     hardware, below pio_bar2; it adds its MSI on cfg.int_req too. With the
+//     CPU, a wire.
 //   - trn_bridge (openPCIE): AXI-Stream to and from TRN, and the SOC's TX
 //     throttle.
 //
@@ -54,7 +57,9 @@ module pcie_core
     axis_if.slave  s_axis_tx,   // TLPs from the SOC (tuser: tx_tuser_t)
     axis_if.master m_axis_rx,   // TLPs to the SOC   (tuser: rx_tuser_t)
 
-    cfg_if.core    cfg          // status sideband to the SOC
+    cfg_if.core    cfg,         // status sideband to the SOC
+
+    output logic   hw_pass      // PCLK: fw_bar0 has served a MemRd (PLUS_EDUBOS5 0; else 0)
 );
 
 
@@ -65,12 +70,23 @@ module pcie_core
   trn_rx_if trn_rx ();
   trn_tx_if dm_tx ();  // below the DMA
   trn_rx_if dm_rx ();
+  trn_tx_if p2_tx ();  // below pio_bar2
+  trn_rx_if p2_rx ();
   trn_tx_if br_tx ();  // trn_bridge side
   trn_rx_if br_rx ();
-  cfg_if cfg_tl ();  // the TL's: int_req is the SOC's and the DMA's
+  cfg_if cfg_tl ();  // the TL's: int_req is the SOC's, the DMA's and fw_bar0's
 
   // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
   assign pipe.reset_n = rst_pipe_n;
+
+  // what this module reads of the PIPE, taken before pipe goes on to u_mac:
+  // after that, Icarus 14 reads no member of it here
+  logic       pclk;
+  rx_status_e rx_status;
+  logic       rx_buf_err;
+  assign pclk       = pipe.pclk;
+  assign rx_status  = pipe.rx_status;
+  assign rx_buf_err = pipe.rx_buf_err;
 
   mac_top u_mac (
       .rst_n (mac_rst_n),
@@ -82,7 +98,7 @@ module pcie_core
   assign dll_reset = ~mac_rst_n;
 
   dll_top u_dll (
-      .phy_clk   (pipe.pclk),
+      .phy_clk   (pclk),
       .phy_reset (dll_reset),
       .mac       (mac),
       .tl        (dll)
@@ -91,7 +107,7 @@ module pcie_core
   assign dll_up = (dll.dl_state == DL_ACTIVE);
 
   // core_rst_n: the trn_bridge and SOC reset, follows the data link
-  always_ff @(posedge pipe.pclk or negedge mac_rst_n) begin
+  always_ff @(posedge pclk or negedge mac_rst_n) begin
     if (!mac_rst_n) begin
       core_rst_n <= 1'b0;
     end
@@ -105,12 +121,12 @@ module pcie_core
   logic      [LINK_CNT_N-1:0] link_cnt_clr;
 
   link_counters u_link_counters (
-      .clk             (pipe.pclk),
+      .clk             (pclk),
       .rst_n           (mac_rst_n),
       .ltssm_state     (mac.ltssm_state),
       .link_up         (mac.link_up),
-      .rx_status       (pipe.rx_status),
-      .rx_buf_err      (pipe.rx_buf_err),
+      .rx_status       (rx_status),
+      .rx_buf_err      (rx_buf_err),
       .bad_tlp         (dll.dl_err.bad_tlp),
       .bad_dllp        (dll.dl_err.bad_dllp),
       .replay_timeout  (dll.dl_err.replay_timeout),
@@ -125,7 +141,7 @@ module pcie_core
   logic     dma_rd_pend;  // it has reads outstanding
 
   tl_top u_tl (
-      .clk          (pipe.pclk),
+      .clk          (pclk),
       .rst_n        (mac_rst_n),
       .dll          (dll),
       .trn_tx       (trn_tx),
@@ -145,7 +161,8 @@ module pcie_core
   assign cfg.dcommand   = cfg_tl.dcommand;
   assign cfg.cto_dis    = cfg_tl.cto_dis;
   assign cfg.int_rdy    = cfg_tl.int_rdy;
-  assign cfg_tl.int_req = cfg.int_req | dma_msi_req;
+  logic  fw_msi_req;  // fw_bar0's doorbell
+  assign cfg_tl.int_req = cfg.int_req | dma_msi_req | fw_msi_req;
 
   if (PLUS_DMA) begin : g_dma
     if (BAR0_SIZE_BITS < 16) begin : g_bar0_check
@@ -153,7 +170,7 @@ module pcie_core
     end
 
     dma_top u_dma (
-        .clk          (pipe.pclk),
+        .clk          (pclk),
         .rst_n        (core_rst_n),
         .id           (cfg_tl.id),
         .link_up      (dll_up),
@@ -191,40 +208,43 @@ module pcie_core
     assign dm_tx.free_words = trn_tx.free_words;
   end
 
-  if (PLUS_BAR2_BURSTPIO) begin : g_bar2
-    pio_bar2 u_pio_bar2 (
-        .clk          (pipe.pclk),
-        .rst_n        (core_rst_n),
-        .completer_id (cfg.id),
-        .max_payload  (cfg_tl.dcommand.max_payload),
-        .rx_tl        (dm_rx),
-        .rx_br        (br_rx),
-        .tx_tl        (dm_tx),
-        .tx_br        (br_tx)
-    );
-  end
-  else begin : g_no_bar2
-    assign br_rx.dat        = dm_rx.dat;
-    assign br_rx.eof        = dm_rx.eof;
-    assign br_rx.vld        = dm_rx.vld;
-    assign br_rx.bar2       = dm_rx.bar2;
-    assign br_rx.cpl        = dm_rx.cpl;
-    assign br_rx.dma_csr    = dm_rx.dma_csr;
-    assign dm_rx.rdy        = br_rx.rdy;
-    assign dm_tx.dat        = br_tx.dat;
-    assign dm_tx.sof        = br_tx.sof;
-    assign dm_tx.eof        = br_tx.eof;
-    assign dm_tx.vld        = br_tx.vld;
-    assign br_tx.rdy        = dm_tx.rdy;
-    assign br_tx.free_words = dm_tx.free_words;
-  end
+  // Always here: without PLUS_BAR2_BURSTPIO it is a wire inside. Not in a
+  // generate block: an instance there cannot take this module's interface
+  // instances on Icarus 14 (iverilog#1957)
+  pio_bar2 u_pio_bar2 (
+      .clk          (pclk),
+      .rst_n        (core_rst_n),
+      .completer_id (cfg.id),
+      .max_payload  (cfg_tl.dcommand.max_payload),
+      .rx_tl        (dm_rx),
+      .rx_br        (p2_rx),
+      .tx_tl        (dm_tx),
+      .tx_br        (p2_tx)
+  );
+
+  // Always here too: with the CPU (PLUS_EDUBOS5) it is a wire inside
+  fw_bar0 u_fw_bar0 (
+      .clk          (pclk),
+      .rst_n        (core_rst_n),
+      .completer_id (cfg.id),
+      .max_payload  (cfg_tl.dcommand.max_payload),
+      .msi_en       (cfg_tl.msi_en),
+      .bme          (cfg_tl.bme),
+      .msi_req      (fw_msi_req),
+      .msi_rdy      (cfg_tl.int_rdy),
+      .pass         (hw_pass),
+      .rx_tl        (p2_rx),
+      .rx_br        (br_rx),
+      .tx_tl        (p2_tx),
+      .tx_br        (br_tx)
+  );
 
   trn_top u_trn_bridge (
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
       .trn_tx     (br_tx),
       .trn_rx     (br_rx),
-      .clk        (pipe.pclk),
+      .clk        (pclk),
       .core_rst_n (core_rst_n)
   );
 

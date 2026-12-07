@@ -21,21 +21,24 @@
 #     - DMA: LitePCIe's dma_test in its Loop mode, 8 KB buffers, Reader and
 #       Writer at once (A7RC_LP_BYTES), every word checked
 #   Not measured here: eduBOS5 (openPCIE's own figures).
-#   Logs in obj/perf/; exits 1 if a run fails.
+#   Logs in obj/perf/ (obj/perf-hw/ with PLUS_EDUBOS5=0); exits 1 if a run fails.
 #
-#   Usage: bash run-perf.sh [make variables, e.g. SIM=icarus]
+#   Usage: bash run-perf.sh [PLUS_EDUBOS5=0] [make variables, e.g. SIM=icarus]
+#            PLUS_EDUBOS5=0: the endpoint without the CPU, in the copy too
 #==========================================================================
 
 set -u
 cd "$(dirname "$0")"
 HERE=$(pwd)
+TOP=("PLUS_DMA=1'b1")
 LOG=$HERE/obj/perf
+args=()
+for a in "$@"; do
+    case $a in PLUS_EDUBOS5=0) TOP+=("PLUS_EDUBOS5=1'b0"); LOG=$HERE/obj/perf-hw;; *) args+=("$a");; esac
+done
+set -- "${args[@]}"
 mkdir -p "$LOG"
-COPY=$HOME/.cache/opencologne-pcie/perf-$(echo "$HERE" | sha1sum | cut -c1-8)
-mkdir -p "$COPY"
-rsync -a --delete --exclude .git --exclude obj --exclude /0.doc --exclude /1.pcb "$HERE/../" "$COPY/"
-sed -i 's/localparam bit PLUS_DMA = 1.b0;/localparam bit PLUS_DMA = 1'"'"'b1;/' "$COPY/2.rtl/top_pkg.sv"
-grep -q "PLUS_DMA = 1'b1" "$COPY/2.rtl/top_pkg.sv" || { echo "top_pkg: PLUS_DMA not found"; exit 1; }
+COPY=$(bash top-copy.sh perf "${TOP[@]}") || exit 1
 
 fails=0
 for mps in 128 256; do

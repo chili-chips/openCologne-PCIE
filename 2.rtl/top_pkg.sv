@@ -28,9 +28,11 @@ package top_pkg;
   // logic in the fabric, around a plain block RAM. Not yet tried on hardware
   localparam bit PLUS_CC_FIFO_HM = 1'b1;
 
-  // TODO PLUS_EDUBOS5: 1 (default), the CPU and its firmware answer the Singular
-  // PIO in BAR0, as today. 0: no CPU, a pure hardware endpoint; BAR0's Singular
-  // PIO is answered in hardware, as BAR2's Burst PIO and the DMA already are
+  // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0, the Singular
+  // PIO. 0: a pure hardware endpoint, no CPU, no SOC: fw_bar0 does in hardware
+  // what the firmware does for the host (4 KB PIO memory aliased over BAR0,
+  // the MSI doorbell, fw_pass), as pio_bar2 and the DMA already do theirs
+  localparam bit PLUS_EDUBOS5 = 1'b1;
 
   // ---- SOC --------------------------------------------------------------------------
 

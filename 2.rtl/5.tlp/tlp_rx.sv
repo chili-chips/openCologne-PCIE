@@ -235,7 +235,10 @@ module tlp_rx
   // ---- The credits given to the host (2.6.1.2) ----------------------------------------------
   // CREDITS_ALLOCATED: the initial ones, and those of each TLP that has left the
   // queues (rel) or was malformed (bad_rel). 0 is infinite: it never moves (2.6.1)
-  localparam fc_cred_t [1:0] INIT = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
+  localparam fc_cred_t [1:0] INIT      = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
+  // its parts, as no member of a parameter can be read on Icarus 14
+  localparam fc_hdr_t  [1:0] INIT_HDR  = {INIT_NPH, INIT_PH};
+  localparam fc_data_t [1:0] INIT_DATA = {INIT_NPD, INIT_PD};
 
   for (genvar c = 0; c < 2; c++) begin : g_alloc  // FC_P, FC_NP
     logic hit_a, hit_b;
@@ -252,10 +255,10 @@ module tlp_rx
       end
       else begin
         alloc_new[c] <= (INIT[c] != '0) & (hit_a | hit_b);
-        if (INIT[c].hdr != 8'd0) begin
+        if (INIT_HDR[c] != 8'd0) begin
           alloc[c].hdr <= alloc[c].hdr + inc.hdr;
         end
-        if (INIT[c].data != 12'd0) begin
+        if (INIT_DATA[c] != 12'd0) begin
           alloc[c].data <= alloc[c].data + inc.data;
         end
       end

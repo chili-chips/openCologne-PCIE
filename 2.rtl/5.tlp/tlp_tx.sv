@@ -54,28 +54,36 @@ module tlp_tx
   assign fc_init   = (rx_dllp.packet_type == DLLP_INITFC1) | (rx_dllp.packet_type == DLLP_INITFC2);
   assign fc_update = (rx_dllp.packet_type == DLLP_UPDATEFC);
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      fc <= '0;
-    end
-    else if (dl_inactive) begin
-      fc <= '0;
-    end
-    else begin
-      if (fc_dllp && fc_init && !fc[rx_dllp.update_type].init) begin
-        fc[rx_dllp.update_type].limit    <= rx_dllp.cred;
-        fc[rx_dllp.update_type].inf_hdr  <= (rx_dllp.cred.hdr == 8'd0);
-        fc[rx_dllp.update_type].inf_data <= (rx_dllp.cred.data == 12'd0);
-        fc[rx_dllp.update_type].init     <= 1'b1;
+  // One block per class: a member of fc[i] is written only at a constant i on
+  // Icarus 14 (iverilog#1895)
+  for (genvar i = 0; i < 3; i++) begin : g_fc
+    logic dllp_hit, start_hit;  // the DLLP is for this class; the TLP at the gate is
+    assign dllp_hit  = fc_dllp & (rx_dllp.update_type == fc_class_e'(i));
+    assign start_hit = start & (c_class == fc_class_e'(i));
+
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        fc[i] <= '0;
       end
-      else if (fc_dllp && fc_update) begin  // an infinite one's limit is not looked at
-        fc[rx_dllp.update_type].limit <= rx_dllp.cred;
+      else if (dl_inactive) begin
+        fc[i] <= '0;
       end
-      // CREDITS_CONSUMED := (CREDITS_CONSUMED + Increment) mod 2^[Field Size], for
-      // each TLP let through the gate
-      if (start) begin
-        fc[c_class].consumed.hdr  <= fc[c_class].consumed.hdr + 8'd1;
-        fc[c_class].consumed.data <= fc[c_class].consumed.data + c_need;
+      else begin
+        if (dllp_hit && fc_init && !fc[i].init) begin
+          fc[i].limit    <= rx_dllp.cred;
+          fc[i].inf_hdr  <= (rx_dllp.cred.hdr == 8'd0);
+          fc[i].inf_data <= (rx_dllp.cred.data == 12'd0);
+          fc[i].init     <= 1'b1;
+        end
+        else if (dllp_hit && fc_update) begin  // an infinite one's limit is not looked at
+          fc[i].limit <= rx_dllp.cred;
+        end
+        // CREDITS_CONSUMED := (CREDITS_CONSUMED + Increment) mod 2^[Field Size], for
+        // each TLP let through the gate
+        if (start_hit) begin
+          fc[i].consumed.hdr  <= fc[i].consumed.hdr + 8'd1;
+          fc[i].consumed.data <= fc[i].consumed.data + c_need;
+        end
       end
     end
   end
@@ -108,7 +116,15 @@ module tlp_tx
                   & int_src.first
                   & ~((int_src.fc_class == FC_CPL) & app_go & (app_head.fc_class == FC_P));
 
-  assign c_class = (cand == SRC_APP) ? app_head.fc_class : int_src.fc_class;
+  // if/else here and below: Icarus takes no ?: of enum values (#18)
+  always_comb begin
+    if (cand == SRC_APP) begin
+      c_class = app_head.fc_class;
+    end
+    else begin
+      c_class = int_src.fc_class;
+    end
+  end
   assign c_need = (cand == SRC_APP) ? fc_data_t'(app_head.credits) : int_src.data_credits;
   assign c_ok     = ((cand == SRC_APP) ? app_go : int_go)
                   & hdr_ok[c_class]
@@ -125,8 +141,11 @@ module tlp_tx
       ok_q <= 1'b0;
     end
     else begin
-      if (flip) begin
-        cand <= (cand == SRC_APP) ? SRC_INT : SRC_APP;
+      if (flip && (cand == SRC_APP)) begin
+        cand <= SRC_INT;
+      end
+      else if (flip) begin
+        cand <= SRC_APP;
       end
       v_q  <= ~flip;
       ok_q <= c_ok;

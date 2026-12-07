@@ -31,7 +31,8 @@ module mac_top
   logic    idle;
   logic    skp;
   logic    pkt_en;
-  tx_sel_e tx_sel;
+  tx_sel_e ltssm_sel;  // what the LTSSM sends
+  tx_sel_e tx_sel;  // ... and what goes: the DLL's words a while longer
   ts_num_t tx_num;
   logic    dis_scr;
   logic    descramble;
@@ -70,7 +71,7 @@ module mac_top
       .idle         (idle),
       .skp          (skp),
       .pkt_en       (pkt_en),
-      .tx_sel       (tx_sel),
+      .tx_sel       (ltssm_sel),
       .tx_num       (tx_num),
       .dis_scr      (dis_scr),
       .sent         (sent),
@@ -78,6 +79,45 @@ module mac_top
       .state        (mac.ltssm_state),
       .link_up      (mac.link_up)
   );
+
+  // Out of L0 (to Recovery), a TLP or DLLP the DLL has begun goes out whole:
+  // "the Transmitter may complete any TLP or DLLP in progress" (4.2.6.4); our
+  // choice, as a cut one is lost to the host until its Nak or our replay. The
+  // DLL sees L0 a clock late and its words follow a clock later (dll_top l0,
+  // dll_tx): its words go for DRAIN clocks after L0, and on while they hold a
+  // packet
+  localparam int DRAIN = 3;
+
+  logic [1:0] drain;  // clocks of DLL words still due after L0
+  logic       tail;  // ... and they were last clock
+  logic       data_now;
+
+  assign data_now = (ltssm_sel == TX_DATA) | (drain != 2'd0) | (tail & ~mac.tx_free);
+
+  always_comb begin  // if/else: Icarus takes no ?: of enum values (#18)
+    if (data_now) begin
+      tx_sel = TX_DATA;
+    end
+    else begin
+      tx_sel = ltssm_sel;
+    end
+  end
+
+  always_ff @(posedge pipe.pclk or negedge rst_n) begin
+    if (!rst_n) begin
+      drain <= '0;
+      tail  <= 1'b0;
+    end
+    else begin
+      tail <= data_now;
+      if (mac.ltssm_state == L0) begin
+        drain <= 2'(DRAIN);
+      end
+      else if (drain != 2'd0) begin
+        drain <= drain - 2'd1;
+      end
+    end
+  end
 
   mac_tx u_tx (
       .clk     (pipe.pclk),

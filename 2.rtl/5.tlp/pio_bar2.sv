@@ -8,7 +8,9 @@
 // Description:
 //   pio_bar2: Burst PIO in hardware (PLUS_BAR2_BURSTPIO). BAR2 is block RAM,
 //   2^BAR2_SIZE_BITS bytes; MemWr and MemRd to it are served here, at one
-//   64-bit beat a clock, with no CPU. It sits on TRN between the TL and
+//   64-bit beat a clock, with no CPU. fw_bar0 uses it for BAR0 too, with
+//   SIZE_BITS 12, when there is no CPU (PLUS_EDUBOS5 0): the TLPs it marks
+//   bar2 are its BAR0 requests. It sits on TRN between the TL and
 //   trn_bridge:
 //
 //     TL --trn_rx--> [BAR2 TLPs end here]    --rx_br--> trn_bridge (all others)
@@ -37,7 +39,10 @@ module pio_bar2
   import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
-(
+#(
+    parameter bit ON        = PLUS_BAR2_BURSTPIO,  // 0: a wire
+    parameter int SIZE_BITS = BAR2_SIZE_BITS       // the RAM, 2^N bytes; the BAR aliases it
+) (
     input  logic       clk,
     input  logic       rst_n,         // core_rst_n
 
@@ -50,7 +55,7 @@ module pio_bar2
     trn_tx_if.dst      tx_br          // from trn_bridge
 );
 
-  localparam int         DAW      = BAR2_SIZE_BITS - 2;                   // DW address in BAR2
+  localparam int         DAW      = SIZE_BITS - 2;                        // DW address in the RAM
   localparam int         RAW      = DAW - 1;                              // row address of a bank
 
   // TX room for a CplD: as trn_tx_throttle, a largest TLP and 4 beats in flight
@@ -81,14 +86,7 @@ module pio_bar2
   assign rx_dw01       = hdr_dw01_t'(rx_beat);
   assign rx_dw23       = hdr_dw23_t'(rx_beat);
 
-  assign rx_br.dat     = rx_tl.dat;
-  assign rx_br.eof     = rx_tl.eof;
-  assign rx_br.vld     = rx_tl.vld & ~rx_tl.bar2;
-  assign rx_br.bar2    = 1'b0;
-  assign rx_br.cpl     = rx_tl.cpl;
-  assign rx_br.dma_csr = rx_tl.dma_csr;
-  assign rx_tl.rdy     = rx_tl.bar2 ? rx_rdy : rx_br.rdy;
-
+  // (rx_br and rx_tl.rdy: at the end, with TX)
   assign rx_take       = rx_tl.vld & rx_tl.bar2 & rx_rdy;
 
   // where in the TLP the beat is
@@ -452,13 +450,44 @@ module pio_bar2
     end
   end
 
-  assign tx_tl.dat        = own ? trn_dw_swap(c_beat_dat)            : tx_br.dat;
-  assign tx_tl.sof        = own ? (c_st == C_SEND) & (c_j == '0)     : tx_br.sof;
-  assign tx_tl.eof        = own ? (c_st == C_SEND) & (c_j == c_last) : tx_br.eof;
-  assign tx_tl.vld        = own ? (c_st == C_SEND)                   : tx_br.vld;
+  // ---- The TRN outputs: ours, or a wire without ON (PLUS_BAR2_BURSTPIO) -----
+  // pcie_core instantiates this block always (iverilog#1957); without the
+  // option nothing above drives an output, and synthesis removes it all
 
-  assign tx_br.rdy        = tx_tl.rdy & ~own;
-  assign tx_br.free_words = (c_st == C_IDLE) ? tx_tl.free_words : '0;
+  if (ON) begin : g_on
+    assign rx_br.dat        = rx_tl.dat;
+    assign rx_br.eof        = rx_tl.eof;
+    assign rx_br.vld        = rx_tl.vld & ~rx_tl.bar2;
+    assign rx_br.bar2       = 1'b0;
+    assign rx_br.cpl        = rx_tl.cpl;
+    assign rx_br.dma_csr    = rx_tl.dma_csr;
+    assign rx_tl.rdy        = rx_tl.bar2 ? rx_rdy : rx_br.rdy;
+
+    assign tx_tl.dat        = own ? trn_dw_swap(c_beat_dat)            : tx_br.dat;
+    assign tx_tl.sof        = own ? (c_st == C_SEND) & (c_j == '0)     : tx_br.sof;
+    assign tx_tl.eof        = own ? (c_st == C_SEND) & (c_j == c_last) : tx_br.eof;
+    assign tx_tl.vld        = own ? (c_st == C_SEND)                   : tx_br.vld;
+
+    assign tx_br.rdy        = tx_tl.rdy & ~own;
+    assign tx_br.free_words = (c_st == C_IDLE) ? tx_tl.free_words : '0;
+  end
+  else begin : g_off
+    assign rx_br.dat        = rx_tl.dat;
+    assign rx_br.eof        = rx_tl.eof;
+    assign rx_br.vld        = rx_tl.vld;
+    assign rx_br.bar2       = rx_tl.bar2;
+    assign rx_br.cpl        = rx_tl.cpl;
+    assign rx_br.dma_csr    = rx_tl.dma_csr;
+    assign rx_tl.rdy        = rx_br.rdy;
+
+    assign tx_tl.dat        = tx_br.dat;
+    assign tx_tl.sof        = tx_br.sof;
+    assign tx_tl.eof        = tx_br.eof;
+    assign tx_tl.vld        = tx_br.vld;
+
+    assign tx_br.rdy        = tx_tl.rdy;
+    assign tx_br.free_words = tx_tl.free_words;
+  end
 
 endmodule : pio_bar2
 

@@ -42,9 +42,8 @@ SIM           ?= verilator
 #               EPPIPEx1__pcieVHost_DUT at the PIPE, PcieVhostSerial on the line
 #   EP=rtl      the EP RTL + firmware: pcie_top (../2.rtl/pcie_top.filelist,
 #               and ep_rtl.f, the test bench's additions); the firmware is copied
-#               in for the run. Not on Icarus 14: it now parses the RTL (with
-#               the copies below, ICA_SED), but does not elaborate it (the error
-#               names the causes)
+#               in for the run. Icarus 14 reads eduBOS5 from the copies below
+#               (ICA_SED, ICA_CPU_SED)
 #   IFACE=pipe  (default) the host at the PIPE; with EP=rtl in the phy_top
 #               socket (models/phy_vproc_rc.sv)
 #   IFACE=serial the host on the serial line, 8b/10b and scrambling on. It adds
@@ -67,9 +66,6 @@ IFACE         ?= pipe
 ifeq ($(EP),model)
   USER_C      ?= VUserMain1.cpp
 else ifeq ($(EP),rtl)
-  ifeq ($(SIM),icarus)
-    $(error EP=rtl does not elaborate on Icarus 14: an instance in a generate block takes no interface instance of its module (pcie_core: pio_bar2, iverilog#1957), and ?: between enum values needs a cast (tl_pkg, iverilog#1703); ivl then stops on an assertion (net_scope.cc:516))
-  endif
   # our EP scrambles at the PIPE too; SCRAMBLE=0: the RC sets Disable Scrambling (#10)
   A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE)
   EP_LISTS     = ../2.rtl/pcie_top.filelist ep_rtl.f
@@ -480,6 +476,9 @@ VLTFLAGS       = --cc --exe --build -j $(VLT_J) -sv --timing --timescale 1ns/10p
 # uniqueness)
 ICA_FILES      = $(OBJDIR)/tb.icarus.f
 ICA_SED        = -e 's/\<\(unique0\?\|priority\) if\>/if/g' -e '/^bind /d'
+# Nor ?: between values of one enum (iverilog#1703, #18): our RTL uses if/else;
+# eduBOS5, a copy of its own repo, keeps its ?: and its copy here gets a cast
+ICA_CPU_SED    = -e "s/^\( *state *<= *\)\([^;]*?[^;]*\);/\1state_t'(\2);/"
 # Nor bind: tb.sv's glue (models/tb_glue_*.sv, which names all by tb.) is a top of its own
 ICA_GLUE       = $(basename $(notdir $(strip $(TB_GLUE))))
 ICA_DEFS       = $(if $(filter serial phy,$(IFACE)),+define+CDR_MODEL=$(CDR))
@@ -591,6 +590,7 @@ ifeq ($(SIM),icarus)
 	for f in $$(grep -E '\.s?v$$' $@); do \
 	  if grep -q -E '\<(unique0?|priority) if\>|^bind ' $$f; then \
 	    c=$(OBJDIR)/ica-src/$$(basename $$f); sed $(ICA_SED) $$f > $$c; sed -i "s#^$$f\$$#$$c#" $@; \
+	    if [ $$(basename $$f) = edubos5.sv ]; then sed -i $(ICA_CPU_SED) $$c; fi; \
 	  fi; \
 	done
 endif
@@ -665,7 +665,7 @@ objdir:
 	@echo $(OBJDIR)
 
 help:
-	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: not on Icarus 14, JanusHDL not tried since 0.25.0)"
+	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: JanusHDL not tried since 0.25.0)"
 	@echo "make IFACE=phy run                 the EP model behind our PHY (phy_top, PIPE logic, SerDes BFM), the host on the serial line"
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"

@@ -117,6 +117,17 @@ do_run() {  # name, make variables: make run in obj/regression/<name>/
     result $n $((SECONDS - t0)) $ok "make $*" "${r:-no result}"
 }
 
+do_hw() {  # name, make variables: make run as do_run, in a copy with PLUS_EDUBOS5 0 (top-copy.sh)
+    local n=$1 t0=$SECONDS r ok=0 d
+    shift
+    rm -rf $LOG/$n
+    d=$(bash top-copy.sh regress-hw "PLUS_EDUBOS5=1'b0") &&
+        make -C "$d/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
+    case "$r" in *"RESULT: PASS"*) ok=1;; esac
+    result $n $((SECONDS - t0)) $ok "make $* (PLUS_EDUBOS5 0)" "${r:-no result}"
+}
+
 do_regress() {  # name, 1: also the rules no seed checked, make variables: seeds in obj/<name>/
     local n=$1 rules=$2 t0=$SECONDS r ok=0
     shift 2
@@ -168,6 +179,7 @@ check() {  # command...: in list order, once the jobs above it have ended
 }
 objdir() { make -s --no-print-directory objdir "$@"; }
 run()     { job "$(objdir DMA=0 "${@:2}")" $1 do_run "$@"; }
+hw()      { job hw $1 do_hw "$@"; }  # one copy: its runs one after the other
 regress() { job "$(objdir "${@:3}")" $1 do_regress "$@"; }
 bench()   { job "$2/${3%% *}" $1 do_bench "$@"; }  # a script in a directory: one build
 
@@ -252,9 +264,13 @@ if [ -f "$OPENPCIE_DIR/5.sim/Makefile" ]; then
 else
     echo "hm-ocp: not run, no openPCIE checkout in $OPENPCIE_DIR (OPENPCIE_DIR)"
 fi
+# Our EP without the CPU (PLUS_EDUBOS5 0 in a copy, fw_bar0 serves BAR0): the tester
+hw rtl-hw-tester   EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
 # Our EP with its DMA (PLUS_DMA set in a copy), Max_Payload_Size 128 and 256: the
-# tester, LitePCIe's dma_test with every buffer checked word by word, the MB/s
+# tester, LitePCIe's dma_test with every buffer checked word by word, the MB/s;
+# then the same without the CPU
 bench perf    .                    "run-perf.sh"       'perf: 0 failed'
+bench perf-hw .                    "run-perf.sh PLUS_EDUBOS5=0" 'perf: 0 failed'
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its

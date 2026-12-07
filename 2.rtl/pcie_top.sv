@@ -14,7 +14,8 @@
 //     TLP streams and the cfg sideband, the same user interface as the AMD
 //     PCIE_2_1 hard block in EP mode (UG477).
 //   - soc_top: eduBOS5 and its CSRs, the firmware that answers the
-//     host's requests.
+//     host's requests. Without the CPU (top_pkg PLUS_EDUBOS5 0) it is idle, and
+//     pcie_core's fw_bar0 answers them in hardware.
 //   - clk_rst_gen: clocks and resets.
 //
 //   Everything here runs on PCLK, which comes from the PHY with pipe_mac.
@@ -39,6 +40,14 @@ module pcie_top
 
   logic mac_rst_n;
   logic core_rst_n;
+  logic soc_pass;  // the firmware's PASS
+  logic hw_pass;  // ... or fw_bar0's, without the CPU (one of them is 0)
+  assign fw_pass = soc_pass | hw_pass;
+
+  // PCLK, taken before pipe_mac goes on to u_core: after that, Icarus 14
+  // reads no member of it here
+  logic  pclk;
+  assign pclk = pipe_mac.pclk;
 
   // TLP streams between the SOC and the PCIE stack
   axis_if #(
@@ -55,7 +64,7 @@ module pcie_top
   clk_rst_gen u_clk_rst_gen (
       .clk_brd    (clk_brd),
       .perst_n    (perst_n),
-      .pclk       (pipe_mac.pclk),
+      .pclk       (pclk),
       .phy_rdy    (phy_rdy),
       .rst_pipe_n (rst_pipe_n),
       .mac_rst_n  (mac_rst_n)
@@ -69,16 +78,17 @@ module pcie_top
       .dll_up     (dll_up),
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
-      .cfg        (cfg)
+      .cfg        (cfg),
+      .hw_pass    (hw_pass)
   );
 
   soc_top u_soc (
-      .clk       (pipe_mac.pclk),
+      .clk       (pclk),
       .resetn    (core_rst_n),
       .s_axis_tx (s_axis_tx),
       .m_axis_rx (m_axis_rx),
       .cfg       (cfg),
-      .fw_pass   (fw_pass)
+      .fw_pass   (soc_pass)
   );
 
 endmodule : pcie_top

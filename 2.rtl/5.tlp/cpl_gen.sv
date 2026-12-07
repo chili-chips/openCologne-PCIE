@@ -93,14 +93,29 @@ module cpl_gen
   assign src.data = (state == WORD2) ? {32'h0000_0000, word2_data}
                   : (state == WORD1) ? word1_hdr_dw23 : word0_hdr_dw01;
 
-  assign err_code = pending_fatal    ? MSG_ERR_FATAL
-                  : pending_nonfatal ? MSG_ERR_NONFATAL
-                  : MSG_ERR_COR;
+  // if/else here and below: Icarus takes no ?: of enum values (#18)
+  always_comb begin
+    if (pending_fatal) begin
+      err_code = MSG_ERR_FATAL;
+    end
+    else if (pending_nonfatal) begin
+      err_code = MSG_ERR_NONFATAL;
+    end
+    else begin
+      err_code = MSG_ERR_COR;
+    end
+  end
 
   always_comb begin
     cpl_dw0              = '0;
-    cpl_dw0.fmt          = cpl.with_data ? TLP_FMT_3DW_DATA : TLP_FMT_3DW;
-    cpl_dw0.tlp_type     = cpl.locked ? TLP_TYPE_CPL_LK : TLP_TYPE_CPL;
+    cpl_dw0.fmt          = TLP_FMT_3DW;
+    if (cpl.with_data) begin
+      cpl_dw0.fmt        = TLP_FMT_3DW_DATA;
+    end
+    cpl_dw0.tlp_type     = TLP_TYPE_CPL;
+    if (cpl.locked) begin
+      cpl_dw0.tlp_type   = TLP_TYPE_CPL_LK;
+    end
     cpl_dw0.tc           = cpl.tc;
     cpl_dw0.attr         = cpl.attr;
     cpl_dw0.length       = cpl.with_data ? 10'd1 : 10'd0;
@@ -121,10 +136,16 @@ module cpl_gen
 
     msg_dw1              = '0;
     msg_dw1.requester_id = own_id;
-    msg_dw1.msg_code     = cpl_req ? cpl.msg_code : err_code;
+    msg_dw1.msg_code     = err_code;
+    if (cpl_req) begin
+      msg_dw1.msg_code   = cpl.msg_code;
+    end
 
     msi_dw0              = '0;
-    msi_dw0.fmt          = msi_4dw ? TLP_FMT_4DW_DATA : TLP_FMT_3DW_DATA;
+    msi_dw0.fmt          = TLP_FMT_3DW_DATA;
+    if (msi_4dw) begin
+      msi_dw0.fmt        = TLP_FMT_4DW_DATA;
+    end
     msi_dw0.tlp_type     = TLP_TYPE_MEM;
     msi_dw0.length       = 10'd1;
 
@@ -195,8 +216,11 @@ module cpl_gen
           end
         end
         WORD1: begin
-          if (src_ready) begin
-            state <= three ? WORD2 : IDLE;
+          if (src_ready && three) begin
+            state <= WORD2;
+          end
+          else if (src_ready) begin
+            state <= IDLE;
           end
         end
         WORD2: begin
