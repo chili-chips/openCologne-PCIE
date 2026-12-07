@@ -82,12 +82,12 @@ module pio_bar2
   hdr_dw01_t rx_dw01;
   hdr_dw23_t rx_dw23;
 
-  assign rx_beat       = trn_dw_swap(rx_tl.dat);
-  assign rx_dw01       = hdr_dw01_t'(rx_beat);
-  assign rx_dw23       = hdr_dw23_t'(rx_beat);
+  assign rx_beat = trn_dw_swap(rx_tl.dat);
+  assign rx_dw01 = hdr_dw01_t'(rx_beat);
+  assign rx_dw23 = hdr_dw23_t'(rx_beat);
 
   // (rx_br and rx_tl.rdy: at the end, with TX)
-  assign rx_take       = rx_tl.vld & rx_tl.bar2 & rx_rdy;
+  assign rx_take = rx_tl.vld & rx_tl.bar2 & rx_rdy;
 
   // where in the TLP the beat is
   typedef enum logic [1:0] {

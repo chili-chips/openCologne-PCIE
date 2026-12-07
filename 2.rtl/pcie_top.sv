@@ -22,6 +22,7 @@
 //==========================================================================
 
 module pcie_top
+  import top_pkg::*;
   import tl_pkg::*;
   import axis_pkg::*;
   import trn_pkg::*;
@@ -41,8 +42,19 @@ module pcie_top
   logic mac_rst_n;
   logic core_rst_n;
   logic soc_pass;  // the firmware's PASS
-  logic hw_pass;  // ... or fw_bar0's, without the CPU (one of them is 0)
-  assign fw_pass = soc_pass | hw_pass;
+  logic hw_pass;  // ... or fw_bar0's, without the CPU (PLUS_EDUBOS5 0)
+
+  // the pin straight from its flop (the I/O cell, run-lint.sh iob)
+  if (PLUS_EDUBOS5) begin : g_soc_pass
+    logic  unused;
+    assign fw_pass = soc_pass;
+    assign unused  = hw_pass;
+  end
+  else begin : g_hw_pass
+    logic  unused;
+    assign fw_pass = hw_pass;
+    assign unused  = soc_pass;
+  end
 
   // PCLK, taken before pipe_mac goes on to u_core: after that, Icarus 14
   // reads no member of it here

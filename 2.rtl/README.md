@@ -306,6 +306,29 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 | PASS: `status.result` = 0x0000_FACE, the `fw_pass` LED | 🟦 SW | `EP/main.c` |
 | MemWr and MemRd to BAR2: the 64 KB block RAM, its CplDs | 🟩 HW | [`pio_bar2`](5.tlp/pio_bar2.sv) ([below](#burst-pio-bar2-in-hardware)) |
 
+### Without the CPU: PLUS_EDUBOS5 = 0
+
+`top_pkg` `PLUS_EDUBOS5` (default `1'b1`) keeps the CPU. At `0` the endpoint is pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. [`fw_bar0`](5.tlp/fw_bar0.sv), below `pio_bar2` on TRN, does for the host what the firmware does:
+
+| The firmware (`3.sw/EP`) | `fw_bar0` |
+|---|---|
+| BAR0: 4 KB PIO memory, aliased over the 64 KB BAR | the same: a `pio_bar2` with 4 KB of block RAM (`SIZE_BITS` 12), MemWr with Byte Enables, MemRd with CplDs |
+| CplDs split at the 128-byte RCB | split at Max_Payload_Size blocks (128 or 256 bytes), as BAR2: also legal (2.3.1.1) |
+| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out |
+| PASS (`fw_pass`) after the first MemRd | the same |
+| Completions: none expected | dropped |
+
+`soc_top` and `trn_bridge` stay in the source, idle (an instance in a generate block takes no interface instance of its module on Icarus 14, iverilog#1957), and synthesis removes them. With `PLUS_EDUBOS5 = 1`, `fw_bar0` is a wire.
+
+Synthesis (Yosys, `run-synth.sh`, 2026-12-07; no P&R):
+
+| | `PLUS_DMA = 0` | `PLUS_DMA = 1` |
+|---|---|---|
+| with the CPU | 13,470 cells, 4,337 DFF, 8 BRAM_40K + 28 BRAM_20K | 17,106 cells, 5,312 DFF, 8 BRAM_40K + 30 BRAM_20K, 3 FIFO_40K |
+| without | 11,624 cells, 3,570 DFF, 4 BRAM_40K + 28 BRAM_20K | 15,449 cells, 4,544 DFF, 4 BRAM_40K + 30 BRAM_20K, 3 FIFO_40K |
+
+Tested in copies of the checkout with the option set (`5.sim/top-copy.sh`): `run-sanity.sh` (`rtl-hw`, `A7RC=1`), `run-regression.sh` (`rtl-hw-tester`, the tester; `perf-hw`, LitePCIe's `dma_test`). BAR0 then runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
+
 ---
 # Burst PIO: BAR2 in hardware
 
@@ -489,7 +512,7 @@ Where they disagree: the spec text first, then the hard macro, then WaveCrux.
 | Simulator | Where | Check |
 |---|---|---|
 | Verilator | here | 2-state, fast: the regression runs on it |
-| Icarus | here | 4-state: must print the same checker lines as Verilator, line for line, on the PIPE and on the serial line (EP model; our EP RTL does not elaborate on Icarus 14, [5.sim](../5.sim/README.md#verilator-icarus-and-janushdl-side-by-side)) |
+| Icarus | here | 4-state: must print the same checker lines as Verilator, line for line, on the PIPE and on the serial line (EP model), and our EP RTL at the PIPE ([5.sim](../5.sim/README.md#verilator-icarus-and-janushdl-side-by-side)) |
 | JanusHDL | here | the same checker lines as Verilator (EP model) |
 | XSIM (Vivado) | openPCIE | our EP RTL behind the real PCIE_2_1 hard macro (`make run EP=ocp`): firmware PASS, no link errors. The same run with the default scheduling and with `--disable_multi_driver_resolution_scheduling` must give the same trace: no race decides a result |
 

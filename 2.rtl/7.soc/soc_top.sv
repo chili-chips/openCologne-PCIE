@@ -765,7 +765,9 @@ module soc_top
     end
   end
 
-  assign cfg.int_req = PLUS_EDUBOS5 & csr_out.status.irq.req.value & (tx_idle_cnt == 4'(MSI_SETTLE));
+  assign cfg.int_req = PLUS_EDUBOS5
+                     & csr_out.status.irq.req.value
+                     & (tx_idle_cnt == 4'(MSI_SETTLE));
   assign csr_in.status.irq.req.hwclr = cfg.int_rdy;
   assign csr_in.status.irq.msi_en.next = cfg.msi_en;
   assign csr_in.status.irq.bme.next = cfg.bme;

@@ -118,6 +118,7 @@ Localparams, not module parameters: `tl_top` has none. Each row says where it li
 | `PLUS_BAR2_BURSTPIO` | `1'b1`       | BAR2 Burst PIO in hardware, `pio_bar2`; 0: no BAR2 (`top_pkg`) |
 | `BAR2_SIZE_BITS`   | `16`           | BAR2 size, and its block RAM, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
 | `PLUS_DMA`         | `1'b0`         | LitePCIe's DMA in hardware ([8.dma](../8.dma/README.md), `top_pkg`) |
+| `PLUS_EDUBOS5`     | `1'b1`         | 0: no CPU; `fw_bar0` serves BAR0 in hardware ([2.rtl](../README.md#without-the-cpu-plus_edubos5--0), `top_pkg`) |
 | `PLUS_CC_FIFO_HM`  | `1'b1`         | the DMA's FIFOs on GateMate's `CC_FIFO_40K` ([8.dma](../8.dma/README.md), `top_pkg`) |
 | `INIT_PH`          | `8'd8`         | Posted header credits advertised (`dll_pkg`)         |
 | `INIT_PD`          | `12'd64`       | Posted data credits advertised (`dll_pkg`): 4 MemWr of 256 bytes |

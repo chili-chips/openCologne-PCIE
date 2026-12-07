@@ -107,14 +107,14 @@ module cpl_gen
   end
 
   always_comb begin
-    cpl_dw0              = '0;
-    cpl_dw0.fmt          = TLP_FMT_3DW;
+    cpl_dw0     = '0;
+    cpl_dw0.fmt = TLP_FMT_3DW;
     if (cpl.with_data) begin
-      cpl_dw0.fmt        = TLP_FMT_3DW_DATA;
+      cpl_dw0.fmt = TLP_FMT_3DW_DATA;
     end
-    cpl_dw0.tlp_type     = TLP_TYPE_CPL;
+    cpl_dw0.tlp_type = TLP_TYPE_CPL;
     if (cpl.locked) begin
-      cpl_dw0.tlp_type   = TLP_TYPE_CPL_LK;
+      cpl_dw0.tlp_type = TLP_TYPE_CPL_LK;
     end
     cpl_dw0.tc           = cpl.tc;
     cpl_dw0.attr         = cpl.attr;
@@ -138,13 +138,13 @@ module cpl_gen
     msg_dw1.requester_id = own_id;
     msg_dw1.msg_code     = err_code;
     if (cpl_req) begin
-      msg_dw1.msg_code   = cpl.msg_code;
+      msg_dw1.msg_code = cpl.msg_code;
     end
 
-    msi_dw0              = '0;
-    msi_dw0.fmt          = TLP_FMT_3DW_DATA;
+    msi_dw0     = '0;
+    msi_dw0.fmt = TLP_FMT_3DW_DATA;
     if (msi_4dw) begin
-      msi_dw0.fmt        = TLP_FMT_4DW_DATA;
+      msi_dw0.fmt = TLP_FMT_4DW_DATA;
     end
     msi_dw0.tlp_type     = TLP_TYPE_MEM;
     msi_dw0.length       = 10'd1;

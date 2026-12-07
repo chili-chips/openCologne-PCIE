@@ -57,7 +57,7 @@ module tlp_tx
   // One block per class: a member of fc[i] is written only at a constant i on
   // Icarus 14 (iverilog#1895)
   for (genvar i = 0; i < 3; i++) begin : g_fc
-    logic dllp_hit, start_hit;  // the DLLP is for this class; the TLP at the gate is
+    logic  dllp_hit, start_hit;  // the DLLP is for this class; the TLP at the gate is
     assign dllp_hit  = fc_dllp & (rx_dllp.update_type == fc_class_e'(i));
     assign start_hit = start & (c_class == fc_class_e'(i));
 

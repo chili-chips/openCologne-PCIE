@@ -105,6 +105,7 @@ Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x�
 
 - **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit and no other Training Control bit: it has no Hot Reset, Disable Link or Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
 - **RX, TS1/TS2:** they are looked for in the symbols as received, in every state, so the EP sees a TS1/TS2 in L0 too and follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)).
+- **TX, out of L0:** a TLP or DLLP the DLL has begun goes out whole before the first TS1 ("the Transmitter may complete any TLP or DLLP in progress", Base 2.1, 4.2.6.4; our choice). `mac_top` sends the DLL's words for 3 clocks after L0 (the DLL sees L0 a clock late, its words come a clock after) and on while they hold a packet. Before, a TLP the host's Recovery cut was lost until the host's Nak: the tester's `Retrain()` with BAR0 reads at hardware speed (`PLUS_EDUBOS5 = 0`) showed it as `DL.SEQ` (2026-12-07).
 
 ## Waiting for the PHY (PhyStatus)
 The PHY answers each request with PhyStatus, and the LTSSM waits for it ([#12](https://github.com/chili-chips/openCologne-PCIE/issues/12)):

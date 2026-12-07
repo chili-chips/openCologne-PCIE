@@ -73,54 +73,58 @@ module fw_bar0
 
     assign msi_req          = 1'b0;
     assign pass             = 1'b0;
+
+    logic  unused;  // the inputs of g_hw
+    assign unused = ^{clk, rst_n, completer_id, max_payload, msi_en, bme, msi_rdy};
   end
   else begin : g_hw
-    localparam logic [31:0] MSI_MARKER = 32'h0020_0000;  // the host's memory (ep_msi.h EP_MSI_MARKER)
-    localparam logic [8:0]  DOORBELL   = 9'h01F;         // BAR0 offset [15:7]: 0xF80, 32 DWs
+    localparam logic [31:0] MSI_MARKER = 32'h0020_0000;  // host memory (ep_msi.h EP_MSI_MARKER)
+    localparam logic [ 8:0] DOORBELL   = 9'h01F;         // BAR0 offset [15:7]: 0xF80, 32 DWs
 
     // The interfaces of pio_bar2 here: an instance in a generate block takes
     // only those of its own block on Icarus 14 (iverilog#1957)
-    trn_rx_if pio_rx ();    // our TLPs: bar2 marks the BAR0 requests
+    trn_rx_if pio_rx ();  // our TLPs: bar2 marks the BAR0 requests
     trn_rx_if pio_drop ();  // the others (Completions), dropped
-    trn_tx_if pio_tx ();    // to the TL: the CplDs and our MWr
-    trn_tx_if db_tx ();     // the doorbell's MWr, into pio_bar2's TX
+    trn_tx_if pio_tx ();  // to the TL: the CplDs and our MWr
+    trn_tx_if db_tx ();  // the doorbell's MWr, into pio_bar2's TX
 
-    db_state_e      db_st;
-    logic           busy;  // the doorbell's MWr and MSI: no request taken meanwhile
-    logic           take;  // a request beat moves
-    logic     [1:0] pos;  // its beat in the TLP: 0, 1, 2 and on
-    trn_dat_t       beat;  // first DW in [31:0]
-    hdr_dw01_t      dw01;
-    logic           wr_1dw;  // the TLP is a 1-DW MemWr
-    logic           four;  // a 4-DW header
-    logic           hit_q;  // ... to the doorbell (its address beat)
-    logic           addr_hit;
-    logic    [31:0] db_now;  // the payload DW, in the last beat
-    logic           db_go;
-    logic    [31:0] db_dat;
-    dw0_t           mwr_h0;
-    dw1_req_t       mwr_h1;
-    logic           tx_vld, tx_sof, tx_eof;
-    trn_dat_t       tx_dat;
+    db_state_e        db_st;
+    logic             busy;  // the doorbell's MWr and MSI: no request taken meanwhile
+    logic             take;  // a request beat moves
+    logic      [ 1:0] pos;  // its beat in the TLP: 0, 1, 2 and on
+    trn_dat_t         beat;  // first DW in [31:0]
+    logic      [ 1:0] fmt;  // the first beat: DW0 Fmt [30:29] (2.2.1): [1] data, [0] 4-DW header
+    tlp_len_t         len;  // ... and Length [9:0]
+    logic             wr_1dw;  // the TLP is a 1-DW MemWr
+    logic             four;  // a 4-DW header
+    logic             hit_q;  // ... to the doorbell (its address beat)
+    logic             addr_hit;
+    logic      [31:0] db_now;  // the payload DW, in the last beat
+    logic             db_go;
+    logic      [31:0] db_dat;
+    dw0_t             mwr_h0;
+    dw1_req_t         mwr_h1;
+    logic tx_vld, tx_sof, tx_eof;
+    trn_dat_t tx_dat;
 
-    assign busy          = (db_st != DB_IDLE);
+    assign busy              = (db_st != DB_IDLE);
 
     // RX: requests to the PIO memory, the rest dropped; none to trn_bridge
-    assign pio_rx.dat     = rx_tl.dat;
-    assign pio_rx.eof     = rx_tl.eof;
-    assign pio_rx.vld     = rx_tl.vld & ~busy;
-    assign pio_rx.bar2    = ~rx_tl.cpl;
-    assign pio_rx.cpl     = rx_tl.cpl;
-    assign pio_rx.dma_csr = 1'b0;
-    assign pio_drop.rdy   = 1'b1;
-    assign rx_tl.rdy      = pio_rx.rdy & ~busy;
+    assign pio_rx.dat        = rx_tl.dat;
+    assign pio_rx.eof        = rx_tl.eof;
+    assign pio_rx.vld        = rx_tl.vld & ~busy;
+    assign pio_rx.bar2       = ~rx_tl.cpl;
+    assign pio_rx.cpl        = rx_tl.cpl;
+    assign pio_rx.dma_csr    = 1'b0;
+    assign pio_drop.rdy      = 1'b1;
+    assign rx_tl.rdy         = pio_rx.rdy & ~busy;
 
-    assign rx_br.dat      = rx_tl.dat;
-    assign rx_br.eof      = rx_tl.eof;
-    assign rx_br.vld      = 1'b0;
-    assign rx_br.bar2     = 1'b0;
-    assign rx_br.cpl      = 1'b0;
-    assign rx_br.dma_csr  = 1'b0;
+    assign rx_br.dat         = rx_tl.dat;
+    assign rx_br.eof         = rx_tl.eof;
+    assign rx_br.vld         = 1'b0;
+    assign rx_br.bar2        = 1'b0;
+    assign rx_br.cpl         = 1'b0;
+    assign rx_br.dma_csr     = 1'b0;
 
     // TX: pio_bar2's, with our MWr in trn_bridge's place
     assign tx_tl.dat         = pio_tx.dat;
@@ -132,10 +136,10 @@ module fw_bar0
     assign tx_br.rdy         = 1'b0;
     assign tx_br.free_words  = '0;
 
-    assign db_tx.dat      = tx_dat;
-    assign db_tx.sof      = tx_sof;
-    assign db_tx.eof      = tx_eof;
-    assign db_tx.vld      = tx_vld;
+    assign db_tx.dat         = tx_dat;
+    assign db_tx.sof         = tx_sof;
+    assign db_tx.eof         = tx_eof;
+    assign db_tx.vld         = tx_vld;
 
     pio_bar2 #(
         .ON        (1'b1),
@@ -154,7 +158,8 @@ module fw_bar0
     // ---- The doorbell: a 1-DW MemWr to BAR0 0xF80-0xFFF -------------------------
     assign take     = rx_tl.vld & rx_tl.rdy & ~rx_tl.cpl;
     assign beat     = trn_dw_swap(rx_tl.dat);
-    assign dw01     = hdr_dw01_t'(beat);
+    assign fmt      = beat[30:29];
+    assign len      = beat[9:0];
     // the address beat: DW2 of a 3-DW header, DW3 (the low half) of a 4-DW one
     assign addr_hit = (four ? beat[47:39] : beat[15:7]) == DOORBELL;
     assign db_now   = (pos == 2'd1) ? beat[63:32] : beat[31:0];
@@ -176,9 +181,9 @@ module fw_bar0
           pos <= pos + 2'd1;
         end
         if (pos == 2'd0) begin
-          wr_1dw <= dw01.dw0.fmt[1] & (dw01.dw0.length == tlp_len_t'(1));
-          four   <= dw01.dw0.fmt[0];
-          if (!dw01.dw0.fmt[1]) begin
+          wr_1dw <= fmt[1] & (len == tlp_len_t'(1));
+          four   <= fmt[0];
+          if (!fmt[1]) begin
             pass <= 1'b1;  // a MemRd
           end
         end

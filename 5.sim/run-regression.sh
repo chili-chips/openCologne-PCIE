@@ -16,7 +16,10 @@
 #   and the block benches
 #   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
-#   in run-perf.sh, at Max_Payload_Size 128 and 256.
+#   in run-perf.sh, at Max_Payload_Size 128 and 256. Our EP without the CPU
+#   (PLUS_EDUBOS5 0, in a copy: top-copy.sh): the tester, and run-perf.sh.
+#   Our EP on Icarus runs in run-sanity.sh, at the PIPE; on the serial line it
+#   takes about 13 minutes (make EP=rtl IFACE=serial SIM=icarus run): not here.
 #   A run that fails on open issues is reported as "known" with them; update
 #   KNOWN as they close. Prints one line per run, logs in obj/regression/;
 #   exits 1 if a run fails that should pass, or a known one passes.

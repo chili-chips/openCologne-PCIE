@@ -154,7 +154,8 @@ fi
 EXTRA=""
 [ -n "${LEQ_EXTRA:-}" ] && EXTRA="script $(cd "$(dirname "$LEQ_EXTRA")" && pwd)/$(basename "$LEQ_EXTRA")"
 
-cat > eq.ys <<EOF
+eq_run() {  # $1: equiv_struct, or nothing
+  cat > eq.ys <<EOF
 read_slang -D SYNTHESIS --top $TOP $(files $W/gold/2.rtl $GOLD_SRC)
 $PREP
 $REN
@@ -167,15 +168,25 @@ design -copy-from gate -as gate gate
 equiv_make gold gate eq
 hierarchy -top eq
 $EXTRA
-equiv_struct -icells
+$1
 equiv_simple -seq 3
 equiv_induct -seq 3
 equiv_status
 EOF
-rc=0
-"$YOSYS" $YOSYS_ARGS -q -l eq.log eq.ys >/dev/null || rc=$?
-grep -E "Found [0-9]+ .equiv|Of those cells|successfully proven|^ERROR" eq.log | tail -3
-grep "Unproven" eq.log | sed -E 's/.*: .([^ ]*)_gold.*/\1/; s/\[[0-9]+\]//g' | sort | uniq -c
+  rc=0
+  "$YOSYS" $YOSYS_ARGS -q -l eq.log eq.ys >/dev/null || rc=$?
+  grep -E "Found [0-9]+ .equiv|Of those cells|successfully proven|^ERROR" eq.log | tail -3
+  grep "Unproven" eq.log | sed -E 's/.*: .([^ ]*)_gold.*/\1/; s/\[[0-9]+\]//g' | sort | uniq -c
+  unproven=$(sed -nE 's/.*Of those cells [0-9]+ are proven and ([0-9]+) are unproven.*/\1/p' eq.log | tail -1)
+}
+# equiv_struct merges look-alike cells first, which is fast; but a rewrite (?:
+# into if/else) can make it merge the wrong pair, and leave those unproven:
+# then once more without it
+eq_run "equiv_struct -icells"
+if [ $rc -eq 0 ] && [ -n "$unproven" ] && [ "$unproven" -ne 0 ]; then
+  echo "unproven with equiv_struct: again without it"
+  eq_run ""
+fi
 
 # The RAMs by name (MEMID): size, port modes, initial contents; the hard FIFOs
 # by cell name: their parameters. Yosys's own ROMs have no name; they are

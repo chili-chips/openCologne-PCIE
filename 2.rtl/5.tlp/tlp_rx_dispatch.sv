@@ -192,14 +192,14 @@ module tlp_rx_dispatch
         end
         default: state <= IDLE;
       endcase
-      rel.valid    <= last & ~is_cpl;
+      rel.valid <= last & ~is_cpl;
       if (np) begin
         rel.fc_class <= FC_NP;
       end
       else begin
         rel.fc_class <= FC_P;
       end
-      rel.data     <= {7'd0, credits};
+      rel.data <= {7'd0, credits};
     end
   end
 

@@ -83,7 +83,7 @@ module pcie_core
   // after that, Icarus 14 reads no member of it here
   logic       pclk;
   rx_status_e rx_status;
-  logic       rx_buf_err;
+  logic  rx_buf_err;
   assign pclk       = pipe.pclk;
   assign rx_status  = pipe.rx_status;
   assign rx_buf_err = pipe.rx_buf_err;
