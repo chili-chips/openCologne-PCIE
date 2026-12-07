@@ -41,10 +41,16 @@
 #   linked beside each tree, where top.filelist names it) and the same
 #   firmware.hex (4.build/sw_build) for the RAM contents.
 #
-#   The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG, CC_FIFO_40K) and
-#   the RAMs are black boxes turned into ports (expose -evert): their inputs are
-#   compared, their outputs are shared free inputs (equiv_induct takes no black
-#   box, yosys#6620). The RAMs' sizes, port modes and initial contents, and the
+#   The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG, CC_FIFO_40K) are
+#   black boxes: equiv_make pairs each with its namesake in the other version,
+#   their inputs are compared, their outputs are shared free inputs, which
+#   equiv_induct -ignore-unknown-cells leaves out of its model (yosys#6620).
+#   hierarchy -check makes any other module with no definition an error: a
+#   file missing from a list would otherwise pass as an unknown cell, ignored
+#   on both sides. The RAMs are turned into ports (expose -evert): their inputs
+#   are compared, their outputs are shared free inputs (as memory cells, the
+#   gold's and the gate's of one name stop equiv_make on a Yosys assertion,
+#   memids_pool). The RAMs' sizes, port modes and initial contents, and the
 #   FIFOs' parameters, are compared as text. With --ref, the SerDes wrapper (a submodule) is
 #   the working tree's in both. equiv_induct starts from any state, so logic
 #   that is only constant after reset shows up as unproven and needs a look by
@@ -130,11 +136,10 @@ files() {  # $1 = 2.rtl dir, $2 = the sources.sh that lists it
   echo bb.v $f
 }
 GOLD_SRC=${GOLD_SOURCES:-$HERE/sources.sh}
-BB='t:CC_SERDES t:CC_USR_RSTN t:CC_BUFG t:CC_FIFO_40K t:$mem_v2'
-PREP="hierarchy -top $TOP; proc; flatten; opt_clean; memory_dff; memory_collect; async2sync"
+PREP="hierarchy -check -top $TOP; proc; flatten; opt_clean; memory_dff; memory_collect; async2sync"
 # the RAMs' parameters, then the RAMs to ports; memory_map: Yosys's own small
 # ROMs, which expose leaves in
-RAMS='dump -o %s.rams t:$mem_v2 t:CC_FIFO_40K; expose -evert '"$BB; memory_map; opt_clean; rename $TOP %s; design -stash %s"
+RAMS='dump -o %s.rams t:$mem_v2 t:CC_FIFO_40K; expose -evert t:$mem_v2; memory_map; opt_clean; rename '"$TOP %s; design -stash %s"
 
 REN=""
 if [ -n "$MAP" ]; then   # rename gold objects to their gate names (skip names the gold already has)
@@ -170,7 +175,7 @@ hierarchy -top eq
 $EXTRA
 $1
 equiv_simple -seq 3
-equiv_induct -seq 3
+equiv_induct -ignore-unknown-cells -seq 3
 equiv_status
 EOF
   rc=0
