@@ -58,7 +58,9 @@ module ep_model_phy
   // mac_rst_n: released on PCLK once the SerDes TX is out of reset
   logic phy_rdy;
   logic pclk;
-  logic mac_rst_meta, mac_rst_n;  // 4-state, as rst_pipe_n
+  // 2-state, 0 from the start: the adapter is in reset before the first PCLK
+  // (as logic, a random start value, INIT_SEED, could release it at once)
+  bit   mac_rst_meta, mac_rst_n;
 
   always_ff @(posedge pclk or negedge phy_rdy) begin
     if (!phy_rdy) begin
