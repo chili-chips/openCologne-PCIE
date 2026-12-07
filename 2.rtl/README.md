@@ -421,6 +421,7 @@ IEEE 1800-2009 SystemVerilog, the same rules as on [openPCIE](https://github.com
 - **`logic`, not `wire`:** every signal and port is `logic`, every `input`/`output` typed (`input logic ...`), never defaulting to `wire`. Only an `inout` would be a `wire`; there are none. `wire x = expr;` becomes `logic x;` + `assign x = expr;` (`logic x = expr;` is only an initial value).
 - **`initial` blocks:** not in RTL, except `$readmemh` of the firmware into the SOC RAM and the register-file clear in `edubos5_rf.sv` (FPGA only). Models and test benches may use them freely.
 - **No `` `timescale `` anywhere of ours:** the run scripts and the Makefile pass 1ns/10ps on the command line. RTL has no `#` delays; the behavioural SerDes model (`1.phy/2.openSERDES_BFM`) keeps its own `` `timescale `` and delays. A directive in only some files is a lint finding (Verilator TIMESCALEMOD).
+- **Source lists:** [`top.filelist`](top.filelist) lists the design in compile order, through one sub-list per layer (`2.pipe/pipe.filelist`, `3.mac/mac.filelist`, ...): one path a line, relative to the list, `-F` for a sub-list, no defines or options. Every flow renders them with [`filelist.sh`](../4.build/hw_build/filelist.sh): synthesis, lint, LEQ, format, LintCrux, the co-simulation (`5.sim`) and the block benches (`*/sim/tb_*.filelist`, which take the layers they need). A new file goes into its layer's list, once; no script names design files.
 - **No initial values on registers:** a register gets its value from the reset branch of its `always_ff`. Not even the reset source needs one: GateMate's `CC_USR_RSTN` asserts reset at configuration, PERST# asserts it later, and every other reset derives from them ([`clk_rst_gen.sv`](clk_rst_gen.sv); openPCIE's Xilinx design needs INIT-value flops for this, `u_rst_sync0/1` in [its `clk_rst_gen.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/clk_rst_gen.sv)).
 - **Resets:**
   - **Asynchronous, active low:** `always_ff @(posedge clk or negedge rst_n)`, the reset branch first: `if (!rst_n) begin ... end else begin ... end`. No synchronous reset: a sync clear from logic is no reset (`run-lint.sh` does not count it).
@@ -483,13 +484,14 @@ A passing run is believed only when independent checkers agree. Details: [5.sim]
 
 Where they disagree: the spec text first, then the hard macro, then WaveCrux.
 
-#### Simulation: three simulators
+#### Simulation: four simulators
 
 | Simulator | Where | Check |
 |---|---|---|
 | Verilator | here | 2-state, fast: the regression runs on it |
-| Icarus | here | 4-state: must print the same checker lines as Verilator, line for line, on the PIPE and on the serial line |
-| XSIM (Vivado) | openPCIE | the same run with the default scheduling and with `--disable_multi_driver_resolution_scheduling` must give the same trace: no race decides a result |
+| Icarus | here | 4-state: must print the same checker lines as Verilator, line for line, on the PIPE and on the serial line (EP model; our EP RTL does not elaborate on Icarus 14, [5.sim](../5.sim/README.md#verilator-icarus-and-janushdl-side-by-side)) |
+| JanusHDL | here | the same checker lines as Verilator (EP model) |
+| XSIM (Vivado) | openPCIE | our EP RTL behind the real PCIE_2_1 hard macro (`make run EP=ocp`): firmware PASS, no link errors. The same run with the default scheduling and with `--disable_multi_driver_resolution_scheduling` must give the same trace: no race decides a result |
 
 Comparing them found three bugs in the models that one simulator alone hid: electrical idle unseen on 4-state simulators, a start-up race and a sampling race (openPCIE [issues 53, 55, 56](https://github.com/chili-chips/openPCIE/tree/main/5.sim#simulation-issues)).
 

@@ -17,7 +17,6 @@ set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RTL="$(cd "${HERE}/../.." && pwd)"
-TLP="${RTL}/5.tlp"
 
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/pio"
 
@@ -40,23 +39,11 @@ done
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_pio_bar2.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_pio_bar2.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps ${DUMP} \
     --top-module tb_pio_bar2 -Mdir obj -o tb_pio_bar2 \
-    "${RTL}/top_pkg.sv" \
-    "${RTL}/2.pipe/pipe_pkg.sv" \
-    "${RTL}/4.dll/dll_pkg.sv" \
-    "${TLP}/trn_pkg.sv" \
-    "${TLP}/tl_pkg.sv" \
-    "${RTL}/6.trn_bridge/axis_pkg.sv" \
-    "${RTL}/6.trn_bridge/axis_if.sv" \
-    "${TLP}/trn_tx_if.sv" \
-    "${TLP}/trn_rx_if.sv" \
-    "${TLP}/pio_bar2.sv" \
-    "${RTL}/6.trn_bridge/trn_rx.sv" \
-    "${RTL}/6.trn_bridge/trn_tx.sv" \
-    "${RTL}/6.trn_bridge/trn_tx_throttle.sv" \
-    "${RTL}/6.trn_bridge/trn_top.sv" \
-    "${HERE}/tb_pio_bar2.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
 ./obj/tb_pio_bar2 +seed="${SEED}" +ops="${OPS}" "${INIT_ARGS[@]}"

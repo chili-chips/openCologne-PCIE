@@ -40,19 +40,22 @@ SIM           ?= verilator
 # ---- EP and IFACE: what the endpoint is, and where the host meets it ---------
 #   EP=model    (default) a pcieVHost in EP mode at node 1, program VUserMain1.cpp:
 #               EPPIPEx1__pcieVHost_DUT at the PIPE, PcieVhostSerial on the line
-#   EP=rtl      the EP RTL + firmware: pcie_top (rtl.f); the firmware is copied
-#               in for the run. Verilator only: Icarus 13 parsed neither the
-#               interface ports nor the generated csr_pkg.sv (unpacked structs); not retried on 14
+#   EP=rtl      the EP RTL + firmware: pcie_top (../2.rtl/pcie_top.filelist,
+#               and ep_rtl.f, the test bench's additions); the firmware is copied
+#               in for the run. Not on Icarus 14: it now parses the RTL (with
+#               the copies below, ICA_SED), but does not elaborate it (the error
+#               names the causes)
 #   IFACE=pipe  (default) the host at the PIPE; with EP=rtl in the phy_top
 #               socket (models/phy_vproc_rc.sv)
 #   IFACE=serial the host on the serial line, 8b/10b and scrambling on. It adds
-#               the PHY: with EP=rtl all of top (phy_top, Cologne Chip's PIPE
-#               logic, the opensource SerDes BFM, phy.f; CDR_MODEL=FAST), with
+#               the PHY: with EP=rtl all of top (../2.rtl/top.filelist: phy_top,
+#               the PIPE logic; the opensource SerDes BFM, its bfm.filelist;
+#               CDR_MODEL=FAST), with
 #               EP=model pcieVHost's own serialiser
 #   IFACE=phy   EP=model only: the host on the serial line, the EP model behind
 #               our PHY: phy_top as in EP=rtl IFACE=serial, with the EP model
 #               on its PIPE through openPCIE_BFM's pipe_mac_adapter.sv in place of
-#               pcie_top (ep_phy.f). A failure points at the PHY. Verilator only
+#               pcie_top (ep_phy.f). A failure points at the PHY
 ifneq ($(origin DUT)$(origin PHY),undefinedundefined)
   $(error DUT and PHY are now EP=model|rtl and IFACE=pipe|serial (PHY=rtl and PHY=mock become IFACE=serial))
 endif
@@ -64,13 +67,13 @@ IFACE         ?= pipe
 ifeq ($(EP),model)
   USER_C      ?= VUserMain1.cpp
 else ifeq ($(EP),rtl)
-  ifeq ($(filter verilator janushdl,$(SIM)),)
-    $(error EP=rtl needs SIM=verilator or janushdl: Icarus 13 parsed neither our interface ports nor the generated csr_pkg.sv; not retried on 14)
+  ifeq ($(SIM),icarus)
+    $(error EP=rtl does not elaborate on Icarus 14: an instance in a generate block takes no interface instance of its module (pcie_core: pio_bar2, iverilog#1957), and ?: between enum values needs a cast (tl_pkg, iverilog#1703); ivl then stops on an assertion (net_scope.cc:516))
   endif
   # our EP scrambles at the PIPE too; SCRAMBLE=0: the RC sets Disable Scrambling (#10)
   A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE)
-  EP_FILES     = rtl.f
-  EP_VLT       = -F rtl.f --assert models/ep_sva.sv
+  EP_LISTS     = ../2.rtl/pcie_top.filelist ep_rtl.f
+  EP_VLT       = --assert models/ep_sva.sv
   # Cologne Chip's models of the GateMate cells, in Yosys (CC_FIFO_40K, CC_BUFG).
   # Last in every list: the file sets `timescale 1ps/1ps for those after it
   YOSYS_CONFIG ?= yosys-config
@@ -88,22 +91,18 @@ else
 endif
 ifeq ($(IFACE),serial)
   ifeq ($(EP),rtl)
-    EP_FILES  += phy.f
-    EP_VLT    += +define+CDR_MODEL=$(CDR) ../2.rtl/top.sv -F phy.f
+    EP_LISTS   = ../2.rtl/top.filelist $(SERDES_BFM) ep_rtl.f
+    EP_VLT    += +define+CDR_MODEL=$(CDR)
   endif
   EP_OBJ      := $(EP_OBJ)_serial
 else ifeq ($(IFACE),phy)
   ifneq ($(EP),model)
     $(error IFACE=phy is the EP model behind our PHY: EP=rtl IFACE=serial already runs our EP behind it)
   endif
-  ifneq ($(SIM),verilator)
-    $(error IFACE=phy needs SIM=verilator: not tried on Icarus (phy_top has pipe_if ports, which Icarus 13 did not parse))
-  endif
   # the host scrambles on the line; the EP model scrambles at the PIPE, our
   # PHY does 8b/10b (usercode/VUserMain1.cpp)
-  EP_VLT      += +define+CDR_MODEL=$(CDR) \
-                 --assert -F ep_phy.f
-  EP_FILES     = ep_phy.f phy.f
+  EP_VLT      += +define+CDR_MODEL=$(CDR) --assert
+  EP_LISTS     = ep_phy.f
   IFACE_DEFS   = -DIFACE_PHY
   EP_OBJ      := $(EP_OBJ)_phy
 else ifneq ($(IFACE),pipe)
@@ -293,8 +292,7 @@ ifeq ($(TL),1)
   ifneq ($(SIM_FAULT),none)
     $(error TL=1 needs SIM_FAULT=none: the misbehaving EP model's completions differ from our TL's by design)
   endif
-  EP_FILES    += tl.f
-  EP_VLT      += -F tl.f
+  EP_LISTS    += tl.f
   EP_OBJ      := $(EP_OBJ)_tl
 else ifneq ($(TL),0)
   $(error TL must be 0 or 1 (got "$(TL)"))
@@ -353,6 +351,21 @@ ifndef VIP_DIR
 endif
 $(if $(VIP_DIR),,$(error build-vip.sh failed))
 export VIP_DIR
+
+# ---- sources ------------------------------------------------------------------
+# Every simulator reads the same files, the lists below rendered by
+# ../4.build/hw_build/filelist.sh into $(OBJDIR)/hdl.f, in this order:
+# openPCIE_BFM's models (its package first: the models import it) and the
+# VIP's HDL ($(VIP_DIR)/vip.filelist, written by build-vip.sh), the EP's lists
+# (EP_LISTS: the design's from ../2.rtl, the test bench's additions), the EP's
+# WaveCrux views (VIEW_LISTS), then tb.f. Simulator-specific files stay on the
+# command line: ep_sva.sv, tb.sv's glue, the CPU socket, Yosys's cells_sim.v,
+# vmain.cpp
+FILELIST       = bash $(CURDIR)/../4.build/hw_build/filelist.sh
+SERDES_BFM     = ../2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model/bfm.filelist
+HDL_LISTS      = $(BFM)/2.rtl/bfm.filelist $(VIP_DIR)/vip.filelist \
+                 $(addprefix $(CURDIR)/,$(EP_LISTS) $(VIEW_LISTS) tb.f)
+HDL_F          = $(OBJDIR)/hdl.f
 
 # ---- tools --------------------------------------------------------------------
 HOST_CC       ?= gcc
@@ -422,7 +435,7 @@ ifeq ($(DUMP),1)
   VVPDUMP      = -fst
   ifeq ($(EP),rtl)
     VLTDUMP    = --trace-fst --trace-depth 7 -GDUMP=1 +define+RISCV_FORMAL tb.vlt
-    VLTVIEWS   = -F wavecrux.f   # after rtl.f: the views import its packages (Verilator 5.055: USEBEFOREDECL)
+    VIEW_LISTS = wavecrux.f   # after the EP's lists: the views import its packages (Verilator 5.055: USEBEFOREDECL)
   endif
 endif
 
@@ -454,17 +467,25 @@ VLTFLAGS       = --cc --exe --build -j $(VLT_J) -sv --timing --timescale 1ns/10p
                  -Wno-fatal -Wno-WIDTH -Wno-lint -Wno-style                     \
                  +define+VPROC_SV +define+VPROC_BYTE_ENABLE                      \
                  $(addprefix -G,$(TB_PARAMS))                                    \
-                 $(EP_VLT) $(VLTVIEWS) -F tb.f $(EP_CELLS) $(USRSIMFLAGS) $(VMAIN) \
+                 -f $(HDL_F) $(EP_VLT) $(EP_CELLS) $(USRSIMFLAGS) $(VMAIN)      \
                  -MAKEFLAGS "--quiet CFG_LDFLAGS_VERILATED="                    \
                  -CFLAGS "$(CPPSTD) -Wno-attributes"                            \
                  -LDFLAGS "$(LDLIBS)"
 
-# ---- Icarus -------------------------------------------------------------------
-# The same file list, with $VIP_DIR filled in; mem_model.sv is left out, as
-# this test bench does not instantiate it. Its first line is the default
-# timescale, for files without one (no `timescale in RTL)
+# ---- Icarus and JanusHDL ------------------------------------------------------
+# The same file list, with the timescale first, for files without one (no
+# `timescale in RTL). Icarus 14 has no unique/priority if (IEEE
+# 1800-2023 12.4.2, iverilog#1820): the files with it are read from copies in
+# $(OBJDIR)/ica-src with plain if (the same logic; Icarus does not check the
+# uniqueness)
 ICA_FILES      = $(OBJDIR)/tb.icarus.f
-ICAFLAGS       = -g2012 -DVPROC_BYTE_ENABLE $(addprefix -Ptb.,$(TB_PARAMS)) $(ICADUMP) -s tb -c $(ICA_FILES) $(USRSIMFLAGS)
+ICA_SED        = -e 's/\<\(unique0\?\|priority\) if\>/if/g' -e '/^bind /d'
+# Nor bind: tb.sv's glue (models/tb_glue_*.sv, which names all by tb.) is a top of its own
+ICA_GLUE       = $(basename $(notdir $(strip $(TB_GLUE))))
+ICA_DEFS       = $(if $(filter serial phy,$(IFACE)),+define+CDR_MODEL=$(CDR))
+EP_ICA_SV      = $(TB_GLUE)
+ICAFLAGS       = -g2012 -DVPROC_BYTE_ENABLE $(addprefix -Ptb.,$(TB_PARAMS)) $(ICADUMP) -s tb \
+                 $(foreach g,$(ICA_GLUE),-s $(g) $(if $(filter 1,$(DUMP)),-P$(g).DUMP=1)) -c $(ICA_FILES) $(USRSIMFLAGS)
 
 # =============================================================================
 # TARGETS
@@ -536,9 +557,14 @@ $(OBJDIR)/vip.ref: FORCE | $(OBJDIR)
 	@[ "$$(cat $@ 2>/dev/null)" = "$(VIP_DIR)" ] || echo "$(VIP_DIR)" > $@
 $(VOBJS): $(OBJDIR)/vip.ref
 
+# The sources of this build (HDL_LISTS, rendered), rewritten only when they
+# change
+$(HDL_F): FORCE | $(OBJDIR)
+	@$(FILELIST) $(HDL_LISTS) > $@.new && { cmp -s $@.new $@ && rm -f $@.new || mv -f $@.new $@; }
+
 ifeq ($(SIM),verilator)
 # Verilator decides itself what to rebuild; always ask it
-$(SIMEXE): $(USERLIB) $(RV32LIB) FORCE
+$(SIMEXE): $(USERLIB) $(RV32LIB) $(HDL_F) FORCE
 	@for l in $(USERLIB) $(RV32LIB); do [ $$l -nt $@ ] && rm -f $@; done; true   # Verilator's make does not track them
 	@$(VERILATOR) $(VLTFLAGS)
 else
@@ -554,11 +580,20 @@ $(VPROC_SO): $(USERLIB) $(RV32LIB)
 endif
 
 # JanusHDL reads the list at each run, also from obj/regress/<seed>/: full paths
-$(ICA_FILES): tb.f $(EP_FILES) FORCE | $(OBJDIR)
-	@{ echo '+timescale+1ns/10ps'; sed -e 's#$$VIP_DIR#$(VIP_DIR)#g' -e '/mem_model\.sv/d' \
-	    $(if $(filter janushdl,$(SIM)),-e 's#^[A-Za-z0-9_.]#$(CURDIR)/&#') $(EP_FILES) tb.f; \
+$(ICA_FILES): $(HDL_F) FORCE | $(OBJDIR)
+	@{ echo '+timescale+1ns/10ps'; $(if $(filter icarus,$(SIM)),$(foreach d,$(ICA_DEFS),echo $(d);)) \
+	  cat $(HDL_F); \
 	  $(if $(filter janushdl,$(SIM)),$(foreach f,$(EP_JHDL_SV),echo $(CURDIR)/$(f);)) \
-	  $(if $(EP_CELLS),echo $(EP_CELLS);) } | awk '!seen[$$0]++' > $@   # each file once: rtl.f and tb.f share the BFM package
+	  $(if $(filter icarus,$(SIM)),$(foreach f,$(EP_ICA_SV),echo $(CURDIR)/$(f);)) \
+	  $(if $(EP_CELLS),echo $(EP_CELLS);) } > $@
+ifeq ($(SIM),icarus)
+	@mkdir -p $(OBJDIR)/ica-src; \
+	for f in $$(grep -E '\.s?v$$' $@); do \
+	  if grep -q -E '\<(unique0?|priority) if\>|^bind ' $$f; then \
+	    c=$(OBJDIR)/ica-src/$$(basename $$f); sed $(ICA_SED) $$f > $$c; sed -i "s#^$$f\$$#$$c#" $@; \
+	  fi; \
+	done
+endif
 
 ifeq ($(SIM),icarus)
 $(SIMEXE): $(VPROC_SO) $(ICA_FILES) FORCE
@@ -630,7 +665,7 @@ objdir:
 	@echo $(OBJDIR)
 
 help:
-	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: Verilator; JanusHDL not tried since 0.25.0; IFACE=phy: Verilator only)"
+	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: not on Icarus 14, JanusHDL not tried since 0.25.0)"
 	@echo "make IFACE=phy run                 the EP model behind our PHY (phy_top, PIPE logic, SerDes BFM), the host on the serial line"
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"

@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// top_pkg: the global settings (IDs, BAR sizes, PLUS_* options), which every
+// layer may import. A list of its own, so a block bench takes it without the
+// rest of the design.
+
+top_pkg.sv

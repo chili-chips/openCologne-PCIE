@@ -16,7 +16,6 @@ set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RTL="$(cd "${HERE}/../.." && pwd)"
-TLP="${RTL}/5.tlp"
 
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/tl"
 
@@ -37,32 +36,11 @@ done
 mkdir -p "${BUILD}/sim"
 cd "${BUILD}"
 
+# the sources: tb_tl_top.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_tl_top.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps ${DUMP} \
     --top-module tb_tl_top -Mdir obj -o tb_tl_top \
-    "${RTL}/top_pkg.sv" \
-    "${RTL}/2.pipe/pipe_pkg.sv" \
-    "${RTL}/4.dll/dll_pkg.sv" \
-    "${TLP}/trn_pkg.sv" \
-    "${TLP}/tl_pkg.sv" \
-    "${RTL}/6.trn_bridge/axis_pkg.sv" \
-    "${RTL}/6.trn_bridge/axis_if.sv" \
-    "${TLP}/trn_tx_if.sv" \
-    "${TLP}/trn_rx_if.sv" \
-    "${TLP}/cfg_if.sv" \
-    "${RTL}/4.dll/dll_if.sv" \
-    "${TLP}/tlp_queue.sv" \
-    "${TLP}/tlp_rx.sv" \
-    "${TLP}/tlp_rx_dispatch.sv" \
-    "${TLP}/config_space.sv" \
-    "${TLP}/cpl_gen.sv" \
-    "${TLP}/tlp_tx.sv" \
-    "${TLP}/tl_top.sv" \
-    "${TLP}/trn_compat.sv" \
-    "${RTL}/6.trn_bridge/trn_rx.sv" \
-    "${RTL}/6.trn_bridge/trn_tx.sv" \
-    "${RTL}/6.trn_bridge/trn_tx_throttle.sv" \
-    "${RTL}/6.trn_bridge/trn_top.sv" \
-    "${HERE}/tb_tl_top.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
 ./obj/tb_tl_top +seed="${SEED}" "${INIT_ARGS[@]}"

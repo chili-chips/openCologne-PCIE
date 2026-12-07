@@ -27,17 +27,13 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$HERE/../.." && pwd)
-G=$R/../4.build/csr_build/generated-files
-E=$R/7.soc/CPU.eduBOS5
 B=${SOC_BUILD:-$HOME/.cache/opencologne-pcie/soc}
 mkdir -p "$B"
+# the sources: tb_soc.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "$R/../4.build/hw_build/filelist.sh" "$HERE/tb_soc.filelist" > "$B/sources.f"
 verilator --cc --exe --build --prefix Vtb --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
   --assert -DRISCV_FORMAL --top-module tb_soc --Mdir "$B/obj" -o Vtb_soc \
-  "$R/top_pkg.sv" "$R/2.pipe/pipe_pkg.sv" "$R/4.dll/dll_pkg.sv" "$R/5.tlp/trn_pkg.sv" "$R/5.tlp/tl_pkg.sv" "$R/6.trn_bridge/axis_pkg.sv" "$G/csr_pkg.sv" "$E/edubos5_pkg.sv" \
-  "$R/6.trn_bridge/axis_if.sv" "$R/5.tlp/cfg_if.sv" "$R/7.soc/mem_if.sv" "$R/7.soc/rvfi_if.sv" \
-  "$E/edubos5_rf.sv" "$E/edubos5_alu.sv" "$E/edubos5.sv" "$G/csr.sv" \
-  "$R/7.soc/soc_csr.sv" "$R/7.soc/soc_top.sv" "$E/wavecrux/soc_cpu_view.sv" \
-  "$HERE/tb_soc.sv" "$HERE/vmain.cpp" > "$B/build.log" 2>&1 || { tail -20 "$B/build.log"; exit 1; }
+  -f "$B/sources.f" "$HERE/vmain.cpp" > "$B/build.log" 2>&1 || { tail -20 "$B/build.log"; exit 1; }
 ARGS=()
 RUN=$HERE  # the tracked tb_soc.fst: the default run only; a test's goes to its build folder
 if [ "${1:-}" = tx ] || [ "${1:-}" = rx ] || [ "${1:-}" = cpl ]; then

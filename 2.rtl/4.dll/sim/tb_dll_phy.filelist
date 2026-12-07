@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The DLL + MAC + PIPE + SerDes bench (run-dll-phy.sh, Icarus): two link
+// partners, each the layers up to the DLL on the PHY with the opensource
+// SerDes BFM, then the bench.
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../../3.mac/mac.filelist
+-F ../dll.filelist
+-F ../../1.phy/2.openSERDES_BFM/1.gatemate/1.model/bfm.filelist
+-F ../../1.phy/phy.filelist
+rx_good.sv
+pcie_stack.sv
+tb_dll_phy.sv

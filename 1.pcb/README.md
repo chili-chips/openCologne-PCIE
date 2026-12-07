@@ -45,8 +45,25 @@ Here is CologneChip own test jig for SerDes characterization, which achieved 3Gb
 For better Signal Integrity (SI) FPGA is moved next to edge connector. Power filtering that came out of our experimentation with Ver1 was also added. With all that, we are hoping for 5Gbps on Take2🤞.
 
 <div align="center">
-  <img alt="ULX5M M.2 V1.0 card, top side" width="60%" src="../0.doc/1.pcb/ulx5m-m2-v2--1.top.jpg">
-  <img alt="ULX5M M.2 V1.0 card, bottom side" width="60%" src="../0.doc/1.pcb/ulx5m-m2-v2--2.bottom.jpg">
+  <img alt="ULX5M M.2 V2 card, top side (render)" width="60%" src="../0.doc/1.pcb/ulx5m-m2-v2--1.top.jpg">
+  <img alt="ULX5M M.2 V2 card, bottom side (render)" width="60%" src="../0.doc/1.pcb/ulx5m-m2-v2--2.bottom.jpg">
+</div>
+
+The ULX5M-M2 v0.2 boards are made (2026-11-01). Bare boards, top and bottom, and the first one assembled: GateMate, SDRAM, eight LEDs, three buttons and USB-C.
+
+<div align="center">
+  <img alt="ULX5M-M2 v0.2, bare board in its panel" width="45%" src="../0.doc/1.pcb/PCIE-M2.Rev2.png">
+  <img alt="ULX5M-M2 v0.2, bare board, top side" width="45%" src="../0.doc/1.pcb/PCIE-M2.Rev2.3.jpg">
+</div>
+<div align="center">
+  <img alt="ULX5M-M2 v0.2, bare board, bottom side: power and JTAG" width="45%" src="../0.doc/1.pcb/PCIE-M2.Rev2.4.jpg">
+  <img alt="ULX5M-M2 v0.2, assembled: GateMate, SDRAM, LEDs, buttons, USB-C" width="45%" src="../0.doc/1.pcb/PCIE-M2.Rev2.2.jpg">
+</div>
+
+On a Raspberry Pi CM5 IO board (2026-11-24): the v0.2 card in its M.2 slot, a Raspberry Pi Pico as its JTAG probe.
+
+<div align="center">
+  <img alt="ULX5M-M2 v0.2 in the M.2 slot of a Raspberry Pi CM5 IO board, a Pico as JTAG" width="60%" src="../0.doc/1.pcb/test-results/serdes-test-jig---2026-11-24.jpg">
 </div>
 
 
@@ -76,8 +93,54 @@ Just for illustration, and to get the ball rolling, here is an earlier attempt a
   <img alt="Earlier ULX4M PCIe slot edge card prototype" width="45%" src="../0.doc/1.pcb/PCIe_1X.png">
 </div>
 
+The ULX5-PCIe v0.1 boards: bare, then assembled with the GateMate, SDRAM, a Raspberry Pi Pico as programmer and USB-C, and in a slot of the openPCIE backplane. As built, v0.1 does not route PCIE REFCLK to the SerDes ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)).
+
+<div align="center">
+  <img alt="ULX5-PCIe v0.1, bare board" width="45%" src="../0.doc/1.pcb/PCIE-Slot.Rev1.1.png">
+  <img alt="ULX5-PCIe v0.1, assembled: GateMate, SDRAM, Raspberry Pi Pico, USB-C" width="45%" src="../0.doc/1.pcb/PCIE-Slot.Rev1.2.png">
+</div>
+<div align="center">
+  <img alt="ULX5-PCIe v0.1 in a slot of the openPCIE backplane" width="30%" src="../0.doc/1.pcb/PCIE-Slot.Rev2.In-Backplane.jpg">
+</div>
+
+On a Raspberry Pi CM4 IO board (2026-12-01): an ECP5 card on the base board, the GateMate slot card in the PCIe slot.
+
+<div align="center">
+  <img alt="Raspberry Pi CM4 IO board with an ECP5 card, and the GateMate slot card in its PCIe slot" width="60%" src="../0.doc/1.pcb/test-results/serdes-test-jig--2026-12-01--ECP5-on-Baseboard--GateMate-on-PCIE.jpg">
+</div>
+
 For additional detail, check the source repo:
 - https://github.com/intergalaktik/ulx5-PCIe-1x
+
+---
+#### Interoperability test, part 1: Raspberry Pi, 2026-11-20
+
+> **One part of a multi-way interoperability test.** Our GateMate endpoint is validated against several hosts and link partners, not one:
+> - **Raspberry Pi** CM5 (BCM2712) as Root Complex: this part
+> - a **Linux PC**
+> - the **Artix-7 Root Complex** of [openPCIE](https://github.com/chili-chips/openPCIE)
+> - our **[openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb)**, through its **ASM1184e PCIe switch**
+>
+> In this first part, an ECP5 card running another open-source endpoint, [pci_eerie](https://github.com/regymm/pci_eerie), serves as a second, independent endpoint on the same Raspberry Pi host: a reference point, one small facet of the whole validation.
+
+A Raspberry Pi CM5 (BCM2712) as Gen1 Root Complex; the ECP5 on the ULX4M-PCIe-IO board as reference endpoint, through an M.2-to-slot adapter; a Raspberry Pi Pico as JTAG probe. The reference endpoint's Gen1 link was stable. That day the GateMate endpoint's Gen1 link to the BCM2712 was still unstable; the cause, untimed SerDes TX inputs, and its fix came later ([#35](https://github.com/chili-chips/openCologne-PCIE/issues/35)).
+
+<div align="center">
+  <img alt="Interop jig: ECP5 endpoint card, CM5 IO board as Gen1 Root Complex, M.2-to-slot adapter, Pico as JTAG" width="45%" src="../0.doc/1.pcb/test-results/Intergalaktik---2026-11-20/Intergalaktik-PCIE-TestJig.1.jpg">
+  <img alt="Interop jig: CM5 IO board with the M.2-to-slot adapter, and the ULX4M-PCIe-IO card" width="45%" src="../0.doc/1.pcb/test-results/Intergalaktik---2026-11-20/Intergalaktik-PCIE-TestJig.2.jpg">
+</div>
+<div align="center">
+  <img alt="The reference endpoint on the CM5: lspci lists it, its Gen1 link stable" width="30%" src="../0.doc/1.pcb/test-results/Intergalaktik---2026-11-20/Intergalaktik-PCIE-TestJig.3.jpg">
+  <img alt="The whole lab setup, annotated: CM5 with display, endpoint cards, JTAG probes, HDMI grabber, stereo cameras" width="60%" src="../0.doc/1.pcb/test-results/Intergalaktik---2026-11-20/Intergalaktik-PCIE-TestJig.4.jpg">
+</div>
+
+The reference endpoint under load, 10 s (click to play): link status, error counters and throughput as the CM5 reads them, and a framebuffer sent over the link.
+
+<div align="center">
+  <a href="../0.doc/1.pcb/test-results/Intergalaktik---2026-11-20/ld_LDKS_s1_en_10s_flash.mp4">
+    <img alt="Video: the ECP5 reference endpoint under load on the Raspberry Pi CM5 (click to play)" width="60%" src="../0.doc/1.pcb/test-results/Intergalaktik---2026-11-20/ld_LDKS_s1_en_10s_flash.jpg">
+  </a>
+</div>
 
 
 ---
@@ -110,6 +173,12 @@ With the M.2 RevA card done, the dev platform is now the ULX5M-M2 on our openPCI
 
 <div align="center">
   <img alt="PCIe interoperability with Raspberry Pi 5" width="40%" src="../0.doc/1.pcb/PCIE-interop-with-RPI5.png">
+</div>
+
+Its first use case: an FPGA Root Complex card wired straight to an FPGA endpoint card, x4.
+
+<div align="center">
+  <img alt="Backplane use case 1: an FPGA Root Complex card wired straight to an FPGA endpoint card, x4" width="60%" src="../0.doc/1.pcb/PCIE-Slot-to-M.2--DirectBackplane.png">
 </div>
 
 ---

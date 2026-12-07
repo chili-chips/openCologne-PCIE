@@ -11,7 +11,9 @@
 #   minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds (with
 #   PHY_REGRESS=1 also 20 with the EP model behind our PHY: on occasion, e.g. a
 #   PHY change), Verilator against Icarus on the serial
-#   line, our EP against the tester and with the real PHY, and the block benches
+#   line, our EP against the tester and with the real PHY, our EP behind the
+#   real Artix-7 PCIE_2_1 hard macro (openPCIE beside this checkout, XSIM),
+#   and the block benches
 #   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
 #   in run-perf.sh, at Max_Payload_Size 128 and 256.
@@ -135,6 +137,20 @@ do_bench() {  # name, directory, command, pass pattern
     result $n $((SECONDS - t0)) $ok "$c" "log: $LOG/$n.log"
 }
 
+# Our EP behind the real Artix-7 PCIE_2_1 hard macro: openPCIE's bench (XSIM,
+# make run EP=ocp) on this checkout's RTL and firmware, from the openPCIE
+# checkout beside this one (OPENPCIE_DIR), with its own environment and VIP
+OPENPCIE_DIR=${OPENPCIE_DIR:-$(dirname "$(dirname "$HERE")")/openpcie}
+do_hm() {  # name
+    local n=$1 t0=$SECONDS r ok=0
+    rm -rf $LOG/$n && mkdir -p $LOG/$n
+    (cd "$OPENPCIE_DIR" && unset VIP_DIR VLT_J && source 4.build/set-env.sh > /dev/null 2>&1 &&
+        make -C 5.sim run EP=ocp OCP_DIR="$(dirname "$HERE")" RUN_DIR=$LOG/$n) > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 'FIRMWARE RESULT\|time limit\|^Fatal:' $LOG/$n.log | sed 's/^.*===> *//')
+    case "$r" in *"(PASS)"*) ok=1;; esac
+    result $n $((SECONDS - t0)) $ok "openPCIE: make run EP=ocp" "${r:-no result}"
+}
+
 do_mutants() {  # MUTANT_JOBS builds side by side: the job's cores shared among them
     local t0=$SECONDS ok=0 m=$((CORES < 6 ? CORES : 6))
     VLT_J=$((CORES / m)) make mutants MUTANT_JOBS=$m > $LOG/mutants.log 2>&1 && ok=1
@@ -201,6 +217,10 @@ sim_match() {
     fi
 }
 check sim_match
+# the EP model behind our PHY on Icarus: 4-state, it sees X out of a reset
+# that Verilator's 2 states hide (the same rules pass; the times drift apart
+# after about 0.7 ms, so no line-by-line match)
+run phy-icarus     SIM=icarus IFACE=phy "$@"
 # Our EP against the tester: its faults, the Recovery stage, Device Status
 # (#13). 20 ms: the tester's later stages need it (a build of its own)
 run rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
@@ -225,6 +245,13 @@ run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 USRSIM
 # land in a TLP (no clock tolerance compensation, #26): the DLL Naks it, the
 # replay recovers, and the host's checker expects it (A7RC_CLOCKING, Makefile)
 run rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf "$@"
+# Our EP behind the real hard macro of an Artix-7 Root Port (openPCIE, XSIM):
+# training, enumeration and the lab firmware's tests against AMD's own logic
+if [ -f "$OPENPCIE_DIR/5.sim/Makefile" ]; then
+    job hm-ocp hm-ocp do_hm hm-ocp
+else
+    echo "hm-ocp: not run, no openPCIE checkout in $OPENPCIE_DIR (OPENPCIE_DIR)"
+fi
 # Our EP with its DMA (PLUS_DMA set in a copy), Max_Payload_Size 128 and 256: the
 # tester, LitePCIe's dma_test with every buffer checked word by word, the MB/s
 bench perf    .                    "run-perf.sh"       'perf: 0 failed'

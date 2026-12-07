@@ -61,7 +61,6 @@ SLANG=${SLANG:-slang}
 SVLINT=${SVLINT:-svlint}
 YOSYS_CONFIG=${YOSYS_CONFIG:-yosys-config}
 PYTHON=${PYTHON:-python3}
-CSR=4.build/csr_build/generated-files
 
 # LintCrux starts an engine by path: resolve each tool to an absolute one
 abs() {
@@ -77,10 +76,11 @@ SVLINT=$(abs "$SVLINT" SVLINT)
 
 # ---- the project's sources are the design's -----------------------------------
 # opencologne-pcie.lintcrux lists the RTL files by hand: they must be those of
-# design_rtl (chip view) and trn_compat, as for run-lint.sh, or a new file
-# would go unlinted
+# design_rtl (chip view, 2.rtl/top.filelist) and compat_rtl (trn_compat), as
+# for run-lint.sh, or a new file would go unlinted
 . "$REPO/4.build/hw_build/sources.sh"
-want=$(cd "$REPO" && { design_rtl 2.rtl $CSR | tr ' ' '\n'; echo 2.rtl/5.tlp/trn_compat.sv; } | grep . | sort -u)
+want=$(cd "$REPO" && { design_rtl 2.rtl && compat_rtl 2.rtl; } | grep . | sort -u)
+[ -n "$want" ] || { echo "run-lintcrux.sh: the file lists do not render (see above)" >&2; exit 3; }
 have=$("$PYTHON" -c 'import json, sys
 for f in json.load(open(sys.argv[1]))["sourceFiles"]:
     if not f.startswith("4.build/lintcrux_build/generated/"):

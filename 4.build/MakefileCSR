@@ -78,8 +78,10 @@ $(PKRDLTOP): MakefileCSR
 	               '#define CSR_TOP_T  $(RDLPCIETOP)_t' '#endif' > $@
 	$(call spdx_c,$@)
 
+# Its structs then made packed (csr_build/pack-structs.pl)
 rtl: $(RDLSRC)
 	@$(PEAKRDL) regblock $^ -o $(GENDIR)/ --cpuif passthrough --default-reset arst_n --top $(RDLCSRTOP)
+	@perl $(RDLDIR)/pack-structs.pl $(GENDIR)/$(RDLCSRTOP).sv $(GENDIR)/$(RDLCSRTOP)_pkg.sv
 	$(call spdx_c,$(GENDIR)/$(RDLCSRTOP).sv)
 	$(call spdx_c,$(GENDIR)/$(RDLCSRTOP)_pkg.sv)
 

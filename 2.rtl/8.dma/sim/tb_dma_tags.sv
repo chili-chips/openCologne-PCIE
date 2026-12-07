@@ -27,6 +27,7 @@
 module tb_dma_tags
   import tl_pkg::*;
   import trn_pkg::*;
+  import rnd_pkg::*;
 ;
 
   localparam int CLK_PERIOD = 10;
@@ -154,11 +155,11 @@ module tb_dma_tags
   // the request side: random requests, random MRd back-pressure
   always @(posedge clk) begin
     if (rst_n) begin
-      mrd_rdy <= ($urandom % 4) != 0;
+      mrd_rdy <= (urnd() % 4) != 0;
       if (mrd_vld && mrd_rdy) begin
         automatic req_t r;
         automatic job_t j;
-        automatic int   d = $urandom % 160;
+        automatic int   d = urnd() % 160;
         foreach (jobs[i]) begin
           if (jobs[i].tag == int'(mrd_tag)) begin
             $error("tag %0d given out while busy, or before its late Completion", mrd_tag);
@@ -179,19 +180,19 @@ module tb_dma_tags
         j.addr  = mrd_addr;
         j.dw    = mrd_dw;
         j.sent  = 0;
-        j.stop  = ($urandom % 2) ? 0 : $urandom % int'(mrd_dw);
-        j.rcb   = 64 << ($urandom % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
+        j.stop  = (urnd() % 2) ? 0 : urnd() % int'(mrd_dw);
+        j.rcb   = 64 << (urnd() % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
         j.how   = r.how;
-        j.go_at = now + TO_MIN - 100 + $urandom % (TO_MAX - TO_MIN + 100);
+        j.go_at = now + TO_MIN - 100 + urnd() % (TO_MAX - TO_MIN + 100);
         j.late  = 0;
         jobs.push_back(j);
         issued++;
       end
       if (!req_vld || req_rdy) begin
-        if (issued + (req_vld && req_rdy) < n_reqs && ($urandom % 3) != 0) begin
+        if (issued + (req_vld && req_rdy) < n_reqs && (urnd() % 3) != 0) begin
           req_vld  <= 1'b1;
-          req_addr <= {$urandom % 32'h1_0000} & ~32'h7;
-          req_dw   <= CW'(2 * (1 + $urandom % (MAX_DW / 2)));
+          req_addr <= {urnd() % 32'h1_0000} & ~32'h7;
+          req_dw   <= CW'(2 * (1 + urnd() % (MAX_DW / 2)));
         end
         else begin
           req_vld <= 1'b0;
@@ -208,7 +209,7 @@ module tb_dma_tags
   task automatic send_tlp(input logic [31:0] dws[$]);
     for (int k = 0; k < dws.size(); k += 2) begin
       automatic logic [63:0] b = {dws[k], (k + 1 < dws.size()) ? dws[k+1] : 32'h0};  // TRN: first DW in [63:32]
-      while (($urandom % 5) == 0) begin  // a gap
+      while ((urnd() % 5) == 0) begin  // a gap
         cpl.vld <= 1'b0;
         @(posedge clk);
       end
@@ -278,21 +279,21 @@ module tb_dma_tags
         t.push_back(i);
       end
       if (live > max_live) max_live = live;
-      if (($urandom % 50) == 0) begin  // a Completion for no request
+      if ((urnd() % 50) == 0) begin  // a Completion for no request
         automatic logic [31:0] d[$];
         d.push_back(cpl_dw0(1, 2));
         d.push_back(cpl_dw1(CPL_SC, 8));
-        d.push_back(cpl_dw2(32 + $urandom % 224, 7'h0));
+        d.push_back(cpl_dw2(32 + urnd() % 224, 7'h0));
         d.push_back(32'hBAD0_0000);
         d.push_back(32'hBAD0_0001);
         n_unexp_sent++;
         send_tlp(d);
       end
-      else if (t.size() == 0 || ($urandom % 3) == 0) begin
+      else if (t.size() == 0 || (urnd() % 3) == 0) begin
         @(posedge clk);
       end
       else begin
-        automatic int          i = t[$urandom % t.size()];
+        automatic int          i = t[urnd() % t.size()];
         automatic job_t        j = jobs[i];
         automatic logic [31:0] d[$];
         automatic logic [31:0] a = j.addr + 32'(j.sent * 4);
@@ -304,16 +305,16 @@ module tb_dma_tags
         h0 = dw0_t'(cpl_dw0(1, n));
         h1 = dw1_cpl_t'(cpl_dw1(CPL_SC, left * 4));
         h2 = dw2_cpl_t'(cpl_dw2(j.tag, a[6:0]));
-        if (j.how == M_OK && ($urandom % 24) == 0) begin  // this part, with one thing wrong
-          automatic int w = $urandom % 8;
+        if (j.how == M_OK && (urnd() % 24) == 0) begin  // this part, with one thing wrong
+          automatic int w = urnd() % 8;
           case (w)
             0:       h1.byte_count = h1.byte_count + 12'd4;
             1:       h1.byte_count = h1.byte_count - 12'd4;
-            2:       h2.lower_addr = h2.lower_addr ^ (7'h4 << ($urandom % 5));
-            3:       h2.requester_id = pcie_id_t'(16'(h2.requester_id) ^ (16'h1 << ($urandom % 16)));
-            4:       h2.tag = h2.tag ^ (8'h4 << ($urandom % 6));  // the buffer's number right
+            2:       h2.lower_addr = h2.lower_addr ^ (7'h4 << (urnd() % 5));
+            3:       h2.requester_id = pcie_id_t'(16'(h2.requester_id) ^ (16'h1 << (urnd() % 16)));
+            4:       h2.tag = h2.tag ^ (8'h4 << (urnd() % 6));  // the buffer's number right
             5: begin  // longer than its Byte Count
-              n         = left + 1 + $urandom % 4;
+              n         = left + 1 + urnd() % 4;
               h0.length = tlp_len_t'(n);
             end
             6: begin  // Successful, no data
@@ -371,7 +372,7 @@ module tb_dma_tags
 
   always @(posedge clk) begin
     if (rst_n) begin
-      out_rdy <= ($urandom % 4) != 0;
+      out_rdy <= (urnd() % 4) != 0;
       if (unexpected) n_unexp_seen++;
       if (cpl_err.ur) n_ur++;
       if (cpl_err.ca) n_ca++;
@@ -401,7 +402,7 @@ module tb_dma_tags
               foreach (jobs[i]) begin
                 if (jobs[i].how == M_LOST && jobs[i].addr == r.addr && !jobs[i].late) begin
                   jobs[i].late  = 1;
-                  jobs[i].go_at = now + $urandom % 400;
+                  jobs[i].go_at = now + urnd() % 400;
                   break;
                 end
               end
@@ -441,7 +442,6 @@ module tb_dma_tags
     end
     if ($value$plusargs("reqs=%d", n_reqs)) begin
     end
-    process::self().srandom(seed);
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     fork

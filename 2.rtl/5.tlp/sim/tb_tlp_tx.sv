@@ -22,6 +22,7 @@
 module tb_tlp_tx
   import tl_pkg::*;
   import dll_pkg::*;
+  import rnd_pkg::*;
 ;
 
   logic clk = 1'b0;
@@ -58,7 +59,7 @@ module tb_tlp_tx
     end
   endtask
   function automatic int rnd(input int n);
-    return int'($urandom_range(n - 1));
+    return int'(urnd_range(n - 1));
   endfunction
 
   // ---- The TLPs -------------------------------------------------------------------------------
@@ -101,8 +102,8 @@ module tb_tlp_tx
     end
     dws    = (t.credits == 0) ? 0 : (t.credits - 1) * 4 + 1 + rnd(4);
     t.half = (hdr + dws) % 2 == 1;
-    t.w.push_back({app ? 4'hA : 4'h1, 28'(t.no), 32'($urandom)});
-    for (int i = 1; i < (hdr + dws + 1) / 2; i++) t.w.push_back({32'($urandom), 32'($urandom)});
+    t.w.push_back({app ? 4'hA : 4'h1, 28'(t.no), 32'(urnd())});
+    for (int i = 1; i < (hdr + dws + 1) / 2; i++) t.w.push_back({32'(urnd()), 32'(urnd())});
     n_cls[t.cls]++;
     return t;
   endfunction
@@ -241,7 +242,7 @@ module tb_tlp_tx
         app_tx <= '{valid: 1'b1, first: app_pos == 0, last: app_pos == t.w.size() - 1, data: t.w[app_pos]};
         // the TLP's fields are in its first word; the others carry noise there
         if (app_pos == 0) app_info <= '{fc_class: t.cls, req: t.req, half: t.half, credits: 9'(t.credits), first: 1'b0, last: 1'b0, data: '0};
-        else app_info <= '{fc_class: fc_class_e'(rnd(3)), req: 1'($urandom), half: 1'($urandom), credits: 9'($urandom), first: 1'b0, last: 1'b0, data: '0};
+        else app_info <= '{fc_class: fc_class_e'(rnd(3)), req: 1'(urnd()), half: 1'(urnd()), credits: 9'(urnd()), first: 1'b0, last: 1'b0, data: '0};
       end
       else app_tx <= '0;
       if (int_q.size() != 0) begin
@@ -356,7 +357,6 @@ module tb_tlp_tx
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("tlps=%d", n_tlps)) n_tlps = 20_000;
-    void'($urandom(seed));
     repeat (3) @(posedge clk);
     rst_n = 1'b1;
     repeat (3) @(posedge clk);

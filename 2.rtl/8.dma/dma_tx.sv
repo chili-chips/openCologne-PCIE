@@ -290,7 +290,7 @@ module dma_tx
       $error("dma_tx: an MRd of %0d DWs at 0x%08h: 8-byte aligned, 2 DWs or more, even", mrd_dw,
              mrd_addr);
     end
-    assert (!(pick_wr && (wr_dw < cnt_t'(2) || wr_dw[0] || wr_addr[2:0] != 3'd0
+    assert (!(rst_n && pick_wr && (wr_dw < cnt_t'(2) || wr_dw[0] || wr_addr[2:0] != 3'd0
                     || (wr_addr[11:0] + 13'({wr_dw, 2'b00}) > 13'h1000))))
     else begin
       $error("dma_tx: a MemWr of %0d DWs at 0x%08h: 8-byte aligned, even, inside a 4 KB page",

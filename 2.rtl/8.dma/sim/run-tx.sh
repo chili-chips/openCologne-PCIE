@@ -17,7 +17,6 @@ set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RTL="$(cd "${HERE}/../.." && pwd)"
-TLP="${RTL}/5.tlp"
 
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/dma_tx"
 
@@ -40,19 +39,14 @@ done
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_dma_tx.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_dma_tx.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps ${DUMP} \
     --top-module tb_dma_tx -Mdir obj -o tb_dma_tx \
-    "${RTL}/top_pkg.sv" \
-    "${RTL}/2.pipe/pipe_pkg.sv" \
-    "${RTL}/4.dll/dll_pkg.sv" \
-    "${TLP}/trn_pkg.sv" \
-    "${TLP}/tl_pkg.sv" \
-    "${TLP}/trn_tx_if.sv" \
-    "${RTL}/8.dma/dma_tx.sv" \
-    "${HERE}/tb_dma_tx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
-./obj/tb_dma_tx +verilator+seed+"${SEED}" +seed="${SEED}" +ops="${OPS}" "${INIT_ARGS[@]}"
+./obj/tb_dma_tx +seed="${SEED}" +ops="${OPS}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

@@ -4,7 +4,7 @@ How _VProc_ and _mem_model_ work, and their APIs: [openPCIE_BFM, VProc and mem_m
 
 ## VProc and mem_model integration into _openCologne-PCIE_
 
-The VProc and mem_model HDL (`f_VProc.sv`, `f_mem_model.sv` and their headers) and the C libraries are built from the openPCIE_BFM submodule ([`../../vip`](../../vip/README.md)) into `$VIP_DIR`, with its `4.build/build-vip.sh`; [`../../tb.f`](../../tb.f) lists the files from there, and openPCIE_BFM's `2.rtl/mem_model.sv`, which wraps upstream's `mem_model.v` in Verilator `lint_off` pragmas.
+The VProc and mem_model HDL (`f_VProc.sv`, `f_mem_model.sv` and their headers) and the C libraries are built from the openPCIE_BFM submodule ([`../../vip`](../../vip/README.md)) into `$VIP_DIR`, with its `4.build/build-vip.sh`, which lists the HDL a bench compiles in `$VIP_DIR/vip.filelist` (no `f_mem_model.sv`: this bench does not instantiate it); the [`Makefile`](../../Makefile) renders it after openPCIE_BFM's `2.rtl/bfm.filelist`.
 
 The software of both models is in `$VIP_DIR/lib`: _VProc_ in `libcosimlnx.a` for DPI-C (Verilator) and `libcosimica.a` for VPI (Icarus); _mem_model_'s C code, part of pcieVHost, in `libpcielnx.a` and `libpcieica.a`. Their headers are in `$VIP_DIR/include`. To use the models' APIs, the user code must include either the  `VProcClass.h` header for the *VProc* C++ API, or `VUser.h` for the *VProc* C API, and the `mem.h` header for the memory model C API. Note that the `VUser.h` and `mem.h` inclusions must be wrapped as C linkage if included in code that will be compiled as C++. E.g.:
 

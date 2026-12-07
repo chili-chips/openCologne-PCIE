@@ -35,19 +35,14 @@ done
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_link_counters.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_link_counters.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
     --top-module tb_link_counters -Mdir obj -o tb_link_counters \
-    "${RTL}/top_pkg.sv" \
-    "${RTL}/2.pipe/pipe_pkg.sv" \
-    "${RTL}/3.mac/mac_pkg.sv" \
-    "${RTL}/4.dll/dll_pkg.sv" \
-    "${RTL}/5.tlp/trn_pkg.sv" \
-    "${RTL}/5.tlp/tl_pkg.sv" \
-    "${RTL}/link_counters.sv" \
-    "${HERE}/tb_link_counters.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
-./obj/tb_link_counters +verilator+seed+"${SEED}" "${INIT_ARGS[@]}"
+./obj/tb_link_counters +seed="${SEED}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

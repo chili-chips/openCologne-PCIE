@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The SOC: eduBOS5 (CPU.eduBOS5, a copy of openPCIE's), its CSRs (generated
+// by PeakRDL into 4.build/csr_build/generated-files: 4.build/MakefileCSR).
+
+// packages and interfaces
+../../4.build/csr_build/generated-files/csr_pkg.sv
+CPU.eduBOS5/edubos5_pkg.sv
+mem_if.sv
+rvfi_if.sv
+
+// modules
+soc_top.sv
+soc_csr.sv
+../../4.build/csr_build/generated-files/csr.sv
+CPU.eduBOS5/edubos5.sv
+CPU.eduBOS5/edubos5_alu.sv
+CPU.eduBOS5/edubos5_rf.sv

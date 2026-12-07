@@ -28,6 +28,7 @@
 module tb_dll_rx;
   import pipe_pkg::*;
   import dll_pkg::*;
+  import rnd_pkg::*;
 
   int seed = 1;
   int n_pkts = 100000;
@@ -194,7 +195,7 @@ module tb_dll_rx;
     while (err_word.size() <= w1) err_word.push_back(1'b0);
     if (want) begin  // not in a word the packet before ends in: that one is judged already
       int f = (from + 7) / 8;
-      err_word[f+$urandom%(w1-f+1)] = 1'b1;
+      err_word[f+urnd()%(w1-f+1)] = 1'b1;
     end
     for (int w = w0; w <= w1; w++) hit |= err_word[w];
     return hit;
@@ -209,21 +210,21 @@ module tb_dll_rx;
     int          from = line_b.size();
     bit          err;
     s = m_last + 1'b1;
-    if (kind == DUP || kind == DUP_BAD) s = m_last - seq_num_t'(($urandom % 4 == 0) ? 2047 : $urandom % 20);
-    if (kind == AHEAD) s = m_last + 12'd2 + seq_num_t'(($urandom % 4 == 0) ? 2046 : $urandom % 20);
+    if (kind == DUP || kind == DUP_BAD) s = m_last - seq_num_t'((urnd() % 4 == 0) ? 2047 : urnd() % 20);
+    if (kind == AHEAD) s = m_last + 12'd2 + seq_num_t'((urnd() % 4 == 0) ? 2046 : urnd() % 20);
     n_kind[kind]++;
     n_stp++;
     pid++;
-    b.push_back({4'($urandom), s[11:8]});  // the LCRC covers the reserved bits too
+    b.push_back({4'(urnd()), s[11:8]});  // the LCRC covers the reserved bits too
     b.push_back(s[7:0]);
     for (int i = 0; i < nd; i++) begin
-      t.dw.push_back($urandom);
+      t.dw.push_back(urnd());
       for (int k = 0; k < 4; k++) b.push_back(t.dw[i][8*k+:8]);
     end
     c = lcrc_of(b);
-    if (kind == BAD_LCRC || kind == DUP_BAD) c = c ^ (32'h1 << ($urandom % 32));
+    if (kind == BAD_LCRC || kind == DUP_BAD) c = c ^ (32'h1 << (urnd() % 32));
     if (kind == NULLIFIED) c = ~c;
-    if (kind == EDB_ONLY && $urandom % 2 == 0) c = ~c ^ (32'h1 << ($urandom % 32));
+    if (kind == EDB_ONLY && urnd() % 2 == 0) c = ~c ^ (32'h1 << (urnd() % 32));
     put(8'hFB, 1, pid);
     foreach (b[i]) put(b[i], 0, pid);
     for (int k = 0; k < 4; k++) put(c[8*k+:8], 0, pid);
@@ -231,7 +232,7 @@ module tb_dll_rx;
     else put((kind == NULLIFIED || kind == EDB_ONLY) ? 8'hFE : 8'hFD, 1, pid);
     if (kind == CODE_ERR) begin  // after STP, in a word of its own (as in mark_err)
       int f = (from % 8 == 0) ? from + 1 : (from + 7) / 8 * 8;
-      int at = f + $urandom % (line_b.size() - f);
+      int at = f + urnd() % (line_b.size() - f);
       line_b[at] = 8'hFE;
       line_k[at] = 1;
       void'(mark_err(from, 0));
@@ -279,9 +280,9 @@ module tb_dll_rx;
     int          from = line_b.size();
     bit          err;
     pid++;
-    for (int i = 0; i < 4; i++) b.push_back(8'($urandom));
+    for (int i = 0; i < 4; i++) b.push_back(8'(urnd()));
     c = crc16_of(b);
-    if (bad) c = c ^ (16'h1 << ($urandom % 16));
+    if (bad) c = c ^ (16'h1 << (urnd() % 16));
     put(8'h5C, 1, pid);
     foreach (b[i]) put(b[i], 0, pid);
     for (int k = 0; k < 2; k++) put(c[8*k+:8], 0, pid);
@@ -297,11 +298,11 @@ module tb_dll_rx;
   endtask
 
   function automatic int gap();
-    case ($urandom % 4)
+    case (urnd() % 4)
       0:       return 0;
       1:       return 0;
-      2:       return $urandom % 8;
-      default: return $urandom % 40;
+      2:       return urnd() % 8;
+      default: return urnd() % 40;
     endcase
   endfunction
 
@@ -309,7 +310,7 @@ module tb_dll_rx;
     int from = line_b.size();
     int w;
     while (n > 0) begin
-      int kind = $urandom % 5;
+      int kind = urnd() % 5;
       if (kind == 0 && n >= 4) begin
         put(8'hBC, 1, 0);  // COM
         repeat (3) put(8'h1C, 1, 0);  // SKP
@@ -322,7 +323,7 @@ module tb_dll_rx;
         n -= 16;
       end
       else if (kind == 2) begin
-        put(8'($urandom), 0, 0);
+        put(8'(urnd()), 0, 0);
         n--;
       end
       else begin
@@ -332,18 +333,18 @@ module tb_dll_rx;
     end
     // a Receiver Error in a word with no packet in it
     w = (from + 7) / 8;
-    if ((w + 1) * 8 <= line_b.size() && $urandom % 3 == 0) begin
+    if ((w + 1) * 8 <= line_b.size() && urnd() % 3 == 0) begin
       while (err_word.size() <= w) err_word.push_back(1'b0);
       err_word[w] = 1'b1;
     end
   endtask
 
   function automatic int dws();
-    case ($urandom % 4)
+    case (urnd() % 4)
       0:       return 68;  // the largest: 4-DW header, 256 bytes
-      1:       return 3 + $urandom % 2;
-      2:       return 2 + $urandom % 10;
-      default: return 2 + $urandom % 67;
+      1:       return 3 + urnd() % 2;
+      2:       return 2 + urnd() % 10;
+      default: return 2 + urnd() % 67;
     endcase
   endfunction
 
@@ -351,17 +352,17 @@ module tb_dll_rx;
   task automatic one();
     int    r;
     kind_e k;
-    r = $urandom % 100;
-    if (r < 30) send_dllp($urandom % 8 == 0, !was_cut && $urandom % 10 == 0);
+    r = urnd() % 100;
+    if (r < 30) send_dllp(urnd() % 8 == 0, !was_cut && urnd() % 10 == 0);
     else begin
-      r = $urandom % 100;
+      r = urnd() % 100;
       k = (r < 70) ? GOOD : (r < 74) ? BAD_LCRC : (r < 78) ? NULLIFIED : (r < 81) ? EDB_ONLY : (r < 84) ? NO_END
         : (r < 89) ? DUP : (r < 91) ? DUP_BAD : (r < 94) ? AHEAD : (r < 97) ? RCV_ERR : CODE_ERR;
       if (was_cut && (k == RCV_ERR || k == CODE_ERR)) k = GOOD;  // whose error it is depends on where the cut falls
       send_tlp(k, dws());
       was_cut = (k == NO_END);
       if (was_cut) begin
-        repeat (($urandom % 8 == 0) ? 700 : 0) put(8'h00, 0, 0);  // nothing for long
+        repeat ((urnd() % 8 == 0) ? 700 : 0) put(8'h00, 0, 0);  // nothing for long
         return;
       end
     end
@@ -388,7 +389,6 @@ module tb_dll_rx;
     automatic int v;
     if ($value$plusargs("seed=%d", v)) seed = v;
     if ($value$plusargs("packets=%d", v)) n_pkts = v;
-    process::self().srandom(seed);
     repeat (5) @(posedge clk);
     reset <= 1'b0;
     link_inactive <= 1'b0;

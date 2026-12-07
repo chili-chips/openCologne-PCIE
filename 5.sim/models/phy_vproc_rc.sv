@@ -13,7 +13,9 @@
 //   ways (NOSIG on the host's data).
 //==========================================================================
 
-module phy_vproc_rc #(
+module phy_vproc_rc
+  import pipe_pkg::*;
+#(
     parameter int DATA_BYTES = 8
 ) (
     input  logic                    pclk,
@@ -28,6 +30,11 @@ module phy_vproc_rc #(
   assign pipe.pclk = pclk;
 
   assign pipe.rx_buf_err = 1'b0;  // no elastic buffer here
+
+  // pipe_phy_core's RxStatus is plain bits; the interface's an enum (a cast:
+  // XSIM takes no implicit one at a port)
+  logic [2:0] rx_status;
+  assign pipe.rx_status = rx_status_e'(rx_status);
 
   pipe_phy_core #(
       .LANES        (1),
@@ -48,7 +55,7 @@ module phy_vproc_rc #(
       .tx_datak     (pipe.tx.kcode),
 
       .phy_status   (pipe.phy_status),
-      .rx_status    (pipe.rx_status),
+      .rx_status    (rx_status),
       .rx_valid     (pipe.rx_valid),
       .rx_elec_idle (pipe.rx_elec_idle),
       .rx_data      (pipe.rx.data),

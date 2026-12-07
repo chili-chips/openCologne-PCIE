@@ -3,22 +3,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // make TL=1: the shadow TL (models/tl_shadow.sv, bound into tb) and the RTL
-// it needs, our Transaction Layer; paths from 5.sim, as in rtl.f
+// it needs, the layers up to our Transaction Layer
 
-../2.rtl/top_pkg.sv
-../2.rtl/2.pipe/pipe_pkg.sv
-../2.rtl/4.dll/dll_pkg.sv
-../2.rtl/5.tlp/trn_pkg.sv
-../2.rtl/5.tlp/tl_pkg.sv
-../2.rtl/5.tlp/trn_tx_if.sv
-../2.rtl/5.tlp/trn_rx_if.sv
-../2.rtl/5.tlp/cfg_if.sv
-../2.rtl/4.dll/dll_if.sv
-../2.rtl/5.tlp/tlp_queue.sv
-../2.rtl/5.tlp/tlp_rx.sv
-../2.rtl/5.tlp/tlp_rx_dispatch.sv
-../2.rtl/5.tlp/config_space.sv
-../2.rtl/5.tlp/cpl_gen.sv
-../2.rtl/5.tlp/tlp_tx.sv
-../2.rtl/5.tlp/tl_top.sv
+-F ../2.rtl/top_pkg.filelist
+-F ../2.rtl/2.pipe/pipe.filelist
+-F ../2.rtl/3.mac/mac.filelist
+-F ../2.rtl/4.dll/dll.filelist
+-F ../2.rtl/5.tlp/tlp.filelist
 models/tl_shadow.sv

@@ -21,6 +21,7 @@ module tb_tlp_rx
   import top_pkg::*;
   import tl_pkg::*;
   import dll_pkg::*;
+  import rnd_pkg::*;
 ;
 
   logic clk = 1'b0;
@@ -81,7 +82,7 @@ module tb_tlp_rx
     end
   endtask
   function automatic int rnd(input int n);
-    return int'($urandom_range(n - 1));
+    return int'(urnd_range(n - 1));
   endfunction
 
   // ---- What a TLP must lead to -------------------------------------------------------------
@@ -268,7 +269,7 @@ module tb_tlp_rx
       rx.valid <= 1'b1;
       rx.first <= (i == 0);
       rx.last  <= (i == n - 1);
-      rx.data  <= {$urandom, $urandom};
+      rx.data  <= {urnd(), urnd()};
       if (2 * i < dw.size()) rx.data[31:0] <= {dw[2*i][7:0], dw[2*i][15:8], dw[2*i][23:16], dw[2*i][31:24]};
       if (2 * i + 1 < dw.size()) rx.data[63:32] <= {dw[2*i+1][7:0], dw[2*i+1][15:8], dw[2*i+1][23:16], dw[2*i+1][31:24]};
       rx.ok    <= ok && !late && (i == n - 1);
@@ -290,10 +291,10 @@ module tb_tlp_rx
     hit0 = 0;
     hit2 = 0;
     case (rnd(6))
-      0, 1: begin a = BAR0_AT + $urandom_range((1 << BAR0_SIZE_BITS) - 1); hit0 = 1; end
-      2, 3: begin a = BAR2_AT + $urandom_range((1 << BAR2_SIZE_BITS) - 1); hit2 = 1; end
+      0, 1: begin a = BAR0_AT + urnd_range((1 << BAR0_SIZE_BITS) - 1); hit0 = 1; end
+      2, 3: begin a = BAR2_AT + urnd_range((1 << BAR2_SIZE_BITS) - 1); hit2 = 1; end
       4: a = BAR0_AT + (1 << BAR0_SIZE_BITS) + rnd(4096);
-      default: a = $urandom & 32'h7FFF_FFFF;
+      default: a = urnd() & 32'h7FFF_FFFF;
     endcase
     return a & ~32'd3;
   endfunction
@@ -315,12 +316,12 @@ module tb_tlp_rx
     bad    = 0;
     known  = 1;
     more   = 0;
-    tc     = 3'($urandom);
-    attr   = 2'($urandom);
-    code   = 8'($urandom);
+    tc     = 3'(urnd());
+    attr   = 2'(urnd());
+    code   = 8'(urnd());
     len    = (rnd(3) == 0) ? 1 : 1 + rnd(mps / 4);
-    fbe    = 4'($urandom);
-    lbe    = 4'($urandom);
+    fbe    = 4'(urnd());
+    lbe    = 4'(urnd());
     a      = addr_of(hit0, hit2);
     t.bytes = 4;
     t.low   = 0;
@@ -367,7 +368,7 @@ module tb_tlp_rx
       attr    = '0;
       lbe     = '0;
       t.what  = (one || rnd(6) == 0) ? W_UR_CPL : wr ? W_CFGWR : W_CFGRD;
-      a       = {16'($urandom), 4'd0, 10'($urandom), 2'b00};
+      a       = {16'(urnd()), 4'd0, 10'(urnd()), 2'b00};
       a[18:16] = (t.what == W_UR_CPL && !one) ? 3'(1 + rnd(7)) : 3'd0;
       if (t.what == W_CFGWR && ep) t.what = W_UR_CPL;
       case (rnd(40))  // what such a request may not have (2.2.7)
@@ -456,17 +457,17 @@ module tb_tlp_rx
     end
     h0 = {1'b0, (pay != 0), four, typ, 1'b0, tc, 4'd0, td, ep, attr, 2'b00, 10'(len)};
     t.poisoned = ep && pay != 0;
-    h1 = {16'(t.no), 8'($urandom), lbe, fbe};
+    h1 = {16'(t.no), 8'(urnd()), lbe, fbe};
     if (t.name == "Msg" || t.name == "MsgD") h1[7:0] = code;
     t.dw.push_back(h0);
     t.dw.push_back(h1);
-    if (t.name == "CplD" || t.name == "Cpl") t.dw.push_back((rnd(2) == 0) ? a : $urandom);  // it may look like an address
+    if (t.name == "CplD" || t.name == "Cpl") t.dw.push_back((rnd(2) == 0) ? a : urnd());  // it may look like an address
     else if (four) begin
-      t.dw.push_back((t.name == "Msg" || t.name == "MsgD") ? $urandom : (in_bar || !(hit0 || hit2) || !cfg.memory_enable) ? 32'd0 : 32'(1 + rnd(9)));
+      t.dw.push_back((t.name == "Msg" || t.name == "MsgD") ? urnd() : (in_bar || !(hit0 || hit2) || !cfg.memory_enable) ? 32'd0 : 32'(1 + rnd(9)));
       t.dw.push_back(a);
     end
     else t.dw.push_back(a);
-    repeat (pay + int'(td)) t.dw.push_back($urandom);
+    repeat (pay + int'(td)) t.dw.push_back(urnd());
     t.credits = (pay + 3) / 4;
     if (known && !bad && rnd(30) == 0) begin  // a word too many or too few
       more = (rnd(2) == 0 && t.dw.size() > 4) ? -1 : 1 + rnd(2);
@@ -540,7 +541,7 @@ module tb_tlp_rx
       dw.push_back(np ? 32'h4400_0001 : (32'h4000_0000 | (by_data ? mps / 4 : 1)));
       dw.push_back({16'(t.no), 16'h000F});
       dw.push_back(np ? 32'h0300_0010 : BAR0_AT);
-      repeat (np ? 1 : by_data ? mps / 4 : 1) dw.push_back($urandom);
+      repeat (np ? 1 : by_data ? mps / 4 : 1) dw.push_back(urnd());
       t.dw = dw;
       if (h < 1 || d < t.credits) break;
       used[c].hdr  += 8'd1;
@@ -570,7 +571,6 @@ module tb_tlp_rx
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("tlps=%d", n_tlps)) n_tlps = 20_000;
-    void'($urandom(seed));
     mps                             = (seed % 2 == 1) ? 256 : 128;
     cfg                             = '0;
     cfg.memory_enable               = (seed % 5 != 0);

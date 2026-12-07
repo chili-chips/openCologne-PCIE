@@ -6,52 +6,62 @@
 # openCologne-PCIE * NLnet-sponsored open-source implementation
 #--------------------------------------------------------------------------
 # Description:
-#   The RTL file lists, one place for run-lint.sh, run-format.sh and
-#   run-synth.sh. Source it, then call a function with the 2.rtl directory:
+#   The RTL file lists, one place for run-lint.sh, run-format.sh, run-leq.sh,
+#   run-synth.sh and LintCrux. They read 2.rtl/top.filelist and its sub-lists,
+#   rendered by filelist.sh beside this file. Source it, then call a function
+#   with the 2.rtl directory; a relative one gives paths relative to the
+#   current folder, an absolute one absolute paths. One path a line:
 #
-#     own_rtl <2.rtl>         our own RTL: what run-format.sh formats
-#     design_rtl <2.rtl> <csr generated-files dir> [sim]
-#                             every file of top, in compile order: packages,
-#                             interfaces, then modules. The SerDes
-#                             (ccfpga_serdes): ccfpga_serdes.SYNTH.sv, CC_SERDES
-#                             for the chip; with "sim", the opensource SerDes BFM
-#                             instead.
+#     design_rtl <2.rtl> [sim]
+#                             every file of top, in compile order (top.filelist:
+#                             layer by layer, packages and interfaces first in
+#                             each; the generated CSRs from
+#                             4.build/csr_build/generated-files beside 2.rtl),
+#                             then the SerDes, ccfpga_serdes, from the
+#                             openSERDES_BFM submodule: synth.filelist
+#                             (ccfpga_serdes.SYNTH.sv, CC_SERDES) for the chip;
+#                             with "sim", bfm.filelist (the opensource BFM)
+#     compat_rtl <2.rtl>      trn_compat, which is not under top
+#                             (5.tlp/trn_compat.filelist)
+#     own_rtl <2.rtl>         our own RTL, what run-format.sh formats: the files
+#                             of top but eduBOS5 (openPCIE's copy) and the
+#                             generated CSRs, then trn_compat
 #==========================================================================
 
-own_rtl() {
-  local r=$1
-  echo "$r"/5.tlp/*.sv "$r"/6.trn_bridge/*.sv "$r"/7.soc/*.sv "$r"/8.dma/*.sv \
-       "$r"/1.phy/phy_top.sv "$r"/*.sv \
-       "$r"/2.pipe/*.sv "$r"/3.mac/*.sv \
-       "$r"/4.dll/*.sv
+FILELIST_SH=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/filelist.sh
+SERDES_MODEL=1.phy/2.openSERDES_BFM/1.gatemate/1.model
+
+# render the lists $2... of the 2.rtl directory $1, relative to the current
+# folder when $1 is relative. A list that does not render: filelist.sh's
+# error on stderr, exit status 1
+render_rtl() {
+  local r=$1 out
+  shift
+  out=$(bash "$FILELIST_SH" "$@") || return 1
+  case $r in
+    /*) echo "$out" ;;
+    *) echo "$out" | sed "s#^$PWD/##" ;;
+  esac
 }
 
 design_rtl() {
-  local r=$1 g=$2 e=$1/7.soc/CPU.eduBOS5 p=$1/2.pipe m=$1/3.mac d=$1/4.dll
-  # packages
-  echo "$r"/top_pkg.sv "$r"/2.pipe/pipe_pkg.sv "$r"/3.mac/mac_pkg.sv "$r"/4.dll/dll_pkg.sv "$r"/5.tlp/trn_pkg.sv "$r"/5.tlp/tl_pkg.sv "$r"/6.trn_bridge/axis_pkg.sv "$g"/csr_pkg.sv "$e"/edubos5_pkg.sv
-  # interfaces
-  echo "$r"/6.trn_bridge/axis_if.sv "$r"/5.tlp/trn_tx_if.sv "$r"/5.tlp/trn_rx_if.sv "$r"/5.tlp/cfg_if.sv "$r"/7.soc/mem_if.sv "$r"/7.soc/rvfi_if.sv \
-       "$p"/pipe_if.sv "$m"/mac_if.sv "$d"/dll_if.sv
-  # modules: ours, the generated CSRs, eduBOS5, the PIPE,
-  # MAC and DLL
-  echo "$r"/top.sv "$r"/pcie_top.sv "$r"/clk_rst_gen.sv "$r"/pcie_core.sv "$r"/link_counters.sv "$r"/5.tlp/pio_bar2.sv "$r"/5.tlp/tl_top.sv \
-       "$r"/1.phy/phy_top.sv
-  echo "$r"/5.tlp/tlp_rx.sv "$r"/5.tlp/tlp_queue.sv \
-       "$r"/5.tlp/tlp_rx_dispatch.sv "$r"/5.tlp/config_space.sv "$r"/5.tlp/cpl_gen.sv \
-       "$r"/5.tlp/tlp_tx.sv
-  echo "$r"/8.dma/dma_top.sv "$r"/8.dma/dma_csr.sv "$r"/8.dma/dma_table.sv "$r"/8.dma/dma_reader.sv "$r"/8.dma/dma_tags.sv "$r"/8.dma/dma_writer.sv "$r"/8.dma/dma_fifo.sv "$r"/8.dma/dma_tx.sv
-  echo "$r"/6.trn_bridge/trn_top.sv "$r"/6.trn_bridge/trn_rx.sv "$r"/6.trn_bridge/trn_tx.sv "$r"/6.trn_bridge/trn_tx_throttle.sv
-  echo "$r"/7.soc/soc_top.sv "$r"/7.soc/soc_csr.sv "$g"/csr.sv
-  echo "$e"/edubos5.sv "$e"/edubos5_alu.sv "$e"/edubos5_rf.sv
-  ls "$p"/*.sv | grep -v -E '_(if|pkg)\.sv'
-  ls "$m"/*.sv | grep -v -E '_(if|pkg)\.sv'
-  ls "$d"/*.sv | grep -v -E '_(if|pkg)\.sv'
-  if [ "${3:-}" = sim ]; then
-    echo "$r"/1.phy/2.openSERDES_BFM/1.gatemate/1.model/ccfpga_serdes_pkg.sv "$r"/1.phy/2.openSERDES_BFM/1.gatemate/1.model/ccfpga_serdes.BFM.sv
+  local r=$1
+  if [ "${2:-}" = sim ]; then
+    render_rtl "$r" "$r/top.filelist" "$r/$SERDES_MODEL/bfm.filelist"
   else
-    echo "$r"/1.phy/2.openSERDES_BFM/1.gatemate/1.model/ccfpga_serdes.SYNTH.sv
+    render_rtl "$r" "$r/top.filelist" "$r/$SERDES_MODEL/synth.filelist"
   fi
+}
+
+compat_rtl() {
+  render_rtl "$1" "$1/5.tlp/trn_compat.filelist"
+}
+
+own_rtl() {
+  local r=$1 top
+  top=$(render_rtl "$r" "$r/top.filelist") || return 1
+  echo "$top" | grep -v -E '/CPU\.eduBOS5/|/csr_build/generated-files/'
+  compat_rtl "$r"
 }
 
 # GateMate primitives for read_slang, as blackboxes: Yosys's (Cologne Chip's)

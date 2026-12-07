@@ -112,18 +112,21 @@ done
 # ---- work copy ----------------------------------------------------------------
 # a reused LINT_WORK keeps no stale sources, stubs or netlists (iob reads
 # reset's netlist when both run)
-rm -rf "$W/2.rtl" "$W/csr" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
-(cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/1.phy/phy_top.sv 2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
+# (the lists with them: 2.rtl/top.filelist and its sub-lists, the generated
+# CSRs where top.filelist names them, 4.build/csr_build/generated-files)
+rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
+(cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/*.filelist 2.rtl/*/*.filelist 2.rtl/sim 2.rtl/1.phy/phy_top.sv \
+   2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
    2.rtl/2.pipe/*.sv 2.rtl/2.pipe/sim/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
-   2.rtl/6.trn_bridge 2.rtl/7.soc 2.rtl/8.dma "$W/")
-mkdir -p "$W/csr"
-cp "$REPO"/4.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/csr/"
+   2.rtl/6.trn_bridge 2.rtl/7.soc 2.rtl/8.dma 4.build/csr_build/generated-files/csr_pkg.sv \
+   4.build/csr_build/generated-files/csr.sv "$W/")
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
 cd "$W"
-SV=$(design_rtl 2.rtl csr $SIM | tr '\n' ' ')
-OWN="$(own_rtl 2.rtl)"
-EDUBOS5_SV=$(for f in pkg rf alu; do echo 2.rtl/7.soc/CPU.eduBOS5/edubos5_$f.sv; done
-             echo 2.rtl/7.soc/CPU.eduBOS5/edubos5.sv)
+SV=$(design_rtl 2.rtl $SIM | tr '\n' ' ')
+OWN=$(own_rtl 2.rtl | tr '\n' ' ')
+COMPAT=$(compat_rtl 2.rtl)
+[ -n "$SV" ] && [ -n "$OWN" ] && [ -n "$COMPAT" ] || { echo "run-lint: the file lists do not render (see above)"; exit 2; }
+EDUBOS5_SV=$(echo $SV | tr ' ' '\n' | grep '/CPU\.eduBOS5/')
 
 have() { command -v "$1" >/dev/null 2>&1; }
 declare -A RESULT
@@ -224,7 +227,7 @@ for f in files:
 tok = re.compile(r'\b(?:(unique0|unique|priority)\s+)?(case[zx]?|endcase|default)\b|([{}])')
 blank = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.S)
 for f in files:
-    if re.search(r'^csr/|\.v$', f):  # the PeakRDL CSR, the stubs
+    if re.search(r'/csr_build/generated-files/|\.v$', f):  # the PeakRDL CSR, the stubs
         continue
     # strings and comments blanked, newlines kept, so line numbers stay
     t = blank.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), text[f])
@@ -283,7 +286,7 @@ VLT
   # bench uses it): lint it as its own top and keep its own findings, the
   # packages and interfaces are linted in the design above
   "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module trn_compat \
-    $VL_DEFS waive.vlt bb.v $SV 2.rtl/5.tlp/trn_compat.sv > verilator-compat.log 2>&1
+    $VL_DEFS waive.vlt bb.v $SV $COMPAT > verilator-compat.log 2>&1
   local rc2=$?
   found verilator < <(grep -E '^%(Warning|Error)' verilator.log
                       grep -E '^%Error|^%Warning-[A-Z0-9_]+: 2\.rtl/5\.tlp/trn_compat\.sv:' verilator-compat.log)
@@ -348,7 +351,7 @@ run_ram() {
     { failed ram "exit $rc, memory_libmap not reached"; return; }
   "$PYTHON" "$HERE/run-lint-ram.py" ram.log ram.json > ram.out 2>> ram.log ||
     { failed ram "log check failed"; return; }
-  found ram < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|csr)/#\2/#' ram.out)
+  found ram < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' ram.out)
 }
 
 # IOB flops: every data pin of top reaches its flop directly, so nextpnr can
@@ -368,7 +371,7 @@ run_iob() {
   fi
   "$PYTHON" "$HERE/run-lint-iob.py" reset.json > iob.out 2>> iob.log ||
     { failed iob "netlist check failed"; return; }
-  found iob < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|csr)/#\2/#' iob.out | sort -u)
+  found iob < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' iob.out | sort -u)
 }
 
 run_slang() {
@@ -386,7 +389,7 @@ run_slang() {
   # errors above it). Paths come relative to the work directory, after any
   # ../. The stubs' and the SerDes model's warnings are not shown, their
   # errors are
-  found slang < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|csr)/#\2/#;
+  found slang < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#;
                           s/^([^ :]+:[0-9]+): Warning:/\1:0: warning:/;
                           s/^([^ :]+:[0-9]+): (Error|ERROR):/\1:0: error:/;
                           /^ERROR: Design elaboration failed/d;
@@ -431,8 +434,10 @@ tb_dma_csr:"
 run_bench() {
   have "$VERILATOR" || { skip bench "$VERILATOR not found"; return; }
   bb || { skip bench "no GateMate stubs (yosys-config)"; return; }
-  local sv_sim model=2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model rc=0 n=0 top defs tb dir
-  sv_sim=$(design_rtl 2.rtl csr sim | tr '\n' ' ')
+  local sv_sim shared model=2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model rc=0 n=0 top defs tb dir
+  sv_sim=$(design_rtl 2.rtl sim | tr '\n' ' ')
+  shared=$(render_rtl 2.rtl 2.rtl/sim/sim.filelist | tr '\n' ' ')
+  [ -n "$sv_sim" ] && [ -n "$shared" ] || { failed bench "the file lists do not render"; return; }
   : > bench.log
   while IFS=: read -r top defs; do
     tb=$(ls 2.rtl/*/sim/$top.sv 2>/dev/null | head -1)
@@ -441,7 +446,7 @@ run_bench() {
     n=$((n + 1))
     echo "-- $top $defs" >> bench.log
     "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module "$top" $defs -I"$model" \
-      bb.v $sv_sim 2.rtl/5.tlp/trn_compat.sv 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
+      bb.v $sv_sim $shared $COMPAT 2.rtl/7.soc/CPU.eduBOS5/wavecrux/*.sv \
       $(ls "$dir"/*.sv | grep -v '/tb_') "$tb" >> bench.log 2>&1 || rc=1
   done <<< "$BENCHES"
   # the benches' own files only: the RTL's findings are the verilator phase's

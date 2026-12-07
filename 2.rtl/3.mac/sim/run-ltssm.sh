@@ -24,13 +24,11 @@ VERILATOR=${VERILATOR:-verilator}
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_ltssm.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_ltssm.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
     --top-module tb_ltssm -Mdir obj -o tb_ltssm \
-    "${RTL}/top_pkg.sv" \
-    "${RTL}/2.pipe/pipe_pkg.sv" \
-    "${RTL}/3.mac/mac_pkg.sv" \
-    "${RTL}/3.mac/ltssm.sv" \
-    "${HERE}/tb_ltssm.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
 ./obj/tb_ltssm "${INIT_ARGS[@]}"

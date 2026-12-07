@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The design RTL of top, in compile order, for every flow: synthesis, lint,
+// LEQ, format (4.build/hw_build/sources.sh), the co-simulation (5.sim) and
+// the block benches. Paths relative to this file; 4.build/hw_build/filelist.sh
+// renders it. Each layer has its own list, so a bench takes only the layers it
+// needs.
+//
+// Not here: the SerDes (ccfpga_serdes), which comes from the openSERDES_BFM
+// submodule and differs by flow: 1.phy/2.openSERDES_BFM/1.gatemate/1.model/
+// synth.filelist for the chip (CC_SERDES), bfm.filelist in simulation.
+
+// the EP: pcie_top and everything under it (MAC, DLL, TL, SOC, DMA)
+-F pcie_top.filelist
+
+// the PHY: phy_top and the PIPE logic under it
+-F 1.phy/phy.filelist
+
+// the chip's top level
+top.sv

@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The link counters bench (run-cnt.sh): link_counters sits beside pcie_core,
+// so the whole EP list, then the bench.
+
+-F ../../pcie_top.filelist
+-F ../../sim/sim.filelist
+tb_link_counters.sv

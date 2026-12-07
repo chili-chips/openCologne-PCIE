@@ -11,11 +11,11 @@ package csr_pkg;
     localparam CSR_MIN_ADDR_WIDTH = 14;
     localparam CSR_SIZE = 'h3000;
 
-    typedef struct {
+    typedef struct packed {
         logic wr_ack;
     } csr__tx__send__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__tx__send__external__in_t send;
     } csr__tx__in_t;
 
@@ -24,74 +24,74 @@ package csr_pkg;
         logic valid;
     } csr__rx__valid__external__fields__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic rd_ack;
         csr__rx__valid__external__fields__in_t rd_data;
         logic wr_ack;
     } csr__rx__valid__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rx__valid__external__in_t valid;
     } csr__rx__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__status__phy__tx_busy__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__status__phy__tx_busy__in_t tx_busy;
     } csr__status__phy__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic wr_ack;
     } csr__status__result__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] next;
     } csr__status__cfg_id__id__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__status__cfg_id__id__in_t id;
     } csr__status__cfg_id__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic hwclr;
     } csr__status__irq__req__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__status__irq__msi_en__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__status__irq__bme__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__status__irq__req__in_t req;
         csr__status__irq__msi_en__in_t msi_en;
         csr__status__irq__bme__in_t bme;
     } csr__status__irq__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__status__phy__in_t phy;
         csr__status__result__external__in_t result;
         csr__status__cfg_id__in_t cfg_id;
         csr__status__irq__in_t irq;
     } csr__status__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
     } csr__rx_payload__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
     } csr__tx_payload__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__tx__in_t tx;
         csr__rx__in_t rx;
         csr__status__in_t status;
@@ -104,14 +104,14 @@ package csr_pkg;
         logic [7:0] count;
     } csr__tx__send__external__fields__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic req_is_wr;
         csr__tx__send__external__fields__out_t wr_data;
         csr__tx__send__external__fields__out_t wr_biten;
     } csr__tx__send__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__tx__send__external__out_t send;
     } csr__tx__out_t;
 
@@ -120,14 +120,14 @@ package csr_pkg;
         logic valid;
     } csr__rx__valid__external__fields__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic req_is_wr;
         csr__rx__valid__external__fields__out_t wr_data;
         csr__rx__valid__external__fields__out_t wr_biten;
     } csr__rx__valid__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rx__valid__external__out_t valid;
     } csr__rx__out_t;
 
@@ -135,27 +135,27 @@ package csr_pkg;
         logic [31:0] marker;
     } csr__status__result__external__fields__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic req_is_wr;
         csr__status__result__external__fields__out_t wr_data;
         csr__status__result__external__fields__out_t wr_biten;
     } csr__status__result__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__status__irq__req__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__status__irq__req__out_t req;
     } csr__status__irq__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__status__result__external__out_t result;
         csr__status__irq__out_t irq;
     } csr__status__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic [11:0] addr;
         logic req_is_wr;
@@ -163,7 +163,7 @@ package csr_pkg;
         logic [31:0] wr_biten;
     } csr__rx_payload__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic [11:0] addr;
         logic req_is_wr;
@@ -171,7 +171,7 @@ package csr_pkg;
         logic [31:0] wr_biten;
     } csr__tx_payload__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__tx__out_t tx;
         csr__rx__out_t rx;
         csr__status__out_t status;

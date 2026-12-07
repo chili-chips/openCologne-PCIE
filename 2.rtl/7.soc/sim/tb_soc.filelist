@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The SOC bench (run-soc.sh): the layers up to the SOC, eduBOS5's WaveCrux
+// view, then the bench (vmain.cpp on the command line).
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../../3.mac/mac.filelist
+-F ../../4.dll/dll.filelist
+-F ../../5.tlp/tlp.filelist
+-F ../../6.trn_bridge/trn_bridge.filelist
+-F ../soc.filelist
+-F soc_cpu_view.filelist
+tb_soc.sv

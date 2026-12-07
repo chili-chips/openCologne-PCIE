@@ -21,6 +21,7 @@
 
 module tb_pipe
   import pipe_pkg::*;
+  import rnd_pkg::*;
 ;
 
   logic clk = 1'b0;
@@ -113,11 +114,11 @@ module tb_pipe
   bit err = 0;
   always @(negedge clk) begin : drive
     #1ns;
-    pipe.tx     = {$urandom, $urandom, 8'($urandom)};
-    rx.data     = {$urandom, $urandom};
-    rx.kcode    = 8'($urandom);
-    rx.dec_err  = (noisy && $urandom % 3 == 0) ? 8'($urandom) : {7'd0, err};
-    rx.disp_err = (noisy && $urandom % 3 == 0) ? 8'($urandom) : 8'h00;
+    pipe.tx     = {urnd(), urnd(), 8'(urnd())};
+    rx.data     = {urnd(), urnd()};
+    rx.kcode    = 8'(urnd());
+    rx.dec_err  = (noisy && urnd() % 3 == 0) ? 8'(urnd()) : {7'd0, err};
+    rx.disp_err = (noisy && urnd() % 3 == 0) ? 8'(urnd()) : 8'h00;
   end
 
   // so many words with an error in a row

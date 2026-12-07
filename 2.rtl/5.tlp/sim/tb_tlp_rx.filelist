@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The TL receive bench (run-tlp-rx.sh): the layers up to the TL, then the
+// bench.
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../../3.mac/mac.filelist
+-F ../../4.dll/dll.filelist
+-F ../tlp.filelist
+-F ../../sim/sim.filelist
+tb_tlp_rx.sv

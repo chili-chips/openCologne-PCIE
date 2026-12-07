@@ -36,6 +36,7 @@ module tb_retry;
   import pipe_pkg::*;
   import dll_pkg::*;
   import mac_pkg::*;
+  import rnd_pkg::*;
 
   localparam int ACK_RTT = 45;  // clean: clocks from a TLP's END to its Ack in the DLL
 
@@ -152,11 +153,11 @@ module tb_retry;
     @(negedge reset);
     forever begin
       @(posedge clk);
-      if (!stop && tx_ready && (phase == CLEAN || $urandom % 4 != 0)) begin
+      if (!stop && tx_ready && (phase == CLEAN || urnd() % 4 != 0)) begin
         automatic dws_t d;
         automatic int   n;
-        n = (phase == CLEAN) ? 35 : ($urandom % 3 == 0) ? 3 + $urandom % 2 : 4 + $urandom % 65;
-        for (int i = 0; i < n; i++) d.push_back($urandom);
+        n = (phase == CLEAN) ? 35 : (urnd() % 3 == 0) ? 3 + urnd() % 2 : 4 + urnd() % 65;
+        for (int i = 0; i < n; i++) d.push_back(urnd());
         d[0] = {16'hA55A, 16'(n_sent)};
         exp.push_back(d);
         n_sent++;
@@ -167,7 +168,7 @@ module tb_retry;
           tx_tlp.half  <= (i + 1 >= n);
           tx_tlp.data  <= {(i + 1 < n) ? d[i+1] : 32'h0, d[i]};
           @(posedge clk);
-          if (phase != CLEAN && i + 2 < n && $urandom % 40 == 0) begin
+          if (phase != CLEAN && i + 2 < n && urnd() % 40 == 0) begin
             tx_tlp.valid <= 1'b0;
             @(posedge clk);
           end
@@ -222,7 +223,7 @@ module tb_retry;
   bit       rolled = 0;
 
   function automatic bit hit(input int p);
-    return int'($urandom % 1000) < p;
+    return int'(urnd() % 1000) < p;
   endfunction
 
   function automatic void answer(input bit nak, input seq_num_t s, input int delay);
@@ -239,7 +240,7 @@ module tb_retry;
   endfunction
 
   function automatic int rtt();
-    return (phase == CLEAN) ? ACK_RTT : 10 + $urandom % 60;
+    return (phase == CLEAN) ? ACK_RTT : 10 + urnd() % 60;
   endfunction
 
   task automatic take_tlp();
@@ -286,11 +287,11 @@ module tb_retry;
         if (n_clean == 240) t_last = now;
         n_clean++;
       end
-      else if (ack_at < 0) ack_at = 1 + $urandom % 40;  // one Ack for what comes in until then
+      else if (ack_at < 0) ack_at = 1 + urnd() % 40;  // one Ack for what comes in until then
     end
     else if (behind != 0 && behind <= 2048) begin  // a duplicate: Acked again
       n_dup++;
-      if (ack_at < 0) ack_at = 1 + $urandom % 10;
+      if (ack_at < 0) ack_at = 1 + urnd() % 10;
     end
     else if (!nak_scheduled) begin  // one before it is missing
       nak_scheduled = 1;
@@ -441,11 +442,11 @@ module tb_retry;
     if (l0 && q.size() != 0 && q[0].at <= now && dl_state == DL_ACTIVE) begin
       automatic dllp_t d = q.pop_front();
       if (hit(p_odd)) begin  // ahead of the real one, which is lost
-        automatic bit       future = $urandom % 2;
-        automatic bit       nak = $urandom % 2;
+        automatic bit       future = urnd() % 2;
+        automatic bit       nak = urnd() % 2;
         automatic seq_num_t n;
-        n = future ? dut.u_retry.next_seq + 12'd16 + seq_num_t'(($urandom % 4 == 0) ? 2030 : $urandom % 30)
-                   : dut.u_retry.ackd_seq - 1'b1 - seq_num_t'($urandom % 30);
+        n = future ? dut.u_retry.next_seq + 12'd16 + seq_num_t'((urnd() % 4 == 0) ? 2030 : urnd() % 30)
+                   : dut.u_retry.ackd_seq - 1'b1 - seq_num_t'(urnd() % 30);
         if (future) n_future++;
         else n_old++;
         rx_sym.data  <= dllp_word(nak ? 8'h10 : 8'h00, {8'h00, 4'h0, n});
@@ -486,14 +487,14 @@ module tb_retry;
     @(negedge reset);
     forever begin
       @(posedge clk);
-      if (dl_state == DL_ACTIVE && l0 && (retrain || (phase != CLEAN && $urandom % 3000 == 0))) begin
+      if (dl_state == DL_ACTIVE && l0 && (retrain || (phase != CLEAN && urnd() % 3000 == 0))) begin
         n_retrain++;
-        repeat ($urandom % 8) @(posedge clk);
+        repeat (urnd() % 8) @(posedge clk);
         l0 <= 1'b0;
-        repeat (45 + $urandom % 150) @(posedge clk);  // longer than a largest TLP, as it is
+        repeat (45 + urnd() % 150) @(posedge clk);  // longer than a largest TLP, as it is
         l0 <= 1'b1;
       end
-      if (phase == DROPS && $urandom % 6000 == 0) begin
+      if (phase == DROPS && urnd() % 6000 == 0) begin
         n_drop++;
         linkup <= 1'b0;
         l0     <= 1'b0;
@@ -535,7 +536,6 @@ module tb_retry;
     automatic int seed_;
     if ($value$plusargs("seed=%d", seed_)) seed = seed_;
     if ($value$plusargs("tlps=%d", seed_)) n_tlps = seed_;
-    process::self().srandom(seed);
     repeat (5) @(posedge clk);
     reset <= 1'b0;
     fc_mute = 1'b1;

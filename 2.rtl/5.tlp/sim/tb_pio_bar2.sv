@@ -31,6 +31,7 @@ module tb_pio_bar2
   import tl_pkg::*;
   import trn_pkg::*;
   import axis_pkg::*;
+  import rnd_pkg::*;
 ;
 
   localparam int CLK_PERIOD = 10;
@@ -128,7 +129,7 @@ module tb_pio_bar2
     int nb = (d.size() + 1) / 2;
     for (int b = 0; b < nb; b++) begin
       // a gap between beats now and then
-      while ($urandom % 8 == 0) begin
+      while (urnd() % 8 == 0) begin
         rx_tl.vld = 1'b0;
         @(posedge clk);
         #1ns;
@@ -168,7 +169,7 @@ module tb_pio_bar2
     d.push_back(BAR2 + 32'(dwa * 4));
     for (int i = 0; i < len; i++) begin
       logic [31:0] m;
-      v = $urandom;
+      v = urnd();
       d.push_back(v);
       m = be_bits((i == 0) ? fbe : (i == len - 1) ? lbe : 4'hF);
       mem[(dwa+i)%MEM_DWS] = (mem[(dwa+i)%MEM_DWS] & ~m) | (v & m);
@@ -230,8 +231,8 @@ module tb_pio_bar2
   // another TLP on rx_tl (BAR0, a completion: pio_bar2 does not look)
   task automatic other_rx();
     dws_t d;
-    int   n = 3 + $urandom % 12;
-    for (int i = 0; i < n; i++) d.push_back($urandom);
+    int   n = 3 + urnd() % 12;
+    for (int i = 0; i < n; i++) d.push_back(urnd());
     for (int b = 0; b < (n + 1) / 2; b++) begin
       exp_rx_beats.push_back({(2 * b + 1 < n) ? d[2*b+1] : 32'h0, d[2*b]});
       exp_rx_last.push_back(b == (n + 1) / 2 - 1);
@@ -243,22 +244,22 @@ module tb_pio_bar2
 
   task automatic rand_req(input logic rd);
     int          max_len = rd ? 128 : mps_dw;
-    int          dwa = $urandom % MEM_DWS;
+    int          dwa = urnd() % MEM_DWS;
     int          room = 1024 - (dwa % 1024);
-    int          len = 1 + $urandom % max_len;
+    int          len = 1 + urnd() % max_len;
     logic  [3:0] fbe;
     logic  [3:0] lbe;
     if (len > room) len = room;
-    fbe = $urandom;
-    lbe = $urandom;
+    fbe = urnd();
+    lbe = urnd();
     if (len == 1) lbe = 4'h0;
     else begin
       if (fbe == 4'h0) fbe = 4'h1;  // non-zero for Length > 1
       if (lbe == 4'h0) lbe = 4'h8;
     end
-    if (rd) mem_rd(dwa, len, fbe, lbe, $urandom % 4 == 0, 8'($urandom), 3'($urandom),
-                   2'($urandom));
-    else mem_wr(dwa, len, fbe, lbe, $urandom % 4 == 0);
+    if (rd) mem_rd(dwa, len, fbe, lbe, urnd() % 4 == 0, 8'(urnd()), 3'(urnd()),
+                   2'(urnd()));
+    else mem_wr(dwa, len, fbe, lbe, urnd() % 4 == 0);
   endtask
 
   // ---- SOC model, TX: TLPs into s_axis_tx (MWr headers, never a Cpl) -----------
@@ -274,19 +275,19 @@ module tb_pio_bar2
     wait (tx_src_on);
     while (tx_src_on) begin
       automatic dws_t d;
-      automatic int len = 1 + $urandom % 32;
+      automatic int len = 1 + urnd() % 32;
       automatic int nb;
-      repeat ($urandom % 40) @(posedge clk);
+      repeat (urnd() % 40) @(posedge clk);
       #1ns;
       d.push_back(h_dw0(2'b10, 5'd0, 3'd0, 2'd0, len));
-      d.push_back(h_req(8'($urandom), 4'hF, 4'hF));
-      d.push_back($urandom & 32'hFFFF_FFFC);
-      for (int i = 0; i < len; i++) d.push_back($urandom);
+      d.push_back(h_req(8'(urnd()), 4'hF, 4'hF));
+      d.push_back(urnd() & 32'hFFFF_FFFC);
+      for (int i = 0; i < len; i++) d.push_back(urnd());
       exp_tx.push_back(d);
       nb = (d.size() + 1) / 2;
       for (int b = 0; b < nb; b++) begin
         // the SOC builds a whole TLP, but may pause inside one
-        while ($urandom % 10 == 0) begin
+        while (urnd() % 10 == 0) begin
           s_axis_tx.tvalid = 1'b0;
           @(posedge clk);
           #1ns;
@@ -310,9 +311,9 @@ module tb_pio_bar2
   always @(posedge clk) begin
     #1ns;
     // rdy low only while pio_bar2 sends: trn_bridge does not wait on it
-    tx_tl.rdy        <= rst_n & ~(dut.own & ($urandom % 4 == 0));
+    tx_tl.rdy        <= rst_n & ~(dut.own & (urnd() % 4 == 0));
     // now and then less room than a largest TLP
-    tx_tl.free_words <= ($urandom % 16 == 0) ? trn_words_t'($urandom % 20) : trn_words_t'(511);
+    tx_tl.free_words <= (urnd() % 16 == 0) ? trn_words_t'(urnd() % 20) : trn_words_t'(511);
   end
 
   // ---- monitors -------------------------------------------------------------
@@ -378,7 +379,7 @@ module tb_pio_bar2
 
   always @(posedge clk) begin
     #1ns;
-    m_axis_rx.tready <= ($urandom % 5 != 0);
+    m_axis_rx.tready <= (urnd() % 5 != 0);
   end
 
   // ---- the test ---------------------------------------------------------------
@@ -386,7 +387,6 @@ module tb_pio_bar2
   initial begin
     void'($value$plusargs("seed=%d", seed));
     void'($value$plusargs("ops=%d", n_ops));
-    process::self().srandom(seed);
     rx_tl.vld        = 1'b0;
     rx_tl.eof        = 1'b0;
     rx_tl.bar2       = 1'b0;
@@ -413,7 +413,7 @@ module tb_pio_bar2
       $display("=== %0d random requests, SOC TLPs alongside (seed %0d), MPS %0d ===", n_ops, seed, 4 * mps_dw);
       tx_src_on = 1'b1;
       for (int i = 0; i < n_ops; i++) begin
-        automatic int k = $urandom % 20;
+        automatic int k = urnd() % 20;
         if (k < 8) rand_req(1'b0);
         else if (k < 15) rand_req(1'b1);
         else other_rx();

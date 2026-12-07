@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The MAC bench (run-mac.sh): the layers up to the MAC, then the bench.
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../mac.filelist
+-F ../../sim/sim.filelist
+tb_mac.sv

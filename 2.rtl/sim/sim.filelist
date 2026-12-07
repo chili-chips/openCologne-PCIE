@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// What the block benches (2.rtl/*/sim) share: the random stimulus package.
+
+rnd_pkg.sv

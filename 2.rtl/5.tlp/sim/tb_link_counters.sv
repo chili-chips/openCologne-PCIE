@@ -18,6 +18,7 @@ module tb_link_counters
   import mac_pkg::*;
   import dll_pkg::*;
   import tl_pkg::*;
+  import rnd_pkg::*;
 ;
 
   int          n_clk = 200000;
@@ -49,7 +50,7 @@ module tb_link_counters
   rx_status_e st_1 = RX_OK;
 
   function automatic bit rnd(input int n);
-    return ($urandom % n) == 0;
+    return (urnd() % n) == 0;
   endfunction
 
   always @(negedge clk) begin

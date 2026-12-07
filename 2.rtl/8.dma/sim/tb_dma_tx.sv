@@ -21,6 +21,7 @@
 module tb_dma_tx
   import tl_pkg::*;
   import trn_pkg::*;
+  import rnd_pkg::*;
 ;
 
   localparam int CLK_PERIOD = 10;
@@ -106,12 +107,12 @@ module tb_dma_tx
   initial begin
     @(posedge rst_n);
     while (!stop) begin
-      if (!mrd_vld && ($urandom % 3) == 0) begin
+      if (!mrd_vld && (urnd() % 3) == 0) begin
         automatic dws_t d;
-        automatic int   dw = 2 * (1 + $urandom % (MAX_DW / 2));
-        mrd_addr <= ($urandom % 32'h4000_0000) & ~32'h7;
+        automatic int   dw = 2 * (1 + urnd() % (MAX_DW / 2));
+        mrd_addr <= (urnd() % 32'h4000_0000) & ~32'h7;
         mrd_dw   <= CW'(dw);
-        mrd_tag  <= 8'($urandom % 4);
+        mrd_tag  <= 8'(urnd() % 4);
         mrd_vld  <= 1'b1;
         @(posedge clk);
         d.push_back(32'(dw));  // Fmt 000, Type 00000: MRd, 3-DW header
@@ -131,13 +132,13 @@ module tb_dma_tx
   initial begin
     @(posedge rst_n);
     while (!stop) begin
-      if (($urandom % 3) == 0) begin
+      if ((urnd() % 3) == 0) begin
         automatic dws_t        d;
-        automatic int          dw = 2 * (1 + $urandom % 16);
-        automatic logic [31:0] a = ($urandom % 32'h4000_0000) & ~32'h7;
+        automatic int          dw = 2 * (1 + urnd() % 16);
+        automatic logic [31:0] a = (urnd() % 32'h4000_0000) & ~32'h7;
         automatic logic [63:0] w[$];
         if (a[11:0] + 32'(4 * dw) > 32'h1000) a = a - 32'(4 * dw);  // inside its 4 KB page
-        for (int k = 0; k < dw / 2; k++) w.push_back({$urandom, $urandom});
+        for (int k = 0; k < dw / 2; k++) w.push_back({urnd(), urnd()});
         d.push_back(32'h4000_0000 | 32'(dw));  // MemWr, 3-DW header
         d.push_back({REQ_ID, 8'h00, 8'hFF});
         d.push_back(a);
@@ -153,7 +154,7 @@ module tb_dma_tx
         while (!wr_rdy) @(posedge clk);
         wr_vld <= 1'b0;
         foreach (w[k]) begin
-          while (($urandom % 6) == 0) begin  // a gap in the data
+          while ((urnd() % 6) == 0) begin  // a gap in the data
             wd_vld <= 1'b0;
             @(posedge clk);
           end
@@ -180,11 +181,11 @@ module tb_dma_tx
     tx_csr.dat = '0;
     @(posedge rst_n);
     while (!stop) begin
-      if (($urandom % 8) == 0) begin
+      if ((urnd() % 8) == 0) begin
         automatic dws_t d;
-        automatic int   nb = 2 + $urandom % 9;  // 1 to 17 DWs of data
+        automatic int   nb = 2 + urnd() % 9;  // 1 to 17 DWs of data
         d.push_back(32'h4A00_0000 | 32'(n_csr));  // CplD
-        for (int k = 1; k < 2 * nb; k++) d.push_back($urandom);
+        for (int k = 1; k < 2 * nb; k++) d.push_back(urnd());
         exp_csr.push_back(d);
         for (int k = 0; k < nb; k++) begin
           tx_csr.dat <= {d[2*k], d[2*k+1]};
@@ -214,12 +215,12 @@ module tb_dma_tx
     tx_dn.dat = '0;
     @(posedge rst_n);
     while (!stop) begin
-      if (($urandom % 4) == 0 && tx_dn.free_words >= trn_words_t'(FREE_MIN)) begin
+      if ((urnd() % 4) == 0 && tx_dn.free_words >= trn_words_t'(FREE_MIN)) begin
         automatic dws_t d;
-        automatic int   nb = 2 + $urandom % (TRN_TLP_MAX_BEATS - 1);  // beats
-        repeat ($urandom % 3) @(posedge clk);  // it decided a moment ago
+        automatic int   nb = 2 + urnd() % (TRN_TLP_MAX_BEATS - 1);  // beats
+        repeat (urnd() % 3) @(posedge clk);  // it decided a moment ago
         d.push_back(32'h7E00_0000 | 32'(n_dn));  // not a Memory TLP: tells the monitor whose it is
-        for (int k = 1; k < 2 * nb; k++) d.push_back($urandom);
+        for (int k = 1; k < 2 * nb; k++) d.push_back(urnd());
         exp_dn.push_back(d);
         for (int k = 0; k < nb; k++) begin
           tx_dn.dat <= {d[2*k], d[2*k+1]};  // TRN: first DW in [63:32]
@@ -254,16 +255,17 @@ module tb_dma_tx
       tx_tl.free_words <= '0;
     end
     else begin
-      // free_words: a random walk around the thresholds, a step a clock at most
-      if (($urandom % 2) == 0) begin
-        automatic int f = int'(tx_tl.free_words) + (($urandom % 2) ? 1 : -1);
+      // free_words: a random walk around the thresholds, a step a clock at most;
+      // once stopped, up only, so the drain sees room within about 35 clocks
+      if ((urnd() % 2) == 0) begin
+        automatic int f = int'(tx_tl.free_words) + ((stop || (urnd() % 2)) ? 1 : -1);
         tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
       // pause: long stretches, now and then
-      if (($urandom % 64) == 0) pause <= ~pause;
+      if ((urnd() % 64) == 0) pause <= ~pause;
       pause_q <= pause;
       // Bus Master Enable: clear now and then, for a short while
-      if (bme ? (($urandom % 2048) == 0) : (($urandom % 32) == 0)) bme <= ~bme;
+      if (bme ? ((urnd() % 2048) == 0) : ((urnd() % 32) == 0)) bme <= ~bme;
       bme_q <= bme;
       if (pause_q) n_paused++;
       // a DMA TLP first shown now was picked last clock: pause was low then
@@ -327,7 +329,6 @@ module tb_dma_tx
     end
     if ($value$plusargs("ops=%d", n_ops)) begin
     end
-    process::self().srandom(seed);
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     fork

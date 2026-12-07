@@ -15,6 +15,7 @@
 
 module tb_tl_top
   import pipe_pkg::*;
+  import rnd_pkg::*;
 ;
 
     import top_pkg::*;
@@ -366,17 +367,17 @@ module tb_tl_top
             pack_tlp;
             @(posedge clk); #1ns;
             // now and then a TLP the DLL does not find good, any words: it must not count
-            if ($urandom % 4 == 0) begin
-                for (i = 0; i < 1 + $urandom % 20; i = i + 1) begin
-                    tl_rx_data      = {$urandom, $urandom};
+            if (urnd() % 4 == 0) begin
+                for (i = 0; i < 1 + urnd() % 20; i = i + 1) begin
+                    tl_rx_data      = {urnd(), urnd()};
                     tl_rx_tlp_valid = 1'b1;
                     tl_rx_tlp_first = (i == 0);
-                    tl_rx_tlp_last  = ($urandom % 8 == 0);
+                    tl_rx_tlp_last  = (urnd() % 8 == 0);
                     @(posedge clk); #1ns;
                     if (tl_rx_tlp_last) i = 100;
                 end
                 tl_rx_tlp_valid = 1'b0;
-                repeat ($urandom % 3) begin @(posedge clk); #1ns; end
+                repeat (urnd() % 3) begin @(posedge clk); #1ns; end
             end
             for (i = 0; i < rx_len; i = i + 1) begin
                 tl_rx_data      = rx_words[i];
@@ -395,7 +396,7 @@ module tb_tl_top
                 @(posedge clk); #1ns;
             end
             tl_rx_tlp_ok = 1'b0;
-            ok_now       = ($urandom % 2 == 0);
+            ok_now       = (urnd() % 2 == 0);
         end
     endtask
 

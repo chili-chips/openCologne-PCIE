@@ -27,7 +27,10 @@ extern "C" {
 #include "ep_dma.h"
 #include "ep_msi.h"                    // the MSI doorbell
 #include "ep_err_msg.h"                // the error Messages (TL.ERR-MSG)
+#include "ep_msg.h"                    // PME_Turn_Off, Set_Slot_Power_Limit (Messages())
 }
+
+static pcieModelClass *ep_pcie = NULL;        // set by VUserMain1(): for the input callback
 
 
 // The reset level, read in a delta cycle (no clock). Upstream waited for an
@@ -119,6 +122,10 @@ static void VUserInput_1(pPkt_t pkt, int status, void* usrptr)
     }
 
     EpDmaCpl(pkt);                              // the DMA's read data, compared
+    if (pkt->seq != DLLP_SEQ_ID && ep_pcie != NULL)
+    {
+        EpMsgIn(ep_pcie, pkt);                  // PME_Turn_Off, Set_Slot_Power_Limit
+    }
 
     // Once packet is finished with, the allocated space *must* be freed.
     // All input packets have their own memory space to avoid overwrites
@@ -298,6 +305,7 @@ extern "C" void VUserMain1(int node)
 
     // Initialise PCIe VHost, with input callback function and no user pointer.
     pcie->initialisePcie(VUserInput_1, NULL);
+    ep_pcie = pcie;
 #if defined(SIM_FAULT_CRS) || defined(SIM_FAULT_NOCPL)
     fault_pcie = pcie;
 #endif
@@ -375,6 +383,7 @@ extern "C" void VUserMain1(int node)
     {
         LinkIdle(100, node);
         EpErrMsg(pcie, node);
+        EpMsg(pcie, node);
         EpDma(pcie, node, LinkIdle);
         EpMsi(pcie, node);
     }

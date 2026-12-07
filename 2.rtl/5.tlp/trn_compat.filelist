@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// trn_compat: for user logic written for the TRN interface; not under top.
+// Linted on its own (run-lint.sh, LintCrux) and used by the TL bench.
+
+trn_compat.sv

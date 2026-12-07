@@ -71,14 +71,14 @@ module csr (
     //--------------------------------------------------------------------------
     // Address Decode
     //--------------------------------------------------------------------------
-    typedef struct {
-        struct {
+    typedef struct packed {
+        struct packed {
             logic send;
         } tx;
-        struct {
+        struct packed {
             logic valid;
         } rx;
-        struct {
+        struct packed {
             logic phy;
             logic result;
             logic cfg_id;
@@ -147,10 +147,10 @@ module csr (
     //--------------------------------------------------------------------------
     // Field logic
     //--------------------------------------------------------------------------
-    typedef struct {
-        struct {
-            struct {
-                struct {
+    typedef struct packed {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } req;
@@ -159,10 +159,10 @@ module csr (
     } field_combo_t;
     field_combo_t field_combo;
 
-    typedef struct {
-        struct {
-            struct {
-                struct {
+    typedef struct packed {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic value;
                 } req;
             } irq;

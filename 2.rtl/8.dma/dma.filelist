@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The DMA, LitePCIe's ported (top_pkg PLUS_DMA). dma_fifo takes the GateMate
+// CC_FIFO_40K: in simulation, Yosys's cells_sim.v on the command line.
+
+dma_top.sv
+dma_csr.sv
+dma_table.sv
+dma_reader.sv
+dma_tags.sv
+dma_writer.sv
+dma_fifo.sv
+dma_tx.sv

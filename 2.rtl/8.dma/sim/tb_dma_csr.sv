@@ -18,6 +18,7 @@
 module tb_dma_csr
   import tl_pkg::*;
   import trn_pkg::*;
+  import rnd_pkg::*;
 ;
 
   localparam int CLK_PERIOD = 10;
@@ -68,7 +69,7 @@ module tb_dma_csr
   int n_we_w = 0, n_we_r = 0, n_rst_w = 0, n_rst_r = 0;
 
   always @(posedge clk) begin
-    tx.rdy <= ($urandom % 3) != 0;
+    tx.rdy <= (urnd() % 3) != 0;
     if (w_we_stb) n_we_w++;
     if (r_we_stb) n_we_r++;
     if (w_reset_stb) n_rst_w++;
@@ -126,8 +127,8 @@ module tb_dma_csr
     automatic logic [31:0] c[$];
     automatic dw0_t        h0 = '0;
     automatic dw1_req_t    h1 = '0;
-    automatic logic [ 7:0] tag = 8'($urandom);
-    automatic logic [ 2:0] tc = 3'($urandom);
+    automatic logic [ 7:0] tag = 8'(urnd());
+    automatic logic [ 2:0] tc = 3'(urnd());
     automatic dw0_t        g0;
     automatic dw1_cpl_t    g1;
     automatic dw2_cpl_t    g2;

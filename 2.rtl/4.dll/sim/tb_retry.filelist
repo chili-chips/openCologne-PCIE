@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The retry buffer bench (run-retry.sh): the layers up to the DLL, then the
+// bench.
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../../3.mac/mac.filelist
+-F ../dll.filelist
+-F ../../sim/sim.filelist
+tb_retry.sv

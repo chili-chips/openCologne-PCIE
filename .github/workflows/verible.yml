@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true   # run-lint.sh renders the design's lists, with the SerDes' in 2.rtl/1.phy/2.openSERDES_BFM
 
       - name: Install Verible ${{ env.VERIBLE_VERSION }}
         run: |

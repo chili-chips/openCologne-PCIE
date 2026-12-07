@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The TRN bridge: TRN to and from the SOC's AXI-Stream.
+
+axis_pkg.sv
+axis_if.sv
+trn_top.sv
+trn_rx.sv
+trn_tx.sv
+trn_tx_throttle.sv

@@ -25,11 +25,11 @@ VERILATOR=${VERILATOR:-verilator}
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_tlp_tx.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_tlp_tx.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
     --top-module tb_tlp_tx -Mdir obj -o tb_tlp_tx \
-    "${RTL}/top_pkg.sv" "${RTL}/2.pipe/pipe_pkg.sv" "${RTL}/4.dll/dll_pkg.sv" \
-    "${RTL}/5.tlp/trn_pkg.sv" "${RTL}/5.tlp/tl_pkg.sv" "${RTL}/5.tlp/tlp_tx.sv" \
-    "${HERE}/tb_tlp_tx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
 ./obj/tb_tlp_tx "$@" "${INIT_ARGS[@]}"

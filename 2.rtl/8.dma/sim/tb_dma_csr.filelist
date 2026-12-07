@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The DMA bench run-csr.sh (LitePCIe's registers): the layers up to the TL,
+// the DMA, then the bench.
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../../3.mac/mac.filelist
+-F ../../4.dll/dll.filelist
+-F ../../5.tlp/tlp.filelist
+-F ../dma.filelist
+-F ../../sim/sim.filelist
+tb_dma_csr.sv

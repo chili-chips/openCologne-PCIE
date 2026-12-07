@@ -7,10 +7,14 @@
 #--------------------------------------------------------------------------
 # Description:
 #   Sourced by the Verilator run scripts in */sim/. INIT_SEED: registers with
-#   no reset and no initial value start at random values, so a missing reset
-#   shows; the seed is printed (default: a random one). INIT_SEED=<n> repeats
-#   a run, INIT_SEED=off starts them at 0. It also seeds the random processes
-#   that a bench's own seed (--seed, +seed=) does not.
+#   no initial value start at random values, so a missing reset shows; those
+#   with an asynchronous reset too, until the first clock edge in reset (a
+#   reset that starts low never falls), so a bench samples outputs only out
+#   of reset; the seed is printed (default: a random one). INIT_SEED=<n> repeats
+#   a run, INIT_SEED=off starts them at 0. It seeds nothing else: the
+#   stimulus comes from the bench's own seed (--seed, +seed=) through
+#   sim/rnd_pkg.sv, so a failure one INIT_SEED finds and another does not is
+#   the start values'.
 #==========================================================================
 
 INIT_SEED=${INIT_SEED:-$((RANDOM + 1))}

@@ -26,9 +26,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
 PHY_DIR="${REPO_ROOT}/2.rtl/1.phy"
 MODEL_DIR="${PHY_DIR}/2.openSERDES_BFM/1.gatemate/1.model"
-PIPE_DIR="${REPO_ROOT}/2.rtl/2.pipe"
-MAC_DIR="${REPO_ROOT}/2.rtl/3.mac"
-DLL_DIR="${REPO_ROOT}/2.rtl/4.dll"
 
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/dll"
 
@@ -53,31 +50,14 @@ for arg in "$@"; do
   esac
 done
 
-for d in "${PIPE_DIR}" "${MAC_DIR}" "${DLL_DIR}"; do
-  if [ -z "$(find "$d" -maxdepth 1 -name '*.sv' 2>/dev/null)" ]; then
-    echo "ERROR: no sources in $d"
-    exit 1
-  fi
-done
-
 mkdir -p "${BUILD}/sim"
 
-DLL_SRC="${DLL_DIR}/dll_pkg.sv $(find "${DLL_DIR}" -maxdepth 1 \( -name '*.v' -o -name '*.sv' \) ! -name dll_pkg.sv)"  # not sim/
-MAC_SRC="${MAC_DIR}/mac_pkg.sv $(find "${MAC_DIR}" -maxdepth 1 \( -name '*.v' -o -name '*.sv' \) ! -name mac_pkg.sv)"
-PIPE_SRC="${PIPE_DIR}/../top_pkg.sv ${PIPE_DIR}/pipe_pkg.sv $(find "${PIPE_DIR}" -maxdepth 1 \( -name '*.v' -o -name '*.sv' \) ! -name pipe_pkg.sv)"
-
+# the sources: tb_dll_phy.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${REPO_ROOT}/4.build/hw_build/filelist.sh" "${HERE}/tb_dll_phy.filelist" > "${BUILD}/sources.f"
 ${IVL} -g2012 -c <(echo +timescale+1ns/10ps) -gspecify -Ttyp ${DUMP} ${DEFS} \
        -I "${MODEL_DIR}" \
        -o "${BUILD}/dll_phy.vvp" \
-       ${PIPE_SRC} \
-       ${MAC_SRC} \
-       ${DLL_SRC} \
-       "${MODEL_DIR}/ccfpga_serdes_pkg.sv" \
-       "${MODEL_DIR}/ccfpga_serdes.BFM.sv" \
-       "${PHY_DIR}/phy_top.sv" \
-       "${HERE}/rx_good.sv" \
-       "${HERE}/pcie_stack.sv" \
-       "${HERE}/tb_dll_phy.sv"
+       -c "${BUILD}/sources.f"
 
 cd "${BUILD}"
 ${VVP} -N dll_phy.vvp ${DUMP:+-fst} ${PLUS}

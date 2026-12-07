@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The Transaction Layer, and BAR2 Burst PIO beside it. trn_compat.sv is not
+// under top: trn_compat.filelist.
+
+trn_pkg.sv
+tl_pkg.sv
+trn_tx_if.sv
+trn_rx_if.sv
+cfg_if.sv
+pio_bar2.sv
+tl_top.sv
+tlp_rx.sv
+tlp_queue.sv
+tlp_rx_dispatch.sv
+config_space.sv
+cpl_gen.sv
+tlp_tx.sv

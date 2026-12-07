@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The PHY: phy_top and the PIPE logic under it (2.pipe). Its SerDes,
+// ccfpga_serdes, is the flow's: 2.openSERDES_BFM/1.gatemate/1.model/
+// synth.filelist for the chip, bfm.filelist in simulation.
+
+phy_top.sv
+../2.pipe/pipe_top.sv

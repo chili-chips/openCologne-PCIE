@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// pcie_top and everything under it: the EP without its PHY, layer by layer,
+// bottom up (each layer: packages, interfaces, modules). The co-simulation
+// with the host at the PIPE (5.sim EP=rtl) takes this list: the host sits in
+// the phy_top socket. top.filelist adds the PHY and top.
+
+// the global settings
+-F top_pkg.filelist
+
+// the PIPE interface, the MAC (LTSSM), the DLL
+-F 2.pipe/pipe.filelist
+-F 3.mac/mac.filelist
+-F 4.dll/dll.filelist
+
+// the TL, the TRN bridge, the SOC (eduBOS5, CSRs), the DMA
+-F 5.tlp/tlp.filelist
+-F 6.trn_bridge/trn_bridge.filelist
+-F 7.soc/soc.filelist
+-F 8.dma/dma.filelist
+
+// the EP's own top levels
+pcie_top.sv
+clk_rst_gen.sv
+pcie_core.sv
+link_counters.sv

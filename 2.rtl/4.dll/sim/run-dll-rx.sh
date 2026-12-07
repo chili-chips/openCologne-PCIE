@@ -16,7 +16,6 @@ set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RTL="$(cd "${HERE}/../.." && pwd)"
-DLL="${RTL}/4.dll"
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/dll-rx"
 VERILATOR=${VERILATOR:-verilator}
 
@@ -35,14 +34,14 @@ done
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_dll_rx.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_dll_rx.filelist" > sources.f
 ${VERILATOR} --binary --timing --assert -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
     --top-module tb_dll_rx -Mdir obj -o tb_dll_rx \
-    "${RTL}/top_pkg.sv" "${RTL}/2.pipe/pipe_pkg.sv" "${DLL}/dll_pkg.sv" \
-    "${DLL}/rx_framer.sv" "${DLL}/dll_rx.sv" \
-    "${HERE}/tb_dll_rx.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
-./obj/tb_dll_rx +verilator+seed+"${SEED}" +seed="${SEED}" +packets="${PACKETS}" "${INIT_ARGS[@]}"
+./obj/tb_dll_rx +seed="${SEED}" +packets="${PACKETS}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

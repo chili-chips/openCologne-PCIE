@@ -23,6 +23,7 @@
 module tb_mac
   import pipe_pkg::*;
   import mac_pkg::*;
+  import rnd_pkg::*;
 ;
 
   logic clk = 1'b0;
@@ -43,7 +44,7 @@ module tb_mac
   endtask
 
   function automatic int rnd(input int n);  // 0 to n - 1
-    return int'($urandom_range(n - 1));
+    return int'(urnd_range(n - 1));
   endfunction
 
   // The scrambler, bit by bit (4.2.3)
@@ -103,9 +104,9 @@ module tb_mac
         id = (rnd(2) == 0) ? 8'h4A : 8'h45;
         if (rnd(6) == 0) id = ~id;
         ts[0] = COM;
-        ts[1] = (rnd(3) == 0) ? PAD : {1'b0, 8'($urandom)};
-        ts[2] = (rnd(3) == 0) ? PAD : {1'b0, 8'($urandom)};
-        for (int i = 3; i < 6; i++) ts[i] = {1'b0, 8'($urandom)};
+        ts[1] = (rnd(3) == 0) ? PAD : {1'b0, 8'(urnd())};
+        ts[2] = (rnd(3) == 0) ? PAD : {1'b0, 8'(urnd())};
+        for (int i = 3; i < 6; i++) ts[i] = {1'b0, 8'(urnd())};
         for (int i = 6; i < 16; i++) ts[i] = {1'b0, id};
         if (rnd(5) == 0) begin
           bad     = 6 + rnd(10);
@@ -136,7 +137,7 @@ module tb_mac
               default: put(PAD, 1'b0);
             endcase
           end
-          else put((rnd(4) == 0) ? 9'd0 : {1'b0, 8'($urandom)}, 1'b1);
+          else put((rnd(4) == 0) ? 9'd0 : {1'b0, 8'(urnd())}, 1'b1);
         end
       end
     endcase
@@ -158,6 +159,10 @@ module tb_mac
   initial begin : rx_drive
     exp_t e;
     wait (rst_n);
+    // a SKP Ordered Set first, as a link sends Ordered Sets before scrambled data:
+    // the receiver's LFSR is in step from the first COM on (4.2.1.3)
+    put(COM, 1'b0);
+    put(SKP, 1'b0);
     forever begin
       @(negedge clk);
       while (line.size() < 8 + 24) item();
@@ -272,8 +277,8 @@ module tb_mac
         if (sel != was) begin
           num.link_pad = (rnd(2) == 0);
           num.lane_pad = (rnd(2) == 0);
-          num.link     = num.link_pad ? K_PAD : 8'($urandom);
-          num.lane     = num.lane_pad ? K_PAD : 8'($urandom);
+          num.link     = num.link_pad ? K_PAD : 8'(urnd());
+          num.lane     = num.lane_pad ? K_PAD : 8'(urnd());
         end
         if ((sel == TX_TS2) && rnd(8) == 0) dis_scr = ~dis_scr;  // a COM follows
       end
@@ -283,8 +288,8 @@ module tb_mac
       tx_free = 1'b1;
       if (left > 0) begin
         tx_free  = 1'b0;
-        tx.data  = {$urandom, $urandom};
-        tx.kcode = (rnd(3) == 0) ? 8'($urandom) : 8'h00;
+        tx.data  = {urnd(), urnd()};
+        tx.kcode = (rnd(3) == 0) ? 8'(urnd()) : 8'h00;
         for (int b = 0; b < 8; b++) if (tx.kcode[b]) tx.data[8*b+:8] = K_STP;
         left--;
       end
@@ -356,7 +361,6 @@ module tb_mac
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("words=%d", words)) words = 300_000;
-    void'($urandom(seed));
     repeat (4) @(negedge clk);
     rst_n = 1'b1;
     repeat (words) @(posedge clk);

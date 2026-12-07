@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The TL bench (run-tl.sh): the layers up to the TL, trn_compat, the TRN
+// bridge, then the bench.
+
+-F ../../top_pkg.filelist
+-F ../../2.pipe/pipe.filelist
+-F ../../3.mac/mac.filelist
+-F ../../4.dll/dll.filelist
+-F ../tlp.filelist
+-F ../trn_compat.filelist
+-F ../../6.trn_bridge/trn_bridge.filelist
+-F ../../sim/sim.filelist
+tb_tl_top.sv

@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The PIPE interface between the MAC and the PHY. The PIPE logic itself,
+// pipe_top.sv, sits under phy_top: it is in ../1.phy/phy.filelist.
+
+pipe_pkg.sv
+pipe_if.sv

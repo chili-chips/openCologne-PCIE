@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The MAC: LTSSM, receive and transmit sides.
+
+mac_pkg.sv
+mac_if.sv
+ltssm.sv
+mac_rx.sv
+mac_top.sv
+mac_tx.sv

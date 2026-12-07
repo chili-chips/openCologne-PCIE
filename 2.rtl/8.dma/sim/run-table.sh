@@ -42,16 +42,14 @@ done
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
+# the sources: tb_dma_table.filelist, rendered (4.build/hw_build/filelist.sh)
+bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_dma_table.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps ${DUMP} \
     --top-module tb_dma_table -Mdir obj -o tb_dma_table \
-    "${RTL}/top_pkg.sv" \
-    "${CELLS_SIM}" \
-    "${RTL}/8.dma/dma_fifo.sv" \
-    "${RTL}/8.dma/dma_table.sv" \
-    "${HERE}/tb_dma_table.sv" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
+    -f sources.f "${CELLS_SIM}" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
-./obj/tb_dma_table +verilator+seed+"${SEED}" +seed="${SEED}" +phases="${PHASES}" "${INIT_ARGS[@]}"
+./obj/tb_dma_table +seed="${SEED}" +phases="${PHASES}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

@@ -38,8 +38,11 @@ module ep_model_phy
   //------------------------------------------------------------------
   // Resets, as clk_rst_gen
   //------------------------------------------------------------------
-  // rst_pipe_n: PERST#, released on refclk (clk_rst_gen: on the board clock)
-  bit rst_pipe_meta, rst_pipe_n;
+  // rst_pipe_n: PERST#, released on refclk (clk_rst_gen: on the board clock).
+  // 4-state: from X to 0 it falls, and so resets pipe_top, whose PCLK does
+  // not run in reset (a bit starts at 0 and never falls: RxStatus stayed X
+  // until the first detection, seen on Icarus)
+  logic rst_pipe_meta, rst_pipe_n;
 
   always_ff @(posedge refclk or negedge rst_n) begin
     if (!rst_n) begin
@@ -55,7 +58,7 @@ module ep_model_phy
   // mac_rst_n: released on PCLK once the SerDes TX is out of reset
   logic phy_rdy;
   logic pclk;
-  bit   mac_rst_meta, mac_rst_n;
+  logic mac_rst_meta, mac_rst_n;  // 4-state, as rst_pipe_n
 
   always_ff @(posedge pclk or negedge phy_rdy) begin
     if (!phy_rdy) begin

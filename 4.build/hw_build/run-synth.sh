@@ -13,6 +13,9 @@
 #   (nextpnr-himbaechel, the board's .ccf pins and .sdc timing) and runs gmpack.
 #
 #   usage:  bash run-synth.sh
+#           SYNTH_LIST=1 bash run-synth.sh   print the files it reads (design_rtl,
+#                                            sources.sh: 2.rtl/top.filelist and
+#                                            the SerDes' synth.filelist) and stop
 #
 #   Needs Yosys with read_slang, built in or as a plugin. When YOSYS_ARGS is not
 #   set, it is "" if the Yosys has read_slang, else "-m slang" (as run-lint.sh);
@@ -49,7 +52,10 @@ gatemate_bb "$("$YOSYS_CONFIG" --datdir)" > "$W/bb.v"
 
 # the firmware is the RAM's initial content ($readmemh in soc_top)
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
-SV=$(design_rtl "$REPO/2.rtl" "$REPO/4.build/csr_build/generated-files" | tr '\n' ' ')
+SV=$(design_rtl "$REPO/2.rtl" | tr '\n' ' ')
+[ -n "$SV" ] || { echo "run-synth: the file lists do not render (see above)" >&2; exit 2; }
+# SYNTH_LIST=1: print the files Yosys reads, in order, and stop
+if [ "${SYNTH_LIST:-0}" = 1 ]; then printf '%s\n' bb.v $SV; exit 0; fi
 
 cd "$W"
 "$YOSYS" $YOSYS_ARGS -l yosys.log -p "read_slang -D SYNTHESIS --top top bb.v $SV; \

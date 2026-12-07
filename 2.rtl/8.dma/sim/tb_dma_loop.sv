@@ -28,6 +28,7 @@
 module tb_dma_loop
   import tl_pkg::*;
   import trn_pkg::*;
+  import rnd_pkg::*;
 ;
 
   localparam int CLK_PERIOD = 10;
@@ -185,8 +186,8 @@ module tb_dma_loop
       tx_tl.free_words <= trn_words_t'(40);
     end
     else begin
-      if (($urandom % 2) == 0) begin
-        automatic int f = int'(tx_tl.free_words) + (($urandom % 2) ? 1 : -1);
+      if ((urnd() % 2) == 0) begin
+        automatic int f = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
         tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
       if (tx_tl.vld && tx_tl.rdy) begin
@@ -219,7 +220,7 @@ module tb_dma_loop
             j.addr = a;
             j.dw   = n;
             j.sent = 0;
-            j.rcb  = ($urandom % 2) ? 128 : 64;
+            j.rcb  = (urnd() % 2) ? 128 : 64;
             if (fail_in == 0) begin
               fail_buf = int'((a - TX_BASE) >> 12);
               if (fail_lost) lost.push_back(j);
@@ -250,8 +251,8 @@ module tb_dma_loop
     cpl.dma_csr = 1'b0;
     forever begin
       @(posedge clk);
-      if (jobs.size() != 0 && ($urandom % 2) == 0) begin
-        automatic int          i = $urandom % jobs.size();
+      if (jobs.size() != 0 && (urnd() % 2) == 0) begin
+        automatic int          i = urnd() % jobs.size();
         automatic bit          ur = (jobs[i].rcb == 0);
         automatic logic [31:0] a = jobs[i].addr + 32'(4 * jobs[i].sent);
         automatic int          left = jobs[i].dw - jobs[i].sent;
@@ -296,7 +297,7 @@ module tb_dma_loop
   int n_rret = 0, n_wret = 0, n_rirq = 0, n_wirq = 0;
   int n_unexp = 0, n_to = 0, n_ur = 0;
 
-  always @(posedge clk) begin
+  always @(posedge clk) if (rst_n) begin  // in reset, cpl_err holds its start value
     if (r_ret) n_rret++;
     if (w_ret) n_wret++;
     if (r_irq) n_rirq++;
@@ -325,21 +326,21 @@ module tb_dma_loop
   endtask
 
   task automatic phase(input int p);
-    automatic int nbuf = 1 + $urandom % 16;
-    automatic int size = 8 * (1 + $urandom % 512);  // 8 bytes to 4 KB
+    automatic int nbuf = 1 + urnd() % 16;
+    automatic int size = 8 * (1 + urnd() % 512);  // 8 bytes to 4 KB
     automatic string what = "";
     automatic bit bad = (p % 3) == 2;  // a read fails
-    automatic bit early = bad && ($urandom % 3) == 0;  // lost, and the driver does not wait for the timeout
-    automatic bit loop = !bad && ($urandom % 2);
+    automatic bit early = bad && (urnd() % 3) == 0;  // lost, and the driver does not wait for the timeout
+    automatic bit loop = !bad && (urnd() % 2);
     automatic int rret0, unexp0, to0, ur0, mrd0, exp_unexp;
     automatic int wret0, wirq0, rirq0, exp_irq;
     if (size > 4096) size = 4096;
-    mps  = 13'(128 << ($urandom % 2));
-    mrrs = 13'(128 << ($urandom % 3));
+    mps  = 13'(128 << (urnd() % 2));
+    mrrs = 13'(128 << (urnd() % 3));
     // TX buffers: random data; RX buffers: cleared
     for (int b = 0; b < nbuf; b++) begin
       for (int k = 0; k < size / 4; k++) begin
-        mem[(TX_BASE>>2)+32'(b*1024+k)] = $urandom;
+        mem[(TX_BASE>>2)+32'(b*1024+k)] = urnd();
         mem[(RX_BASE>>2)+32'(b*1024+k)] = 32'h0;
       end
     end
@@ -375,9 +376,9 @@ module tb_dma_loop
     if (bad) begin
       automatic int per = (size + int'(mrrs) - 1) / int'(mrrs);  // the reads of a buffer
       fail_buf  = -1;
-      fail_lost = early | ($urandom % 2);
-      fail_in   = $urandom % (nbuf * per);
-      if ($urandom % 2) fail_in = per * (1 + $urandom % nbuf) - 1;  // a buffer's last read
+      fail_lost = early | (urnd() % 2);
+      fail_in   = urnd() % (nbuf * per);
+      if (urnd() % 2) fail_in = per * (1 + urnd() % nbuf) - 1;  // a buffer's last read
     end
     wr.loop_prog_n = loop;
     rr.loop_prog_n = loop;
@@ -483,7 +484,6 @@ module tb_dma_loop
     end
     if ($value$plusargs("phases=%d", n_phases)) begin
     end
-    process::self().srandom(seed);
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     repeat (3) @(posedge clk);

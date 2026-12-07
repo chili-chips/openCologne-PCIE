@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The PIPE bench (run-pipe.sh): the PIPE interface and the PHY list
+// (pipe_top; phy_top too, unused), then the bench.
+
+-F ../pipe.filelist
+-F ../../1.phy/phy.filelist
+-F ../../sim/sim.filelist
+tb_pipe.sv

@@ -17,6 +17,7 @@
 //==========================================================================
 
 module tb_dma_table;
+  import rnd_pkg::*;
 
   localparam int CLK_PERIOD = 10;
   localparam int DEPTH = 256;
@@ -182,9 +183,9 @@ module tb_dma_table;
 
   // the engine: random back-pressure; retirement a random while after the last request, in order
   always @(posedge clk) begin
-    rdy_rand <= ($urandom % 3) != 0;
+    rdy_rand <= (urnd() % 3) != 0;
     retire   <= 1'b0;
-    if (!reset_stb && !retire && ret_q.size() != 0 && ($urandom % 4) == 0) begin
+    if (!reset_stb && !retire && ret_q.size() != 0 && (urnd() % 4) == 0) begin
       retire       <= 1'b1;
       retire_first <= ret_q[0];
       void'(ret_q.pop_front());
@@ -204,9 +205,9 @@ module tb_dma_table;
   endtask
 
   task automatic phase();
-    automatic int n = 1 + $urandom % 40;
-    automatic bit loop = $urandom % 2;
-    automatic bit run_early = ($urandom % 3) == 0;  // the engine runs while descriptors are pushed
+    automatic int n = 1 + urnd() % 40;
+    automatic bit loop = urnd() % 2;
+    automatic bit run_early = (urnd() % 3) == 0;  // the engine runs while descriptors are pushed
     eng_en <= 1'b0;
     repeat (3) @(posedge clk);
     reset_stb <= 1'b1;
@@ -216,17 +217,17 @@ module tb_dma_table;
     // MemWr TLP of two beats: the table (a CC_FIFO_40K) is ready again by then
     repeat (4) @(posedge clk);
     loop_prog_n <= 1'b0;
-    max_bytes   <= 13'(128 << ($urandom % 3));
+    max_bytes   <= 13'(128 << (urnd() % 3));
     @(posedge clk);
     if (run_early) eng_en <= 1'b1;
-    if (($urandom % 8) == 0) n = DEPTH + 3;  // past a full table
+    if ((urnd() % 8) == 0) n = DEPTH + 3;  // past a full table
     for (int i = 0; i < n; i++) begin
-      csr_push(32'(($urandom % 32'h10000) * 4096), 8 * (1 + $urandom % 1024), $urandom % 2, $urandom % 2);
+      csr_push(32'((urnd() % 32'h10000) * 4096), 8 * (1 + urnd() % 1024), urnd() % 2, urnd() % 2);
     end
     loop_prog_n <= loop;
     @(posedge clk);
     eng_en <= 1'b1;
-    repeat (200 + $urandom % 3000) @(posedge clk);
+    repeat (200 + urnd() % 3000) @(posedge clk);
   endtask
 
   initial begin
@@ -234,7 +235,6 @@ module tb_dma_table;
     end
     if ($value$plusargs("phases=%d", n_phases)) begin
     end
-    process::self().srandom(seed);
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     repeat (n_phases) phase();

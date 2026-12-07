@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// eduBOS5's WaveCrux view (simulation only), for the SOC bench (tb_soc) and
+// the co-simulation's EP views (5.sim/wavecrux.f).
+
+../CPU.eduBOS5/wavecrux/soc_cpu_view.sv
