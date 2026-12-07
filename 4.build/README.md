@@ -19,7 +19,7 @@ Everything runs on Linux or WSL. WaveCrux, a GUI, runs best on Windows.
 | 2. SW | [`sw_build`](./sw_build) | `firmware.elf`, `firmware.bin`, `firmware.hex` |
 | 3. HW | [`hw_build`](./hw_build):<br>`run-lint.sh`<br>[`lintcrux_build`](./lintcrux_build): `run-lintcrux.sh`<br>`run-format.sh`<br>`run-leq.sh`<br>`run-synth.sh`<br>`run-pnr.sh` | lint, format and equivalence reports, the GateMate netlist (`top.json`); the placed and routed design and the bitstream (`top.bit`), on the ULX5M-M2 card's pins (`top.M2.ccf`, the default; `BOARD=evb`: mock pins on the GateMate A1 EVB, `top.EVB.ccf`) |
 
-eduBOS5 is a copy of openPCIE's, in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
+eduBOS5 is a copy from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
 
 **One source list.** Every HW step reads the design from [`2.rtl/top.filelist`](../2.rtl/top.filelist) and its per-layer sub-lists, rendered by [`hw_build/filelist.sh`](hw_build/filelist.sh) ([`sources.sh`](hw_build/sources.sh) is the API the scripts call); so do the co-simulation and the block benches. `SYNTH_LIST=1 bash run-synth.sh` prints what Yosys reads.
 

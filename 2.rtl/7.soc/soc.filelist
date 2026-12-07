@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// The SOC: eduBOS5 (CPU.eduBOS5, a copy of openPCIE's), its CSRs (generated
+// The SOC: eduBOS5 (CPU.eduBOS5, a copy from the eduBOS5 repo), its CSRs (generated
 // by PeakRDL into 4.build/csr_build/generated-files: 4.build/MakefileCSR).
 
 // packages and interfaces

@@ -24,7 +24,7 @@
 #     compat_rtl <2.rtl>      trn_compat, which is not under top
 #                             (5.tlp/trn_compat.filelist)
 #     own_rtl <2.rtl>         our own RTL, what run-format.sh formats: the files
-#                             of top but eduBOS5 (openPCIE's copy) and the
+#                             of top but eduBOS5 (a copy) and the
 #                             generated CSRs, then trn_compat
 #==========================================================================
 

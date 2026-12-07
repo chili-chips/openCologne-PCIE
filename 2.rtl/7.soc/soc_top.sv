@@ -50,7 +50,7 @@ module soc_top
   // The CPU -- two interchangeable implementations
   //
   //   default             : the eduBOS5 RTL core (CPU.eduBOS5, a copy from
-  //                         openPCIE), 3-stage pipeline, register file in
+  //                         the eduBOS5 repo), 3-stage pipeline, register file in
   //                         block RAM, executing firmware.hex out of the RAM
   //                         below; top_pkg SOC_CPU_2STAGE for 2-stage.
   //   `define SOC_CPU_VPROC : the VProc virtual processor, so that a native
