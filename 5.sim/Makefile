@@ -31,7 +31,7 @@
 # ---- simulator ------------------------------------------------------------------
 #   verilator  (default) compiled to a native executable; the models talk DPI-C
 #   icarus     Icarus Verilog; the same C/C++ models talk VPI
-#   janushdl   JanusHDL (jhdl, 0.22 or later); the models talk DPI-C, as with
+#   janushdl   JanusHDL (jhdl, 0.31 or later); the models talk DPI-C, as with
 #              Verilator (openPCIE_BFM_pkg imports VProc by DPI-C on every
 #              simulator but Icarus): VProc.so, loaded with --sv-lib. EP=rtl
 #              stops on a JanusHDL issue (openCologne-PCIE#24)
@@ -627,8 +627,10 @@ SIM_CMD        = $(VVP) -n -M $(OBJDIR) -m VProc $(SIMEXE) $(VVPDUMP)
 else
 # DUMP=1: JanusHDL's own --fst, every signal
 # --xprop merge: an if or a case on X runs every branch and merges the
-# results, and the run lists where that happened
-SIM_CMD        = $(JHDL) --top tb --xprop merge +define+VPROC_BYTE_ENABLE $(addprefix -g,$(TB_PARAMS)) -f $(ICA_FILES) \
+# results, and the run lists where that happened. --strict: code IEEE 1800
+# forbids is an error, also where its meaning is clear (without it: a
+# warning, simulated as written)
+SIM_CMD        = $(JHDL) --top tb --xprop merge --strict +define+VPROC_BYTE_ENABLE $(addprefix -g,$(TB_PARAMS)) -f $(ICA_FILES) \
                  --sv-lib $(VPROC_SO) $(if $(filter 1,$(DUMP)),--fst $(WCX_FST)) $(USRSIMFLAGS)
 endif
 

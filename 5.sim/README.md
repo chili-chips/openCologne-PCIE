@@ -91,7 +91,7 @@ Open-source simulators: Verilator (default) or Icarus Verilog. [JanusHDL](https:
 ```sh
 make run                     # Verilator
 make SIM=icarus run          # Icarus Verilog
-make SIM=janushdl run        # JanusHDL (jhdl 0.25.0); EP=rtl not tried since 0.25.0 fixed #30
+make SIM=janushdl run        # JanusHDL (jhdl 0.31 or later, --strict); EP=rtl not tried since 0.25.0 fixed #30
 make DUMP=1 run              # also write tb.fst
 make IFACE=serial run        # the EP model and the host on the serial line
 make EP=rtl run              # our EP RTL + firmware, the host at the PIPE (needs yosys-config: Cologne Chip's cell models)

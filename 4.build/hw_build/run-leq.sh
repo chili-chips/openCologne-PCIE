@@ -17,6 +17,10 @@
 #             the working tree against a git revision (default HEAD), the options
 #             of top_pkg set to the same value in both, e.g. after work on the DMA:
 #             bash run-leq.sh --ref HEAD PLUS_DMA=0
+#           bash run-leq.sh --self-test [OPTION=value ...]
+#             the check itself, a few minutes: the working tree against itself
+#             must pass, and against copies with one deliberate change each
+#             (MUTANTS below: TL, DLL, MAC, reset) must fail
 #           bash run-leq.sh <gold 2.rtl> <gate 2.rtl> [sed script]
 #           LEQ_EXTRA=<file> bash run-leq.sh ... Yosys commands run after equiv_make,
 #                                                e.g. equiv_add for registers that
@@ -41,17 +45,19 @@
 #   linked beside each tree, where top.filelist names it) and the same
 #   firmware.hex (4.build/sw_build) for the RAM contents.
 #
-#   The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG, CC_FIFO_40K) are
-#   black boxes: equiv_make pairs each with its namesake in the other version,
-#   their inputs are compared, their outputs are shared free inputs, which
-#   equiv_induct -ignore-unknown-cells leaves out of its model (yosys#6620).
-#   hierarchy -check makes any other module with no definition an error: a
-#   file missing from a list would otherwise pass as an unknown cell, ignored
-#   on both sides. The RAMs are turned into ports (expose -evert): their inputs
-#   are compared, their outputs are shared free inputs (as memory cells, the
-#   gold's and the gate's of one name stop equiv_make on a Yosys assertion,
-#   memids_pool). The RAMs' sizes, port modes and initial contents, and the
-#   FIFOs' parameters, are compared as text. With --ref, the SerDes wrapper (a submodule) is
+#   The GateMate primitives (CC_SERDES, CC_USR_RSTN, CC_BUFG, CC_FIFO_40K, every
+#   black box) and the RAMs are turned into ports (expose -evert): their inputs
+#   are compared, their outputs are shared free inputs. Left as cells, a black
+#   box is unknown to equiv_make, which takes its outputs for inputs and wires
+#   them to the merged net: the gold's outputs are then undriven, set to x,
+#   and every $equiv behind them (the whole receive path from the SerDes) is
+#   proven on x, blind (a real TL change passed so). A cell other than Yosys's
+#   own left after that is an error, and equiv_induct models every cell.
+#   hierarchy -check makes a module with no definition an error (a file
+#   missing from a list). As memory cells, the gold's and the gate's RAM of
+#   one name stop equiv_make on a Yosys assertion (memids_pool). The RAMs'
+#   sizes, port modes and initial contents, and the FIFOs' parameters, are
+#   compared as text. With --ref, the SerDes wrapper (a submodule) is
 #   the working tree's in both. equiv_induct starts from any state, so logic
 #   that is only constant after reset shows up as unproven and needs a look by
 #   hand.
@@ -74,6 +80,57 @@ leq_leave() {
 }
 trap leq_leave EXIT
 trap 'echo; echo "run-leq: stopped"; exit 130' INT TERM
+
+# --self-test: deliberate changes the check must find, one a layer, on the
+# paths a blind spot would hide (file, sed script). One that no longer
+# applies (the code moved on) is an error: replace it
+MUTANTS=(
+  "5.tlp/tlp_rx.sv|s/assign good = ok & ~malformed & ~overflow;/assign good = ok \& ~overflow;/"
+  "4.dll/dll_rx.sv|s/assign is_dup = ~behind\[11\];/assign is_dup = ~behind[10];/"
+  "3.mac/mac_tx.sv|s/assign skp_now = skp_due & ~second & /assign skp_now = skp_due \& /"
+  "clk_rst_gen.sv|s/assign perst_por_n = usr_rstn & perst_n;/assign perst_por_n = perst_n;/"
+)
+set_options() {  # $1 = 2.rtl, then OPTION=value ...: in its top_pkg
+  local f=$1/top_pkg.sv o
+  shift
+  for o in "$@"; do
+    grep -q "localparam .* ${o%%=*} = " "$f" || { echo "run-leq: no option ${o%%=*} in $f" >&2; exit 2; }
+    sed -i "s/\(localparam .* ${o%%=*} = \)[^;]*;/\1${o#*=};/" "$f"
+  done
+}
+if [ "${1:-}" = --self-test ]; then
+  shift
+  V=$(mktemp -d)
+  cp -r "$HERE/../../2.rtl" "$V/gold"
+  set_options "$V/gold" "$@"
+  bad=0
+  echo "self-test: the working tree against itself $*"
+  bash "$0" "$V/gold" "$V/gold" > "$V/same.log" 2>&1 && echo "  PASS, as it must" ||
+    { echo "  FAILED: see $V/same.log"; bad=1; }
+  for i in "${!MUTANTS[@]}"; do
+    f=${MUTANTS[$i]%%|*}
+    cp -r "$V/gold" "$V/m$i"
+    sed -i "${MUTANTS[$i]#*|}" "$V/m$i/$f"
+    if cmp -s "$V/gold/$f" "$V/m$i/$f"; then
+      echo "  mutant $i ($f) no longer applies: update MUTANTS"; bad=1; continue
+    fi
+    ( bash "$0" "$V/gold" "$V/m$i" > "$V/m$i.log" 2>&1 ) &
+  done
+  wait
+  for i in "${!MUTANTS[@]}"; do
+    [ -f "$V/m$i.log" ] || continue
+    if grep -q "LEQ: FAILED (yosys exit 0, unproven: [1-9]" "$V/m$i.log"; then
+      echo "  mutant $i (${MUTANTS[$i]%%|*}): found, as it must ($(grep -o 'unproven: [0-9]*' "$V/m$i.log" | tail -1))"
+    else
+      echo "  mutant $i (${MUTANTS[$i]%%|*}): NOT found: the check is blind ($V/m$i.log)"; bad=1
+    fi
+  done
+  [ $bad = 0 ] || { echo "LEQ self-test: FAILED"; exit 1; }
+  LEQ_PASSED=1
+  echo "LEQ self-test: PASS"
+  exit 0
+fi
+
 if [ "${1:-}" = --ref ]; then
   shift
   REF=HEAD
@@ -88,12 +145,8 @@ if [ "${1:-}" = --ref ]; then
   cp -r "$REPO/2.rtl" "$V/gate/2.rtl"
   rm -rf "$V/gold/2.rtl/1.phy/2.openSERDES_BFM"
   cp -r "$REPO/2.rtl/1.phy/2.openSERDES_BFM" "$V/gold/2.rtl/1.phy/"
-  for o in "$@"; do
-    for f in "$V/gold/2.rtl/top_pkg.sv" "$V/gate/2.rtl/top_pkg.sv"; do
-      grep -q "localparam .* ${o%%=*} = " "$f" || { echo "run-leq: no option ${o%%=*} in $f" >&2; exit 2; }
-      sed -i "s/\(localparam .* ${o%%=*} = \)[^;]*;/\1${o#*=};/" "$f"
-    done
-  done
+  set_options "$V/gold/2.rtl" "$@"
+  set_options "$V/gate/2.rtl" "$@"
   GOLD_SOURCES=${GOLD_SOURCES:-$V/gold/4.build/hw_build/sources.sh}
   echo "working tree against $(git -C "$REPO" rev-parse --short "$REF") $*"
   set -- "$V/gold/2.rtl" "$V/gate/2.rtl"
@@ -137,9 +190,11 @@ files() {  # $1 = 2.rtl dir, $2 = the sources.sh that lists it
 }
 GOLD_SRC=${GOLD_SOURCES:-$HERE/sources.sh}
 PREP="hierarchy -check -top $TOP; proc; flatten; opt_clean; memory_dff; memory_collect; async2sync"
-# the RAMs' parameters, then the RAMs to ports; memory_map: Yosys's own small
-# ROMs, which expose leaves in
-RAMS='dump -o %s.rams t:$mem_v2 t:CC_FIFO_40K; expose -evert t:$mem_v2; memory_map; opt_clean; rename '"$TOP %s; design -stash %s"
+# the RAMs' parameters, then the RAMs and the black boxes (every cell not of
+# Yosys's own) to ports; memory_map: Yosys's own small ROMs, which expose
+# leaves in; then no cell but Yosys's own may be left
+RAMS='dump -o %s.rams t:$mem_v2 t:CC_FIFO_40K; expose -evert t:$mem_v2 c:* t:$* %d; memory_map; opt_clean'
+RAMS="$RAMS; select -assert-none c:* t:\$* %d; rename $TOP %s; design -stash %s"
 
 REN=""
 if [ -n "$MAP" ]; then   # rename gold objects to their gate names (skip names the gold already has)
@@ -175,7 +230,7 @@ hierarchy -top eq
 $EXTRA
 $1
 equiv_simple -seq 3
-equiv_induct -ignore-unknown-cells -seq 3
+equiv_induct -seq 3
 equiv_status
 EOF
   rc=0
