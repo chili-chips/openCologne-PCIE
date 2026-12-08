@@ -16,31 +16,24 @@
 //
 //   Selected with `define SOC_CPU_VPROC; see 5.sim/Makefile CPU=... .
 //
-//   It drives the SOC's CPU memory bus (mem_if), the one soc_top.sv
-//   decodes for the RAM and the CSR.
+//   It drives the SOC's bus (soc_if, as master), the one soc_top.sv
+//   decodes for the RAM and the CSR. Clock and reset come with the bus.
 //
 //   Protocol note. VProc holds WE/RD asserted until it samples WRAck/RDAck at
 //   a rising edge, then updates them on the following edge. On the bus:
-//   mem_valid with WE/RD, the ack is mem_ready itself, and
-//   mem_valid is low for the one cycle after ready, while VProc still holds
-//   the finished access. An access takes 2 clocks, as on the RTL core.
+//   vld with WE/RD, the ack is rdy itself, and vld is low for the one cycle
+//   after rdy, while VProc still holds the finished access. An access takes
+//   2 clocks, as on the RTL core. VProc's byte address goes out as the
+//   bus's word address, its byte enables as we.
 //
-//   Reset: !resetn is VProc interrupt bit 3, so the ISS can wait for reset
-//   release and restart on a new reset (5.sim/models/rv32/usercode).
+//   Reset: !bus.arst_n is VProc interrupt bit 3, so the ISS can wait for
+//   reset release and restart on a new reset (5.sim/models/rv32/usercode).
 //==========================================================================
 
 module soc_cpu_vproc #(
     parameter [3:0] NODE = 0      // VProc node: 0 is the CPU
 )(
-    input  logic        clk,
-    input  logic        resetn,
-
-    output logic        mem_valid,
-    input  logic        mem_ready,
-    output logic [31:0] mem_addr,
-    output logic [31:0] mem_wdata,
-    output logic [3:0]  mem_wstrb,
-    input  logic [31:0] mem_rdata
+    soc_if.MST bus  // the SOC bus, with its clock and reset
 );
 
     // ---------------------------------------------------------------------
@@ -57,25 +50,27 @@ module soc_cpu_vproc #(
     // ---------------------------------------------------------------------
     // Bus side
     // ---------------------------------------------------------------------
-    bit done;  // the cycle after ready: VProc still holds the finished access
+    bit         done;  // the cycle after rdy: VProc still holds the finished access
+    logic [1:0] NC_vp_addr;  // the byte offset: vp_be has it
 
-    always_ff @(posedge clk or negedge resetn) begin
-        if (!resetn) begin
+    always_ff @(posedge bus.clk or negedge bus.arst_n) begin
+        if (!bus.arst_n) begin
             done <= 1'b0;
         end
         else begin
-            done <= mem_valid & mem_ready;
+            done <= bus.vld & bus.rdy;
         end
     end
 
-    assign mem_valid = resetn & (vp_we | vp_rd) & ~done;
-    assign mem_addr  = vp_addr;
-    assign mem_wdata = vp_wdat;
-    assign mem_wstrb = vp_we ? vp_be : 4'b0000;
+    assign bus.vld    = bus.arst_n & (vp_we | vp_rd) & ~done;
+    assign bus.addr   = vp_addr[31:2];
+    assign NC_vp_addr = vp_addr[1:0];
+    assign bus.wdat   = vp_wdat;
+    assign bus.we     = vp_we ? vp_be : 4'b0000;
 
-    assign vp_wack   = mem_valid & mem_ready & vp_we;
-    assign vp_rack   = mem_valid & mem_ready & vp_rd;
-    assign vp_rdat   = mem_rdata;
+    assign vp_wack    = bus.vld & bus.rdy & vp_we;
+    assign vp_rack    = bus.vld & bus.rdy & vp_rd;
+    assign vp_rdat    = bus.rdat;
 
     // ---------------------------------------------------------------------
     // The virtual processor itself
@@ -84,7 +79,7 @@ module soc_cpu_vproc #(
         .INT_WIDTH      (4),
         .DISABLE_DELTA  (1)
     ) u_vproc (
-        .Clk            (clk),           // i
+        .Clk            (bus.clk),       // i
 
         .Addr           (vp_addr),       // o
         .DataOut        (vp_wdat),       // o
@@ -98,7 +93,7 @@ module soc_cpu_vproc #(
         .RD             (vp_rd),         // o
         .RDAck          (vp_rack),       // i
 
-        .Interrupt      ({~resetn, 3'b000}),  // i: bit 3 reset, 2:0 unused
+        .Interrupt      ({~bus.arst_n, 3'b000}),  // i: bit 3 reset, 2:0 unused
 
         .Update         (),              // o (unused)
         .UpdateResponse ('0),            // i (unused)
@@ -114,6 +109,7 @@ Version History:
 -----------------------------------------------------------------------------
  2026/08/16 AV: initial creation, for CPU=vproc / CPU=iss
  2026/10/15    : 2-clock handshake; reset as interrupt bit 3
+ 2026/12/07    : on soc_if (eduBOS5's SOC bus), was mem_if
 */
 
 // -----------------------------------------------------------------------------

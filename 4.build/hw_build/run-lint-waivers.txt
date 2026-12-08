@@ -21,8 +21,8 @@
 # NC_ signals are no-connects by name: driven by an unused output, never read
 verilator ^%Warning-UNUSEDSIGNAL: .*'NC_[A-Za-z0-9_]+'
 
-# The SOC CPU address (soc_addr_t): its nc_ fields are not decoded
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/7\.soc/soc_top\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'addr'\[31:29,27:13,1:0\]$
+# The SOC word address (soc_map_t): its nc_ fields are not decoded
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/7\.soc/soc_top\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'addr'\[29:27,25:11\]$
 
 # KEEPME: the SOC's rvfi (the CPU's retired instructions) is read only by
 # WaveCrux's RISC-V views (tb_soc, 5.sim) and formal checks, never by the RTL

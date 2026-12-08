@@ -160,7 +160,7 @@
         <mxCell id="HaCojE1qy_uWbs7Vr8iW-15" parent="1" style="text;whiteSpace=wrap;html=1;align=center;fontSize=13;container=0;" value="&lt;font style=&quot;color: rgb(51, 51, 51); font-size: 15px;&quot;&gt;PCIE and RISCV ISA transaction decoders&lt;/font&gt;" vertex="1">
           <mxGeometry height="41.5" width="171.18736383442265" x="915.8977124183007" y="-93" as="geometry" />
         </mxCell>
-        <mxCell id="W-DqrCldl9cEcrAnaWrd-69" edge="1" parent="1" style="endArrow=classic;startArrow=classic;html=1;strokeWidth=3;strokeColor=#6666FF;fontColor=#d62728;labelBackgroundColor=none;fontStyle=1;fontSize=13;entryX=-0.001;entryY=0.477;entryDx=0;entryDy=0;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryPerimeter=0;" value="&lt;div style=&quot;line-height: 90%;&quot;&gt;&lt;span style=&quot;color: rgb(102, 102, 255);&quot;&gt;mem_if&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;color: rgb(102, 102, 255); font-weight: normal; background-color: transparent;&quot;&gt;mem&lt;/span&gt;&lt;/div&gt;">
+        <mxCell id="W-DqrCldl9cEcrAnaWrd-69" edge="1" parent="1" style="endArrow=classic;startArrow=classic;html=1;strokeWidth=3;strokeColor=#6666FF;fontColor=#d62728;labelBackgroundColor=none;fontStyle=1;fontSize=13;entryX=-0.001;entryY=0.477;entryDx=0;entryDy=0;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryPerimeter=0;" value="&lt;div style=&quot;line-height: 90%;&quot;&gt;&lt;span style=&quot;color: rgb(102, 102, 255);&quot;&gt;soc_if&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;color: rgb(102, 102, 255); font-weight: normal; background-color: transparent;&quot;&gt;bus&lt;/span&gt;&lt;/div&gt;">
           <mxGeometry relative="1" x="0.267" y="15" as="geometry">
             <mxPoint as="offset" />
             <Array as="points">

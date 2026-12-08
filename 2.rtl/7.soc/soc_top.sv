@@ -31,23 +31,33 @@ module soc_top
     output logic   fw_pass     // the firmware has reported PASS, for an LED
 );
 
-  mem_if mem ();  // CPU memory bus
+  // The CPU's bus (soc_if, eduBOS5's), with the RAM and the CSR block on it.
+  // soc_top is its fabric: it decodes the address and muxes the answers
+  soc_if bus (
+      .arst_n (resetn),
+      .clk    (clk)
+  );
+
+  // the CSR block's share of it: vld only for its addresses
+  soc_if csr_bus (
+      .arst_n (resetn),
+      .clk    (clk)
+  );
 
   logic        ram_ready;
   logic [31:0] ram_rdata;
 
-  // CPU address: bit 28 picks the PCIe CSR (0x3000_0000) or the RAM; nc_byte
-  // are byte lanes, which the word bus carries in wstrb
+  // CPU word address (soc_if addr, byte address bits [31:2]): byte address
+  // bit 28 picks the PCIe CSR (0x3000_0000) or the RAM
   typedef struct packed {
-    logic [2:0]  nc_region;  // [31:29]
-    logic        bridge;     // [28]
-    logic [14:0] nc_mid;     // [27:13]
-    logic [10:0] word;       // [12:2]
-    logic [1:0]  nc_byte;    // [1:0]
-  } soc_addr_t;
+    logic [2:0]  nc_region;  // [29:27] byte address [31:29]
+    logic        bridge;     // [26] byte address [28]
+    logic [14:0] nc_mid;     // [25:11] byte address [27:13]
+    logic [10:0] word;       // [10:0] byte address [12:2]
+  } soc_map_t;
 
-  soc_addr_t addr;
-  assign addr = mem.addr;
+  soc_map_t addr;
+  assign addr = bus.addr;
 
   // -------------------------------------------------------------------------
   // The CPU -- two interchangeable implementations
@@ -61,7 +71,7 @@ module soc_top
   //                         same bus. Co-simulation only -- see 5.sim.
   //
   // Nothing else in the SOC changes: the address decode, the CSR and the PCIe
-  // stack see an identical memory interface either way.
+  // stack see the same bus either way.
   //
   // top_pkg SOC_CSR_RD_COMB (experimental): the CSR answers in the request
   // cycle, without its output register.
@@ -77,18 +87,7 @@ module soc_top
 
   localparam bit CSR_RD_FLOP = ~SOC_CSR_RD_COMB;
 `ifdef SOC_CPU_VPROC
-  soc_cpu_vproc #(
-      .NODE (4'd0)
-  ) cpu (
-      .clk       (clk),
-      .resetn    (resetn),
-      .mem_valid (mem.valid),
-      .mem_ready (mem.ready),
-      .mem_addr  (mem.addr),
-      .mem_wdata (mem.wdata),
-      .mem_wstrb (mem.wstrb),
-      .mem_rdata (mem.rdata)
-  );
+  soc_cpu_vproc #(.NODE (4'd0)) cpu (.bus (bus));
 
   // KEEPME: no retired-instruction stream here, rvfi reads 0
   assign rvfi.rvfi_valid     = '0;
@@ -115,36 +114,40 @@ module soc_top
 `else
   // eduBOS5 is Harvard: it fetches through a second, read-only port of the RAM
   // (below), which answers in one cycle as eduBOS5 expects; its data bus is the
-  // memory interface. Its stores are one-cycle requests that do not wait for
-  // ready, so the ready a store gets back, one cycle later, must not reach it:
-  // eduBOS5 would take it for the data of a load that follows. Only the ready
-  // of a load still waiting for its data goes through.
-  cpu_pc_t        imem_addr;
-  logic    [18:0] NC_imem_addr_hi;  // the RAM decodes [12:2]
-  logic    [31:0] imem_rdat;
-  logic           load_wait;
-  logic           edubos5_rdy;
+  // bus. Its stores are one-cycle requests that do not wait for rdy
+  // (STORE_WAITS_RDY 0), so the rdy a store gets back, one cycle later, must
+  // not reach it: eduBOS5 would take it for the data of a load that follows.
+  // Only the rdy of a load still waiting for its data goes through.
+  cpu_pc_t          imem_addr;
+  logic      [18:0] NC_imem_addr_hi;  // the RAM decodes [12:2]
+  logic      [31:0] imem_rdat;
+  cpu_addr_t        dmem_addr;  // a byte address; the bus takes the word
+  logic      [ 1:0] NC_dmem_addr;  // the byte offset: dmem_we has it
+  logic             load_wait;
+  logic             edubos5_rdy;
 
   // NC_imem_addr_hi is here only for lint; without it, Verilator reports
   //   %Warning-UNUSEDSIGNAL: Bits of signal are not used: 'imem_addr'[31:13]
   assign NC_imem_addr_hi = imem_addr[31:13];
+  assign NC_dmem_addr    = dmem_addr[1:0];
+  assign bus.addr        = dmem_addr[31:2];
 
   always_ff @(posedge clk or negedge resetn) begin
     if (!resetn) begin
       load_wait <= 1'b0;
     end
     else begin
-      load_wait <= mem.valid & (mem.wstrb == '0) & ~mem.ready;
+      load_wait <= bus.vld & (bus.we == '0) & ~bus.rdy;
     end
   end
 
   generate
     if (CSR_RD_FLOP == 1'b1) begin : g_rdy_flop
-      assign edubos5_rdy = mem.ready & load_wait;
+      assign edubos5_rdy = bus.rdy & load_wait;
     end
     else begin : g_rdy_comb
       // the CSR answers in the load's request cycle, the RAM one cycle later
-      assign edubos5_rdy = mem.ready & (load_wait | mem.valid & mem.wstrb == '0);
+      assign edubos5_rdy = bus.rdy & (load_wait | bus.vld & bus.we == '0);
     end
   endgenerate
 
@@ -187,13 +190,13 @@ module soc_top
       .imem_rdat     (imem_rdat),
       .imem_rdy      (1'b1),
       .imem_vld      (  /*LINT:OK*/),        // the RAM read port needs no request
-      .dmem_addr     (mem.addr),
-      .dmem_we       (mem.wstrb),
+      .dmem_addr     (dmem_addr),
+      .dmem_we       (bus.we),
       .dmem_strobe   (  /*LINT:OK*/),        // dmem_vld is the request
-      .dmem_wdat     (mem.wdata),
-      .dmem_rdat     (mem.rdata),
+      .dmem_wdat     (bus.wdat),
+      .dmem_rdat     (bus.rdat),
       .dmem_rdy      (edubos5_rdy),
-      .dmem_vld      (mem.valid),
+      .dmem_vld      (bus.vld),
       .halt          (1'b0),                 // only the CPU writes the RAM: nothing to stop it for
       .halted        (  /*LINT:OK*/)         // halt is never requested
   );
@@ -232,7 +235,7 @@ module soc_top
   // overwrote the instruction it fetches, which it does not (a_ram_rw).
   logic [3:0] ram_wr;  // the byte lanes a store writes
 
-  assign ram_wr = {4{mem.valid & ~addr.bridge}} & mem.wstrb;
+  assign ram_wr = {4{bus.vld & ~addr.bridge}} & bus.we;
 
   logic [31:0] ram[2048];
   initial begin
@@ -255,22 +258,22 @@ module soc_top
 
   // the data port
   always @(posedge clk) begin
-    if (mem.valid && !addr.bridge) begin
-      if (mem.wstrb == '0) begin
+    if (bus.vld && !addr.bridge) begin
+      if (bus.we == '0) begin
         ram_rdata <= ram[addr.word];
       end
       else begin
-        if (mem.wstrb[0]) begin
-          ram[addr.word][7:0] <= mem.wdata[7:0];
+        if (bus.we[0]) begin
+          ram[addr.word][7:0] <= bus.wdat[7:0];
         end
-        if (mem.wstrb[1]) begin
-          ram[addr.word][15:8] <= mem.wdata[15:8];
+        if (bus.we[1]) begin
+          ram[addr.word][15:8] <= bus.wdat[15:8];
         end
-        if (mem.wstrb[2]) begin
-          ram[addr.word][23:16] <= mem.wdata[23:16];
+        if (bus.we[2]) begin
+          ram[addr.word][23:16] <= bus.wdat[23:16];
         end
-        if (mem.wstrb[3]) begin
-          ram[addr.word][31:24] <= mem.wdata[31:24];
+        if (bus.we[3]) begin
+          ram[addr.word][31:24] <= bus.wdat[31:24];
         end
       end
     end
@@ -279,7 +282,7 @@ module soc_top
 `ifndef SYNTHESIS
 `ifndef SOC_CPU_VPROC
   always @(posedge clk) begin : a_ram_rw
-    assert (!(mem.valid && !addr.bridge && (mem.wstrb != '0) && (addr.word == imem_addr[12:2])))
+    assert (!(bus.vld && !addr.bridge && (bus.we != '0) && (addr.word == imem_addr[12:2])))
     else begin
       $error("soc_top: a store to word %0d meets its instruction fetch", addr.word);
     end
@@ -293,7 +296,7 @@ module soc_top
       ram_ready <= 1'b0;
     end
     else begin
-      ram_ready <= mem.valid & ~addr.bridge;
+      ram_ready <= bus.vld & ~addr.bridge;
     end
   end
 
@@ -302,12 +305,9 @@ module soc_top
   // (module "csr", wrapped by soc_csr.sv). The register map is the address
   // table at the top of csr.rdl.
   // -------------------------------------------------------------------------
-  logic      [31:0] bridge_rdat;
-  logic             bridge_rdy;
-
   // PeakRDL-generated CSR ports (u_soc_csr below)
-  csr__in_t         csr_in;
-  csr__out_t        csr_out;
+  csr__in_t  csr_in;
+  csr__out_t csr_out;
 
   //=========================================================================
   // PeakRDL-generated CSR
@@ -317,17 +317,15 @@ module soc_top
   // drive and that drives them back: the Tx side and the Rx ring.
   //=========================================================================
 
+  assign csr_bus.vld  = bus.vld & addr.bridge;
+  assign csr_bus.addr = bus.addr;
+  assign csr_bus.we   = bus.we;
+  assign csr_bus.wdat = bus.wdat;
+
   soc_csr #(
       .RD_FLOP (CSR_RD_FLOP)
   ) u_soc_csr (
-      .clk    (clk),
-      .resetn (resetn),
-
-      .sel  (addr.bridge),
-      .mem  (mem),
-      .rdat (bridge_rdat),
-      .rdy  (bridge_rdy),
-
+      .bus     (csr_bus),
       .csr_in  (csr_in),
       .csr_out (csr_out)
   );
@@ -796,9 +794,10 @@ module soc_top
   // the core would discard every TLP.
   assign s_axis_tx.tuser = '0;
 
-  assign mem.rdata       = addr.bridge ? bridge_rdat : ram_rdata;
+  // the answer: the CSR's or the RAM's
+  assign bus.rdat        = addr.bridge ? csr_bus.rdat : ram_rdata;
 
-  assign mem.ready       = ram_ready | bridge_rdy;
+  assign bus.rdy         = ram_ready | csr_bus.rdy;
 
 endmodule : soc_top
 

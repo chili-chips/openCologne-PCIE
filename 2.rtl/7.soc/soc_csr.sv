@@ -8,59 +8,57 @@
 // Description:
 //   CSR wrapper for the PeakRDL-generated CSR.
 //
-//   Bridges the CPU memory interface (mem_if) to the "passthrough" CPU
-//   interface of the register block that PeakRDL-regblock generates out of
+//   Bridges the SOC bus (soc_if) to the "passthrough" CPU interface of the
+//   register block that PeakRDL-regblock generates out of
 //   4.build/csr_build/csr.rdl:
 //
-//     mem_if                  soc_csr                 csr (generated)
+//     soc_if                  soc_csr                 csr (generated)
 //     ------                  -------                 ---------------
-//     valid      ---------->  req launcher  ------->  s_cpuif_req
-//     wstrb      ---------->  byte -> biten ------->  s_cpuif_wr_biten
-//     ready      <----------  ack capture   <-------  s_cpuif_*_ack
+//     vld        ---------->  req launcher  ------->  s_cpuif_req
+//     we         ---------->  byte -> biten ------->  s_cpuif_wr_biten
+//     rdy        <----------  ack capture   <-------  s_cpuif_*_ack
 //
-//   The CPU keeps valid asserted until it sees ready, whereas the
-//   passthrough interface samples s_cpuif_req on every clock edge. The
-//   request must therefore be launched for exactly one cycle and then held
-//   off until the register block acknowledges it -- that is all the busy /
-//   ready handshake below does.
+//   The CPU keeps vld asserted until it sees rdy, whereas the passthrough
+//   interface samples s_cpuif_req on every clock edge. The request must
+//   therefore be launched for exactly one cycle and then held off until the
+//   register block acknowledges it -- that is all the busy / ready
+//   handshake below does.
 //==========================================================================
 
 module soc_csr
+  import soc_pkg::*;
   import csr_pkg::*;
 #(
-    // 1 (default): read data and ready registered, 1 cycle after the request.
+    // 1 (default): read data and rdy registered, 1 cycle after the request.
     // 0 (experimental): straight from the read mux, in the request cycle.
     parameter bit RD_FLOP = 1'b1
 ) (
-    input logic clk,
-    input logic resetn,
-
-    // CPU memory interface, already decoded for this slave
-    input logic sel,  // address hits the CSR window
-    mem_if.target mem,  // CPU request; addr[CSR_MIN_ADDR_WIDTH-1:2] is the CSR word index
-    output logic [CSR_DATA_WIDTH-1:0] rdat,  // -> mem_rdata
-    output logic rdy,  // -> mem_ready
+    // the SOC bus, already decoded for this slave: vld only for the CSR
+    // window; addr[CSR_MIN_ADDR_WIDTH-1:2] is the CSR word index
+    soc_if.SLV        bus,
 
     // Hardware side of the register block
     input  csr__in_t  csr_in,
     output csr__out_t csr_out
 );
 
-  logic        cpuif_req;
-  logic [31:0] cpuif_wr_biten;
-  logic        cpuif_rd_ack;
-  logic        cpuif_wr_ack;
-  logic [31:0] cpuif_rd_data;
-  logic        cpuif_ack;
-  logic        cpuif_done;
+  logic                          cpuif_req;
+  logic [                  31:0] cpuif_wr_biten;
+  logic                          cpuif_rd_ack;
+  logic                          cpuif_wr_ack;
+  logic [                  31:0] cpuif_rd_data;
+  logic                          cpuif_ack;
+  logic                          cpuif_done;
+  logic                          csr_busy;
+  logic                          rdy;  // -> bus.rdy
+  logic [    CSR_DATA_WIDTH-1:0] rdat;  // -> bus.rdat
+  logic [CSR_MIN_ADDR_WIDTH-1:0] cpuif_addr;  // the byte address in the register file
 
-  logic        csr_busy;
-
-  // mem_wstrb is one bit per byte, s_cpuif_wr_biten one bit per bit
-  assign cpuif_wr_biten[31:24] = mem.wstrb[3] ? '1 : '0;
-  assign cpuif_wr_biten[23:16] = mem.wstrb[2] ? '1 : '0;
-  assign cpuif_wr_biten[15:8]  = mem.wstrb[1] ? '1 : '0;
-  assign cpuif_wr_biten[7:0]   = mem.wstrb[0] ? '1 : '0;
+  // we is one bit per byte, s_cpuif_wr_biten one bit per bit
+  assign cpuif_wr_biten[31:24] = bus.we[3] ? '1 : '0;
+  assign cpuif_wr_biten[23:16] = bus.we[2] ? '1 : '0;
+  assign cpuif_wr_biten[15:8]  = bus.we[1] ? '1 : '0;
+  assign cpuif_wr_biten[7:0]   = bus.we[0] ? '1 : '0;
 
   assign cpuif_ack             = cpuif_rd_ack | cpuif_wr_ack;
 
@@ -72,8 +70,8 @@ module soc_csr
   // cycle or in any later one.
   assign cpuif_done            = cpuif_ack & (cpuif_req | csr_busy);
 
-  always_ff @(posedge clk or negedge resetn) begin
-    if (!resetn) begin
+  always_ff @(posedge bus.clk or negedge bus.arst_n) begin
+    if (!bus.arst_n) begin
       csr_busy <= 1'b0;
     end
     else begin
@@ -91,13 +89,12 @@ module soc_csr
   generate
     if (RD_FLOP == 1'b1) begin : g_rd_flop
       // One request per CPU access: not while one is outstanding (csr_busy),
-      // and not in the cycle the CPU is being told "ready" -- mem_valid is
-      // still high there and would otherwise start a second, spurious
-      // transaction.
-      assign cpuif_req = sel & mem.valid & ~csr_busy & ~rdy;
+      // and not in the cycle the CPU is being told rdy -- vld is still high
+      // there and would otherwise start a second, spurious transaction.
+      assign cpuif_req = bus.vld & ~csr_busy & ~rdy;
 
-      always_ff @(posedge clk or negedge resetn) begin
-        if (!resetn) begin
+      always_ff @(posedge bus.clk or negedge bus.arst_n) begin
+        if (!bus.arst_n) begin
           rdy  <= 1'b0;
           rdat <= '0;
         end
@@ -111,13 +108,16 @@ module soc_csr
       end
     end
     else begin : g_rd_comb
-      // The CPU sees ready in the request cycle and drops mem_valid after it,
-      // so no cycle with a stale request follows.
-      assign cpuif_req = sel & mem.valid & ~csr_busy;
+      // The CPU sees rdy in the request cycle and drops vld after it, so no
+      // cycle with a stale request follows.
+      assign cpuif_req = bus.vld & ~csr_busy;
       assign rdy       = cpuif_done;
       assign rdat      = cpuif_rd_data;
     end
   endgenerate
+
+  assign bus.rdy  = rdy;
+  assign bus.rdat = rdat;
 
 
   // the register map (csr.rdl) must fit in the address bits decoded here
@@ -126,17 +126,18 @@ module soc_csr
   end
 
 
-  logic  cpuif_req_is_wr;  // a write: any byte strobe
-  assign cpuif_req_is_wr = |mem.wstrb;
+  logic  cpuif_req_is_wr;  // a write: any byte enable
+  assign cpuif_req_is_wr = |bus.we;
+  assign cpuif_addr      = {bus.addr[CSR_MIN_ADDR_WIDTH-1:SOC_ADDRL], 2'b00};
 
   csr u_csr (
-      .clk    (clk),
-      .arst_n (resetn),
+      .clk    (bus.clk),
+      .arst_n (bus.arst_n),
 
       .s_cpuif_req          (cpuif_req),
       .s_cpuif_req_is_wr    (cpuif_req_is_wr),
-      .s_cpuif_addr         ({mem.addr[CSR_MIN_ADDR_WIDTH-1:2], 2'b00}),
-      .s_cpuif_wr_data      (mem.wdata),
+      .s_cpuif_addr         (cpuif_addr),
+      .s_cpuif_wr_data      (bus.wdat),
       .s_cpuif_wr_biten     (cpuif_wr_biten),
       .s_cpuif_req_stall_wr (  /*LINT:OK*/),
       .s_cpuif_req_stall_rd (  /*LINT:OK*/),
@@ -156,14 +157,13 @@ module soc_csr
 `ifdef SIM_ONLY
 `ifdef CSR_DEBUG
 
-  always_ff @(posedge clk) begin
+  always_ff @(posedge bus.clk) begin
     if ({cpuif_req, cpuif_ack} != 2'b00 && rdy) begin
-      if (|mem.wstrb == 1) begin
-        $display("%t %m WRITE [%08x]<=%08x", $time, {mem.addr[CSR_MIN_ADDR_WIDTH-1:2], 2'b00},
-                 mem.wdata);
+      if (|bus.we == 1) begin
+        $display("%t %m WRITE [%08x]<=%08x", $time, cpuif_addr, bus.wdat);
       end
       else begin
-        $display("%t %m READ [%08x]=>%08x", $time, {mem.addr[CSR_MIN_ADDR_WIDTH-1:2], 2'b00}, rdat);
+        $display("%t %m READ [%08x]=>%08x", $time, cpuif_addr, rdat);
       end
     end
   end

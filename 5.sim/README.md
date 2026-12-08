@@ -539,7 +539,7 @@ A VProc program is C or C++ with `VUserMain<n>()` as its entry point. Its C++ AP
 
 ### The CPU node: three ways to run the SOC's software
 
-With `EP=rtl`, node 0 can stand in for eduBOS5 in the SOC's CPU socket ([`models/soc_cpu.VPROC.sv`](models/soc_cpu.VPROC.sv), on the same `mem_if` bus), in the same three ways as on openPCIE, chosen with `CPU`:
+With `EP=rtl`, node 0 can stand in for eduBOS5 in the SOC's CPU socket ([`models/soc_cpu.VPROC.sv`](models/soc_cpu.VPROC.sv), on the same `soc_if` bus), in the same three ways as on openPCIE, chosen with `CPU`:
 
 - **RTL** (`CPU=rtl`, default): eduBOS5 itself runs `firmware.hex`, as in the bitstream. The reference.
 - **Native** (`CPU=vproc`): the firmware's own sources, compiled for the host, drive the bus ([HAL](#hal)); [`usercode/VUserMain0.cpp`](usercode/VUserMain0.cpp) calls them.
@@ -547,7 +547,7 @@ With `EP=rtl`, node 0 can stand in for eduBOS5 in the SOC's CPU socket ([`models
 
 The ISS reads its options from `vusermain.cfg`, as a command line for `vusermain0`. Timing models make it count cycles like a given core; `-V EDUBOS5STG2` (2-stage eduBOS5) or `-V EDUBOS5STG3` match ours.
 
-**The ISS in WaveCrux.** The SOC's `rvfi` stays 0 under the ISS: it runs its instruction loop in C and calls back only for memory, unimplemented instructions and interrupts, so no retired instruction reaches the HDL. Its loads and stores to the SOC still show as bus transactions (`mem_if`). A subset (`rvfi_valid`, `rvfi_pc_rdata`, `rvfi_insn`) would need a per-instruction ISS hook and a VProc write per instruction, slowing it down. Not worth it: the ISS has better tools, `-r` (run-time disassembly in the log) and `-g` (gdb). WaveCrux matters for the RTL CPU, which has neither.
+**The ISS in WaveCrux.** The SOC's `rvfi` stays 0 under the ISS: it runs its instruction loop in C and calls back only for memory, unimplemented instructions and interrupts, so no retired instruction reaches the HDL. Its loads and stores to the SOC still show as bus transactions (`soc_if`). A subset (`rvfi_valid`, `rvfi_pc_rdata`, `rvfi_insn`) would need a per-instruction ISS hook and a VProc write per instruction, slowing it down. Not worth it: the ISS has better tools, `-r` (run-time disassembly in the log) and `-g` (gdb). WaveCrux matters for the RTL CPU, which has neither.
 
 `-h` prints the help:
 ```

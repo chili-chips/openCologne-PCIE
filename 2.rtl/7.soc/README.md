@@ -5,14 +5,15 @@
 | File | What it is |
 |---|---|
 | [`soc_top.sv`](soc_top.sv) | CPU, 8 KB RAM, address decode, Tx fetch + FIFO and Rx ring around the CSR block |
-| [`soc_csr.sv`](soc_csr.sv) | bridges the CPU bus to the PeakRDL-generated register block |
-| [`mem_if.sv`](mem_if.sv) | the CPU memory bus: valid / addr / wdata / wstrb, ready / rdata |
+| [`soc_csr.sv`](soc_csr.sv) | bridges the SOC bus to the PeakRDL-generated register block |
+| [`soc_if.sv`](soc_if.sv) | the SOC bus, eduBOS5's: `vld` / `addr` (a word address) / `we` (byte write enables, none = read) / `wdat`, `rdy` / `rdat`; modports `MST` and `SLV`. A copy of eduBOS5's [`2.rtl/3.eduSOC/soc_if.sv`](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/3.eduSOC/soc_if.sv) (`40ed6f5`): keep it identical, only its header and footer differ |
+| [`soc_pkg.sv`](soc_pkg.sv) | the bus types `soc_if` needs: only the "bus" section of eduBOS5's `soc_pkg`, as it is there; the rest of that package is eduSOC's own (its clock, memories, address map) |
 | [`4.build/csr_build/csr.rdl`](../../4.build/csr_build/csr.rdl) | the register map, the single source of the CSR RTL, C headers and docs |
 | [`../5.tlp/`](../5.tlp), [`../6.trn_bridge/`](../6.trn_bridge) | `tl_pkg`, `cfg_if`; `axis_if`: the interfaces to the PCIE core |
 
 ### CPU
 
-- **eduBOS5** (default): Chili.CHIPS' RV32I core, copied here in [`CPU.eduBOS5`](CPU.eduBOS5). The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5): before major work here, update the copy from it ([how](CPU.eduBOS5/README.md)). It builds the 3-stage core, with its register file in block RAM; `SOC_CPU_2STAGE` in [`top_pkg`](../top_pkg.sv) selects the 2-stage one.
+- **eduBOS5** (default): Chili.CHIPS' RV32I core, copied here in [`CPU.eduBOS5`](CPU.eduBOS5). The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5): before major work here, update the copy from it ([how](CPU.eduBOS5/README.md)). It builds the 3-stage core, with its register file in block RAM; `SOC_CPU_2STAGE` in [`top_pkg`](../top_pkg.sv) selects the 2-stage one. `soc_top` puts its data port on the bus as master: the byte address goes out as the word address, the byte lanes in `we`; it fetches from a second RAM port.
 - **VProc** (`` `define SOC_CPU_VPROC ``, co-simulation only): the same bus driven by native C/C++ or by the rv32 ISS, see [5.sim](../../5.sim).
 
 ### Address map
