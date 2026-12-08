@@ -12,7 +12,7 @@
 //==========================================================================
 
 package trn_pkg;
-  import top_pkg::*;  // PCIE_MPS_BYTES
+  import top_pkg::*;  // PCIE_MPS_BYTES, PLUS_BAR1_PIO
 
   // TRN / AXI-Stream widths of this design: declared and sized here, used
   // everywhere else (interface instances and modules)
@@ -46,6 +46,13 @@ package trn_pkg;
     logic       rom;  // [6]
     logic [5:0] bar;  // [5:0] BAR0..5
   } bar_hit_t;
+
+  // The BARs above BAR0 the TL marks for a hw_pio, a bit each, on the way to
+  // TRN (tl_pkg tl_rxq_t, tl_app_rx_t): [0] BAR2, [1] BAR1 only with
+  // PLUS_BAR1_PIO, so the receive queue's RAM is wider only then. A request
+  // with neither is for BAR0
+  localparam int PIO_HIT_W = 1 + PLUS_BAR1_PIO;
+  typedef logic [PIO_HIT_W-1:0] pio_hit_t;
 
   // TRN <-> TL / AXI-Stream: the two DWs of a word change places
   function automatic trn_dat_t trn_dw_swap(input trn_dat_t d);

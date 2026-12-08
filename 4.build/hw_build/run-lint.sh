@@ -435,7 +435,7 @@ tb_retry:
 tb_tlp_rx:
 tb_tlp_tx:
 tb_tl_top:
-tb_pio_bar2:
+tb_hw_pio:
 tb_link_counters:
 tb_soc:
 tb_dma_tags:

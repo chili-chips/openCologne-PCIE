@@ -164,7 +164,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, lay
 | Config | Power Management | 🟠 | D0, D3hot |
 | Config | AER | ❌ | errors reported as ERR_* messages |
 | Config | Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
-| Data | Singular PIO: BAR0, in hardware ([`fw_bar0`](2.rtl/README.md#without-the-cpu-plus_edubos5--0), the default), or firmware (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
+| Data | Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0), the default), or firmware (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
 | Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; off by default, not on a board yet |
 
@@ -221,7 +221,7 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 
 ### Every build: speed and size
 
-Three options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build: `PLUS_EDUBOS5` (the CPU answers BAR0; without it `fw_bar0` does, in hardware), `PLUS_BAR2_BURSTPIO` (BAR2) and `PLUS_DMA`. **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
+Three options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build: `PLUS_EDUBOS5` (the CPU answers BAR0; without it a `hw_pio` and `msi_doorbell` do, in hardware), `PLUS_BAR2_BURSTPIO` (BAR2) and `PLUS_DMA`. A `hw_pio` per BAR can also hand the rest of its window to the user's logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware). **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
 
 **Speed.** MB/s of data, host → EP / EP → host. Linux CPU: 4-, 8- and 64-byte accesses (64: write-combined, possible, not tried). Bursts: hardware in the host, full packets of 128 or 256 bytes. Rounded to 3 digits. – : the build has no such access.
 
@@ -565,7 +565,7 @@ A sampler of relevant posts:
 | Icarus Verilog | [iverilog#1969](https://github.com/steveicarus/iverilog/issues/1969) | a member of a struct parameter is rejected, then ivl aborts (`net_scope.cc:516`) (`tlp_rx` now takes `INIT_HDR`/`INIT_DATA`) | open |
 | Icarus Verilog | [iverilog#1970](https://github.com/steveicarus/iverilog/issues/1970) | an interface port passed on to an instance: its members can no longer be read (`pcie_core`, `pcie_top`, `trn_top` read them into signals first) | open |
 | Icarus Verilog | [iverilog#1961](https://github.com/steveicarus/iverilog/issues/1961) | an integral output port drives an enum without an error (XSIM rejects it; `phy_vproc_rc.sv` now casts) | open |
-| Icarus Verilog | [iverilog#1957](https://github.com/steveicarus/iverilog/issues/1957) | an instance in a generate block takes no interface instance of its module (`pio_bar2` in `pcie_core`; now instantiated always, our EP RTL runs on Icarus) | open |
+| Icarus Verilog | [iverilog#1957](https://github.com/steveicarus/iverilog/issues/1957) | an instance in a generate block takes no interface instance of its module (`hw_pio` in `pcie_core`; now instantiated always, our EP RTL runs on Icarus) | open |
 | Icarus Verilog | [iverilog#1820](https://github.com/steveicarus/iverilog/issues/1820) | `unique if` / `priority if`: syntax error (eduBOS5; the Makefile hands Icarus plain-`if` copies) | open |
 | Icarus Verilog | [iverilog#266](https://github.com/steveicarus/iverilog/issues/266) (comment) | unpacked structs (PeakRDL's `csr_pkg.sv`, which `4.build/MakefileCSR` now makes packed) | open |
 | Icarus Verilog | iverilog#1703 | `?:` between values of one enum needs a cast ([#18](https://github.com/chili-chips/openCologne-PCIE/issues/18)) | open, as [iverilog#1048](https://github.com/steveicarus/iverilog/issues/1048) |

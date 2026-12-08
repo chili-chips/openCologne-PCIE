@@ -190,22 +190,30 @@ module tl_top
   assign trn_rx.dat        = trn_dw_swap(app_rx.data);
   assign trn_rx.eof        = app_rx.last;
   assign trn_rx.vld        = app_rx.valid;
-  assign trn_rx.bar2       = app_rx.bar2;
   assign trn_rx.cpl        = app_rx.cpl;
-  assign trn_rx.dma_csr    = app_rx.dma_csr;
 
-  assign cfg.id.bus        = tl_cfg.bus_number;
-  assign cfg.id.device     = tl_cfg.device_number;
-  assign cfg.id.func       = 3'd0;
-  assign cfg.msi_en        = msi.enable;
-  assign cfg.bme           = tl_cfg.bus_master_enable;
-  assign cfg.command       = tl_cfg.command;
-  assign cfg.dcommand      = tl_cfg.dev_control;
+  // The BAR of a request (UG477 trn_rbar_hit): BAR1 or BAR2 as tlp_rx marked
+  // it (only those with a hw_pio), else BAR0; none for a Completion
+  logic [1:0] rx_hit;  // BAR1, BAR2
+  assign      rx_hit = 2'(app_rx.hit) & {PLUS_BAR1_PIO, PLUS_BAR2_BURSTPIO};
+  assign trn_rx.bar_hit = '{
+          rom: 1'b0,
+          bar: {3'b000, rx_hit[0], rx_hit[1], ~app_rx.cpl & ~|rx_hit}
+      };
+  assign trn_rx.dma_csr = app_rx.dma_csr;
+
+  assign cfg.id.bus = tl_cfg.bus_number;
+  assign cfg.id.device = tl_cfg.device_number;
+  assign cfg.id.func = 3'd0;
+  assign cfg.msi_en = msi.enable;
+  assign cfg.bme = tl_cfg.bus_master_enable;
+  assign cfg.command = tl_cfg.command;
+  assign cfg.dcommand = tl_cfg.dev_control;
 
   // no TLP of the user in the TX queue, from its first word in to its last one
   // sent (a TLP is in the queue whole before its first word goes): an MSI may
   // go, and passes no data handed over before it (2.4.1)
-  assign app_idle          = app_empty & ~app_we;
+  assign app_idle = app_empty & ~app_we;
 
   tlp_rx u_rx (
       .clk           (clk),

@@ -9,7 +9,8 @@
 //   tb_pipe: pipe_top with a SerDes that answers as told:
 //     - PhyStatus out of reset, and one pulse for each request (PIPE 7.1, 8.2, 8.3.1, 8.7)
 //     - receiver detection: found, nobody, the last DONE still there, no answer (#53)
-//     - electrical idle before P1, none after P0
+//     - electrical idle before P1, none after P0; in P0 and on the way to P1 after the
+//       SerDes' latency (5 clocks in, 4 out), so the words given before it go out
 //     - RxValid: 8 clocks of symbol lock; an elastic buffer that is reset once, or again
 //       and again (#52)
 //     - every word both ways, EDB for a symbol that did not decode, RxStatus
@@ -179,9 +180,25 @@ module tb_pipe
     wait_status("to P0", 1, 2);
     up                = 1;
     pipe.tx_elec_idle = 1'b0;
-    clocks(5);
+    clocks(3);
+    is("out of electrical idle with the first word, not before", int'(tx.elec_idle), 1);
+    clocks(3);
     is("to P0, one pulse", pulses, 1);
     is("out of electrical idle", int'(tx.elec_idle), 0);
+  endtask
+
+  // electrical idle in P0 after the SerDes' latency: the words given before it go out
+  task automatic idle_p0();
+    pipe.tx_elec_idle = 1'b1;
+    clocks(5);
+    is("in P0, the last words out before electrical idle", int'(tx.elec_idle), 0);
+    clocks(2);
+    is("in P0, electrical idle", int'(tx.elec_idle), 1);
+    pipe.tx_elec_idle = 1'b0;
+    clocks(3);
+    is("in P0, out of electrical idle with the first word, not before", int'(tx.elec_idle), 1);
+    clocks(3);
+    is("in P0, out of electrical idle", int'(tx.elec_idle), 0);
   endtask
 
   task automatic to_p1();
@@ -190,9 +207,11 @@ module tb_pipe
     pipe.power_down   = P1;
     pipe.tx_elec_idle = 1'b1;
     clocks(1);
-    is("electrical idle first", int'(tx.elec_idle), 1);
     is("no PhyStatus yet", int'(pipe.phy_status), 0);
-    wait_status("to P1", 2, 5);
+    clocks(3);
+    is("to P1, the last words out first", int'(tx.elec_idle), 0);
+    wait_status("to P1", 1, 4);
+    is("to P1, electrical idle first", int'(tx.elec_idle), 1);
     clocks(5);
     is("to P1, one pulse", pulses, 1);
   endtask
@@ -238,6 +257,7 @@ module tb_pipe
     for (int i = 0; i < 3; i++) begin
       to_p0();
       clocks(10);
+      idle_p0();
       to_p1();
     end
     is("no look for COM in P1", int'(rx_align), 0);

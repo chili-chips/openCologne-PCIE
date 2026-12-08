@@ -24,11 +24,15 @@
 //     registers), sends its MRd, MemWr and CplD between the TLPs from below,
 //     and adds its MSI to the SOC's on cfg.int_req (one vector: one MSI
 //     serves both).
-//   - pio_bar2 (PLUS_BAR2_BURSTPIO): BAR2 Burst PIO in block RAM, on TRN
-//     between the TL and trn_bridge; it serves BAR2 MemWr and MemRd itself.
-//   - fw_bar0 (PLUS_EDUBOS5 0, no CPU): BAR0 as the firmware serves it, in
-//     hardware, below pio_bar2; it adds its MSI on cfg.int_req too. With the
-//     CPU, a wire.
+//   - hw_pio, one per BAR (u_pio_bar2: PLUS_BAR2_BURSTPIO, u_pio_bar1:
+//     PLUS_BAR1_PIO, u_pio_bar0: PLUS_BAR0_PIO, no CPU): PIO in hardware, block RAM
+//     and the user's soc_if (bar0_soc .. bar2_soc, top_pkg BARn_SOC_IF), on
+//     TRN between the TL and trn_bridge; each serves the MemWr and MemRd of
+//     its BAR and passes the rest on, with no register on the way.
+//   - msi_doorbell (PLUS_EDUBOS5 0, no CPU): the firmware's MSI doorbell and
+//     PASS, in hardware, above the BAR0 hw_pio; it adds its MSI on
+//     cfg.int_req too. Without the CPU nothing reaches trn_bridge: the
+//     Completions are dropped (the DMA takes its own).
 //   - trn_bridge (openPCIE): AXI-Stream to and from TRN, and the SOC's TX
 //     throttle.
 //
@@ -59,7 +63,11 @@ module pcie_core
 
     cfg_if.core    cfg,         // status sideband to the SOC
 
-    output logic   hw_pass      // PCLK: fw_bar0 has served a MemRd (PLUS_EDUBOS5 0; else 0)
+    soc_if.MST     bar0_soc,    // the user's logic behind each hw_pio (BARn_SOC_IF)
+    soc_if.MST     bar1_soc,
+    soc_if.MST     bar2_soc,
+
+    output logic   hw_pass      // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
 );
 
 
@@ -70,11 +78,17 @@ module pcie_core
   trn_rx_if trn_rx ();
   trn_tx_if dm_tx ();  // below the DMA
   trn_rx_if dm_rx ();
-  trn_tx_if p2_tx ();  // below pio_bar2
-  trn_rx_if p2_rx ();
+  trn_tx_if b2_tx ();  // below the hw_pio of BAR2
+  trn_rx_if b2_rx ();
+  trn_tx_if b1_tx ();  // ... of BAR1
+  trn_rx_if b1_rx ();
+  trn_rx_if d0_rx ();  // below msi_doorbell
+  trn_tx_if db_tx ();  // its MWr
+  trn_tx_if b0_tx ();  // below the hw_pio of BAR0
+  trn_rx_if b0_rx ();
   trn_tx_if br_tx ();  // trn_bridge side
   trn_rx_if br_rx ();
-  cfg_if cfg_tl ();  // the TL's: int_req is the SOC's, the DMA's and fw_bar0's
+  cfg_if cfg_tl ();  // the TL's: int_req is the SOC's, the DMA's and msi_doorbell's
 
   // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
   assign pipe.reset_n = rst_pipe_n;
@@ -161,8 +175,8 @@ module pcie_core
   assign cfg.dcommand   = cfg_tl.dcommand;
   assign cfg.cto_dis    = cfg_tl.cto_dis;
   assign cfg.int_rdy    = cfg_tl.int_rdy;
-  logic  fw_msi_req;  // fw_bar0's doorbell
-  assign cfg_tl.int_req = cfg.int_req | dma_msi_req | fw_msi_req;
+  logic  db_msi_req;  // msi_doorbell's
+  assign cfg_tl.int_req = cfg.int_req | dma_msi_req | db_msi_req;
 
   if (PLUS_DMA) begin : g_dma
     if (BAR0_SIZE_BITS < 16) begin : g_bar0_check
@@ -196,7 +210,7 @@ module pcie_core
     assign dm_rx.dat        = trn_rx.dat;
     assign dm_rx.eof        = trn_rx.eof;
     assign dm_rx.vld        = trn_rx.vld;
-    assign dm_rx.bar2       = trn_rx.bar2;
+    assign dm_rx.bar_hit    = trn_rx.bar_hit;
     assign dm_rx.cpl        = trn_rx.cpl;
     assign dm_rx.dma_csr    = trn_rx.dma_csr;
     assign trn_rx.rdy       = dm_rx.rdy;
@@ -208,39 +222,126 @@ module pcie_core
     assign dm_tx.free_words = trn_tx.free_words;
   end
 
-  // Always here: without PLUS_BAR2_BURSTPIO it is a wire inside. Not in a
+  // The hw_pio blocks, BAR2, BAR1, BAR0 from the TL down, and msi_doorbell,
+  // always here: without their option each is a wire inside. Not in a
   // generate block: an instance there cannot take this module's interface
   // instances on Icarus 14 (iverilog#1957)
-  pio_bar2 #(
-      .ON        (PLUS_BAR2_BURSTPIO),
-      .SIZE_BITS (BAR2_SIZE_BITS)
+  hw_pio #(
+      .ON            (PLUS_BAR2_BURSTPIO),
+      .BAR           (2),
+      .BAR_SIZE_BITS (BAR2_SIZE_BITS),
+      .RAM_SIZE_KB   (BAR2_RAM_KB),
+      .SOC_IF        (BAR2_SOC_IF)
   ) u_pio_bar2 (
       .clk          (pclk),
       .rst_n        (core_rst_n),
       .completer_id (cfg.id),
       .max_payload  (cfg_tl.dcommand.max_payload),
       .rx_tl        (dm_rx),
-      .rx_br        (p2_rx),
+      .rx_br        (b2_rx),
       .tx_tl        (dm_tx),
-      .tx_br        (p2_tx)
+      .tx_br        (b2_tx),
+      .soc          (bar2_soc)
   );
 
-  // Always here too: with the CPU (PLUS_EDUBOS5) it is a wire inside
-  fw_bar0 u_fw_bar0 (
+  hw_pio #(
+      .ON            (PLUS_BAR1_PIO),
+      .BAR           (1),
+      .BAR_SIZE_BITS (BAR1_SIZE_BITS),
+      .RAM_SIZE_KB   (BAR1_RAM_KB),
+      .SOC_IF        (BAR1_SOC_IF)
+  ) u_pio_bar1 (
       .clk          (pclk),
       .rst_n        (core_rst_n),
       .completer_id (cfg.id),
       .max_payload  (cfg_tl.dcommand.max_payload),
+      .rx_tl        (b2_rx),
+      .rx_br        (b1_rx),
+      .tx_tl        (b2_tx),
+      .tx_br        (b1_tx),
+      .soc          (bar1_soc)
+  );
+
+  msi_doorbell u_msi_doorbell (
+      .clk          (pclk),
+      .rst_n        (core_rst_n),
+      .completer_id (cfg.id),
       .msi_en       (cfg_tl.msi_en),
       .bme          (cfg_tl.bme),
-      .msi_req      (fw_msi_req),
+      .msi_req      (db_msi_req),
       .msi_rdy      (cfg_tl.int_rdy),
       .pass         (hw_pass),
-      .rx_tl        (p2_rx),
-      .rx_br        (br_rx),
-      .tx_tl        (p2_tx),
-      .tx_br        (br_tx)
+      .rx_tl        (b1_rx),
+      .rx_pio       (d0_rx),
+      .tx_db        (db_tx)
   );
+
+  hw_pio #(
+      .ON            (PLUS_BAR0_PIO),
+      .BAR           (0),
+      .BAR_SIZE_BITS (BAR0_SIZE_BITS),
+      .RAM_SIZE_KB   (BAR0_RAM_KB),
+      .SOC_IF        (BAR0_SOC_IF)
+  ) u_pio_bar0 (
+      .clk          (pclk),
+      .rst_n        (core_rst_n),
+      .completer_id (cfg.id),
+      .max_payload  (cfg_tl.dcommand.max_payload),
+      .rx_tl        (d0_rx),
+      .rx_br        (b0_rx),
+      .tx_tl        (b1_tx),
+      .tx_br        (b0_tx),
+      .soc          (bar0_soc)
+  );
+
+  // Below the hw_pio of BAR0: trn_bridge with the CPU. Without it, no
+  // trn_bridge and no SOC: no TLP goes to them, none comes from them (and
+  // synthesis removes them), the Completions are dropped, and msi_doorbell's
+  // MWr takes trn_bridge's place on TX
+  if (PLUS_EDUBOS5) begin : g_cpu
+    assign br_rx.dat        = b0_rx.dat;
+    assign br_rx.eof        = b0_rx.eof;
+    assign br_rx.vld        = b0_rx.vld;
+    assign br_rx.bar_hit    = b0_rx.bar_hit;
+    assign br_rx.cpl        = b0_rx.cpl;
+    assign br_rx.dma_csr    = b0_rx.dma_csr;
+    assign b0_rx.rdy        = br_rx.rdy;
+
+    assign b0_tx.dat        = br_tx.dat;
+    assign b0_tx.sof        = br_tx.sof;
+    assign b0_tx.eof        = br_tx.eof;
+    assign b0_tx.vld        = br_tx.vld;
+    assign br_tx.rdy        = b0_tx.rdy;
+    assign br_tx.free_words = b0_tx.free_words;
+
+    assign db_tx.rdy        = 1'b0;
+    assign db_tx.free_words = '0;
+
+    logic  unused;  // msi_doorbell's MWr: none with the CPU
+    assign unused = ^{db_tx.dat, db_tx.sof, db_tx.eof, db_tx.vld};
+  end
+  else begin : g_no_cpu
+    assign br_rx.dat        = b0_rx.dat;
+    assign br_rx.eof        = b0_rx.eof;
+    assign br_rx.vld        = 1'b0;
+    assign br_rx.bar_hit    = '0;
+    assign br_rx.cpl        = 1'b0;
+    assign br_rx.dma_csr    = 1'b0;
+    assign b0_rx.rdy        = 1'b1;
+
+    assign b0_tx.dat        = db_tx.dat;
+    assign b0_tx.sof        = db_tx.sof;
+    assign b0_tx.eof        = db_tx.eof;
+    assign b0_tx.vld        = db_tx.vld;
+    assign db_tx.rdy        = b0_tx.rdy;
+    assign db_tx.free_words = b0_tx.free_words;
+    assign br_tx.rdy        = 1'b0;
+    assign br_tx.free_words = '0;
+
+    logic unused;  // what is not taken: the rest of b0_rx, trn_bridge's TX
+    assign unused = ^{b0_rx.vld, b0_rx.bar_hit, b0_rx.cpl, b0_rx.dma_csr,
+                      br_rx.rdy, br_tx.dat, br_tx.sof, br_tx.eof, br_tx.vld};
+  end
 
   trn_top u_trn_bridge (
       .s_axis_tx  (s_axis_tx),

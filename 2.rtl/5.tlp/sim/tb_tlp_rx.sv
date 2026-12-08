@@ -20,6 +20,7 @@
 module tb_tlp_rx
   import top_pkg::*;
   import tl_pkg::*;
+  import trn_pkg::*;  // pio_hit_t
   import dll_pkg::*;
   import rnd_pkg::*;
 ;
@@ -144,7 +145,7 @@ module tb_tlp_rx
         in_app = 1;
       end
       for (int k = 0; k < 2; k++) if (ow + k < cur.dw.size() && app.data[32*k+:32] !== cur.dw[ow+k]) fail($sformatf("%s %0d, DW %0d", cur.name, cur.no, ow + k));
-      if (app.bar2 !== cur.bar2) fail($sformatf("%s %0d: bar2 %b", cur.name, cur.no, app.bar2));
+      if (app.hit !== pio_hit_t'(cur.bar2)) fail($sformatf("%s %0d: hit %b", cur.name, cur.no, app.hit));
       if (app.cpl !== cur.is_cpl) fail($sformatf("%s %0d: cpl %b", cur.name, cur.no, app.cpl));
       if (app.dma_csr !== cur.dma_csr) fail($sformatf("%s %0d: dma_csr %b", cur.name, cur.no, app.dma_csr));
       ow += 2;
@@ -591,6 +592,7 @@ module tb_tlp_rx
     cfg                             = '0;
     cfg.memory_enable               = (seed % 5 != 0);
     cfg.bar0_base                   = BAR0_AT;
+    cfg.bar1_base                   = '0;
     cfg.bar2_base                   = BAR2_AT;
     cfg.dev_control.max_payload     = (mps == 256) ? SZ_256B : SZ_128B;
     repeat (5) @(posedge clk);

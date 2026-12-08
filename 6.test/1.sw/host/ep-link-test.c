@@ -21,7 +21,7 @@
 //   clear, also after the link was down.
 //   BAR0 is the firmware's PIO memory (4 KB, ../../../3.sw/EP/main.c): any DWORD.
 //   With -b 2 the same test runs in BAR2, the Burst PIO block RAM, answered in
-//   hardware (../../../2.rtl/5.tlp/pio_bar2.sv): its first 4 KB.
+//   hardware (../../../2.rtl/5.tlp/hw_pio.sv): its first 4 KB.
 //
 //   Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
 //   Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]

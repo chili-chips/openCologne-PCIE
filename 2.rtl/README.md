@@ -229,7 +229,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 |---|---|---|
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
 | Singular PIO (RISC-V) | ✅ | MemWr of up to Max_Payload_Size (128 or 256 bytes) and MemRd to BAR0, served by the firmware; a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
-| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by [`pio_bar2`](5.tlp/pio_bar2.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
+| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by a [`hw_pio`](5.tlp/hw_pio.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
 | DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it ([DMA](#dma-the-ep-moves-the-data)) |
 | Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
@@ -278,7 +278,7 @@ The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware m
 
 <div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the TLPs into tx_payload, and the tx.send write starts the Tx FSM"></div>
 
-> PIO bursts without the CPU: BAR2, [`pio_bar2`](5.tlp/pio_bar2.sv) (`PLUS_BAR2_BURSTPIO`).
+> PIO bursts without the CPU: BAR2, a [`hw_pio`](5.tlp/hw_pio.sv) (`PLUS_BAR2_BURSTPIO`).
 
 The registers are written once, in SystemRDL ([`csr.rdl`](../4.build/csr_build/csr.rdl)). [PeakRDL](https://peakrdl.readthedocs.io) compiles that one file into the CSR RTL (`csr.sv`, `csr_pkg.sv`), the C header of the HAL (`csr.h`) and the register map docs ([`opencologne_pcie.md`](../4.build/csr_build/generated-files/opencologne_pcie.md)). RTL, firmware and docs cannot drift apart.
 
@@ -304,21 +304,21 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 | CplD: Completer ID from `status.cfg_id`, Requester ID and Tag from the request, split at the 128-byte RCB | 🟦 SW | `common/pcie.c` (header), `EP/main.c` (RCB split) |
 | Unsupported Request for any other non-posted request: a fallback, as the TL lets only MRd and MWr to BAR0 through | 🟦 SW | `EP/main.c` |
 | PASS: `status.result` = 0x0000_FACE, the `fw_pass` LED | 🟦 SW | `EP/main.c` |
-| MemWr and MemRd to BAR2: the 64 KB block RAM, its CplDs | 🟩 HW | [`pio_bar2`](5.tlp/pio_bar2.sv) ([below](#burst-pio-bar2-in-hardware)) |
+| MemWr and MemRd to BAR2: the 64 KB block RAM, its CplDs | 🟩 HW | [`hw_pio`](5.tlp/hw_pio.sv) ([below](#burst-pio-bar2-in-hardware)) |
 
 ### Without the CPU: PLUS_EDUBOS5 = 0
 
-`top_pkg` `PLUS_EDUBOS5` at `1` keeps the CPU. At `0`, the default, the endpoint is pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. [`fw_bar0`](5.tlp/fw_bar0.sv), below `pio_bar2` on TRN, does for the host what the firmware does:
+`top_pkg` `PLUS_EDUBOS5` at `1` keeps the CPU. At `0`, the default, the endpoint is pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. A [`hw_pio`](5.tlp/hw_pio.sv) on BAR0 and [`msi_doorbell`](5.tlp/msi_doorbell.sv), on TRN below the other `hw_pio`, do for the host what the firmware does:
 
-| The firmware (`3.sw/EP`) | `fw_bar0` |
+| The firmware (`3.sw/EP`) | `hw_pio` (BAR0), `msi_doorbell` |
 |---|---|
-| BAR0: 4 KB PIO memory, aliased over the 64 KB BAR | the same: a `pio_bar2` with 4 KB of block RAM (`SIZE_BITS` 12), MemWr with Byte Enables, MemRd with CplDs |
+| BAR0: 4 KB PIO memory, aliased over the 64 KB BAR | the same: a `hw_pio` with 4 KB of block RAM (`BAR0_RAM_KB`), MemWr with Byte Enables, MemRd with CplDs |
 | CplDs split at the 128-byte RCB | split at Max_Payload_Size blocks (128 or 256 bytes), as BAR2: also legal (2.3.1.1) |
 | MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out |
 | PASS (`fw_pass`) after the first MemRd | the same |
 | Completions: none expected | dropped |
 
-`soc_top` and `trn_bridge` stay in the source, idle (an instance in a generate block takes no interface instance of its module on Icarus 14, iverilog#1957), and synthesis removes them. With `PLUS_EDUBOS5 = 1`, `fw_bar0` is a wire.
+`soc_top` and `trn_bridge` stay in the source, idle (an instance in a generate block takes no interface instance of its module on Icarus 14, iverilog#1957), and synthesis removes them. With `PLUS_EDUBOS5 = 1`, both are wires. Every `hw_pio` and its two sub-options (RAM and the user's soc_if): [5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware), with a picture per build of where each transaction ends.
 
 Size and speed with and without the CPU, for every build: [README](../README.md#every-build-speed-and-size). Without it, 1,789 to 2,071 fewer `CPE_LT`.
 
@@ -327,27 +327,28 @@ It is the default build, so `run-sanity.sh` and `run-regression.sh` test it as i
 ---
 # Burst PIO: BAR2 in hardware
 
-With the CPU (`PLUS_EDUBOS5 = 1`), BAR0 goes through our firmware: every request is a trip through the EP's CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that [`pio_bar2`](5.tlp/pio_bar2.sv) answers in hardware, one 64-bit beat a clock, without our EP's CPU. The host's CPU still moves the data: that is what makes it PIO.
+With the CPU (`PLUS_EDUBOS5 = 1`), BAR0 goes through our firmware: every request is a trip through the EP's CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that a [`hw_pio`](5.tlp/hw_pio.sv) answers in hardware, one 64-bit beat a clock, without our EP's CPU. The host's CPU still moves the data: that is what makes it PIO.
 
 **Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit; BAR2 requests stop here, everything else passes on to the SOC unchanged:
 
 ```
-TL --trn_rx--> pio_bar2 --> trn_bridge --> SOC     BAR2 MemWr/MemRd end in pio_bar2
-TL <--trn_tx-- pio_bar2 <-- trn_bridge <-- SOC     pio_bar2's CplDs, or the SOC's TLPs
+TL --trn_rx--> hw_pio --> trn_bridge --> SOC     BAR2 MemWr/MemRd end in the hw_pio
+TL <--trn_tx-- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 ```
 
 **MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM is two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.
 
 **MemRd.** One CplD per block of Max_Payload_Size the read touches (128 or 256 bytes; an Endpoint's Read Completion Boundary is 128), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
 
-**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so `pio_bar2` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room: the SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
+**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the `hw_pio` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room: the SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
 
 **Settings** ([`top_pkg`](top_pkg.sv)):
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `PLUS_BAR2_BURSTPIO` | `1'b0` | `1`: BAR2 on; `0`: no BAR2 (it reads 0 and takes no address) |
-| `BAR2_SIZE_BITS` | `16` | BAR2 and its RAM, 2^N bytes: 64 KB |
+| `BAR2_SIZE_BITS` | `16` | BAR2, 2^N bytes: 64 KB |
+| `BAR2_RAM_KB`, `BAR2_SOC_IF` | `64`, `1'b0` | its RAM, all of the window; no soc_if ([5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 
 BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing with it at 32.4 MHz (6-seed mean, 2026-12-01; PCLK is 31.25 MHz).
 
@@ -380,7 +381,7 @@ Firmware PIO, Burst PIO and DMA side by side, and which one to use: [Access Type
 
 Burst PIO still needs the host's CPU for every byte. With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs. The host's CPU only fills in descriptors and takes an MSI when a block is done.
 
-It is a hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA to SystemVerilog, with LitePCIe's register map kept, so its Linux driver and `litepcie_util dma_test` work unchanged. [`dma_top`](8.dma/dma_top.sv) sits on TRN between the TL and `pio_bar2`. BAR0 splits in two: `0x0000`-`0x7FFF` stays the firmware's PIO, `0x8000`-`0xFFFF` holds LitePCIe's registers, in hardware.
+It is a hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA to SystemVerilog, with LitePCIe's register map kept, so its Linux driver and `litepcie_util dma_test` work unchanged. [`dma_top`](8.dma/dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks. BAR0 splits in two: `0x0000`-`0x7FFF` stays the firmware's PIO, `0x8000`-`0xFFFF` holds LitePCIe's registers, in hardware.
 
 **Details: [8.dma](8.dma/README.md)**, with the blocks, the register map, the settings, why Max_Payload_Size 256 bytes, the block benches and the co-simulation.
 
@@ -526,7 +527,7 @@ These test benches cover the EP, layer by layer, each checking its layer against
 | TL, receive side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-rx.sh` | `tlp_rx`, the queues and `tlp_rx_dispatch`, fed as the DLL does | random TLPs, good and bad; a model of the spec says what must come of each, in which order | Verilator | no | passes (2026-12-05) |
 | TL, transmit side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-tx.sh` | `tlp_tx`, between `cpl_gen`'s TLPs, the SOC's and the DLL | random TLPs from both sources, a host that gives credits back late, DLLPs to ignore; a model of the spec checks the credit gate, the order and that no TLP waits for ever | Verilator | no | passes (2026-12-05) |
 | TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a test bench in the roles of the DLL, the host and a PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
-| BAR2 Burst PIO | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `pio_bar2` with `trn_bridge`, at TRN and AXI-Stream | a TL model and a reference memory: random BAR2 MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
+| PIO in hardware | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `hw_pio` with `trn_bridge`, at TRN and AXI-Stream; RAM, RAM + soc_if, soc_if | a TL model, a reference memory and a soc_if memory model: random MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
 | MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, MSI, faults; [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model)) | Verilator or Icarus (`EP=rtl`: Verilator) | 1.9.3: RC (host), EP (model) | the EP model and our EP pass, tester and `A7RC=1`; 100 seeds on the EP model |
 
 - A failure is pinned to the layer that shows it: every layer below has its own bench.

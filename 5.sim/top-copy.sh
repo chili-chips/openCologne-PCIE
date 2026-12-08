@@ -12,7 +12,8 @@
 #   PLUS_DMA 1): in ~/.cache, one per checkout, name and options, brought up
 #   to date at each call. Prints its path.
 #
-#   Usage: bash top-copy.sh <name> OPTION=value ...   (a bit: 0 or 1, or 1'b0, 1'b1)
+#   Usage: bash top-copy.sh <name> OPTION=value ...   (a bit: 0 or 1, or 1'b0, 1'b1;
+#                                                      an int: a number)
 #            e.g. bash top-copy.sh perf PLUS_DMA=1
 #==========================================================================
 
@@ -24,9 +25,11 @@ COPY=$HOME/.cache/opencologne-pcie/$NAME-$(echo "$HERE $*" | sha1sum | cut -c1-8
 mkdir -p "$COPY"
 rsync -a --delete --exclude .git --exclude obj --exclude /0.doc --exclude /1.pcb "$HERE/../" "$COPY/"
 for o in "$@"; do
-    case $o in *=0|*=1) o="${o%=*}=1'b${o##*=}";; esac
-    sed -i "s/\(localparam bit ${o%%=*} = \)[^;]*;/\1${o#*=};/" "$COPY/2.rtl/top_pkg.sv"
-    grep -q "localparam bit ${o%%=*} = ${o#*=};" "$COPY/2.rtl/top_pkg.sv" || { echo "top_pkg: ${o%%=*} not found" >&2; exit 1; }
+    t=bit
+    grep -q "localparam int ${o%%=*} = " "$COPY/2.rtl/top_pkg.sv" && t=int
+    [ $t = int ] || case $o in *=0|*=1) o="${o%=*}=1'b${o##*=}";; esac
+    sed -i "s/\(localparam $t ${o%%=*} = \)[^;]*;/\1${o#*=};/" "$COPY/2.rtl/top_pkg.sv"
+    grep -q "localparam $t ${o%%=*} = ${o#*=};" "$COPY/2.rtl/top_pkg.sv" || { echo "top_pkg: ${o%%=*} not found" >&2; exit 1; }
 done
 echo "$COPY"
 

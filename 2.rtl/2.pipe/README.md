@@ -58,6 +58,7 @@ P1 in Detect, P0 in every other state. The full LTSSM, with all four PIPE power 
 | The equalizer adapted to a line nobody drove (from reset, or after 2 µs of electrical idle) | 8 µs after the signal comes, the EQA reset: it adapts again, then the CDR, PCS and buffer resets follow |
 | Symbol lock on a wrong boundary (a false COM from a bit error, while COM alignment was on) | 4 words with errors within 16 clocks, with symbol lock: it looks for COM again, for 1024 clocks. A COM on the right boundary changes nothing |
 | No symbol lock with a signal on the line | after 131 µs the CDR reset, and again every 131 µs, so the receiver is not deaf until the LTSSM gives up |
+| The SerDes idles its pins at once (`TX_ELEC_IDLE_I`), while a word takes 4.5 clocks through its TX buffer and serializer | in P0, `tx_elec_idle` waits: 5 clocks to idle, 4 back; on the way to P1 too, PhyStatus once the line is idle. The words the MAC gave before it, the EIOS last, all go out (PIPE 7.1 8.16, 8.19; PCIe 2.1 4.2.4.2), and the line wakes with the first new word. Without it, the last 36 symbols were lost: the EIOS (Hot Reset, Disabled, L1), and the END of the DLLP before it |
 
 Test: [`sim/tb_pipe.sv`](sim/tb_pipe.sv), `bash run-pipe.sh`; on the serial line, with a REFCLK of its own for the endpoint, `make EP=rtl IFACE=serial PPM=300` in [5.sim](../../5.sim/README.md).
 

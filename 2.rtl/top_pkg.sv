@@ -19,9 +19,13 @@ package top_pkg;
   // PLUS_DMA all 0. The full build sets all three. Size and speed of each of
   // the 8: README.md, Access Performance for our core
 
-  // BAR2: Burst PIO in hardware (pio_bar2): MemWr and MemRd served from block
-  // RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
+  // BAR2: Burst PIO in hardware (hw_pio on BAR2): MemWr and MemRd served from
+  // block RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
   localparam bit PLUS_BAR2_BURSTPIO = 1'b0;
+
+  // BAR1: a hw_pio there too (the 3-BAR configuration). 0 (default): BAR1 not
+  // implemented
+  localparam bit PLUS_BAR1_PIO = 1'b0;
 
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
   localparam bit PLUS_DMA = 1'b0;
@@ -32,18 +36,33 @@ package top_pkg;
   localparam bit PLUS_CC_FIFO_HM = 1'b1;
 
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0, the Singular
-  // PIO. 0 (default): a pure hardware endpoint, no CPU, no SOC: fw_bar0 does in
-  // hardware what the firmware does for the host (4 KB PIO memory aliased over
-  // BAR0, the MSI doorbell, fw_pass), as pio_bar2 and the DMA already do theirs
+  // PIO. 0 (default): a pure hardware endpoint, no CPU, no SOC: a hw_pio on
+  // BAR0 and msi_doorbell do in hardware what the firmware does for the host
+  // (4 KB PIO memory aliased over BAR0, the MSI doorbell, fw_pass)
   localparam bit PLUS_EDUBOS5 = 1'b0;
+  localparam bit PLUS_BAR0_PIO = ~PLUS_EDUBOS5;  // the hw_pio of BAR0: without the CPU
 
-  // fw_bar0, BAR0 without the CPU, as the firmware (3.sw/EP/main.c): its PIO
-  // memory, 2^N bytes, aliased over the BAR; the MSI doorbell, BAR0 offset
-  // [15:7] (0xF80, 32 DWs); the host address the doorbell's DW goes to before
-  // the MSI (openPCIE_BFM ep_msi.h EP_MSI_MARKER)
-  localparam int BAR0_PIO_BITS = 12;
+  // msi_doorbell, BAR0 without the CPU, as the firmware (3.sw/EP/main.c): the
+  // MSI doorbell, BAR0 offset [15:7] (0xF80, 32 DWs); the host address the
+  // doorbell's DW goes to before the MSI (openPCIE_BFM ep_msi.h EP_MSI_MARKER)
   localparam logic [8:0] BAR0_DOORBELL = 9'h01F;
   localparam logic [31:0] BAR0_MSI_MARKER = 32'h0020_0000;
+
+  // ---- hw_pio: PIO in hardware, one per BAR -----------------------------------------
+  // On BAR0 without the CPU (PLUS_EDUBOS5 0), on BAR1 with PLUS_BAR1_PIO, on
+  // BAR2 with PLUS_BAR2_BURSTPIO. Each has BARn_RAM_KB of block RAM and, with
+  // BARn_SOC_IF, a soc_if bus to the user's logic (pcie_top):
+  //   BARn_SOC_IF 0: the RAM, aliased over the whole BAR window; no soc_if
+  //   BARn_SOC_IF 1: the RAM from the start of the window, soc_if for the rest
+  //                  of it; BARn_RAM_KB 0: the whole window on soc_if
+  // BARn_RAM_KB is a power of 2; with BARn_SOC_IF 1, 0 or 4 and up: a TLP never
+  // crosses a 4 KB boundary (Base Specification 2.2.7), so never the RAM's end
+  localparam int BAR0_RAM_KB = 4;  // as the firmware's PIO memory
+  localparam bit BAR0_SOC_IF = 1'b0;
+  localparam int BAR1_RAM_KB = 4;
+  localparam bit BAR1_SOC_IF = 1'b0;
+  localparam int BAR2_RAM_KB = 64;  // the whole window
+  localparam bit BAR2_SOC_IF = 1'b0;
 
   // ---- SOC --------------------------------------------------------------------------
 
@@ -77,7 +96,8 @@ package top_pkg;
   // firmware's PIO window (4 KB of SOC RAM, aliased over the BAR). At 64 KB
   // a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
   localparam int BAR0_SIZE_BITS = 16;
-  localparam int BAR2_SIZE_BITS = 16;  // PLUS_BAR2_BURSTPIO: its block RAM as large
+  localparam int BAR1_SIZE_BITS = 12;  // PLUS_BAR1_PIO
+  localparam int BAR2_SIZE_BITS = 16;  // PLUS_BAR2_BURSTPIO
 
   // ---- Buffers --------------------------------------------------------------------
 

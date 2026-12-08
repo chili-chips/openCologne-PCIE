@@ -8,16 +8,16 @@ With DMA the EP becomes a Requester: it reads and writes host memory itself, in 
 **Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it, end to end, and passes ([Simulation](#simulation)). The real driver has not run on it yet. Not yet on hardware.
 
 ## Architecture
-[`dma_top`](dma_top.sv) sits on TRN between the TL and `pio_bar2`, in [`pcie_core`](../pcie_core.sv):
+[`dma_top`](dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks, in [`pcie_core`](../pcie_core.sv):
 
 ```
-TL --trn_rx--+--> pio_bar2 --> trn_bridge --> SOC     requests to the PIO, as before
+TL --trn_rx--+--> hw_pio   --> trn_bridge --> SOC     requests to the PIO, as before
               |--> dma_csr     BAR0 0x8000-0xFFFF: registers, CplDs, MSI
               `--> dma_tags    Completions --> Reader --> loopback --> Writer
-TL <--trn_tx-- dma_tx <-- pio_bar2 <-- trn_bridge <-- SOC            MRd, MemWr, CplD between their TLPs
+TL <--trn_tx-- dma_tx <-- hw_pio   <-- trn_bridge <-- SOC            MRd, MemWr, CplD between their TLPs
 ```
 
-The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dma_csr` for a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF` (address bit 15; a 4-DW one goes to the firmware). `dma_top` splits on them as `pio_bar2` splits off BAR2: no beat waits.
+The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dma_csr` for a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF` (address bit 15; a 4-DW one goes to the firmware). `dma_top` splits on them as a `hw_pio` splits off its BAR: no beat waits.
 
 | Block | LitePCIe | What it does |
 |---|---|---|
@@ -30,7 +30,7 @@ The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 | [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55), LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`): no fabric logic for its pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
 
-**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. As `pio_bar2` does, `dma_tx` shows the ones below no Tx room, waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
+**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. As `hw_pio` does, `dma_tx` shows the ones below no Tx room, waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
 
 **MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`; one MSI serves both. The TL sends it after the TLPs before it, so it follows the Writer's last MemWr: it waits until its user TX queue is empty. A DMA in Loop mode never leaves it empty, so while an MSI waits, `dma_tx` starts no new MRd or MemWr (`pause`). Without that, the co-simulation's `dma_test` got no MSI after its first.
 
@@ -168,7 +168,7 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 | **256 B** | **91%** | **~228 MB/s** | 256-byte MemWr |
 | 512 B | 96% | ~239 MB/s | 512-byte MemWr |
 
-**Why not 512:** 256 gains 7 points over 128, for half the buffer cost of 512. 512 adds only 4 more points, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `pio_bar2`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
+**Why not 512:** 256 gains 7 points over 128, for half the buffer cost of 512. 512 adds only 4 more points, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `hw_pio`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
 
 ## To do
 

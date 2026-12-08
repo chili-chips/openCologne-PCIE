@@ -7,9 +7,9 @@
 //--------------------------------------------------------------------------
 // Description:
 //   dma_tx: the DMA's TLPs onto TRN TX, and the Tx side shared with what
-//   sits below it (pio_bar2, trn_bridge):
+//   sits below it (hw_pio, trn_bridge):
 //
-//     TL <--tx_tl-- dma_tx <--tx_dn-- pio_bar2 <-- trn_bridge <-- SOC
+//     TL <--tx_tl-- dma_tx <--tx_dn-- hw_pio <-- trn_bridge <-- SOC
 //                     ^-- MRd (dma_tags), MemWr (the Writer), CplD (dma_csr)
 //
 //   - CplD: dma_csr's, whole TLPs on tx_csr (valid on every beat), passed
@@ -26,11 +26,11 @@
 //     of DWs; a MemWr at most Max_Payload_Size and inside a 4 KB page, as
 //     LitePCIe's Splitter makes them. TC 0, no attributes, all bytes on.
 //   - Sharing: trn_bridge sends a TLP whole once it starts, so the DMA
-//     takes the Tx side only between TLPs. As pio_bar2 does: it shows the
+//     takes the Tx side only between TLPs. As hw_pio does: it shows the
 //     ones below no Tx room (free_words 0), waits 3 clocks for a TLP they
 //     may just have started, and for the one in flight to end. Then it
 //     sends up to BURST TLPs, and gives the Tx side back for at least
-//     WINDOW clocks, so the SOC and pio_bar2 get their turn.
+//     WINDOW clocks, so the SOC and hw_pio get their turn.
 //==========================================================================
 
 module dma_tx
@@ -65,7 +65,7 @@ module dma_tx
 
     trn_tx_if.dst             tx_csr,        // dma_csr's CplDs
     trn_tx_if.src             tx_tl,         // to the TL
-    trn_tx_if.dst             tx_dn          // from pio_bar2 / trn_bridge
+    trn_tx_if.dst             tx_dn          // from hw_pio / trn_bridge
 );
 
   typedef logic [CW-1:0] cnt_t;

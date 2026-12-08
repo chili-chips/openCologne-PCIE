@@ -15,7 +15,9 @@
 //     PCIE_2_1 hard block in EP mode (UG477).
 //   - soc_top: eduBOS5 and its CSRs, the firmware that answers the
 //     host's requests. Without the CPU (top_pkg PLUS_EDUBOS5 0) it is idle, and
-//     pcie_core's fw_bar0 answers them in hardware.
+//     pcie_core's hw_pio and msi_doorbell answer them in hardware.
+//   - the user's logic on the soc_if of each hw_pio (bar0_soc .. bar2_soc,
+//     top_pkg BARn_SOC_IF): attach yours below, in place of the tie-off.
 //   - clk_rst_gen: clocks and resets.
 //
 //   Everything here runs on PCLK, which comes from the PHY with pipe_mac.
@@ -42,7 +44,7 @@ module pcie_top
   logic mac_rst_n;
   logic core_rst_n;
   logic soc_pass;  // the firmware's PASS
-  logic hw_pass;  // ... or fw_bar0's, without the CPU (PLUS_EDUBOS5 0)
+  logic hw_pass;  // ... or msi_doorbell's, without the CPU (PLUS_EDUBOS5 0)
 
   // the pin straight from its flop (the I/O cell, run-lint.sh iob)
   if (PLUS_EDUBOS5) begin : g_soc_pass
@@ -73,6 +75,43 @@ module pcie_top
 
   cfg_if cfg ();
 
+  // The user's logic behind each hw_pio, on soc_if (top_pkg BARn_SOC_IF 1): a
+  // slave, which answers each request (vld) with rdy, and rdat on a read (we
+  // 0). The address is the word offset in the BAR window, past the hw_pio's
+  // RAM; the data is in the host's byte order. Here a tie-off: every request
+  // ends at once, reads give 0, writes are lost. The 3-BAR test puts a memory
+  // model in its place (5.sim/models/soc_user_model.sv, SOC_USER_MODEL)
+  soc_if bar0_soc (
+      .arst_n (core_rst_n),
+      .clk    (pclk)
+  );
+  soc_if bar1_soc (
+      .arst_n (core_rst_n),
+      .clk    (pclk)
+  );
+  soc_if bar2_soc (
+      .arst_n (core_rst_n),
+      .clk    (pclk)
+  );
+
+`ifdef SOC_USER_MODEL
+  soc_user_model u_bar0_user (.bus (bar0_soc));
+  soc_user_model u_bar1_user (.bus (bar1_soc));
+  soc_user_model u_bar2_user (.bus (bar2_soc));
+`else
+  assign bar0_soc.rdy  = 1'b1;
+  assign bar0_soc.rdat = '0;
+  assign bar1_soc.rdy  = 1'b1;
+  assign bar1_soc.rdat = '0;
+  assign bar2_soc.rdy  = 1'b1;
+  assign bar2_soc.rdat = '0;
+
+  logic unused_user;  // the requests, not used by the tie-off
+  assign unused_user = ^{bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat,
+                         bar1_soc.vld, bar1_soc.addr, bar1_soc.we, bar1_soc.wdat,
+                         bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
+`endif
+
   clk_rst_gen u_clk_rst_gen (
       .clk_brd    (clk_brd),
       .perst_n    (perst_n),
@@ -91,6 +130,9 @@ module pcie_top
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
       .cfg        (cfg),
+      .bar0_soc   (bar0_soc),
+      .bar1_soc   (bar1_soc),
+      .bar2_soc   (bar2_soc),
       .hw_pass    (hw_pass)
   );
 

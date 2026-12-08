@@ -67,6 +67,8 @@ module config_space
   localparam logic [31:0] CMD_W1C = 32'hF100_0000;
   localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
   localparam logic [31:0] BAR0_WMASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR1_SZMASK = ~((32'd1 << BAR1_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR1_WMASK = PLUS_BAR1_PIO ? BAR1_SZMASK : '0;
   localparam logic [31:0] BAR2_SZMASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR2_WMASK = PLUS_BAR2_BURSTPIO ? BAR2_SZMASK : '0;
   localparam logic [31:0] DEV_WMASK = 32'h0000_78FF;
@@ -88,6 +90,7 @@ module config_space
   cfg_cmd_dw_t         cmd;
   logic         [31:0] misc;
   logic         [31:0] bar0;
+  logic         [31:0] bar1;
   logic         [31:0] bar2;
   logic         [31:0] int_reg;
   logic         [31:0] msi_ctl;
@@ -111,6 +114,7 @@ module config_space
   logic                wr_cmd;
   logic                wr_misc;
   logic                wr_bar0;
+  logic                wr_bar1;
   logic                wr_bar2;
   logic                wr_int;
   logic                wr_pm;
@@ -135,6 +139,7 @@ module config_space
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
   assign cfg.bus_master_enable = cmd.command.bus_master;
   assign cfg.bar0_base         = bar0;
+  assign cfg.bar1_base         = bar1 & BAR1_WMASK;  // 0, a constant, without PLUS_BAR1_PIO
   assign cfg.bar2_base         = bar2;
   assign cfg.command           = cmd.command;
   assign cfg.dev_control       = dev.control;
@@ -210,11 +215,16 @@ module config_space
       R_CNT_RX:    rdata = cnt_dw[1];
       R_CNT_TX:    rdata = cnt_dw[2];
     endcase
+    // BAR1, with a hw_pio there only (PLUS_BAR1_PIO): else no case item, as BAR3-5
+    if (PLUS_BAR1_PIO && acc.regnum == R_BAR1) begin
+      rdata = bar1;
+    end
   end
 
   assign wr_cmd = acc.write & (acc.regnum == R_CMD);
   assign wr_misc = acc.write & (acc.regnum == R_MISC);
   assign wr_bar0 = acc.write & (acc.regnum == R_BAR0);
+  assign wr_bar1 = acc.write & (acc.regnum == R_BAR1);
   assign wr_bar2 = acc.write & (acc.regnum == R_BAR2);
   assign wr_int = acc.write & (acc.regnum == R_INT);
   assign wr_pm = acc.write & (acc.regnum == R_PM_CSR);
@@ -313,6 +323,7 @@ module config_space
     if (!rst_n) begin
       misc                      <= '0;
       bar0                      <= '0;
+      bar1                      <= '0;
       bar2                      <= '0;
       int_reg                   <= '0;
       msi_ctl                   <= '0;
@@ -334,6 +345,9 @@ module config_space
       end
       if (wr_bar0) begin
         bar0 <= cfg_write_merge(bar0, acc.wdata, acc.be, BAR0_WMASK);
+      end
+      if (wr_bar1) begin
+        bar1 <= cfg_write_merge(bar1, acc.wdata, acc.be, BAR1_WMASK);
       end
       if (wr_bar2) begin
         bar2 <= cfg_write_merge(bar2, acc.wdata, acc.be, BAR2_WMASK);

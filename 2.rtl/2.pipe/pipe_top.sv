@@ -106,9 +106,10 @@ module pipe_top
             state <= S_TO_P1;
           end
         end
+        // ... once the line is idle, the words given before all out (below); 8 clocks at most
         S_TO_P1: begin
           cnt <= cnt + 1'b1;
-          if (cnt[1]) begin
+          if ((cnt[1] & tx.elec_idle) | cnt[3]) begin
             state      <= S_P1;
             phy_status <= 1'b1;
           end
@@ -122,15 +123,27 @@ module pipe_top
   // BEWARE FIXME (#35): nextpnr does not time the CC_SERDES ports, so the TX inputs come from
   // falling-edge flops: they change half a clock before the SerDes samples them,
   // wherever the placer puts them, and no latency is added (Goran Mahovlic's find)
+  //
+  // TxElecIdle in P0 follows the data (required: PIPE 7.1 8.16, 8.19; Base 2.1 4.2.4.2):
+  // the words given before it, the EIOS last, all go out first. The SerDes idles its pins
+  // at once (TX_ELEC_IDLE_I), but a word reaches them 4.5 clocks after it was given (its
+  // TX buffer and serializer), so in P0 TxElecIdle waits: 5 clocks to idle, the last word
+  // out whole; 4 clocks back, the first word given out whole. On the way to P1 too (an EIOS
+  // just before Detect), then PhyStatus
+  logic [4:0] ei_q;  // TxElecIdle 1 to 5 clocks ago
+
   always_ff @(negedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
       tx.sym       <= '0;
       tx.elec_idle <= 1'b1;
       tx.detect_rx <= 1'b0;
+      ei_q         <= '1;
     end
     else begin
       tx.sym       <= pipe.tx;
-      tx.elec_idle <= pipe.tx_elec_idle;  // high outside P0: the MAC's part (8.3.1)
+      ei_q         <= {ei_q[3:0], pipe.tx_elec_idle};
+      // high outside P0: the MAC's part (8.3.1)
+      tx.elec_idle <= (in_p0 | (state == S_TO_P1)) ? (ei_q[4] & ei_q[3]) : pipe.tx_elec_idle;
       tx.detect_rx <= (state == S_DETECT);
     end
   end

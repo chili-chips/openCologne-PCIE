@@ -18,7 +18,8 @@
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
 #   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU.
 #   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
-#   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh).
+#   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh);
+#   the tester also on three hw_pio with soc_if (3bar-tester, a copy).
 #   Our EP on Icarus runs in run-sanity.sh, at the PIPE; on the serial line it
 #   takes about 13 minutes (make EP=rtl IFACE=serial SIM=icarus run): not here.
 #   A run that fails on open issues is reported as "known" with them; update
@@ -131,6 +132,16 @@ do_cpu() {  # name, make variables: make run as do_run, in the copy with the CPU
     result $n $((SECONDS - t0)) $ok "make $* (CPU, BAR2)" "${r:-no result}"
 }
 
+do_3bar() {  # name, make variables: make run as do_run, in the 3-BAR copy (BAR3_DIR)
+    local n=$1 t0=$SECONDS r ok=0
+    shift
+    rm -rf $LOG/$n
+    make -C "$BAR3_DIR/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
+    case "$r" in *"RESULT: PASS"*) ok=1;; esac
+    result $n $((SECONDS - t0)) $ok "make $* (3 BARs, soc_if)" "${r:-no result}"
+}
+
 do_regress() {  # name, 1: also the rules no seed checked, make variables: seeds in obj/<name>/
     local n=$1 rules=$2 t0=$SECONDS r ok=0
     shift 2
@@ -183,6 +194,7 @@ check() {  # command...: in list order, once the jobs above it have ended
 objdir() { make -s --no-print-directory objdir "$@"; }
 run()     { job "$(objdir DMA=0 "${@:2}")" $1 do_run "$@"; }
 cpu()     { job "cpu$(objdir DMA=0 "${@:2}")" $1 do_cpu "$@"; }
+bar3()    { job "3bar$(objdir DMA=0 "${@:2}")" $1 do_3bar "$@"; }
 regress() { job "$(objdir "${@:3}")" $1 do_regress "$@"; }
 bench()   { job "$2/${3%% *}" $1 do_bench "$@"; }  # a script in a directory: one build
 
@@ -280,6 +292,12 @@ rtl_runs() {
 CPU_DIR=$(bash top-copy.sh regress-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
 rtl_runs run "" "$(dirname "$HERE")" "$@"
 rtl_runs cpu cpu- "$CPU_DIR" "$@"
+# Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
+# RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
+# reads and writes each BAR
+BAR3_DIR=$(bash top-copy.sh regress-3bar PLUS_EDUBOS5=0 PLUS_BAR1_PIO=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0 \
+           BAR0_SOC_IF=1 BAR1_RAM_KB=0 BAR1_SOC_IF=1) || exit 1
+bar3 3bar-tester   EP=rtl "$@"
 # Our EP with its DMA, Max_Payload_Size 128 and 256, in copies: the full build
 # (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA 1), then the same without the
 # CPU. The tester, LitePCIe's dma_test with every buffer checked word by word,
@@ -322,7 +340,7 @@ bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several 
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'
 bench tlp-rx  ../2.rtl/5.tlp/sim   "run-tlp-rx.sh"     'TEST PASSED'  # the TL's receive side, random TLPs
 bench tlp-tx  ../2.rtl/5.tlp/sim   "run-tlp-tx.sh"     'TEST PASSED'  # the TL's transmit side, random TLPs and credits
-bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # BAR2 Burst PIO
+bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: RAM, RAM + soc_if, soc_if
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
 bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads

@@ -66,17 +66,23 @@ IFACE         ?= pipe
 # A top_pkg option of this checkout, 0 or 1 (2.rtl/top_pkg.sv). Another
 # option set: a copy of the checkout (top-copy.sh)
 TOP_OPT        = $(shell sed -n 's/^ *localparam bit $(1) = 1.b\([01]\);.*/\1/p' $(CURDIR)/../2.rtl/top_pkg.sv)
+TOP_INT        = $(shell sed -n 's/^ *localparam int $(1) = \([0-9]*\);.*/\1/p' $(CURDIR)/../2.rtl/top_pkg.sv)
 ifeq ($(EP),model)
   USER_C      ?= VUserMain1.cpp
 else ifeq ($(EP),rtl)
   # our EP scrambles at the PIPE too; SCRAMBLE=0: the RC sets Disable Scrambling (#10)
   A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE) $(TOP_DEFS)
   # what the host expects of top_pkg's options (a7rc_ep.h): no BAR2, or BAR0
-  # through the firmware as the only BAR
+  # through the firmware as the only BAR; BAR1 and its size with PLUS_BAR1_PIO
   TOP_DEFS     = $(if $(filter 0,$(call TOP_OPT,PLUS_BAR2_BURSTPIO)),-DEP_NO_BAR2 \
-                   $(if $(filter 1,$(call TOP_OPT,PLUS_EDUBOS5)),-DEP_FW_BAR0))
+                   $(if $(filter 1,$(call TOP_OPT,PLUS_EDUBOS5)),-DEP_FW_BAR0)) \
+                 $(if $(filter 1,$(call TOP_OPT,PLUS_BAR1_PIO)),-DEP_BAR1_BITS=$(call TOP_INT,BAR1_SIZE_BITS))
   EP_LISTS     = ../2.rtl/pcie_top.filelist ep_rtl.f
   EP_VLT       = --assert models/ep_sva.sv
+  # the user's logic behind a hw_pio (top_pkg BARn_SOC_IF 1): a memory model in
+  # place of pcie_top's tie-off (models/soc_user_model.sv); Verilator only
+  EP_VLT      += $(if $(filter 1,$(foreach n,0 1 2,$(call TOP_OPT,BAR$(n)_SOC_IF))), \
+                   +define+SOC_USER_MODEL models/soc_user_model.sv)
   # Cologne Chip's models of the GateMate cells, in Yosys (CC_FIFO_40K, CC_BUFG).
   # Last in every list: the file sets `timescale 1ps/1ps for those after it
   YOSYS_CONFIG ?= yosys-config

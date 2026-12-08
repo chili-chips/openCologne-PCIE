@@ -7,7 +7,7 @@
 //--------------------------------------------------------------------------
 // Description:
 //   TLPs from the TL to trn_bridge (the SOC), in 64-bit beats, header DW0 in
-//   [63:32]: MWr and MRd that hit BAR0, and all completions. Derived from the
+//   [63:32]: MWr and MRd that hit a BAR, and all completions. Derived from the
 //   PCIE_2_1 TRN RX bus (UG477), see trn_compat
 //==========================================================================
 
@@ -25,17 +25,17 @@ interface trn_rx_if
   logic     rdy;  // trn_bridge takes the beat. The TL holds a TLP at its
                   // first beat until rdy, so a TLP always starts whole
 
-  logic     bar2;  // the TLP is a MWr or MRd to BAR2, on all its beats (UG477
-                   // trn_rbar_hit[2]); 0 without PLUS_BAR2_BURSTPIO
+  bar_hit_t bar_hit;  // the BAR a request is for, on all its beats (UG477 trn_rbar_hit):
+                      // BAR0, BAR1 (PLUS_BAR1_PIO), BAR2 (PLUS_BAR2_BURSTPIO); 0 for a Completion
 
   logic     cpl;  // the TLP is a Completion, on all its beats
 
   logic     dma_csr;  // the TLP is a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF,
                       // LitePCIe's registers, on all its beats; 0 without PLUS_DMA
 
-  modport src(output dat, eof, vld, bar2, cpl, dma_csr, input rdy);  // the TL
-  modport dst(input dat, eof, vld, bar2, cpl, dma_csr, output rdy);  // trn_bridge
-  modport mon(input dat, eof, vld, bar2, cpl, dma_csr, rdy);  // a monitor
+  modport src(output dat, eof, vld, bar_hit, cpl, dma_csr, input rdy);  // the TL
+  modport dst(input dat, eof, vld, bar_hit, cpl, dma_csr, output rdy);  // trn_bridge
+  modport mon(input dat, eof, vld, bar_hit, cpl, dma_csr, rdy);  // a monitor
 endinterface : trn_rx_if
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

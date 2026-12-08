@@ -13,6 +13,7 @@
 
 module tlp_rx_dispatch
   import tl_pkg::*;
+  import trn_pkg::*;  // pio_hit_t
   import dll_pkg::*;
 (
     input  logic               clk,
@@ -55,7 +56,7 @@ module tlp_rx_dispatch
   logic      [63:0] word;  // the queue's head
   logic             word_last;
   tl_act_e          act;
-  logic             bar2;
+  pio_hit_t         hit;  // BAR2, BAR1
   logic             dma_csr;
   logic             is_cpl;
   logic      [ 4:0] credits;
@@ -145,7 +146,7 @@ module tlp_rx_dispatch
     else if (~app_rx.valid | app_rx_ready) begin
       app_rx.valid   <= to_app;
       app_rx.last    <= to_app & word_last;
-      app_rx.bar2    <= bar2;
+      app_rx.hit     <= hit;
       app_rx.cpl     <= is_cpl;
       app_rx.dma_csr <= dma_csr;
       app_rx.data    <= word;
@@ -157,7 +158,7 @@ module tlp_rx_dispatch
       state   <= IDLE;
       np      <= 1'b0;
       act     <= A_APP;
-      bar2    <= 1'b0;
+      hit     <= '0;
       dma_csr <= 1'b0;
       is_cpl  <= 1'b0;
       credits <= '0;
@@ -169,7 +170,7 @@ module tlp_rx_dispatch
         IDLE: begin
           np      <= go[1];
           act     <= q_head[go[1]].act;
-          bar2    <= q_head[go[1]].bar2;
+          hit     <= q_head[go[1]].hit;
           dma_csr <= q_head[go[1]].dma_csr;
           is_cpl  <= q_head[go[1]].is_cpl;
           credits <= q_head[go[1]].credits;

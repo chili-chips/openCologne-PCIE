@@ -16,6 +16,7 @@
 module tlp_rx
   import top_pkg::*;
   import tl_pkg::*;
+  import trn_pkg::*;  // pio_hit_t
   import dll_pkg::*;
 (
     input  logic           clk,
@@ -119,12 +120,13 @@ module tlp_rx
   logic w0_v, w0_first, w0_last;
   logic      push;  // it goes on: the next word is here, or there is none
   hdr_dw23_t next;  // rx.data as a TLP's second word
-  logic bar0, bar2, dma_csr;
+  logic bar0, bar1, bar2, dma_csr;
 
   assign next = wire_byte_swap(rx.data);
   assign push = w0_v & (rx.valid | w0_last);
 
   localparam logic [31:0] BAR0_MASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
+  localparam logic [31:0] BAR1_MASK = ~((32'd1 << BAR1_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR2_MASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
 
   function automatic logic bar_hit(
@@ -141,6 +143,12 @@ module tlp_rx
   // The host sends no request to a BAR before its write of the BAR, or of Command,
   // has completed, so these are settled
   assign bar0 = cfg.memory_enable & bar_hit(next, ctx.four_dw, cfg.bar0_base, BAR0_MASK);
+  // BAR1 and BAR2, a hw_pio each (PLUS_BAR1_PIO, PLUS_BAR2_BURSTPIO): MemRd and
+  // MemWr only, all a hw_pio serves
+  assign bar1 = cfg.memory_enable
+              & PLUS_BAR1_PIO
+              & bar_hit(next, ctx.four_dw, cfg.bar1_base, BAR1_MASK)
+              & ((ctx.kind == K_MRD) | (ctx.kind == K_MWR));
   assign bar2 = cfg.memory_enable
               & PLUS_BAR2_BURSTPIO
               & bar_hit(next, ctx.four_dw, cfg.bar2_base, BAR2_MASK)
@@ -188,9 +196,13 @@ module tlp_rx
     q_word.data <= w0;
     q_word.last <= w0_last;
     q_word.act <= tlp_action(
-        ctx.kind, ctx.poisoned, bar0 | bar2, next.dw2.cfg.id.func == 3'd0, w0.dw1.msg.msg_code
+        ctx.kind,
+        ctx.poisoned,
+        bar0 | bar1 | bar2,
+        next.dw2.cfg.id.func == 3'd0,
+        w0.dw1.msg.msg_code
     );
-    q_word.bar2 <= bar2;
+    q_word.hit <= pio_hit_t'({bar1, bar2});
     q_word.dma_csr <= dma_csr;
     q_word.is_cpl <= (ctx.fc_class == FC_CPL);
     q_word.credits <= ctx.credits[4:0];

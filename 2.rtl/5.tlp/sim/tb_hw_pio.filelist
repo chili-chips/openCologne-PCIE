@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// The BAR2 Burst PIO bench (run-pio.sh): the layers up to the TL, the TRN
+// The hw_pio bench (run-pio.sh): the layers up to the TL, the TRN
 // bridge, then the bench.
 
 -F ../../top_pkg.filelist
@@ -12,4 +12,4 @@
 -F ../tlp.filelist
 -F ../../6.trn_bridge/trn_bridge.filelist
 -F ../../sim/sim.filelist
-tb_pio_bar2.sv
+tb_hw_pio.sv

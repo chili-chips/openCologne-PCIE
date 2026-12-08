@@ -336,9 +336,9 @@ package tl_pkg;
   } tl_beat_t;
 
   typedef struct packed {
-    logic                  valid;    // [68]
-    logic                  last;     // [67]
-    logic                  bar2;     // [66]   a MWr or MRd to BAR2, all its beats
+    logic                  valid;    // [68]   (one up with PLUS_BAR1_PIO)
+    logic                  last;     // [67]   (one up with PLUS_BAR1_PIO)
+    pio_hit_t              hit;      // [66]   MWr/MRd to BAR2 [0], BAR1 [1], all beats
     logic                  cpl;      // [65]   a Completion, all its beats
     logic                  dma_csr;  // [64]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
     logic [TRN_DATA_W-1:0] data;     // [63:0]
@@ -433,9 +433,9 @@ package tl_pkg;
   // A word in the receive queues; a block RAM's has 80 bits. All but last and
   // data is the TLP's, in its first word
   typedef struct packed {
-    logic                  last;     // [75]
-    tl_act_e               act;      // [74:72]
-    logic                  bar2;     // [71]   it is for BAR2
+    logic                  last;     // [75]   (one up with PLUS_BAR1_PIO)
+    tl_act_e               act;      // [74:72] (one up with PLUS_BAR1_PIO)
+    pio_hit_t              hit;      // [71]   it is for BAR2 ([0]) or BAR1 ([1])
     logic                  dma_csr;  // [70]   it is for LitePCIe's registers (8.dma)
     logic                  is_cpl;   // [69]   a Completion: infinite credits
     logic [4:0]            credits;  // [68:64] data credits, at most 16
@@ -490,6 +490,7 @@ package tl_pkg;
     R_CLASS     = 10'h002,
     R_MISC      = 10'h003,
     R_BAR0      = 10'h004,
+    R_BAR1      = 10'h005,
     R_BAR2      = 10'h006,
     R_SUBSYS    = 10'h00B,
     R_CAP_PTR   = 10'h00D,
@@ -702,11 +703,12 @@ package tl_pkg;
 
   // What the configuration space tells the rest of the core
   typedef struct packed {
-    logic [7:0]  bus_number;         // [110:103]
-    logic [4:0]  device_number;      // [102:98]
-    logic        memory_enable;      // [97]
-    logic        bus_master_enable;  // [96]
-    logic [31:0] bar0_base;          // [95:64]
+    logic [7:0]  bus_number;         // [142:135]
+    logic [4:0]  device_number;      // [134:130]
+    logic        memory_enable;      // [129]
+    logic        bus_master_enable;  // [128]
+    logic [31:0] bar0_base;          // [127:96]
+    logic [31:0] bar1_base;          // [95:64] 0 without PLUS_BAR1_PIO
     logic [31:0] bar2_base;          // [63:32] 0 without PLUS_BAR2_BURSTPIO
     command_t    command;            // [31:16] Command register (UG477 cfg_command)
     dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS

@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The SOC bus, soc_if (a copy from eduBOS5's eduSOC), and its package: a list
+// of its own, as the TL takes it too (tlp.filelist: the soc_if port of hw_pio).
+
+soc_pkg.sv
+soc_if.sv

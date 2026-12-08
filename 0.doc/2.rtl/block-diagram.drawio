@@ -193,7 +193,7 @@
           <mxGeometry height="41.5" width="101.8222440087146" x="961" y="-40" as="geometry" />
         </mxCell>
       <mxCell id="dma" value="&lt;b&gt;&lt;font style=&quot;font-size: 16px;&quot;&gt;dma_top&lt;/font&gt;&lt;/b&gt; (8.dma)&lt;br&gt;LitePCIe DMA: Reader, Writer,&lt;br&gt;4 tags, MSI (PLUS_DMA)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;container=0;" vertex="1" parent="1"><mxGeometry height="62" width="230" x="662" y="-157" as="geometry" /></mxCell>
-<mxCell id="pio" value="&lt;b&gt;&lt;font style=&quot;font-size: 16px;&quot;&gt;pio_bar2&lt;/font&gt;&lt;/b&gt;&lt;br&gt;BAR2 Burst PIO,&lt;br&gt;64 KB block RAM" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;container=0;" vertex="1" parent="1"><mxGeometry height="62" width="165" x="902" y="-157" as="geometry" /></mxCell>
+<mxCell id="pio" value="&lt;b&gt;&lt;font style=&quot;font-size: 16px;&quot;&gt;hw_pio&lt;/font&gt;&lt;/b&gt; per BAR&lt;br&gt;PIO in hardware: RAM,&lt;br&gt;soc_if to the user" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;container=0;" vertex="1" parent="1"><mxGeometry height="62" width="165" x="902" y="-157" as="geometry" /></mxCell>
 <mxCell id="ontrn" value="on trn_tx_if / trn_rx_if, between TL and trn_bridge" style="text;html=1;align=center;verticalAlign=middle;fontSize=12;fontColor=#d62728;" vertex="1" parent="1"><mxGeometry height="16" width="405" x="662" y="-93" as="geometry" /></mxCell>
 </root>
     </mxGraphModel>

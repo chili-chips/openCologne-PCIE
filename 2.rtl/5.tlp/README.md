@@ -6,7 +6,7 @@ The **Transaction Layer (TL)** sits between the SOC above and the **Data Link La
 - **RX:** checks every received TLP; keeps receive buffers within the advertised flow-control credits; answers configuration requests from its own configuration space; sends Unsupported Request completions; handles the messages an Endpoint must; forwards memory requests that hit its BAR to the SOC.
 - **TX:** merges its own completions and messages with the SOC's TLPs; sends a TLP only when the link partner has the credits.
 
-An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0 and BAR2 (`PLUS_BAR2_BURSTPIO`), one MSI vector, per PCI Express Base Specification 2.1.
+An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0, BAR1 (`PLUS_BAR1_PIO`) and BAR2 (`PLUS_BAR2_BURSTPIO`), one MSI vector, per PCI Express Base Specification 2.1.
 
 - **User interface:** derived from that of the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)): TLPs in 64-bit beats on `trn_tx_if` / `trn_rx_if`, the TRN bus cut to what this core uses, and the `cfg` sideband. [`trn_compat`](trn_compat.sv) maps them back to TRN for user logic written for the HM ([mapping](#trn-mapping)).
 - **Above it:** [`trn_bridge`](../6.trn_bridge), the same as on [openPCIE](https://github.com/chili-chips/openPCIE), turns the TRN bus into the SOC's two 64-bit AXI-Stream streams, as the AXI wrapper of `PCIE_2_1` does.
@@ -27,6 +27,7 @@ An Endpoint, function 0, single virtual channel (VC0), 32-bit memory BAR0 and BA
 - **tl_pkg**: the types of the TL, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...) and the configuration registers as structs. It also holds the TLP header and AXI-Stream sideband structs and the TRN widths, which openPCIE keeps in `pcie_pkg`.
 
 Next to the TL:
+- **hw_pio, msi_doorbell**: PIO in hardware, one `hw_pio` per BAR, and the firmware's MSI doorbell without a CPU ([below](#hw_pio-pio-in-hardware)).
 - **trn_tx_if, trn_rx_if, trn_compat**: the TL's user side, in this folder. Split from openPCIE's TRN, where it sits on `PCIE_2_1`; `trn_compat` maps them back to TRN.
 - **trn_bridge** (`trn_tx`, `trn_rx`, `trn_tx_throttle`): in [6.trn_bridge](../6.trn_bridge). `pcie_core` puts `trn_bridge` between the TL and the SOC, as in the [RTL block diagram](../../0.doc/2.rtl/block-diagram.drawio): AXI-Stream to and from TRN, and the TX throttle of the SOC.
 
@@ -66,7 +67,7 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 
 <div align="center"><img alt="TLPs on TRN: MWr32, MRd32 and CplD in 64-bit beats, header DW0 in [63:32], eof on the last beat" src="0.doc/trn_format.drawio.png" width="70%"></div>
 
-- **TRN RX** (`trn_rx_if`) carries memory reads and writes that hit BAR0 (to the SOC) or BAR2 (to `pio_bar2`, `trn_rbar_hit`), and all completions. Flags on every beat say where a TLP goes: `bar2`, `cpl` (a Completion), and `dma_csr` (with `PLUS_DMA`: a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF`, LitePCIe's registers), decoded with the BARs in `tlp_rx`.
+- **TRN RX** (`trn_rx_if`) carries memory reads and writes that hit a BAR (to the SOC or a `hw_pio`), and all completions. Flags on every beat say where a TLP goes: `bar_hit` (a bit per BAR, UG477 `trn_rbar_hit`), `cpl` (a Completion), and `dma_csr` (with `PLUS_DMA`: a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF`, LitePCIe's registers), decoded with the BARs in `tlp_rx`.
   - A beat moves when `vld` and `rdy` are both high; `eof` marks the last. There is no `sof`: the first beat after `eof`, or after reset, starts a TLP. The TL holds a TLP at its first beat until `rdy`, and DL_Down resets the TL's RX side, `trn_bridge` and the SOC on the same edge, so a TLP always arrives whole.
   - `trn_bridge` turns them into `m_axis_rx`: `tdata`, `tvalid`, `tlast`. The SOC reads no more, so `tkeep` is `8'hFF` and `tuser` 0.
 - **TRN TX** (`trn_tx_if`) takes the SOC's TLPs, from `s_axis_tx` through `trn_bridge`, into the TX buffer; a TLP leaves whole, when the arbiter sends it.
@@ -92,7 +93,8 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
 | `trn_rd`, `trn_reof` | `trn_rx.dat`, `.eof` | as they are |
 | `trn_rsrc_rdy`, `trn_rdst_rdy` | `trn_rx.vld`, `.rdy` | as they are |
 | `trn_rsof` | – | rebuilt: an in-packet register (UG477 Appendix G) |
-| `trn_rrem`, `trn_rbar_hit` | – | rebuilt from the header: the length; BAR2 for a request to BAR2 (`PLUS_BAR2_BURSTPIO`), else BAR0; 0 for a completion |
+| `trn_rrem` | – | rebuilt from the header: the length |
+| `trn_rbar_hit` | `trn_rx.bar_hit` | as it is (BAR0, BAR1, BAR2); 0 for a completion |
 | `trn_rerrfwd`, `trn_recrc_err`, `trn_rsrc_dsc` | – | 0: a poisoned completion reaches the user unflagged, no ECRC, no TLP cut short |
 | `trn_lnk_up` | – | `dll_up` of `pcie_core` |
 | `cfg_bus_number`, `cfg_device_number`, `cfg_function_number` | `cfg.id` | as they are |
@@ -115,10 +117,13 @@ Localparams, not module parameters: `tl_top` has none. Each row says where it li
 | `PCIE_SUBSYS_VENDOR_ID` | `16'h0000` | Subsystem Vendor ID (`top_pkg`)                    |
 | `PCIE_SUBSYS_ID`   | `16'hCABA`     | Subsystem ID (`top_pkg`)                             |
 | `BAR0_SIZE_BITS`   | `16`           | BAR0 size is `2^BAR0_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
-| `PLUS_BAR2_BURSTPIO` | `1'b0`       | BAR2 Burst PIO in hardware, `pio_bar2`; 0: no BAR2 (`top_pkg`) |
-| `BAR2_SIZE_BITS`   | `16`           | BAR2 size, and its block RAM, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
+| `PLUS_BAR2_BURSTPIO` | `1'b0`       | BAR2 Burst PIO in hardware, a `hw_pio`; 0: no BAR2 (`top_pkg`) |
+| `BAR2_SIZE_BITS`   | `16`           | BAR2 size, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
+| `PLUS_BAR1_PIO`    | `1'b0`         | BAR1, a `hw_pio`; 0: no BAR1 (`top_pkg`) |
+| `BAR1_SIZE_BITS`   | `12`           | BAR1 size, 4 KB (`top_pkg`) |
+| `BARn_RAM_KB`, `BARn_SOC_IF` | 4, 4, 64; 0 | each `hw_pio`'s RAM and its soc_if ([below](#hw_pio-pio-in-hardware), `top_pkg`) |
 | `PLUS_DMA`         | `1'b0`         | LitePCIe's DMA in hardware ([8.dma](../8.dma/README.md), `top_pkg`) |
-| `PLUS_EDUBOS5`     | `1'b0`         | 0: no CPU; `fw_bar0` serves BAR0 in hardware ([2.rtl](../README.md#without-the-cpu-plus_edubos5--0), `top_pkg`) |
+| `PLUS_EDUBOS5`     | `1'b0`         | 0: no CPU; a `hw_pio` and `msi_doorbell` serve BAR0 in hardware ([2.rtl](../README.md#without-the-cpu-plus_edubos5--0), `top_pkg`) |
 | `PLUS_CC_FIFO_HM`  | `1'b1`         | the DMA's FIFOs on GateMate's `CC_FIFO_40K` ([8.dma](../8.dma/README.md), `top_pkg`) |
 | `INIT_PH`          | `8'd8`         | Posted header credits advertised (`dll_pkg`)         |
 | `INIT_PD`          | `12'd64`       | Posted data credits advertised (`dll_pkg`): 4 MemWr of 256 bytes |
@@ -163,20 +168,20 @@ Posted requests and completions go to one queue, non-posted requests to the othe
 | CfgWr0 with poisoned data                   | Not written, Cpl with Unsupported Request                   |
 | CfgRd1 / CfgWr1, IORd / IOWr, AtomicOp      | Cpl with Unsupported Request                                |
 | MRdLk                                       | CplLk with Unsupported Request                              |
-| MRd that hits BAR0                          | To the SOC                                                  |
-| MRd that hits BAR2 (`PLUS_BAR2_BURSTPIO`)   | To `pio_bar2`, which answers in hardware                    |
-| MRd that misses BAR0 and BAR2               | Cpl with Unsupported Request                                |
-| MWr that hits BAR0                          | To the SOC                                                  |
-| MWr that hits BAR2 (`PLUS_BAR2_BURSTPIO`)   | To `pio_bar2`                                               |
-| MWr that hits BAR0, poisoned                | Discarded, Poisoned TLP Received (Non-Fatal)                |
-| MWr that misses BAR0 and BAR2               | Discarded, Unsupported Request                              |
+| MRd that hits BAR0                          | To the SOC, or its `hw_pio` without the CPU                 |
+| MRd that hits BAR1 or BAR2 (`PLUS_BAR1_PIO`, `PLUS_BAR2_BURSTPIO`) | To its `hw_pio`, which answers in hardware |
+| MRd that misses every BAR                   | Cpl with Unsupported Request                                |
+| MWr that hits BAR0                          | To the SOC, or its `hw_pio` without the CPU                 |
+| MWr that hits BAR1 or BAR2                  | To its `hw_pio`                                             |
+| MWr that hits a BAR, poisoned               | Discarded, Poisoned TLP Received (Non-Fatal)                |
+| MWr that misses every BAR                   | Discarded, Unsupported Request                              |
 | PME_Turn_Off                                | PME_TO_Ack sent                                             |
 | Set_Slot_Power_Limit                        | Value and scale copied to Device Capabilities               |
 | Unlock, PM_Active_State_Nak, Vendor_Defined Type 1, Ignored Messages | Discarded                          |
 | Any other message                           | Discarded, Unsupported Request                              |
 | Cpl / CplD                                  | To the SOC; a poisoned one unflagged                        |
 
-BAR0 hits require Memory Space Enable and the function in D0. For an Unsupported Request completion to a memory read, Byte Count and Lower Address are calculated from Length, the byte enables and the address, as for a successful completion (Tables 2-31 and 2-32 of the specification). For an Unsupported Request completion to an AtomicOp, Byte Count is the operand size. For all other completions Byte Count is 4 and Lower Address is 0.
+BAR hits require Memory Space Enable and the function in D0. For an Unsupported Request completion to a memory read, Byte Count and Lower Address are calculated from Length, the byte enables and the address, as for a successful completion (Tables 2-31 and 2-32 of the specification). For an Unsupported Request completion to an AtomicOp, Byte Count is the operand size. For all other completions Byte Count is 4 and Lower Address is 0.
 
 ## Transmit path
 
@@ -192,6 +197,50 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 - **Transmit**: the credit limits are taken from the first InitFC1 or InitFC2 of each credit type, then from UpdateFC. They are kept during DL_Init and cleared while the DLL is in DL_Inactive.
 - **Receive**: `CREDITS_ALLOCATED` starts at `INIT_*` and grows when a TLP leaves the queue, either consumed by the TL or taken by `trn_bridge` on TRN RX. Every release of posted or non-posted credits sends an UpdateFC with the new value. The periodic UpdateFC every 30 µs is sent by the DLL with the last value it received.
 
+## hw_pio: PIO in hardware
+
+[`hw_pio`](hw_pio.sv) serves the MemWr and MemRd of one BAR itself, Singular and Burst, with no CPU. `pcie_core` has one per BAR: BAR2 (`PLUS_BAR2_BURSTPIO`), BAR1 (`PLUS_BAR1_PIO`), BAR0 (`PLUS_EDUBOS5` 0). Each sits on TRN between the TL and `trn_bridge`: it takes the TLPs whose `bar_hit` bit is its BAR, passes the rest on in the same clock (no register on the way), and sends its CplDs between the TLPs from below. A MemRd gets one CplD per Max_Payload_Size block (2.3.1.1).
+
+Behind it, per BAR, two sub-options (`top_pkg` `BARn_SOC_IF` 1), as the user put them:
+
+1. **Internal RAM** of a given size (`BARn_RAM_KB`) **from the start of the BAR address window, with external soc_if mapped to the remainder of the BAR window.** An internal address decoder and read mux pick the RAM or soc_if.
+2. **Nothing internally** (`BARn_RAM_KB` 0): **the full BAR address range is exposed to the user on soc_if.** The user attaches registers, RAM or anything else to it.
+
+`BARn_SOC_IF` 0, the default: the RAM is aliased over the whole window, as before; soc_if is tied off, and synthesis removes it.
+
+| `top_pkg`        | BAR0             | BAR1            | BAR2                 |
+|:---------------- |:---------------- |:--------------- |:-------------------- |
+| on               | `PLUS_EDUBOS5` 0 | `PLUS_BAR1_PIO` | `PLUS_BAR2_BURSTPIO` |
+| window, `BARn_SIZE_BITS` | 16: 64 KB | 12: 4 KB   | 16: 64 KB            |
+| `BARn_RAM_KB`    | 4                | 4               | 64                   |
+| `BARn_SOC_IF`    | 0                | 0               | 0                    |
+
+A TLP may not cross a 4 KB boundary (2.2.7). So with a RAM of 0 or a multiple of 4 KB, every TLP goes all to the RAM or all to soc_if, by its address: none is split.
+
+**The soc_if contract.** soc_if is eduBOS5's SOC bus ([`7.soc/soc_if.sv`](../7.soc/soc_if.sv)); `hw_pio` is the master, the user's logic the slave.
+
+- One DW a transfer: `vld` with `addr`, `we` and `wdat`, held until `rdy`; the transfer is the clock with both high. `we` are the byte enables; none is a read, and `rdat` is taken with `rdy`.
+- `addr` is the word address of the DW in the BAR window (byte offset / 4). Offsets in the RAM never appear.
+- The host's byte order: byte 0 of the DW, the lowest address, is `[7:0]` and `we[0]`. A 32-bit value an x86 host writes reads as the same value.
+- A MemWr's DWs come in address order; a DW with no byte enabled is not sent. A MemRd's DWs are read in order, one at a time, while its CplDs go out (the TL takes a CplD with gaps).
+- `rdy` may come a clock after `vld`, or later. Every request must be answered: a missing `rdy` stalls the BAR. The bus runs on PCLK and `core_rst_n` (the interface's `clk`, `arst_n`).
+
+**How to attach your logic.** [`pcie_top`](../pcie_top.sv) holds the three buses, `bar0_soc` to `bar2_soc`, each with a tie-off (every request answered at once, reads 0). Replace the tie-off of your BAR with your slave, e.g. `my_regs u_regs (.bus (bar1_soc));`, and set `BARn_SOC_IF` 1. The 3-BAR test does that with a memory model (`5.sim/models/soc_user_model.sv`, `SOC_USER_MODEL`).
+
+[`msi_doorbell`](msi_doorbell.sv) (`PLUS_EDUBOS5` 0) does the rest of what the firmware does for the host: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI Enable and Bus Master Enable, writes that DW to the host at `BAR0_MSI_MARKER` and raises one MSI; the first MemRd to BAR0 sets `fw_pass`. It sits just above the BAR0 `hw_pio` and sends its MWr into that `hw_pio`'s TX, in `trn_bridge`'s place.
+
+### Where each transaction ends
+
+One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and the 3-BAR configuration. Masters: [`0.doc/2.rtl`](../../0.doc/2.rtl) `transactions-*.drawio`.
+
+<div align="center">
+  <img alt="Build 000, the default: configuration requests end at config_space; BAR0 MemWr and MemRd at the BAR0 hw_pio, 4 KB RAM aliased over the 64 KB window; a 1-DW MemWr to BAR0 0xF80-0xFFF also at msi_doorbell, which writes the marker to the host and raises the MSI through the TL; Completions dropped; BAR1 and BAR2 not implemented: Unsupported Request at the TL" src="../../0.doc/2.rtl/transactions-000.drawio.png" width="49%">
+  <img alt="Build 100: eduBOS5 and its firmware answer BAR0 through trn_bridge and the SOC's CSR window, and raise the MSI; BAR2 not implemented: Unsupported Request at the TL" src="../../0.doc/2.rtl/transactions-100.drawio.png" width="49%">
+  <img alt="Build 110: BAR0 at eduBOS5 as in 100, BAR2 at its hw_pio with 64 KB of RAM" src="../../0.doc/2.rtl/transactions-110.drawio.png" width="49%">
+  <img alt="Build 111, the full build: as 110, and the DMA takes 3-DW requests to BAR0 0x8000-0xFFFF (its registers) and the Completions to its own reads, and adds its MSI" src="../../0.doc/2.rtl/transactions-111.drawio.png" width="49%">
+  <img alt="The 3-BAR configuration: BAR0 hw_pio with 4 KB RAM and soc_if for the rest of 64 KB, BAR1 hw_pio all soc_if (4 KB), BAR2 hw_pio with 64 KB RAM; msi_doorbell on BAR0; the user's logic on the soc_if buses" src="../../0.doc/2.rtl/transactions-3bar.drawio.png" width="49%">
+</div>
+
 ## Configuration space
 
 <div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2, MSI, the Vendor-Specific Capability and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
@@ -201,6 +250,7 @@ Credit types that were advertised as 0 in InitFC are infinite and always pass. A
 | Command                  | I/O Space, Memory Space, Bus Master, Parity Error Response, SERR# Enable are writable   |
 | Status                   | Capabilities List set; Signaled System Error, Detected Parity Error and, for the DMA's reads, Received Master Abort, Received Target Abort and Master Data Parity Error are RW1C |
 | BAR0                     | 32-bit, non-prefetchable memory, `2^BAR0_SIZE_BITS` bytes                               |
+| BAR1                     | with `PLUS_BAR1_PIO`: 32-bit, non-prefetchable memory, `2^BAR1_SIZE_BITS` bytes; else reads 0 |
 | BAR2                     | with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable memory, `2^BAR2_SIZE_BITS` bytes; else reads 0 |
 | PMCSR                    | D0 and D3hot; writes of D1/D2 are ignored; No_Soft_Reset set                            |
 | PCI Express Capabilities | Version 2, PCI Express Endpoint                                                         |
@@ -275,11 +325,11 @@ bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the buil
 bash run-tlp-tx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
 ```
 
-[`sim/tb_pio_bar2.sv`](sim/tb_pio_bar2.sv) tests `pio_bar2` (BAR2 Burst PIO, `PLUS_BAR2_BURSTPIO`) between a model of the TL and the real `trn_bridge`. It fills BAR2, then sends random BAR2 MemWr and MemRd (3DW and 4DW headers, Byte Enables, up to 128 DWs) and checks every CplD's header and data against a reference memory. TLPs for the SOC pass both ways unchanged, under random back-pressure.
+[`sim/tb_hw_pio.sv`](sim/tb_hw_pio.sv) tests `hw_pio` between a model of the TL and the real `trn_bridge`, with a memory model on its soc_if (0 to 3 clocks to answer). It fills the window, then sends random MemWr and MemRd (3DW and 4DW headers, Byte Enables, up to 128 DWs) and checks every CplD's header and data against a reference memory. With soc_if: requests right up to the RAM's end and from it, no soc_if request below it, and the host's byte order there. TLPs for the SOC pass both ways unchanged, under random back-pressure. `run-pio.sh` runs it three times: `ram` (64 KB RAM, BAR2 today), `mix` (64 KB window, 4 KB RAM, soc_if for the rest) and `soc` (4 KB window, all soc_if).
 
 ```sh
-bash run-pio.sh             # 3000 requests, a few seconds
-bash run-pio.sh --seed 7 --ops 10000
+bash run-pio.sh             # 3000 requests each, a few seconds
+bash run-pio.sh --seed 7 --ops 10000 mix
 ```
 
 | Step | What is checked                                                                          |

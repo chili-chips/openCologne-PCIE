@@ -2,16 +2,19 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// The Transaction Layer, BAR2 Burst PIO beside it, and fw_bar0 (BAR0 without
-// a CPU). trn_compat.sv is not under top: trn_compat.filelist.
+// The Transaction Layer, and beside it hw_pio (PIO in hardware, one per BAR) and
+// msi_doorbell (BAR0 without a CPU). trn_compat.sv is not under top:
+// trn_compat.filelist. First the SOC bus, for the soc_if port of hw_pio.
+
+-F ../7.soc/soc_if.filelist
 
 trn_pkg.sv
 tl_pkg.sv
 trn_tx_if.sv
 trn_rx_if.sv
 cfg_if.sv
-pio_bar2.sv
-fw_bar0.sv
+hw_pio.sv
+msi_doorbell.sv
 tl_top.sv
 tlp_rx.sv
 tlp_queue.sv

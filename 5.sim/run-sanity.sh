@@ -7,14 +7,15 @@
 # openCologne-PCIE * NLnet-sponsored open-source implementation
 #--------------------------------------------------------------------------
 # Description:
-#   Sanity, after every change (README.md, Sanity and regression): nine runs,
+#   Sanity, after every change (README.md, Sanity and regression): ten runs,
 #   about 5 minutes. Each must end RC MODEL RESULT: PASS; Verilator and Icarus must
 #   print the same ===> lines (EP model and our EP). The EP DMA stage is off (DMA=0, #14).
 #   rtl-serial is the one run through top (its SerDes nets, by hierarchy);
 #   model-phy runs the EP model behind the same PHY. Our EP runs as top_pkg
 #   has it (the default: no CPU, no BAR2, no DMA), and in a copy (top-copy.sh)
 #   with the CPU and BAR2: rtl-cpu, and rtl-vproc (the firmware as native
-#   code). Our EP's runs stop at any SVA (#6, the dropped SKP, is fixed).
+#   code); and in a copy with three hw_pio on soc_if, the tester: rtl-3bar.
+#   Our EP's runs stop at any SVA (#6, the dropped SKP, is fixed).
 #   Prints one line per run, logs in obj/sanity/; exits 1 if any run fails.
 #
 #   Usage: bash run-sanity.sh [make variables, e.g. OPTFLAG=-O0]
@@ -50,6 +51,11 @@ run rtl-icarus    EP=rtl A7RC=1 SIM=icarus "$@"
 DIR=$(bash top-copy.sh sanity-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
 DIR=$DIR run rtl-cpu   EP=rtl A7RC=1 "$@"
 DIR=$DIR run rtl-vproc EP=rtl CPU=vproc A7RC=1 "$@"
+# three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
+# RAM; the tester reads and writes each BAR
+DIR=$(bash top-copy.sh sanity-3bar PLUS_EDUBOS5=0 PLUS_BAR1_PIO=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0 \
+      BAR0_SOC_IF=1 BAR1_RAM_KB=0 BAR1_SOC_IF=1) || exit 1
+DIR=$DIR run rtl-3bar  EP=rtl "$@"
 
 same() {  # Verilator's log, Icarus' log
     if diff -q <(grep -a '===>' $LOG/$1.log) <(grep -a '===>' $LOG/$2.log) > /dev/null; then

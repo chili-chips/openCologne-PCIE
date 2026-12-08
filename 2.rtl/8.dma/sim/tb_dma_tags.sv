@@ -264,7 +264,7 @@ module tb_dma_tags
     cpl.vld     = 1'b0;
     cpl.eof     = 1'b0;
     cpl.dat     = '0;
-    cpl.bar2    = 1'b0;
+    cpl.bar_hit = '0;
     cpl.cpl     = 1'b1;
     cpl.dma_csr = 1'b0;
     @(posedge rst_n);

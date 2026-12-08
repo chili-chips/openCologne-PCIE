@@ -20,23 +20,30 @@
 
 // BAR sizing reads: BAR0 and BAR2 64 KB (top_pkg BAR0_SIZE_BITS,
 // BAR2_SIZE_BITS), 32-bit, non-prefetchable; BAR2 only with top_pkg
-// PLUS_BAR2_BURSTPIO (the Makefile defines EP_NO_BAR2 without it); BAR1,
+// PLUS_BAR2_BURSTPIO (the Makefile defines EP_NO_BAR2 without it); BAR1 only
+// with PLUS_BAR1_PIO (the Makefile defines EP_BAR1_BITS, BAR1_SIZE_BITS);
 // BAR3-5 not implemented
-#ifdef EP_NO_BAR2
-static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0x00000000,
-                                                  0x00000000, 0x00000000, 0x00000000};
+#ifdef EP_BAR1_BITS
+#define EP_BAR1_SIZE          (~((1u << EP_BAR1_BITS) - 1u))
 #else
-static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff0000,
-                                                  0x00000000, 0x00000000, 0x00000000};
+#define EP_BAR1_SIZE          0x00000000
 #endif
+#ifdef EP_NO_BAR2
+#define EP_BAR2_SIZE          0x00000000
+#else
+#define EP_BAR2_SIZE          0xffff0000
+#endif
+static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, EP_BAR1_SIZE, EP_BAR2_SIZE,
+                                                  0x00000000, 0x00000000, 0x00000000};
 
 // The tester's memory requests (Mix(), Unsupported()...) stay in the first 4 KB
-// of each BAR: BAR0's firmware PIO memory (aliased over the BAR) and BAR2's
-// block RAM are memory there (the default for another project's EP: 32 bytes)
+// of each BAR: BAR0's PIO memory (aliased over the BAR), BAR2's block RAM, and
+// BAR1's, RAM or the memory model on soc_if (5.sim/models/soc_user_model.sv),
+// are memory there (the default for another project's EP: 32 bytes)
 #define EP_SCRATCH_BYTES      4096
 
 // MB/s the tester's Stream() must reach on our fastest BAR, one in hardware:
-// BAR2 (Burst PIO), or BAR0 without the CPU (fw_bar0): 198 and 185 at
+// BAR2 (Burst PIO), or BAR0 without the CPU (hw_pio): 198 and 185 at
 // Max_Payload_Size 128 (2.rtl/8.dma/README.md), less its start and end. Not
 // with the firmware's BAR0 alone (EP_FW_BAR0 from the Makefile: top_pkg
 // PLUS_EDUBOS5 1, PLUS_BAR2_BURSTPIO 0)

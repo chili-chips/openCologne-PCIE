@@ -51,7 +51,7 @@ module soc_top
   // bit 28 picks the PCIe CSR (0x3000_0000) or the RAM
   typedef struct packed {
     logic [2:0]  nc_region;  // [29:27] byte address [31:29]
-    logic        bridge;     // [26] byte address [28]
+    logic        bridge;     // [26]   byte address [28]
     logic [14:0] nc_mid;     // [25:11] byte address [27:13]
     logic [10:0] word;       // [10:0] byte address [12:2]
   } soc_map_t;
@@ -509,7 +509,7 @@ module soc_top
   assign q_pop            = s_axis_tx.tvalid & s_axis_tx.tready;
 
   // ON (PLUS_EDUBOS5) 0: the SOC is off, no TLP, MSI or PASS leaves it (here and
-  // below), and synthesis removes it all; fw_bar0 serves BAR0. It stays
+  // below), and synthesis removes it all; hw_pio and msi_doorbell serve BAR0. It stays
   // instantiated, as no instance in a generate block takes pcie_top's
   // interface instances on Icarus 14 (iverilog#1957)
   assign s_axis_tx.tvalid = ON & (q_cnt != 3'd0);

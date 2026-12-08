@@ -32,8 +32,8 @@
 //       resets the user side with the TL's RX side); trn_rnp_ok, trn_rnp_req
 //       and trn_rfcp_ret (non-posted throttle) are not ports;
 //     - trn_fc_* (credit status) and trn_tdllp_* (user DLLPs) are not ports;
-//     - memory space only: trn_rbar_hit is BAR2 for a request to BAR2
-//       (PLUS_BAR2_BURSTPIO), else BAR0; 0 for a completion;
+//     - memory space only: trn_rbar_hit is the BAR of a request (BAR0,
+//       BAR1, BAR2: trn_rx_if bar_hit); 0 for a completion;
 //     - interrupts: MSI with one vector only. No INTx (cfg_interrupt_assert),
 //       no Multiple Message (cfg_interrupt_di, cfg_interrupt_do,
 //       cfg_interrupt_mmenable); the other cfg_* ports of UG477 are not ports.
@@ -142,8 +142,9 @@ module trn_compat
   assign trn_rerrfwd = 1'b0;
   assign trn_recrc_err = 1'b0;
   assign trn_rbar_hit.rom = 1'b0;
-  assign trn_rbar_hit.bar = ((rx_kind == K_CPL) | (rx_kind == K_CPLD)) ? 6'b000000
-                          : trn_rx.bar2 ? 6'b000100 : 6'b000001;
+  assign trn_rbar_hit.bar = ((rx_kind == K_CPL) | (rx_kind == K_CPLD))
+                          ? 6'b000000
+                          : trn_rx.bar_hit.bar;
 
   assign trn_lnk_up = dll_up;
 

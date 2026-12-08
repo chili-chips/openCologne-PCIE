@@ -201,7 +201,7 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 
 Two lists, each a script in `5.sim`: [`run-sanity.sh`](run-sanity.sh) and [`run-regression.sh`](run-regression.sh). They print one line per run, keep the logs in `obj/sanity/` and `obj/regression/`, and exit non-zero on a failure. Make variables pass through (`bash run-sanity.sh SIM=icarus`). The EP DMA stage runs only in the regression's seeds (`DMA=1`, on the EP model). Our EP's own DMA is off by default (`PLUS_DMA`); its test is `make EP=rtl LITEPCIE=1` ([8.dma](../2.rtl/8.dma/README.md)).
 
-**Sanity**, after every change: `bash run-sanity.sh`, nine runs, about 5 minutes. Each must end `RC MODEL RESULT: PASS`, and Verilator and Icarus must print the same `===>` lines, for the EP model and for our EP. Our EP's runs stop at any SVA; the dropped SKP ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)) is fixed. Our EP runs as `top_pkg` has it, the default build: no CPU, no BAR2, no DMA ([2.rtl](../2.rtl/README.md#without-the-cpu-plus_edubos5--0)); `rtl-cpu` and `rtl-vproc` with the CPU and BAR2, in a copy of the checkout made by [`top-copy.sh`](top-copy.sh). `CPU=vproc|iss` and `LITEPCIE=1` stop with an error in a build without the CPU or the DMA.
+**Sanity**, after every change: `bash run-sanity.sh`, ten runs, about 5 minutes. Each must end `RC MODEL RESULT: PASS`, and Verilator and Icarus must print the same `===>` lines, for the EP model and for our EP. Our EP's runs stop at any SVA; the dropped SKP ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)) is fixed. Our EP runs as `top_pkg` has it, the default build: no CPU, no BAR2, no DMA ([2.rtl](../2.rtl/README.md#without-the-cpu-plus_edubos5--0)); `rtl-cpu` and `rtl-vproc` with the CPU and BAR2, in a copy of the checkout made by [`top-copy.sh`](top-copy.sh); `rtl-3bar`, the tester on three `hw_pio` (BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB RAM) with a memory model on soc_if ([`models/soc_user_model.sv`](models/soc_user_model.sv)), in another copy. `CPU=vproc|iss` and `LITEPCIE=1` stop with an error in a build without the CPU or the DMA.
 
 ```sh
 make run                          # EP model at the PIPE, Verilator
@@ -225,6 +225,7 @@ diff <(grep -a '===>' v.log) <(grep -a '===>' i.log)  #   the same lines, on the
 make EP=rtl run                                       # our EP against the tester (RUN_SIM_US=20000)
 make EP=rtl IFACE=serial run                          # the same, with the real PHY
 make EP=rtl run                                       # all our EP's runs again in a copy with the CPU and BAR2 (cpu-*)
+make EP=rtl run                                       # the tester on three hw_pio with soc_if, in a copy (3bar-tester)
 bash run-perf.sh; bash run-perf.sh PLUS_EDUBOS5=0     # our EP's DMA: the full build, and without the CPU
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
 make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
@@ -256,7 +257,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 | `run-tl.sh` | 26 s | PASS (2026-11-29): 23 steps (the 23rd, MSI, since 2026-12-01), among them the DLL's errors, ERR_COR and ERR_FATAL, a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | `run-tlp-rx.sh` | 1 s | PASS (2026-12-05): 20,000 random TLPs through the TL's receive side, good and bad, against a model of the spec |
 | `run-tlp-tx.sh` | 1 s | PASS (2026-12-05): 20,000 random TLPs through the TL's transmit side, with random credits, against a model of the spec |
-| `run-pio.sh` | 3 s | PASS (2026-12-01): BAR2 Burst PIO, about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, SOC TLPs alongside |
+| `run-pio.sh` | 10 s | PASS (2026-12-08): `hw_pio` three ways (RAM; RAM + soc_if; soc_if), each about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, a soc_if memory model with random latency, SOC TLPs alongside |
 | `run-cnt.sh` | 3 s | PASS (2026-12-03): the link counters against a model |
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 0 violations |
 | `make TL=1 run` | 45 s | PASS (2026-11-24): our TL's 156 Configuration completions match the EP model's; 115 UR for memory reads outside its BAR0 (4 KB then, 64 KB now) |

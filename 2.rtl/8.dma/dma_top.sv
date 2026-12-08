@@ -7,12 +7,12 @@
 //--------------------------------------------------------------------------
 // Description:
 //   dma_top: LitePCIe's DMA, one channel, as PLUS_DMA puts it into pcie_core,
-//   on TRN between the TL and pio_bar2:
+//   on TRN between the TL and the hw_pio blocks:
 //
-//     TL --rx_tl--+--rx_dn--> pio_bar2 --> trn_bridge
+//     TL --rx_tl--+--rx_dn--> hw_pio --> trn_bridge
 //                 |  `--> dma_csr (BAR0 0x8000-0xFFFF): registers, MSI
 //                 `-----> dma_tags (Completions) --> Reader
-//     TL <--tx_tl-- dma_tx <--tx_dn-- pio_bar2 <-- trn_bridge
+//     TL <--tx_tl-- dma_tx <--tx_dn-- hw_pio <-- trn_bridge
 //                    ^-- MRd (dma_tags), MemWr (Writer), CplD (dma_csr)
 //
 //   - Reader: descriptor table -> MRds through dma_tags -> stream.
@@ -49,9 +49,9 @@ module dma_top
     output logic       rd_pend,       // reads outstanding: Transactions Pending
 
     trn_rx_if.dst      rx_tl,         // from the TL
-    trn_rx_if.src      rx_dn,         // requests on: pio_bar2 / trn_bridge
+    trn_rx_if.src      rx_dn,         // requests on: hw_pio / trn_bridge
     trn_tx_if.src      tx_tl,         // to the TL
-    trn_tx_if.dst      tx_dn          // from pio_bar2 / trn_bridge
+    trn_tx_if.dst      tx_dn          // from hw_pio / trn_bridge
 );
 
   // its settings: top_pkg DMA_*, passed to its blocks here
@@ -82,24 +82,24 @@ module dma_top
 
   // The TL marks each TLP on all its beats (rx_tl.cpl, rx_tl.dma_csr, decoded
   // in tlp_rx), so the way is known on the first beat: no beat waits here, as
-  // pio_bar2 splits off BAR2. rx_tl.rdy is the chosen way's rdy, in the same
+  // hw_pio splits off its BAR. rx_tl.rdy is the chosen way's rdy, in the same
   // clock
   assign rx_cpl.dat     = rx_tl.dat;
   assign rx_cpl.eof     = rx_tl.eof;
   assign rx_cpl.vld     = rx_tl.vld & rx_tl.cpl;
-  assign rx_cpl.bar2    = 1'b0;
+  assign rx_cpl.bar_hit = '0;
   assign rx_cpl.cpl     = 1'b1;
   assign rx_cpl.dma_csr = 1'b0;
   assign rx_csr.dat     = rx_tl.dat;
   assign rx_csr.eof     = rx_tl.eof;
   assign rx_csr.vld     = rx_tl.vld & rx_tl.dma_csr;
-  assign rx_csr.bar2    = 1'b0;
+  assign rx_csr.bar_hit = '0;
   assign rx_csr.cpl     = 1'b0;
   assign rx_csr.dma_csr = 1'b1;
   assign rx_dn.dat      = rx_tl.dat;
   assign rx_dn.eof      = rx_tl.eof;
   assign rx_dn.vld      = rx_tl.vld & ~rx_tl.cpl & ~rx_tl.dma_csr;
-  assign rx_dn.bar2     = rx_tl.bar2;
+  assign rx_dn.bar_hit  = rx_tl.bar_hit;
   assign rx_dn.cpl      = 1'b0;  // with the DMA in, no Completion reaches the SOC
   assign rx_dn.dma_csr  = 1'b0;
   assign rx_tl.rdy      = rx_tl.cpl ? rx_cpl.rdy : rx_tl.dma_csr ? rx_csr.rdy : rx_dn.rdy;
