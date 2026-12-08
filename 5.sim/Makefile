@@ -63,11 +63,18 @@ ifeq ($(EP),mock)
 endif
 EP            ?= model
 IFACE         ?= pipe
+# A top_pkg option of this checkout, 0 or 1 (2.rtl/top_pkg.sv). Another
+# option set: a copy of the checkout (top-copy.sh)
+TOP_OPT        = $(shell sed -n 's/^ *localparam bit $(1) = 1.b\([01]\);.*/\1/p' $(CURDIR)/../2.rtl/top_pkg.sv)
 ifeq ($(EP),model)
   USER_C      ?= VUserMain1.cpp
 else ifeq ($(EP),rtl)
   # our EP scrambles at the PIPE too; SCRAMBLE=0: the RC sets Disable Scrambling (#10)
-  A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE)
+  A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE) $(TOP_DEFS)
+  # what the host expects of top_pkg's options (a7rc_ep.h): no BAR2, or BAR0
+  # through the firmware as the only BAR
+  TOP_DEFS     = $(if $(filter 0,$(call TOP_OPT,PLUS_BAR2_BURSTPIO)),-DEP_NO_BAR2 \
+                   $(if $(filter 1,$(call TOP_OPT,PLUS_EDUBOS5)),-DEP_FW_BAR0))
   EP_LISTS     = ../2.rtl/pcie_top.filelist ep_rtl.f
   EP_VLT       = --assert models/ep_sva.sv
   # Cologne Chip's models of the GateMate cells, in Yosys (CC_FIFO_40K, CC_BUFG).
@@ -272,6 +279,9 @@ endif
 ifeq ($(filter 0 1,$(LITEPCIE)),)
   $(error LITEPCIE must be 0 or 1 (got "$(LITEPCIE)"))
 endif
+ifeq ($(LITEPCIE)$(call TOP_OPT,PLUS_DMA),10)
+  $(error LITEPCIE=1 needs top_pkg PLUS_DMA = 1: a copy with it, top-copy.sh)
+endif
 # TL=1: a shadow of our Transaction Layer beside the EP model
 # (models/tl_shadow.sv, bound into tb; tl.f). It gets the RC -> EP TLPs and
 # DLLPs the EP model's TL gets (the host's dll_rx_* taps); each of its
@@ -311,6 +321,9 @@ CPU           ?= rtl
 ifneq ($(CPU),rtl)
   ifneq ($(EP),rtl)
     $(error CPU=$(CPU) needs EP=rtl)
+  endif
+  ifneq ($(call TOP_OPT,PLUS_EDUBOS5),1)
+    $(error CPU=$(CPU) needs top_pkg PLUS_EDUBOS5 = 1: a copy with it, top-copy.sh)
   endif
   CPU_SV       = models/soc_cpu.VPROC.sv
   EP_VLT      += +define+SOC_CPU_VPROC $(CPU_SV)
@@ -555,6 +568,10 @@ $(USERLIB): $(VOBJS)
 $(OBJDIR)/vip.ref: FORCE | $(OBJDIR)
 	@[ "$$(cat $@ 2>/dev/null)" = "$(VIP_DIR)" ] || echo "$(VIP_DIR)" > $@
 $(VOBJS): $(OBJDIR)/vip.ref
+# ... and top_pkg's options (TOP_DEFS): top.defs holds those they were built with
+$(OBJDIR)/top.defs: FORCE | $(OBJDIR)
+	@[ "$$(cat $@ 2>/dev/null)" = "$(strip $(TOP_DEFS))" ] || echo "$(strip $(TOP_DEFS))" > $@
+$(VOBJS): $(OBJDIR)/top.defs
 
 # The sources of this build (HDL_LISTS, rendered), rewritten only when they
 # change

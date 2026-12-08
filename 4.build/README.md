@@ -21,6 +21,8 @@ Everything runs on Linux or WSL. WaveCrux, a GUI, runs best on Windows.
 
 eduBOS5 is a copy from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
 
+**Which build.** [`top_pkg`](../2.rtl/top_pkg.sv)'s options pick it. The default has no CPU, no BAR2 and no DMA (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA` all 0): the smallest. Set any to 1 for more. Size and speed of all 8: [README](../README.md#access-performance-for-our-core).
+
 **One source list.** Every HW step reads the design from [`2.rtl/top.filelist`](../2.rtl/top.filelist) and its per-layer sub-lists, rendered by [`hw_build/filelist.sh`](hw_build/filelist.sh) ([`sources.sh`](hw_build/sources.sh) is the API the scripts call); so do the co-simulation and the block benches. `SYNTH_LIST=1 bash run-synth.sh` prints what Yosys reads.
 
 **Firmware CI.** [`firmware.yml`](../.github/workflows/firmware.yml) builds the EP firmware with xPack GCC 15.2.0-1 and fails if it differs from the tracked `sw_build/firmware.hex`: rebuild and commit it with every firmware change. It also builds at `-O0` and `-O2`, and runs the SOC tests ([`run-soc.sh`](../2.rtl/7.soc/sim/run-soc.sh) `tx`, `rx`, `cpl`) at the default `OPT`, `-O2` and `-O0`: each must pass at every level. At `-O0` the EP firmware does not fit the 8 KB RAM, so it links with a larger one and `cpl` is skipped.
@@ -74,6 +76,8 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 
 ## Utilization
 
+**Today's numbers, all 8 builds** (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`), with their speed: [README](../README.md#every-build-speed-and-size). The table below is the history: one build over time, with the CPU and Burst PIO, the DMA from 12-02.
+
 `run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1, PCLK target 31.25 MHz; RAM in RAM_HALF. One row per change that moves the numbers. MHz: from 11-30 the mean over the seeds, Pass the seeds that meet 31.25 MHz; before that, one seed. EVB pins until 11-30, then the ULX5M-M2 card's. A seed missing from 12 did not route, except at #48: it fails setup in the DMA's writer.
 
 | 2026 | Change | CPE_LT | CPE_FF | RAM | MHz | Pass |
@@ -114,7 +118,8 @@ Then `cd hw_build && bash run-synth.sh && bash run-pnr.sh`: it takes nextpnr and
 | 12-06 | `dma_tags`: no output buffer | 18,838 (46%) | 5,281 | 52 | 35.65 | 12 of 12 |
 | 12-06 | the splitter in `dma_table` | 18,638 (46%) | 5,262 | 52 | 34.65 | 11 of 12 |
 | 12-06 | `dma_csr` reads into the output beat | 18,720 (46%) | 5,198 | 52 | 36.75 | 11 of 12 |
-| 12-06 | the TL's user RX from flip-flops | **18,752 (46%)** | **5,267** | **52** | **37.92** | **12 of 12** |
+| 12-06 | the TL's user RX from flip-flops | 18,752 (46%) | 5,267 | 52 | 37.92 | 12 of 12 |
+| 12-07 | Length checked to the DW (TL.MALFORMED); the full build of [all 8](../README.md#every-build-speed-and-size) | **18,758 (46%)** | **5,314** | **52** | **35.26** | **1 seed** |
 
 Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF.
 

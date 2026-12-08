@@ -201,18 +201,18 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 
 Two lists, each a script in `5.sim`: [`run-sanity.sh`](run-sanity.sh) and [`run-regression.sh`](run-regression.sh). They print one line per run, keep the logs in `obj/sanity/` and `obj/regression/`, and exit non-zero on a failure. Make variables pass through (`bash run-sanity.sh SIM=icarus`). The EP DMA stage runs only in the regression's seeds (`DMA=1`, on the EP model). Our EP's own DMA is off by default (`PLUS_DMA`); its test is `make EP=rtl LITEPCIE=1` ([8.dma](../2.rtl/8.dma/README.md)).
 
-**Sanity**, after every change: `bash run-sanity.sh`, nine runs, about 5 minutes. Each must end `RC MODEL RESULT: PASS`, and Verilator and Icarus must print the same `===>` lines, for the EP model and for our EP. Our EP's runs stop at any SVA; the dropped SKP ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)) is fixed. `rtl-hw` is our EP without the CPU (`PLUS_EDUBOS5 = 0`, [2.rtl](../2.rtl/README.md#without-the-cpu-plus_edubos5--0)), in a copy of the checkout made by [`top-copy.sh`](top-copy.sh).
+**Sanity**, after every change: `bash run-sanity.sh`, nine runs, about 5 minutes. Each must end `RC MODEL RESULT: PASS`, and Verilator and Icarus must print the same `===>` lines, for the EP model and for our EP. Our EP's runs stop at any SVA; the dropped SKP ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6)) is fixed. Our EP runs as `top_pkg` has it, the default build: no CPU, no BAR2, no DMA ([2.rtl](../2.rtl/README.md#without-the-cpu-plus_edubos5--0)); `rtl-cpu` and `rtl-vproc` with the CPU and BAR2, in a copy of the checkout made by [`top-copy.sh`](top-copy.sh). `CPU=vproc|iss` and `LITEPCIE=1` stop with an error in a build without the CPU or the DMA.
 
 ```sh
 make run                          # EP model at the PIPE, Verilator
 make SIM=icarus run               # the same on Icarus
 make IFACE=serial run             # EP model on the serial line
 make IFACE=phy run                # EP model behind our PHY, the host on the serial line
-make EP=rtl A7RC=1 run            # our EP RTL + firmware, the lab RC's requests
-make EP=rtl CPU=vproc A7RC=1 run  # the same, the firmware compiled for the host
+make EP=rtl A7RC=1 run            # our EP RTL (the default build), the lab RC's requests
 make EP=rtl IFACE=serial A7RC=1 run # our EP with the real PHY, through top
 make EP=rtl A7RC=1 SIM=icarus run # our EP on Icarus: the same ===> lines as on Verilator
-make EP=rtl A7RC=1 run            # in a copy with PLUS_EDUBOS5 = 0: our EP without the CPU
+make EP=rtl A7RC=1 run            # in a copy with the CPU and BAR2: our EP RTL + firmware
+make EP=rtl CPU=vproc A7RC=1 run  # the same, the firmware compiled for the host
 ```
 
 **Regression**, before a push: `bash run-regression.sh`, about 8 minutes (`PHY_REGRESS=1` adds the 20 seeds with the EP model behind our PHY: a system run that tests the PHY alone, for a PHY change; 3 of 20 fail since 2026-11-30, not yet looked into), the Icarus serial run's own time. The runs go side by side, `JOBS` at a time (`JOBS=N`, an argument or in the environment; default: half the cores, at most one per 1.5 GB free: 8 on a 16-core, 48 GB WSL), each in its own directory and build, with its share of the cores (`VLT_J`); runs that share a build wait for each other. The block benches build in `~/.cache/opencologne-pcie/bench-<checkout hash>/`. One regression at a time per checkout. `JOBS=1`: one by one, about 12 minutes. A run that fails on open issues is reported as known, with them (`KNOWN` in the script); the script fails only on an unexpected result. A known run still fails if a check of a bug already fixed comes back (`FIXED`, empty now: its known runs are gone). What it runs:
@@ -224,8 +224,8 @@ make IFACE=serial run > v.log; make SIM=icarus IFACE=serial run > i.log   # Veri
 diff <(grep -a '===>' v.log) <(grep -a '===>' i.log)  #   the same lines, on the serial line
 make EP=rtl run                                       # our EP against the tester (RUN_SIM_US=20000)
 make EP=rtl IFACE=serial run                          # the same, with the real PHY
-make EP=rtl run                                       # the tester, in a copy with PLUS_EDUBOS5 = 0 (no CPU)
-bash run-perf.sh; bash run-perf.sh PLUS_EDUBOS5=0     # our EP's DMA (PLUS_DMA = 1), with and without the CPU
+make EP=rtl run                                       # all our EP's runs again in a copy with the CPU and BAR2 (cpu-*)
+bash run-perf.sh; bash run-perf.sh PLUS_EDUBOS5=0     # our EP's DMA: the full build, and without the CPU
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
 make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
 make EP=rtl IFACE=serial A7RC=1 run                   # our EP with the real PHY
@@ -263,7 +263,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 
 `make DMA=1 run` adds the DMA stage: the EP model passes it.
 
-**Throughput**, after a change on the data path: `bash run-perf.sh`, about a minute. Our EP with the DMA (`PLUS_DMA` set in a copy in `~/.cache`), one run at Max_Payload_Size 128 and one at 256. It prints the MB/s behind the [chart](../2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart): a CPU's 4-, 8- and 64-byte writes and reads on BAR0 and BAR2, the long transfers on BAR2 (`Stream()`), and LitePCIe's `dma_test` with 8 KB buffers, every word checked. Logs in `obj/perf/`. The regression runs it too (`perf`).
+**Throughput**, after a change on the data path: `bash run-perf.sh [PLUS_EDUBOS5=0|1] [PLUS_BAR2_BURSTPIO=0|1] [PLUS_DMA=0|1]`, about a minute. Our EP in a copy in `~/.cache` with those options (each 1 if not given: the full build), one run at Max_Payload_Size 128 and one at 256. It prints the MB/s behind the [chart](../2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart) and the [table of all 8 builds](../README.md#every-build-speed-and-size): a CPU's 4-, 8- and 64-byte writes and reads on BAR0 and BAR2, the long transfers per BAR (`Stream()`), and with the DMA LitePCIe's `dma_test` with 8 KB buffers, every word checked. Logs in `obj/perf-<options>/`, e.g. `obj/perf-111/`. The regression runs it too (`perf`).
 
 **Assertions inside our EP** ([`models/ep_sva.sv`](models/ep_sva.sv), `EP=rtl`, Verilator `--assert`), bound into `pcie_core`, simulation only. Each stops the run at the clock an open issue happens, so it is reached whatever the timing; the host's checker sees the effect only later, if at all:
 

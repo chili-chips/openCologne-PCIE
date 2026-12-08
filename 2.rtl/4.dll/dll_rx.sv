@@ -213,6 +213,9 @@ module dll_rx
   assign rx_tlp.valid = tlp3 & ~(end3 & end3_7);
   assign rx_tlp.first = stp3;
   assign rx_tlp.last = (end3 & ~end3_7) | (end2 & end2_7);
+  // END in byte 11 (3 of the next word): a TLP of an odd number of DWs, its last
+  // word one DW and the LCRC
+  assign rx_tlp.half = end3 & ~end3_7;
   assign rx_tlp.ok = accept;
   assign rx_tlp.data = data3;
 

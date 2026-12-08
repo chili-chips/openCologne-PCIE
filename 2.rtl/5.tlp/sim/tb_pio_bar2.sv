@@ -59,7 +59,10 @@ module tb_pio_bar2
   int         mps_dw;
   assign mps_dw = (max_payload == SZ_256B) ? 64 : 32;
 
-  pio_bar2 dut (
+  pio_bar2 #(
+      .ON        (1'b1),  // BAR2 on, whatever top_pkg PLUS_BAR2_BURSTPIO is
+      .SIZE_BITS (BAR2_SIZE_BITS)
+  ) dut (
       .clk          (clk),
       .rst_n        (rst_n),
       .completer_id (CPL_ID),

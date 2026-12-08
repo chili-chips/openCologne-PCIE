@@ -23,7 +23,7 @@
 //     for a clock after each TLP, as our DLL's when its retry buffer takes
 //     one: the TL waits for that drop before its next TLP. trn_tx is idle,
 //     trn_rx always ready: no SOC, so memory requests get no completion.
-//   - Checked: each Configuration and I/O completion the TL makes against
+//   - Checked: each Configuration, I/O and AtomicOp completion the TL makes against
 //     the EP model's for the same request (Requester ID, Tag), the header
 //     field by field. Not the data: the two configuration spaces differ.
 //     The TL's Completer ID also against the captured one.
@@ -38,6 +38,7 @@
 module tl_shadow
   import pipe_pkg::*;
   import dll_pkg::*;
+  import tl_pkg::*;
 (
     input logic        clk,                 // PCLK: the taps' dll_clk
     input logic        rst_n,
@@ -113,6 +114,16 @@ module tl_shadow
   assign dll.rx_tlp.valid = dll_rx_tlp_valid;
   assign dll.rx_tlp.first = dll_rx_tlp_first;
   assign dll.rx_tlp.last  = dll_rx_tlp_last;
+  // the last word one DW: the taps do not say, so the header's Length and TD do.
+  // A TLP one DW off its Length (TL.MALFORMED) then passes here, which only
+  // changes memory requests: their completions are not compared
+  hdr_dw01_t rx_h;
+  logic      rx_half;
+  assign rx_h = wire_byte_swap(dll_rx_data);
+  always_ff @(posedge clk) begin
+    if (dll_rx_tlp_valid && dll_rx_tlp_first) rx_half <= tlp_last_half(rx_h.dw0);
+  end
+  assign dll.rx_tlp.half  = dll_rx_tlp_last & (dll_rx_tlp_first ? tlp_last_half(rx_h.dw0) : rx_half);
   assign dll.rx_tlp.ok    = dll_rx_tlp_valid & dll_rx_tlp_last;
   assign dll.rx_tlp.data  = dll_rx_data;
   // as our DLL: every DLLP, Ack and Nak too; tlp_tx keeps the FC ones
@@ -191,6 +202,13 @@ module tl_shadow
   logic [23:0] cfg_k;     // a Configuration Request, its target ID still to come
   bit          cfg_wait;
   bit          cfg_wr0;
+  bit          cfg_opt;
+
+  // a Configuration or I/O Request's first beat (byte 0 in [7:0]): TC, Attr,
+  // Length or Last BE not as 2.2.7 requires (TC 0, Attr 0, Length 1, Last BE 0)
+  function automatic bit odd_cfg_io(logic [63:0] d);
+    return (d[14:12] != 3'd0) || (d[21:20] != 2'd0) || ({d[17:16], d[31:24]} != 10'd1) || (d[63:60] != 4'd0);
+  endfunction
 
   int unsigned n_in, n_np, n_cfg, n_soc, n_tl_tlp, n_cmp, n_diff, n_mem_tl, n_nomatch, n_bad_id;
   bit          dbg;  // +tl_shadow_debug: each TLP in and out, and dl_state
@@ -251,7 +269,27 @@ module tl_shadow
     end
   endfunction
 
+  // Requests one side may drop and the other complete, both legal: a
+  // Configuration or I/O Request with TC, Attr, Length or Last BE not as
+  // required, Malformed only by an optional check (2.2.7, 6.2.3.4). Our TL
+  // drops it, the EP model completes it. When the tag comes again, or at the
+  // end, the EP model's lone completion of it is let go
+  bit          opt[logic [23:0]];
+  int unsigned n_opt;
+
+  function automatic void opt_forget(logic [23:0] k);
+    if (!opt.exists(k)) return;
+    opt.delete(k);
+    if (cmp_ep.exists(k)) begin
+      cmp_ep.delete(k);
+      n_opt++;
+      if (pend_tl.exists(k) && pend_tl[k].n > 8'd1) pend_tl[k].n = pend_tl[k].n - 8'd1;
+      else pend_tl.delete(k);
+    end
+  endfunction
+
   function automatic void add_req(logic [23:0] k, bit cfg_io);
+    opt_forget(k);
     pend_tl[k] = '{cfg_io: cfg_io, exp_id: cap_id, n: pend_tl.exists(k) ? pend_tl[k].n + 8'd1 : 8'd1};
     pend_ep[k] = '{cfg_io: cfg_io, exp_id: cap_id, n: 8'd1};
     n_np++;
@@ -279,8 +317,15 @@ module tl_shadow
         cfg_k    = k;
         cfg_wait = 1'b1;
         cfg_wr0  = fmt[1] && !typ[0];
+        cfg_opt  = odd_cfg_io(dll_rx_data);
       end
       else if (typ == 5'b00010) begin  // IO
+        add_req(k, 1'b1);
+        if (odd_cfg_io(dll_rx_data)) opt[k] = 1'b1;
+      end
+      // AtomicOps (FetchAdd, Swap, CAS: Fmt with data, Type 01100 to 01110): the
+      // TL completes them itself, Unsupported Request, as I/O
+      else if (fmt[2:1] == 2'b01 && (typ == 5'b01100 || typ == 5'b01101 || typ == 5'b01110)) begin
         add_req(k, 1'b1);
       end
       else if (!fmt[1] && typ[4:1] == 4'b0000) begin  // MRd, MRdLk
@@ -290,6 +335,7 @@ module tl_shadow
     else if (dll_rx_tlp_valid && cfg_wait) begin
       if (cfg_wr0) cap_id = {dll_rx_data[7:0], dll_rx_data[15:8]};
       add_req(cfg_k, 1'b1);
+      if (cfg_opt) opt[cfg_k] = 1'b1;
       cfg_wait = 1'b0;
     end
   end
@@ -335,11 +381,18 @@ module tl_shadow
 
   final begin
     bit pass;
+    foreach (opt[k]) begin
+      if (cmp_ep.exists(k)) begin
+        cmp_ep.delete(k);
+        n_opt++;
+      end
+    end
     pass = (n_cmp != 0) && (n_diff == 0) && (n_nomatch == 0) && (n_bad_id == 0) && (cmp_ep.num() == 0);
     $display("TL shadow: %0d TLPs in (%0d non-posted, %0d Configuration or I/O), %0d to the SOC; %0d TLPs out, %0d completions for memory requests",
              n_in, n_np, n_cfg, n_soc, n_tl_tlp, n_mem_tl);
     $display("TL shadow: %0d completions compared, %0d differ, %0d the TL made for no request, %0d the TL did not make, %0d still to come from the EP model, %0d wrong Completer IDs",
              n_cmp, n_diff, n_nomatch, cmp_ep.num(), cmp_tl.num(), n_bad_id);
+    $display("TL shadow: %0d requests the EP model completed and the TL dropped, by an optional check (both legal)", n_opt);
     $display("TL SHADOW: %s", pass ? "PASS" : "FAIL");
   end
 

@@ -15,12 +15,15 @@
 package top_pkg;
 
   // ---- Features -------------------------------------------------------------------
+  // The default build is the smallest: PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO and
+  // PLUS_DMA all 0. The full build sets all three. Size and speed of each of
+  // the 8: README.md, Access Performance for our core
 
   // BAR2: Burst PIO in hardware (pio_bar2): MemWr and MemRd served from block
-  // RAM, with no CPU. 0: BAR2 not implemented (reads 0, not writable)
-  localparam bit PLUS_BAR2_BURSTPIO = 1'b1;
+  // RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
+  localparam bit PLUS_BAR2_BURSTPIO = 1'b0;
 
-  // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0: no DMA
+  // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
   localparam bit PLUS_DMA = 1'b0;
 
   // FIFOs in GateMate's own block RAM FIFO controller (CC_FIFO_40K, DS1001
@@ -29,10 +32,18 @@ package top_pkg;
   localparam bit PLUS_CC_FIFO_HM = 1'b1;
 
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0, the Singular
-  // PIO. 0: a pure hardware endpoint, no CPU, no SOC: fw_bar0 does in hardware
-  // what the firmware does for the host (4 KB PIO memory aliased over BAR0,
-  // the MSI doorbell, fw_pass), as pio_bar2 and the DMA already do theirs
-  localparam bit PLUS_EDUBOS5 = 1'b1;
+  // PIO. 0 (default): a pure hardware endpoint, no CPU, no SOC: fw_bar0 does in
+  // hardware what the firmware does for the host (4 KB PIO memory aliased over
+  // BAR0, the MSI doorbell, fw_pass), as pio_bar2 and the DMA already do theirs
+  localparam bit PLUS_EDUBOS5 = 1'b0;
+
+  // fw_bar0, BAR0 without the CPU, as the firmware (3.sw/EP/main.c): its PIO
+  // memory, 2^N bytes, aliased over the BAR; the MSI doorbell, BAR0 offset
+  // [15:7] (0xF80, 32 DWs); the host address the doorbell's DW goes to before
+  // the MSI (openPCIE_BFM ep_msi.h EP_MSI_MARKER)
+  localparam int BAR0_PIO_BITS = 12;
+  localparam logic [8:0] BAR0_DOORBELL = 9'h01F;
+  localparam logic [31:0] BAR0_MSI_MARKER = 32'h0020_0000;
 
   // ---- SOC --------------------------------------------------------------------------
 
@@ -78,6 +89,20 @@ package top_pkg;
   localparam int TL_P_ADDR_W = 9;
   localparam int TL_NP_ADDR_W = 6;  // TL non-posted queue, 2^N x 64 bit
 
+  // ---- DMA (PLUS_DMA) ---------------------------------------------------------------
+
+  localparam int DMA_TAGS = 4;  // reads outstanding
+  localparam int DMA_MAX_DW = 128;  // largest MRd, DWs: Max_Read_Request_Size 512 bytes
+  // Completion Timeout counter: 2^N PCLKs a step, 2 to 3 steps: 17 to 25 ms at
+  // 18 (dma_tags)
+  localparam int DMA_TO_W = 18;
+  localparam int DMA_TABLE_DEPTH = 256;  // descriptors a table, as LitePCIe's
+  localparam int DMA_FIFO_DEPTH = 256;  // the Writer's data FIFO, 64-bit words
+  localparam int DMA_TX_BURST = 4;  // dma_tx: DMA TLPs a turn on TX
+  localparam int DMA_TX_WINDOW = 4;  // ... clocks the TX side is back below
+
+  typedef logic [$clog2(DMA_TABLE_DEPTH + 1)-1:0] dma_level_t;  // a table level, 0 .. DEPTH
+
   // ---- MAC --------------------------------------------------------------------------
 
   localparam int MAC_DETECT_TIMEOUT_US = 12000;  // Detect.Quiet: 12 ms (4.2.6.1.1)
@@ -88,5 +113,5 @@ endpackage : top_pkg
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 1, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

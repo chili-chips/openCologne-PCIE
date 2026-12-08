@@ -19,21 +19,31 @@
 #define EP_DEVICE_ID          0xCC00  // = PCIE_DEVICE_ID in 2.rtl/top_pkg.sv
 
 // BAR sizing reads: BAR0 and BAR2 64 KB (top_pkg BAR0_SIZE_BITS,
-// BAR2_SIZE_BITS; BAR2 with PLUS_BAR2_BURSTPIO), 32-bit, non-prefetchable;
-// BAR1, BAR3-5 not implemented
+// BAR2_SIZE_BITS), 32-bit, non-prefetchable; BAR2 only with top_pkg
+// PLUS_BAR2_BURSTPIO (the Makefile defines EP_NO_BAR2 without it); BAR1,
+// BAR3-5 not implemented
+#ifdef EP_NO_BAR2
+static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0x00000000,
+                                                  0x00000000, 0x00000000, 0x00000000};
+#else
 static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, 0x00000000, 0xffff0000,
                                                   0x00000000, 0x00000000, 0x00000000};
+#endif
 
 // The tester's memory requests (Mix(), Unsupported()...) stay in the first 4 KB
 // of each BAR: BAR0's firmware PIO memory (aliased over the BAR) and BAR2's
 // block RAM are memory there (the default for another project's EP: 32 bytes)
 #define EP_SCRATCH_BYTES      4096
 
-// MB/s the tester's Stream() must reach on our fastest BAR, BAR2 (Burst PIO):
-// 198 and 185 at Max_Payload_Size 128 (2.rtl/8.dma/README.md), less its start
-// and end
+// MB/s the tester's Stream() must reach on our fastest BAR, one in hardware:
+// BAR2 (Burst PIO), or BAR0 without the CPU (fw_bar0): 198 and 185 at
+// Max_Payload_Size 128 (2.rtl/8.dma/README.md), less its start and end. Not
+// with the firmware's BAR0 alone (EP_FW_BAR0 from the Makefile: top_pkg
+// PLUS_EDUBOS5 1, PLUS_BAR2_BURSTPIO 0)
+#ifndef EP_FW_BAR0
 #define EP_STREAM_MIN_WR      150
 #define EP_STREAM_MIN_RD      150
+#endif
 
 // ... and 16 of its 512-byte reads with the host's Acks held: our DLL then replays
 // its ring of 13 TLPs back to back, longer than the SKP interval (the MAC's SKP

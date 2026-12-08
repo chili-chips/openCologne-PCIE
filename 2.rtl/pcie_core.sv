@@ -211,7 +211,10 @@ module pcie_core
   // Always here: without PLUS_BAR2_BURSTPIO it is a wire inside. Not in a
   // generate block: an instance there cannot take this module's interface
   // instances on Icarus 14 (iverilog#1957)
-  pio_bar2 u_pio_bar2 (
+  pio_bar2 #(
+      .ON        (PLUS_BAR2_BURSTPIO),
+      .SIZE_BITS (BAR2_SIZE_BITS)
+  ) u_pio_bar2 (
       .clk          (pclk),
       .rst_n        (core_rst_n),
       .completer_id (cfg.id),

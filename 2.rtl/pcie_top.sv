@@ -94,7 +94,9 @@ module pcie_top
       .hw_pass    (hw_pass)
   );
 
-  soc_top u_soc (
+  soc_top #(
+      .ON (PLUS_EDUBOS5)
+  ) u_soc (
       .clk       (pclk),
       .resetn    (core_rst_n),
       .s_axis_tx (s_axis_tx),

@@ -25,9 +25,11 @@
 //     last_disable.
 //==========================================================================
 
-module dma_writer #(
-    parameter  int FIFO_DEPTH = 256,
-    parameter  int MAX_DW     = 128,
+module dma_writer
+  import top_pkg::*;
+#(
+    parameter  int FIFO_DEPTH = DMA_FIFO_DEPTH,
+    parameter  int MAX_DW     = DMA_MAX_DW,
     localparam int CW         = $clog2(MAX_DW) + 1
 ) (
     input  logic          clk,

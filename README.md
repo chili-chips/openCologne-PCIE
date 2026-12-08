@@ -164,8 +164,8 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, lay
 | Config | Power Management | 🟠 | D0, D3hot |
 | Config | AER | ❌ | errors reported as ERR_* messages |
 | Config | Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
-| Data | Singular PIO: BAR0, firmware | ✅ | up to Max_Payload_Size |
-| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU |
+| Data | Singular PIO: BAR0, in hardware ([`fw_bar0`](2.rtl/README.md#without-the-cpu-plus_edubos5--0), the default), or firmware (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
+| Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; off by default, not on a board yet |
 
 --------------------
@@ -218,6 +218,40 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 - **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
 - **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
 - **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
+
+### Every build: speed and size
+
+Three options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build: `PLUS_EDUBOS5` (the CPU answers BAR0; without it `fw_bar0` does, in hardware), `PLUS_BAR2_BURSTPIO` (BAR2) and `PLUS_DMA`. **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
+
+**Speed.** MB/s of data, host → EP / EP → host. Linux CPU: 4-, 8- and 64-byte accesses (64: write-combined, possible, not tried). Bursts: hardware in the host, full packets of 128 or 256 bytes. Rounded to 3 digits. – : the build has no such access.
+
+| CPU · BAR2 · DMA | BAR0, Linux CPU 4 · 8 · 64 B | BAR0, bursts 128 · 256 B | BAR2, Linux CPU 4 · 8 · 64 B | BAR2, bursts 128 · 256 B | DMA 128 · 256 B |
+|---|---|---|---|---|---|
+| **0 · 0 · 0 (default)** | **40.6/3.2 · 62/5.8 · 178/31** | **205/182 · 220/197** | – | – | – |
+| 0 · 0 · 1 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – | – | 139/138 · 173/170 |
+| 0 · 1 · 0 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – |
+| 0 · 1 · 1 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/170 |
+| 1 · 0 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | – |
+| 1 · 0 · 1 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | 139/138 · 173/170 |
+| 1 · 1 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – |
+| 1 · 1 · 1 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/170 |
+
+With the CPU, BAR0 is the firmware on eduBOS5: about 90 µs for a 512-byte read, so its bursts are reads only. eduBOS5 as the *host* (openPCIE's Root Complex, not measured here): 3.8/0.8 MB/s with 4 bytes, 13.5/6.1 with 128.
+
+**Size** on the CCGM1A1 (of 40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`), and PCLK, target 31.25 MHz:
+
+| CPU · BAR2 · DMA | `CPE_LT` | `CPE_FF` | `RAM_HALF` | PCLK, MHz | Yosys: cells, DFF, block RAM |
+|---|---|---|---|---|---|
+| **0 · 0 · 0 (default)** | **10,647 (26%)** | **3,217** | **10** | **41.33, pass** | **10,429, 3,217, 4 BRAM_40K + 2 BRAM_20K** |
+| 0 · 0 · 1 | 14,760 (36%) | 4,191 | 18 | 36.94, pass | 14,198, 4,191, 4 + 4, 3 FIFO_40K |
+| 0 · 1 · 0 | 12,852 (31%) | 3,572 | 36 | 42.84, pass | 11,691, 3,572, 4 + 28 |
+| 0 · 1 · 1 | 16,885 (41%) | 4,546 | 44 | 36.79, pass | 15,352, 4,546, 4 + 30, 3 FIFO_40K |
+| 1 · 0 · 0 | 12,598 (31%) | 3,984 | 18 | 37.27, pass | 12,105, 3,984, 8 + 2 |
+| 1 · 0 · 1 | 16,549 (40%) | 4,959 | 26 | 38.38, pass | 15,865, 4,959, 8 + 4, 3 FIFO_40K |
+| 1 · 1 · 0 | 14,923 (36%) | 4,339 | 44 | 39.54, pass | 13,598, 4,339, 8 + 28 |
+| 1 · 1 · 1 | 18,758 (46%) | 5,314 | 52 | 35.26, pass | 17,121, 5,314, 8 + 30, 3 FIFO_40K |
+
+Measured 2026-12-07. Speed: co-simulation of our RTL against openPCIE_BFM's Root Complex model, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size: [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. One seed: other seeds land a few MHz either way.
 
 ### What 1 MB takes
 
@@ -528,6 +562,8 @@ A sampler of relevant posts:
 | Verilator | [verilator#9347](https://github.com/verilator/verilator/issues/9347) | no lint for a variable used before its declaration (`tb_tl_top.sv`; [#25](https://github.com/chili-chips/openCologne-PCIE/issues/25)) | closed (fixed, `USEBEFOREDECL`, [verilator#9358](https://github.com/verilator/verilator/pull/9358)) |
 | Verilator | [verilator#9448](https://github.com/verilator/verilator/issues/9448) | UNUSEDSIGNAL's "In instance" note names the wrong one of two instances that differ by parameters (`tb_dll_phy`; [#40](https://github.com/chili-chips/openCologne-PCIE/issues/40)) | closed (fixed 2026-12-02; in our Verilator since 2026-12-04) |
 | Verilator | [verilator#9519](https://github.com/verilator/verilator/issues/9519) | no `ENUMVALUE` when an integral output port drives an enum (XSIM rejects it; `phy_vproc_rc.sv` now casts) | open |
+| Icarus Verilog | [iverilog#1969](https://github.com/steveicarus/iverilog/issues/1969) | a member of a struct parameter is rejected, then ivl aborts (`net_scope.cc:516`) (`tlp_rx` now takes `INIT_HDR`/`INIT_DATA`) | open |
+| Icarus Verilog | [iverilog#1970](https://github.com/steveicarus/iverilog/issues/1970) | an interface port passed on to an instance: its members can no longer be read (`pcie_core`, `pcie_top`, `trn_top` read them into signals first) | open |
 | Icarus Verilog | [iverilog#1961](https://github.com/steveicarus/iverilog/issues/1961) | an integral output port drives an enum without an error (XSIM rejects it; `phy_vproc_rc.sv` now casts) | open |
 | Icarus Verilog | [iverilog#1957](https://github.com/steveicarus/iverilog/issues/1957) | an instance in a generate block takes no interface instance of its module (`pio_bar2` in `pcie_core`; now instantiated always, our EP RTL runs on Icarus) | open |
 | Icarus Verilog | [iverilog#1820](https://github.com/steveicarus/iverilog/issues/1820) | `unique if` / `priority if`: syntax error (eduBOS5; the Makefile hands Icarus plain-`if` copies) | open |
@@ -570,7 +606,7 @@ Burst PIO in hardware (BAR2, `PLUS_BAR2_BURSTPIO`) and MSI are in. Next: DMA wit
 
 Beyond that and ports to other FPGA families + ASICs, we are considering:
 
-- a pure hardware endpoint: `PLUS_EDUBOS5 = 0`, without the CPU, is in simulation now ([2.rtl](2.rtl/README.md#without-the-cpu-plus_edubos5--0)); next, on the board
+- a pure hardware endpoint: `PLUS_EDUBOS5 = 0`, without the CPU, is the default build now, in simulation ([2.rtl](2.rtl/README.md#without-the-cpu-plus_edubos5--0)); next, on the board
 - hardware acceleration for AI, video, and general DSP compute workloads
 - bolting our PCIE EP to [ztachip](https://github.com/ztachip/ztachip), to accelerate PC host Python
 > Like AMD's PYNQ [DPUs](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/dpu.html): algorithms mapped to hardware without RTL design. It would be the first open-source DPU co-processor, on our two cards.

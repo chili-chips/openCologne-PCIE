@@ -487,6 +487,9 @@ module pio_bar2
 
     assign tx_br.rdy        = tx_tl.rdy;
     assign tx_br.free_words = tx_tl.free_words;
+
+    logic  unused;  // what only g_on reads
+    assign unused = ^{own, c_beat_dat};
   end
 
 endmodule : pio_bar2

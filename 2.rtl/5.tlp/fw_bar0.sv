@@ -12,13 +12,14 @@
 //
 //     - BAR0, the Singular PIO: 4 KB of block RAM, aliased over the BAR
 //       (offset bits [11:0]), MemWr with its Byte Enables, MemRd answered with
-//       CplDs: pio_bar2, SIZE_BITS 12. The TL has taken the DMA's registers
-//       (BAR0 0x8000-0xFFFF, PLUS_DMA) and Unsupported Requests already: what
+//       CplDs: pio_bar2, SIZE_BITS top_pkg BAR0_PIO_BITS. The TL has taken
+//       the DMA's registers (BAR0 0x8000-0xFFFF, PLUS_DMA) and Unsupported
+//       Requests already: what
 //       reaches here is BAR0 MemWr and MemRd, and Completions, which are
 //       dropped (we send no request: the DMA takes its own).
 //     - The MSI doorbell (openPCIE_BFM ep_msi.h, our choice): a 1-DW MemWr to
 //       BAR0 0xF80-0xFFF, with MSI Enable and Bus Master Enable on, writes that
-//       DW to the host's memory at MSI_MARKER, then raises one MSI (6.1.4).
+//       DW to the host's memory at BAR0_MSI_MARKER, then raises one MSI (6.1.4).
 //       The TL sends the MSI after the marker (2.4.1). Meanwhile no request is
 //       taken, as the firmware handles one at a time.
 //     - pass: the first MemRd served, the firmware's PASS (an LED).
@@ -78,9 +79,6 @@ module fw_bar0
     assign unused = ^{clk, rst_n, completer_id, max_payload, msi_en, bme, msi_rdy};
   end
   else begin : g_hw
-    localparam logic [31:0] MSI_MARKER = 32'h0020_0000;  // host memory (ep_msi.h EP_MSI_MARKER)
-    localparam logic [ 8:0] DOORBELL   = 9'h01F;         // BAR0 offset [15:7]: 0xF80, 32 DWs
-
     // The interfaces of pio_bar2 here: an instance in a generate block takes
     // only those of its own block on Icarus 14 (iverilog#1957)
     trn_rx_if pio_rx ();  // our TLPs: bar2 marks the BAR0 requests
@@ -143,7 +141,7 @@ module fw_bar0
 
     pio_bar2 #(
         .ON        (1'b1),
-        .SIZE_BITS (12)
+        .SIZE_BITS (BAR0_PIO_BITS)
     ) u_pio (
         .clk          (clk),
         .rst_n        (rst_n),
@@ -161,7 +159,7 @@ module fw_bar0
     assign fmt      = beat[30:29];
     assign len      = beat[9:0];
     // the address beat: DW2 of a 3-DW header, DW3 (the low half) of a 4-DW one
-    assign addr_hit = (four ? beat[47:39] : beat[15:7]) == DOORBELL;
+    assign addr_hit = (four ? beat[47:39] : beat[15:7]) == BAR0_DOORBELL;
     assign db_now   = (pos == 2'd1) ? beat[63:32] : beat[31:0];
     assign db_go    = take & rx_tl.eof & wr_1dw & msi_en & bme & ((pos == 2'd1) ? addr_hit : hit_q);
 
@@ -193,7 +191,7 @@ module fw_bar0
       end
     end
 
-    // The MWr to MSI_MARKER, as 3.sw/common send_mwr32: 3-DW header, Tag 0,
+    // The MWr to BAR0_MSI_MARKER, as 3.sw/common send_mwr32: 3-DW header, Tag 0,
     // First DW BE 1111 (2.2.7)
     always_comb begin
       mwr_h0              = '0;
@@ -230,7 +228,7 @@ module fw_bar0
             if (db_tx.rdy && tx_sof) begin
               tx_sof <= 1'b0;
               tx_eof <= 1'b1;
-              tx_dat <= trn_dw_swap({db_dat, MSI_MARKER});
+              tx_dat <= trn_dw_swap({db_dat, BAR0_MSI_MARKER});
             end
             else if (db_tx.rdy) begin
               tx_vld  <= 1'b0;

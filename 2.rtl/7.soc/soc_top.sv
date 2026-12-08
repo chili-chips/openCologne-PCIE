@@ -16,7 +16,10 @@ module soc_top
   import axis_pkg::*;
   import edubos5_pkg::*;
   import csr_pkg::*;
-(
+#(
+    // the SOC on: pcie_top gives top_pkg PLUS_EDUBOS5, its bench 1
+    parameter bit ON = PLUS_EDUBOS5
+) (
     input  logic   clk,
     input  logic   resetn,
 
@@ -507,11 +510,11 @@ module soc_top
   // the FIFO: a beat goes in a clock after its read, out on a take
   assign q_pop            = s_axis_tx.tvalid & s_axis_tx.tready;
 
-  // PLUS_EDUBOS5 0: the SOC is off, no TLP, MSI or PASS leaves it (here and
+  // ON (PLUS_EDUBOS5) 0: the SOC is off, no TLP, MSI or PASS leaves it (here and
   // below), and synthesis removes it all; fw_bar0 serves BAR0. It stays
   // instantiated, as no instance in a generate block takes pcie_top's
   // interface instances on Icarus 14 (iverilog#1957)
-  assign s_axis_tx.tvalid = PLUS_EDUBOS5 & (q_cnt != 3'd0);
+  assign s_axis_tx.tvalid = ON & (q_cnt != 3'd0);
   assign s_axis_tx.tdata  = q[q_rp].data;
   assign s_axis_tx.tkeep  = q[q_rp].keep;
   assign s_axis_tx.tlast  = q[q_rp].last;
@@ -765,9 +768,7 @@ module soc_top
     end
   end
 
-  assign cfg.int_req = PLUS_EDUBOS5
-                     & csr_out.status.irq.req.value
-                     & (tx_idle_cnt == 4'(MSI_SETTLE));
+  assign cfg.int_req = ON & csr_out.status.irq.req.value & (tx_idle_cnt == 4'(MSI_SETTLE));
   assign csr_in.status.irq.req.hwclr = cfg.int_rdy;
   assign csr_in.status.irq.msi_en.next = cfg.msi_en;
   assign csr_in.status.irq.bme.next = cfg.bme;
@@ -786,7 +787,7 @@ module soc_top
       fw_pass <= 1'b0;
     end
     else if (fw_result_wr) begin
-      fw_pass <= PLUS_EDUBOS5 & (csr_out.status.result.wr_data.marker == FW_RESULT_PASS);
+      fw_pass <= ON & (csr_out.status.result.wr_data.marker == FW_RESULT_PASS);
     end
   end
 

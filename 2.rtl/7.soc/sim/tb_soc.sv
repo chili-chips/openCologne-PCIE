@@ -75,7 +75,9 @@ module tb_soc
 
   logic fw_pass;
 
-  soc_top dut (
+  soc_top #(
+      .ON (1'b1)  // the SOC on, whatever top_pkg PLUS_EDUBOS5 is
+  ) dut (
       .clk      (clk),
       .resetn   (resetn),
       .s_axis_tx(s_axis_tx),

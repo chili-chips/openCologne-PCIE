@@ -68,11 +68,13 @@ package dll_pkg;
 
   // A received TLP on its way to the TL, as the words come. ok says that it is good and
   // the next in sequence: with its last word, or in the clock behind it. A TLP without an
-  // ok does not count
+  // ok does not count. half: the last word holds one DW (END in byte 11, not 7), so the
+  // TL can check Length against the payload to the DW (2.2.2)
   typedef struct packed {
-    logic       valid;  // [67]
-    logic       first;  // [66]
-    logic       last;   // [65]
+    logic       valid;  // [68]
+    logic       first;  // [67]
+    logic       last;   // [66]
+    logic       half;   // [65]
     logic       ok;     // [64]
     pipe_data_t data;   // [63:0]
   } tlp_rx_t;

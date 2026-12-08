@@ -32,13 +32,7 @@ module dma_top
   import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
-#(
-    parameter  int TAGS    = 4,                  // reads outstanding
-    parameter  int MAX_DW  = 128,                // largest MRd: MRRS 512 bytes
-    parameter  int MPS_MAX = PCIE_MPS_BYTES,     // largest MemWr, bytes
-    parameter  int TO_W    = 18,                 // Completion Timeout: 17 to 25 ms (dma_tags)
-    localparam int CW      = $clog2(MAX_DW) + 1
-) (
+(
     input  logic       clk,
     input  logic       rst_n,
 
@@ -60,7 +54,8 @@ module dma_top
     trn_tx_if.dst      tx_dn          // from pio_bar2 / trn_bridge
 );
 
-  localparam int LW = $clog2(256 + 1);  // a table level
+  // its settings: top_pkg DMA_*, passed to its blocks here
+  localparam int CW = $clog2(DMA_MAX_DW) + 1;  // a DW count, 0 .. DMA_MAX_DW
 
   // ---- MPS and MRRS, in bytes ----------------------------------------------
 
@@ -70,12 +65,12 @@ module dma_top
   always_comb begin
     unique case (max_payload)
       SZ_128B: mps_bytes = 13'd128;
-      default: mps_bytes = 13'(MPS_MAX);
+      default: mps_bytes = 13'(PCIE_MPS_BYTES);
     endcase
     unique case (max_read_req)
       SZ_128B: mrrs_bytes = 13'd128;
       SZ_256B: mrrs_bytes = 13'd256;
-      default: mrrs_bytes = 13'(MAX_DW * 4);
+      default: mrrs_bytes = 13'(DMA_MAX_DW * 4);
     endcase
   end
 
@@ -115,7 +110,7 @@ module dma_top
   logic r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
   logic w_we_stb, w_loop_prog_n, w_reset_stb, w_enable;
   logic [31:0] r_loop_status, w_loop_status;
-  logic [LW-1:0] r_level, w_level;
+  dma_level_t r_level, w_level;
   logic r_idle, w_idle, r_irq, w_irq, loopback;
   logic unexpected;  // an Unexpected Completion
 
@@ -163,7 +158,9 @@ module dma_top
   logic [31:0] r_paddr, w_paddr;
   logic [9:0] r_pwords, w_pwords;
 
-  dma_table u_rtab (
+  dma_table #(
+      .DEPTH (DMA_TABLE_DEPTH)
+  ) u_rtab (
       .clk          (clk),
       .rst_n        (rst_n),
       .max_bytes    (mrrs_bytes),
@@ -185,7 +182,9 @@ module dma_top
       .retire_first (r_ret_first)
   );
 
-  dma_table u_wtab (
+  dma_table #(
+      .DEPTH (DMA_TABLE_DEPTH)
+  ) u_wtab (
       .clk          (clk),
       .rst_n        (rst_n),
       .max_bytes    (mps_bytes),
@@ -221,8 +220,8 @@ module dma_top
   logic [   7:0] mrd_tag;
 
   dma_reader #(
-      .TAGS   (TAGS),
-      .MAX_DW (MAX_DW)
+      .TAGS   (DMA_TAGS),
+      .MAX_DW (DMA_MAX_DW)
   ) u_reader (
       .clk          (clk),
       .rst_n        (rst_n),
@@ -256,9 +255,9 @@ module dma_top
   assign to_en = bme & ~cto_dis;
 
   dma_tags #(
-      .TAGS   (TAGS),
-      .MAX_DW (MAX_DW),
-      .TO_W   (TO_W)
+      .TAGS   (DMA_TAGS),
+      .MAX_DW (DMA_MAX_DW),
+      .TO_W   (DMA_TO_W)
   ) u_tags (
       .clk        (clk),
       .rst_n      (rst_n),
@@ -296,7 +295,8 @@ module dma_top
   assign s_rdy = loopback ? k_rdy : 1'b1;  // no loopback: the Reader's data dropped
 
   dma_writer #(
-      .MAX_DW (MAX_DW)
+      .FIFO_DEPTH (DMA_FIFO_DEPTH),
+      .MAX_DW     (DMA_MAX_DW)
   ) u_writer (
       .clk          (clk),
       .rst_n        (rst_n),
@@ -331,7 +331,9 @@ module dma_top
   assign pause = msi_req & msi_en & bme;
 
   dma_tx #(
-      .MAX_DW (MAX_DW)
+      .MAX_DW (DMA_MAX_DW),
+      .BURST  (DMA_TX_BURST),
+      .WINDOW (DMA_TX_WINDOW)
   ) u_tx (
       .clk          (clk),
       .rst_n        (rst_n),

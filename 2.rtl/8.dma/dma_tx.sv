@@ -34,12 +34,13 @@
 //==========================================================================
 
 module dma_tx
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
 #(
-    parameter  int MAX_DW = 128,                // largest MRd: MRRS 512 bytes
-    parameter  int BURST  = 4,                  // DMA TLPs a turn
-    parameter  int WINDOW = 4,                  // clocks the Tx side is back below
+    parameter  int MAX_DW = DMA_MAX_DW,         // largest MRd: MRRS 512 bytes
+    parameter  int BURST  = DMA_TX_BURST,       // DMA TLPs a turn
+    parameter  int WINDOW = DMA_TX_WINDOW,      // clocks the Tx side is back below
     localparam int CW     = $clog2(MAX_DW) + 1
 ) (
     input  logic              clk,

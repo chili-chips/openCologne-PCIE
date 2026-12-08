@@ -8,11 +8,12 @@
 #--------------------------------------------------------------------------
 # Description:
 #   A copy of this checkout with other top_pkg options, for the runs of a
-#   design variant (PLUS_DMA 1, PLUS_EDUBOS5 0): in ~/.cache, one per checkout,
-#   name and options, brought up to date at each call. Prints its path.
+#   design variant (e.g. the full build: PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO and
+#   PLUS_DMA 1): in ~/.cache, one per checkout, name and options, brought up
+#   to date at each call. Prints its path.
 #
-#   Usage: bash top-copy.sh <name> OPTION=value ...
-#            e.g. bash top-copy.sh perf PLUS_DMA=1'b1
+#   Usage: bash top-copy.sh <name> OPTION=value ...   (a bit: 0 or 1, or 1'b0, 1'b1)
+#            e.g. bash top-copy.sh perf PLUS_DMA=1
 #==========================================================================
 
 set -eu
@@ -23,6 +24,7 @@ COPY=$HOME/.cache/opencologne-pcie/$NAME-$(echo "$HERE $*" | sha1sum | cut -c1-8
 mkdir -p "$COPY"
 rsync -a --delete --exclude .git --exclude obj --exclude /0.doc --exclude /1.pcb "$HERE/../" "$COPY/"
 for o in "$@"; do
+    case $o in *=0|*=1) o="${o%=*}=1'b${o##*=}";; esac
     sed -i "s/\(localparam bit ${o%%=*} = \)[^;]*;/\1${o#*=};/" "$COPY/2.rtl/top_pkg.sv"
     grep -q "localparam bit ${o%%=*} = ${o#*=};" "$COPY/2.rtl/top_pkg.sv" || { echo "top_pkg: ${o%%=*} not found" >&2; exit 1; }
 done

@@ -40,12 +40,13 @@ module tlp_rx
 
   // ---- The first word, and what the rest of the TLP is checked against ----------------
   typedef struct packed {
+    logic       half;      // [32]   the last word is one DW
     tlp_kind_e  kind;      // [31:28]
     fc_class_e  fc_class;  // [27:26]
     logic       four_dw;   // [25]
     logic       poisoned;  // [24]
     logic       bad;       // [23]   the header is malformed
-    tlp_words_t words;     // [22:12] the whole TLP
+    tlp_words_t words;     // [22:12] the whole TLP, in words
     fc_data_t   credits;   // [11:0] its data credits
   } ctx_t;
 
@@ -60,6 +61,7 @@ module tlp_rx
   assign h_ctx.four_dw  = tlp_4dw(h.dw0);
   assign h_ctx.poisoned = h.dw0.ep & tlp_has_data(h.dw0);
   assign h_ctx.words    = tlp_words(h.dw0);
+  assign h_ctx.half     = tlp_last_half(h.dw0);
   assign h_ctx.credits  = tlp_data_credits(h.dw0);
 
   always_comb begin
@@ -94,6 +96,7 @@ module tlp_rx
 
   ctx_t       ctx;
   tlp_words_t seen;  // words so far
+  logic  seen_half;  // the last word so far holds one DW (the DLL: END in byte 11)
   logic  is_np;
   assign is_np = (ctx.fc_class == FC_NP);
 
@@ -142,17 +145,19 @@ module tlp_rx
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      ctx      <= '0;
-      seen     <= '0;
-      w0_v     <= 1'b0;
-      w0_first <= 1'b0;
-      w0_last  <= 1'b0;
-      q_we     <= '0;
-      q_start  <= 1'b0;
+      ctx       <= '0;
+      seen      <= '0;
+      seen_half <= 1'b0;
+      w0_v      <= 1'b0;
+      w0_first  <= 1'b0;
+      w0_last   <= 1'b0;
+      q_we      <= '0;
+      q_start   <= 1'b0;
     end
     else begin
       if (rx.valid) begin
-        seen <= rx.first ? 11'd1 : seen + 1'b1;
+        seen      <= rx.first ? 11'd1 : seen + 1'b1;
+        seen_half <= rx.half;
         if (rx.first) begin
           ctx <= h_ctx;
         end
@@ -197,7 +202,10 @@ module tlp_rx
   assign overflow      = known
                        & (ctx.fc_class != FC_CPL)
                        & ((left.hdr >= FC_HDR_HALF) | (left.data >= FC_DATA_HALF));
-  assign malformed = ctx.bad | (seen != ctx.words);
+  // Malformed (2.3, 6.2.3.4): Length must be the payload, to the DW, and TD 1 needs the
+  // 1-DW digest (2.2.2, 2.2.3): the DWs on the wire, words and the last one's half, against
+  // the header's. Dropped, a Fatal error (2.3, 6.2.7)
+  assign malformed = ctx.bad | (seen != ctx.words) | (seen_half != ctx.half);
   assign good = ok & ~malformed & ~overflow;
   assign counted = ok & known & ~overflow & (ctx.fc_class != FC_CPL);
 

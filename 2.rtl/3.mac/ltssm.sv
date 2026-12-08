@@ -15,10 +15,12 @@
 //==========================================================================
 
 module ltssm
+  import top_pkg::*;
   import pipe_pkg::*;
   import mac_pkg::*;
 #(
-    parameter int DETECT_TIMEOUT_US = 12_000  // Detect.Quiet and Detect.Active (4.2.6.1)
+    // Detect.Quiet and Detect.Active (4.2.6.1): top_pkg's; a bench may shorten it
+    parameter int DETECT_TIMEOUT_US = MAC_DETECT_TIMEOUT_US
 ) (
     input  logic         clk,
     input  logic         rst_n,

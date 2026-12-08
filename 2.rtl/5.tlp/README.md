@@ -57,7 +57,7 @@ Next to the TL:
 
 ### Data Link Layer (dll_if)
 - **DL_Up** is `dl_state` in DL_Init FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset: DL_Down resets the TL, as required for an upstream port. The TX credit limits are the exception: `tlp_tx` takes them from InitFC1 and InitFC2 in DL_Init, and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (DL_Up, 3.2.1); a credit it releases there goes out as an UpdateFC at once, between the InitFC2s. A partner still in FC_INIT1 ignores it, and the next UpdateFC carries the cumulative count.
-- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, and sends it in consecutive words. The DLL drops `tx_tlp_ready` from the clock after a TLP's first word to the clock after its last, and raises it again while its retry buffer has room for another. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes.
+- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, and sends it in consecutive words. The DLL drops `tx_tlp_ready` from the clock after a TLP's first word to the clock after its last, and raises it again while its retry buffer has room for another. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes. On receive, `dll.rx_tlp.half` marks it the same way (END in byte 11 of the word), so the TL checks Length to the DW.
 - **DLLPs**: the TL requests UpdateFC DLLPs (`tx_packet_type` is always UpdateFC) and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
 
 InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 32/1008, NP 32/1, Cpl infinite). It now builds them from the `INIT_*` localparams in `dll_pkg`, which the TL reads too: both layers advertise and count the same credits.
@@ -115,10 +115,10 @@ Localparams, not module parameters: `tl_top` has none. Each row says where it li
 | `PCIE_SUBSYS_VENDOR_ID` | `16'h0000` | Subsystem Vendor ID (`top_pkg`)                    |
 | `PCIE_SUBSYS_ID`   | `16'hCABA`     | Subsystem ID (`top_pkg`)                             |
 | `BAR0_SIZE_BITS`   | `16`           | BAR0 size is `2^BAR0_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
-| `PLUS_BAR2_BURSTPIO` | `1'b1`       | BAR2 Burst PIO in hardware, `pio_bar2`; 0: no BAR2 (`top_pkg`) |
+| `PLUS_BAR2_BURSTPIO` | `1'b0`       | BAR2 Burst PIO in hardware, `pio_bar2`; 0: no BAR2 (`top_pkg`) |
 | `BAR2_SIZE_BITS`   | `16`           | BAR2 size, and its block RAM, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
 | `PLUS_DMA`         | `1'b0`         | LitePCIe's DMA in hardware ([8.dma](../8.dma/README.md), `top_pkg`) |
-| `PLUS_EDUBOS5`     | `1'b1`         | 0: no CPU; `fw_bar0` serves BAR0 in hardware ([2.rtl](../README.md#without-the-cpu-plus_edubos5--0), `top_pkg`) |
+| `PLUS_EDUBOS5`     | `1'b0`         | 0: no CPU; `fw_bar0` serves BAR0 in hardware ([2.rtl](../README.md#without-the-cpu-plus_edubos5--0), `top_pkg`) |
 | `PLUS_CC_FIFO_HM`  | `1'b1`         | the DMA's FIFOs on GateMate's `CC_FIFO_40K` ([8.dma](../8.dma/README.md), `top_pkg`) |
 | `INIT_PH`          | `8'd8`         | Posted header credits advertised (`dll_pkg`)         |
 | `INIT_PD`          | `12'd64`       | Posted data credits advertised (`dll_pkg`): 4 MemWr of 256 bytes |
@@ -144,7 +144,7 @@ Every received TLP is checked before it is committed to a queue; a failed check 
 | Check                                                                  | Result                     |
 |:---------------------------------------------------------------------- |:-------------------------- |
 | Fmt/Type is not a defined TLP type                                     | Malformed TLP              |
-| Number of words does not match the header (Length, TD)                 | Malformed TLP              |
+| Number of DWs does not match the header (Length, TD; 2.2.2, 2.2.3): words, and the DLL's `rx_tlp.half` for the last one | Malformed TLP |
 | Payload larger than Max_Payload_Size                                   | Malformed TLP              |
 | Configuration or I/O request with TC, Attr, Length or Last BE not as required | Malformed TLP       |
 | Set_Slot_Power_Limit not on TC0                                        | Malformed TLP              |

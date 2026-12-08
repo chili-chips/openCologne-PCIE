@@ -112,7 +112,7 @@ BAR2 is 64 KB of block RAM that the EP answers in hardware, with no CPU in the p
 
 openPCIE's RC firmware already sends bursts: `pcie_burst_test()` writes 32 DW in one MemWr and reads them back in one MemRd, and `pcie_perf_test()` times 1-DW requests against one burst. With `PIO_BURST=1`, `RC-direct` runs both in BAR0, then again in BAR2 ([openPCIE 3.sw](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#3-self-test--debug-codes)).
 
-1. Build our bitstream as usual: BAR2 is on by default (`PLUS_BAR2_BURSTPIO` in [`top_pkg`](../2.rtl/top_pkg.sv)).
+1. Build our bitstream with `PLUS_BAR2_BURSTPIO = 1` in [`top_pkg`](../2.rtl/top_pkg.sv): BAR2 is off by default.
 2. Build openPCIE's firmware with bursts: `make PIO_BURST=1` in its `4.build/sw_build`, and load it on the Artix-7 board.
 3. Plug our card in and power up. BAR0 lands at `0x8000_0000`, BAR2 at `0x8001_0000`.
 4. Read the result on the RC board: the PASS LED (`0x0000_FACE`) means every burst came back as written, in both BARs; `0xBAD0_0004` means a burst, or the throughput test, did not.

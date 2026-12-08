@@ -308,7 +308,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 
 ### Without the CPU: PLUS_EDUBOS5 = 0
 
-`top_pkg` `PLUS_EDUBOS5` (default `1'b1`) keeps the CPU. At `0` the endpoint is pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. [`fw_bar0`](5.tlp/fw_bar0.sv), below `pio_bar2` on TRN, does for the host what the firmware does:
+`top_pkg` `PLUS_EDUBOS5` at `1` keeps the CPU. At `0`, the default, the endpoint is pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. [`fw_bar0`](5.tlp/fw_bar0.sv), below `pio_bar2` on TRN, does for the host what the firmware does:
 
 | The firmware (`3.sw/EP`) | `fw_bar0` |
 |---|---|
@@ -320,19 +320,14 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 
 `soc_top` and `trn_bridge` stay in the source, idle (an instance in a generate block takes no interface instance of its module on Icarus 14, iverilog#1957), and synthesis removes them. With `PLUS_EDUBOS5 = 1`, `fw_bar0` is a wire.
 
-Synthesis (Yosys, `run-synth.sh`, 2026-12-07; no P&R):
+Size and speed with and without the CPU, for every build: [README](../README.md#every-build-speed-and-size). Without it, 1,789 to 2,071 fewer `CPE_LT`.
 
-| | `PLUS_DMA = 0` | `PLUS_DMA = 1` |
-|---|---|---|
-| with the CPU | 13,470 cells, 4,337 DFF, 8 BRAM_40K + 28 BRAM_20K | 17,106 cells, 5,312 DFF, 8 BRAM_40K + 30 BRAM_20K, 3 FIFO_40K |
-| without | 11,624 cells, 3,570 DFF, 4 BRAM_40K + 28 BRAM_20K | 15,449 cells, 4,544 DFF, 4 BRAM_40K + 30 BRAM_20K, 3 FIFO_40K |
-
-Tested in copies of the checkout with the option set (`5.sim/top-copy.sh`): `run-sanity.sh` (`rtl-hw`, `A7RC=1`), `run-regression.sh` (`rtl-hw-tester`, the tester; `perf-hw`, LitePCIe's `dma_test`). BAR0 then runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
+It is the default build, so `run-sanity.sh` and `run-regression.sh` test it as is; the CPU build runs in a copy of the checkout with the options set (`5.sim/top-copy.sh`: `rtl-cpu`, `rtl-vproc`, the regression's `cpu-*` runs). Without the CPU, BAR0 runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
 
 ---
 # Burst PIO: BAR2 in hardware
 
-BAR0 goes through our firmware: every request is a trip through the EP's CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that [`pio_bar2`](5.tlp/pio_bar2.sv) answers in hardware, one 64-bit beat a clock, without our EP's CPU. The host's CPU still moves the data: that is what makes it PIO.
+With the CPU (`PLUS_EDUBOS5 = 1`), BAR0 goes through our firmware: every request is a trip through the EP's CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that [`pio_bar2`](5.tlp/pio_bar2.sv) answers in hardware, one 64-bit beat a clock, without our EP's CPU. The host's CPU still moves the data: that is what makes it PIO.
 
 **Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit; BAR2 requests stop here, everything else passes on to the SOC unchanged:
 
@@ -351,7 +346,7 @@ TL <--trn_tx-- pio_bar2 <-- trn_bridge <-- SOC     pio_bar2's CplDs, or the SOC'
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `PLUS_BAR2_BURSTPIO` | `1'b1` | BAR2 on; `0`: no BAR2 (it reads 0 and takes no address) |
+| `PLUS_BAR2_BURSTPIO` | `1'b0` | `1`: BAR2 on; `0`: no BAR2 (it reads 0 and takes no address) |
 | `BAR2_SIZE_BITS` | `16` | BAR2 and its RAM, 2^N bytes: 64 KB |
 
 BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing with it at 32.4 MHz (6-seed mean, 2026-12-01; PCLK is 31.25 MHz).

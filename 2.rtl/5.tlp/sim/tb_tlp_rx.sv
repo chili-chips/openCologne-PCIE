@@ -256,6 +256,7 @@ module tb_tlp_rx
 
   task automatic play(input logic [31:0] dw[$], input bit ok, input int more);  // more: words too many, or too few
     int n = (dw.size() + 1) / 2 + more;
+    bit half = (more == 0) && (dw.size() % 2 == 1);  // the DLL: END in byte 11
     bit late = (rnd(2) == 0);
     bit gaps = (rnd(10) == 0);  // the DLL leaves none; the EP model beside which the TL runs may
     for (int i = 0; i < n; i++) begin
@@ -263,12 +264,14 @@ module tb_tlp_rx
       if (gaps) begin
         rx.valid <= 1'b0;
         rx.first <= 1'b0;
+        rx.half  <= 1'b0;
         rx.last  <= 1'b0;
         repeat (rnd(3)) @(posedge clk);
       end
       rx.valid <= 1'b1;
       rx.first <= (i == 0);
       rx.last  <= (i == n - 1);
+      rx.half  <= (i == n - 1) && half;
       rx.data  <= {urnd(), urnd()};
       if (2 * i < dw.size()) rx.data[31:0] <= {dw[2*i][7:0], dw[2*i][15:8], dw[2*i][23:16], dw[2*i][31:24]};
       if (2 * i + 1 < dw.size()) rx.data[63:32] <= {dw[2*i+1][7:0], dw[2*i+1][15:8], dw[2*i+1][23:16], dw[2*i+1][31:24]};
@@ -278,6 +281,7 @@ module tb_tlp_rx
     rx.valid <= 1'b0;
     rx.first <= 1'b0;
     rx.last  <= 1'b0;
+    rx.half  <= 1'b0;
     rx.ok    <= ok && late;
     if (late) begin
       @(posedge clk);
@@ -472,6 +476,13 @@ module tb_tlp_rx
     if (known && !bad && rnd(30) == 0) begin  // a word too many or too few
       more = (rnd(2) == 0 && t.dw.size() > 4) ? -1 : 1 + rnd(2);
       bad  = 1;
+    end
+    // a DW too many or too few, in the last word: Length one off its payload, or TD 1
+    // without its digest (2.2.2, 2.2.3): Malformed, as a whole word off
+    if (known && !bad && more == 0 && rnd(20) == 0) begin
+      if (pay + int'(td) > 0 && rnd(2) == 0) void'(t.dw.pop_back());
+      else t.dw.push_back(urnd());
+      bad = 1;
     end
     if (!known) bad = 1;
     // a TLP the DLL does not find good: nothing may come of it

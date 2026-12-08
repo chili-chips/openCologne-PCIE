@@ -38,50 +38,51 @@
 //==========================================================================
 
 module dma_csr
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
 (
-    input  logic            clk,
-    input  logic            rst_n,
-    input  pcie_id_t        completer_id,
+    input  logic              clk,
+    input  logic              rst_n,
+    input  pcie_id_t          completer_id,
 
     // what pcie_phy shows
-    input  logic            link_up,
-    input  logic            msi_enabled,    // MSI Enable (config space)
-    input  logic            bme,
-    input  logic     [12:0] mrrs_bytes,
-    input  logic     [12:0] mps_bytes,
+    input  logic              link_up,
+    input  logic              msi_enabled,    // MSI Enable (config space)
+    input  logic              bme,
+    input  logic       [12:0] mrrs_bytes,
+    input  logic       [12:0] mps_bytes,
 
-    trn_rx_if.dst           rx,             // requests to BAR0 0x8000-0xFFFF
-    trn_tx_if.src           tx,             // their CplDs
+    trn_rx_if.dst             rx,             // requests to BAR0 0x8000-0xFFFF
+    trn_tx_if.src             tx,             // their CplDs
 
     // pcie_dma0: the Writer's table and engine, then the Reader's
-    output logic     [31:0] w_value_hi,
-    output logic     [31:0] w_value_lo,
-    output logic            w_we_stb,
-    output logic            w_loop_prog_n,
-    output logic            w_reset_stb,
-    output logic            w_enable,
-    input  logic     [31:0] w_loop_status,
-    input  logic     [ 8:0] w_level,
-    input  logic            w_idle,
-    output logic     [31:0] r_value_hi,
-    output logic     [31:0] r_value_lo,
-    output logic            r_we_stb,
-    output logic            r_loop_prog_n,
-    output logic            r_reset_stb,
-    output logic            r_enable,
-    input  logic     [31:0] r_loop_status,
-    input  logic     [ 8:0] r_level,
-    input  logic            r_idle,
-    output logic            loopback,
-    input  cpl_err_t        cpl_err,        // a pulse an error, into bus_errors
-    input  logic            unexpected,
+    output logic       [31:0] w_value_hi,
+    output logic       [31:0] w_value_lo,
+    output logic              w_we_stb,
+    output logic              w_loop_prog_n,
+    output logic              w_reset_stb,
+    output logic              w_enable,
+    input  logic       [31:0] w_loop_status,
+    input  dma_level_t        w_level,
+    input  logic              w_idle,
+    output logic       [31:0] r_value_hi,
+    output logic       [31:0] r_value_lo,
+    output logic              r_we_stb,
+    output logic              r_loop_prog_n,
+    output logic              r_reset_stb,
+    output logic              r_enable,
+    input  logic       [31:0] r_loop_status,
+    input  dma_level_t        r_level,
+    input  logic              r_idle,
+    output logic              loopback,
+    input  cpl_err_t          cpl_err,        // a pulse an error, into bus_errors
+    input  logic              unexpected,
 
     // MSI
-    input  logic     [1:0]  irqs,           // [0] Reader, [1] Writer: a pulse per descriptor done
-    output logic            msi_req,
-    input  logic            msi_rdy
+    input  logic       [1:0]  irqs,           // [0] Reader, [1] Writer: a pulse per descriptor done
+    output logic              msi_req,
+    input  logic              msi_rdy
 );
 
   // the identifier: what the driver prints at probe, NUL-ended
@@ -155,13 +156,13 @@ module dma_csr
           9'd2:    v = w_value_lo;
           9'd4:    v = {31'd0, w_loop_prog_n};
           9'd5:    v = w_loop_status;
-          9'd6:    v = {23'd0, w_level};
+          9'd6:    v = 32'(w_level);
           9'd8:    v = {30'd0, r_idle, r_enable};
           9'd9:    v = r_value_hi;
           9'd10:   v = r_value_lo;
           9'd12:   v = {31'd0, r_loop_prog_n};
           9'd13:   v = r_loop_status;
-          9'd14:   v = {23'd0, r_level};
+          9'd14:   v = 32'(r_level);
           9'd16:   v = {31'd0, loopback};
           default: v = 32'h0;
         endcase

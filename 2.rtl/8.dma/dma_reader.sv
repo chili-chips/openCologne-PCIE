@@ -29,9 +29,11 @@
 //     no read out (the driver reads it in reader_enable bit 1).
 //==========================================================================
 
-module dma_reader #(
-    parameter  int TAGS   = 4,
-    parameter  int MAX_DW = 128,
+module dma_reader
+  import top_pkg::*;
+#(
+    parameter  int TAGS   = DMA_TAGS,
+    parameter  int MAX_DW = DMA_MAX_DW,
     localparam int CW     = $clog2(MAX_DW) + 1
 ) (
     input  logic          clk,

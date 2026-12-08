@@ -49,8 +49,10 @@
 //     bytes (8192, its config.h).
 //==========================================================================
 
-module dma_table #(
-    parameter  int DEPTH = 256,
+module dma_table
+  import top_pkg::*;
+#(
+    parameter  int DEPTH = DMA_TABLE_DEPTH,
     localparam int LW    = $clog2(DEPTH + 1)  // a level, 0 .. DEPTH
 ) (
     input  logic          clk,

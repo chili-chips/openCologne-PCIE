@@ -153,14 +153,7 @@ What this means for Linux software:
 - **A kernel driver** could still map BAR2 write-combined: `ioremap_wc()` does not check the Prefetchable bit, and BAR2 is plain RAM, so merged writes do no harm. We have not tried it.
 
 ## Synthesis cost of the DMA
-The whole design on the CCGM1A1, `PLUS_DMA` 0 and 1, both with Burst PIO (2026-12-05, one seed each):
-
-| Resource | Without DMA | With DMA | The DMA's cost |
-|---|---|---|---|
-| `CPE_LT`, of 40,960 | 14,741 (35%) | 19,195 (46%) | +4,454 |
-| `CPE_FF`, of 40,960 | 4,225 (10%) | 5,618 (13%) | +1,393 |
-| `RAM_HALF`, of 64 | 44 | 52 | +8 |
-| PCLK, target 31.25 MHz | 39.15 MHz | 39.53 MHz | |
+Size and speed of every build, with and without the DMA: [README](../../README.md#every-build-speed-and-size). The DMA costs 3,835 to 4,113 `CPE_LT`, 974 or 975 `CPE_FF` and 8 `RAM_HALF` (2026-12-07, one seed).
 
 On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA; then `dma_tags` without its output buffer: 18,838 and 5,281; then the splitter in `dma_table`: 18,638 and 5,262. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
 

@@ -41,12 +41,13 @@
 //==========================================================================
 
 module dma_tags
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
 #(
-    parameter  int TAGS   = 4,                   // requests outstanding
-    parameter  int MAX_DW = 128,                 // largest request: MRRS 512 bytes
-    parameter  int TO_W   = 18,                  // Completion Timeout, see above
+    parameter  int TAGS   = DMA_TAGS,            // requests outstanding
+    parameter  int MAX_DW = DMA_MAX_DW,          // largest request: MRRS 512 bytes
+    parameter  int TO_W   = DMA_TO_W,            // Completion Timeout, see above
     localparam int TW     = $clog2(TAGS),
     localparam int GW     = 5 - TW,              // a tag: gen, then the buffer's number
     localparam int RW     = $clog2(MAX_DW / 2),  // a row: two DWs

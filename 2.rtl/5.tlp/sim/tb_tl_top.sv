@@ -49,6 +49,7 @@ module tb_tl_top
     reg                   tl_rx_tlp_valid;
     reg                   tl_rx_tlp_first;
     reg                   tl_rx_tlp_last;
+    reg                   tl_rx_tlp_half = 1'b0;  // the last word is one DW
     reg                   tl_rx_tlp_ok = 1'b0;  // the DLL's verdict
 
     reg             [7:0] tl_rx_hdr_credit;
@@ -211,6 +212,7 @@ module tb_tl_top
     assign dll.rx_tlp.valid     = tl_rx_tlp_valid;
     assign dll.rx_tlp.first     = tl_rx_tlp_first;
     assign dll.rx_tlp.last      = tl_rx_tlp_last;
+    assign dll.rx_tlp.half      = tl_rx_tlp_half;
     assign dll.rx_tlp.ok        = tl_rx_tlp_ok;
     assign dll.rx_dllp = {tl_rx_dllp_valid, dllp_type_e'(tl_rx_packet_type), fc_class_e'(tl_rx_update_type),
                           tl_rx_hdr_credit, tl_rx_data_credit};
@@ -373,9 +375,11 @@ module tb_tl_top
                     tl_rx_tlp_valid = 1'b1;
                     tl_rx_tlp_first = (i == 0);
                     tl_rx_tlp_last  = (urnd() % 8 == 0);
+                    tl_rx_tlp_half  = tl_rx_tlp_last && (urnd() % 2 == 0);
                     @(posedge clk); #1ns;
                     if (tl_rx_tlp_last) i = 100;
                 end
+                tl_rx_tlp_half  = 1'b0;
                 tl_rx_tlp_valid = 1'b0;
                 repeat (urnd() % 3) begin @(posedge clk); #1ns; end
             end
@@ -384,6 +388,7 @@ module tb_tl_top
                 tl_rx_tlp_valid = 1'b1;
                 tl_rx_tlp_first = (i == 0);
                 tl_rx_tlp_last  = (i == rx_len - 1);
+                tl_rx_tlp_half  = (i == rx_len - 1) && (tlp_ndw % 2 == 1);
                 tl_rx_tlp_ok    = (i == rx_len - 1) && ok_now;
                 @(posedge clk); #1ns;
             end
@@ -391,6 +396,7 @@ module tb_tl_top
             tl_rx_data      = {DATA_WIDTH{1'b0}};
             tl_rx_tlp_valid = 1'b0;
             tl_rx_tlp_first = 1'b0;
+            tl_rx_tlp_half  = 1'b0;
             tl_rx_tlp_last  = 1'b0;
             if (!ok_now) begin
                 @(posedge clk); #1ns;

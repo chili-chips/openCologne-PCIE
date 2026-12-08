@@ -16,8 +16,9 @@
 #   and the block benches
 #   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
-#   in run-perf.sh, at Max_Payload_Size 128 and 256. Our EP without the CPU
-#   (PLUS_EDUBOS5 0, in a copy: top-copy.sh): the tester, and run-perf.sh.
+#   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU.
+#   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
+#   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh).
 #   Our EP on Icarus runs in run-sanity.sh, at the PIPE; on the serial line it
 #   takes about 13 minutes (make EP=rtl IFACE=serial SIM=icarus run): not here.
 #   A run that fails on open issues is reported as "known" with them; update
@@ -120,15 +121,14 @@ do_run() {  # name, make variables: make run in obj/regression/<name>/
     result $n $((SECONDS - t0)) $ok "make $*" "${r:-no result}"
 }
 
-do_hw() {  # name, make variables: make run as do_run, in a copy with PLUS_EDUBOS5 0 (top-copy.sh)
-    local n=$1 t0=$SECONDS r ok=0 d
+do_cpu() {  # name, make variables: make run as do_run, in the copy with the CPU and BAR2 (CPU_DIR)
+    local n=$1 t0=$SECONDS r ok=0
     shift
     rm -rf $LOG/$n
-    d=$(bash top-copy.sh regress-hw "PLUS_EDUBOS5=1'b0") &&
-        make -C "$d/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    make -C "$CPU_DIR/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
     case "$r" in *"RESULT: PASS"*) ok=1;; esac
-    result $n $((SECONDS - t0)) $ok "make $* (PLUS_EDUBOS5 0)" "${r:-no result}"
+    result $n $((SECONDS - t0)) $ok "make $* (CPU, BAR2)" "${r:-no result}"
 }
 
 do_regress() {  # name, 1: also the rules no seed checked, make variables: seeds in obj/<name>/
@@ -155,11 +155,11 @@ do_bench() {  # name, directory, command, pass pattern
 # make run EP=ocp) on this checkout's RTL and firmware, from the openPCIE
 # checkout beside this one (OPENPCIE_DIR), with its own environment and VIP
 OPENPCIE_DIR=${OPENPCIE_DIR:-$(dirname "$(dirname "$HERE")")/openpcie}
-do_hm() {  # name
-    local n=$1 t0=$SECONDS r ok=0
+do_hm() {  # name, the checkout to take the RTL and firmware from
+    local n=$1 ocp=$2 t0=$SECONDS r ok=0  # not d: set-env.sh sets its own
     rm -rf $LOG/$n && mkdir -p $LOG/$n
     (cd "$OPENPCIE_DIR" && unset VIP_DIR VLT_J && source 4.build/set-env.sh > /dev/null 2>&1 &&
-        make -C 5.sim run EP=ocp OCP_DIR="$(dirname "$HERE")" RUN_DIR=$LOG/$n) > $LOG/$n.log 2>&1
+        make -C 5.sim run EP=ocp OCP_DIR="$ocp" RUN_DIR=$LOG/$n) > $LOG/$n.log 2>&1
     r=$(grep -a -m1 'FIRMWARE RESULT\|time limit\|^Fatal:' $LOG/$n.log | sed 's/^.*===> *//')
     case "$r" in *"(PASS)"*) ok=1;; esac
     result $n $((SECONDS - t0)) $ok "openPCIE: make run EP=ocp" "${r:-no result}"
@@ -182,7 +182,7 @@ check() {  # command...: in list order, once the jobs above it have ended
 }
 objdir() { make -s --no-print-directory objdir "$@"; }
 run()     { job "$(objdir DMA=0 "${@:2}")" $1 do_run "$@"; }
-hw()      { job hw $1 do_hw "$@"; }  # one copy: its runs one after the other
+cpu()     { job "cpu$(objdir DMA=0 "${@:2}")" $1 do_cpu "$@"; }
 regress() { job "$(objdir "${@:3}")" $1 do_regress "$@"; }
 bench()   { job "$2/${3%% *}" $1 do_bench "$@"; }  # a script in a directory: one build
 
@@ -236,42 +236,53 @@ check sim_match
 # that Verilator's 2 states hide (the same rules pass; the times drift apart
 # after about 0.7 ms, so no line-by-line match)
 run phy-icarus     SIM=icarus IFACE=phy "$@"
-# Our EP against the tester: its faults, the Recovery stage, Device Status
-# (#13). 20 ms: the tester's later stages need it (a build of its own)
-run rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
-run rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
-# The RC sets Disable Scrambling at the PIPE: our EP must stop scrambling, and
-# hold it (SVA #10)
-run rtl-noscr      EP=rtl A7RC=1 SCRAMBLE=0 "$@"
-# The tester's faults on the serial line, through our PHY: a symbol from the
-# wrong disparity column and a code error (Receiver Errors, #3); the Recovery
-# stage (#9)
-run rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
-# Recovery.Idle without Idle data from the RC: our EP must time out to
-# Recovery.RcvrLock, not Detect (PL.IDLE-TO, #34)
-run rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=idle "$@"
-# A disturbed link: never 8 good TS1 in a row for 24 ms. Our EP must go from
-# Recovery.RcvrLock to Configuration, LinkUp held, not to Detect (#46)
-run rtl-lock-to    EP=rtl LOCK_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=40000 OBJ_TAG=lock "$@"
-# A host whose SKP Ordered Sets stop: our EP must go to Recovery by itself (#48)
-run rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=noskp "$@"
-# The endpoint's REFCLK 300 ppm off the host's: the SerDes' RX buffer slips, is
-# reset each time, and the host's software notices nothing (#52). A slip can
-# land in a TLP (no clock tolerance compensation, #26): the DLL Naks it, the
-# replay recovers, and the host's checker expects it (A7RC_CLOCKING, Makefile)
-run rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf "$@"
-# Our EP behind the real hard macro of an Artix-7 Root Port (openPCIE, XSIM):
-# training, enumeration and the lab firmware's tests against AMD's own logic
-if [ -f "$OPENPCIE_DIR/5.sim/Makefile" ]; then
-    job hm-ocp hm-ocp do_hm hm-ocp
-else
-    echo "hm-ocp: not run, no openPCIE checkout in $OPENPCIE_DIR (OPENPCIE_DIR)"
-fi
-# Our EP without the CPU (PLUS_EDUBOS5 0 in a copy, fw_bar0 serves BAR0): the tester
-hw rtl-hw-tester   EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
-# Our EP with its DMA (PLUS_DMA set in a copy), Max_Payload_Size 128 and 256: the
-# tester, LitePCIe's dma_test with every buffer checked word by word, the MB/s;
-# then the same without the CPU
+# Our EP's runs: as top_pkg has it (the default build), then again with the
+# CPU and BAR2 (cpu-*, in a copy). how: run or cpu; p: the names' prefix; d:
+# the checkout
+rtl_runs() {
+    local how=$1 p=$2 d=$3
+    shift 3
+    # Our EP against the tester: its faults, the Recovery stage, Device Status
+    # (#13). 20 ms: the tester's later stages need it (a build of its own)
+    $how ${p}rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+    $how ${p}rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
+    # The RC sets Disable Scrambling at the PIPE: our EP must stop scrambling, and
+    # hold it (SVA #10)
+    $how ${p}rtl-noscr      EP=rtl A7RC=1 SCRAMBLE=0 "$@"
+    # The tester's faults on the serial line, through our PHY: a symbol from the
+    # wrong disparity column and a code error (Receiver Errors, #3); the Recovery
+    # stage (#9)
+    $how ${p}rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+    # Recovery.Idle without Idle data from the RC: our EP must time out to
+    # Recovery.RcvrLock, not Detect (PL.IDLE-TO, #34)
+    $how ${p}rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=idle "$@"
+    # A disturbed link: never 8 good TS1 in a row for 24 ms. Our EP must go from
+    # Recovery.RcvrLock to Configuration, LinkUp held, not to Detect (#46)
+    $how ${p}rtl-lock-to    EP=rtl LOCK_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=40000 OBJ_TAG=lock "$@"
+    # A host whose SKP Ordered Sets stop: our EP must go to Recovery by itself (#48)
+    $how ${p}rtl-no-skp     EP=rtl NO_SKP=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=noskp "$@"
+    # The endpoint's REFCLK 300 ppm off the host's: the SerDes' RX buffer slips, is
+    # reset each time, and the host's software notices nothing (#52). A slip can
+    # land in a TLP (no clock tolerance compensation, #26): the DLL Naks it, the
+    # replay recovers, and the host's checker expects it (A7RC_CLOCKING, Makefile)
+    $how ${p}rtl-buf        EP=rtl IFACE=serial A7RC=1 PPM=300 OBJ_TAG=buf "$@"
+    # Our EP behind the real hard macro of an Artix-7 Root Port (openPCIE, XSIM):
+    # training, enumeration and the lab firmware's tests against AMD's own logic
+    # (one openPCIE checkout: the hm-ocp jobs one after the other)
+    if [ -f "$OPENPCIE_DIR/5.sim/Makefile" ]; then
+        job hm-ocp ${p}hm-ocp do_hm ${p}hm-ocp "$d"
+    else
+        echo "${p}hm-ocp: not run, no openPCIE checkout in $OPENPCIE_DIR (OPENPCIE_DIR)"
+    fi
+}
+# the copy with the CPU and BAR2, made here, before any job runs
+CPU_DIR=$(bash top-copy.sh regress-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
+rtl_runs run "" "$(dirname "$HERE")" "$@"
+rtl_runs cpu cpu- "$CPU_DIR" "$@"
+# Our EP with its DMA, Max_Payload_Size 128 and 256, in copies: the full build
+# (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA 1), then the same without the
+# CPU. The tester, LitePCIe's dma_test with every buffer checked word by word,
+# the MB/s
 bench perf    .                    "run-perf.sh"       'perf: 0 failed'
 bench perf-hw .                    "run-perf.sh PLUS_EDUBOS5=0" 'perf: 0 failed'
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model

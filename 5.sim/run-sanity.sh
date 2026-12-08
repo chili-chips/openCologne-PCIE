@@ -11,9 +11,10 @@
 #   about 5 minutes. Each must end RC MODEL RESULT: PASS; Verilator and Icarus must
 #   print the same ===> lines (EP model and our EP). The EP DMA stage is off (DMA=0, #14).
 #   rtl-serial is the one run through top (its SerDes nets, by hierarchy);
-#   model-phy runs the EP model behind the same PHY; rtl-hw our EP without the
-#   CPU (PLUS_EDUBOS5 0, in a copy). Our EP's runs stop at any
-#   SVA (#6, the dropped SKP, is fixed).
+#   model-phy runs the EP model behind the same PHY. Our EP runs as top_pkg
+#   has it (the default: no CPU, no BAR2, no DMA), and in a copy (top-copy.sh)
+#   with the CPU and BAR2: rtl-cpu, and rtl-vproc (the firmware as native
+#   code). Our EP's runs stop at any SVA (#6, the dropped SKP, is fixed).
 #   Prints one line per run, logs in obj/sanity/; exits 1 if any run fails.
 #
 #   Usage: bash run-sanity.sh [make variables, e.g. OPTFLAG=-O0]
@@ -42,12 +43,13 @@ run model-icarus  SIM=icarus "$@"
 run model-serial  IFACE=serial "$@"
 run model-phy     IFACE=phy "$@"
 run rtl           EP=rtl A7RC=1 "$@"
-run rtl-vproc     EP=rtl CPU=vproc A7RC=1 "$@"
 run rtl-serial    EP=rtl IFACE=serial A7RC=1 "$@"
 run rtl-icarus    EP=rtl A7RC=1 SIM=icarus "$@"
-# the endpoint without the CPU (top_pkg PLUS_EDUBOS5 0: fw_bar0), in a copy
-DIR=$(bash top-copy.sh sanity-hw "PLUS_EDUBOS5=1'b0") || exit 1
-DIR=$DIR run rtl-hw EP=rtl A7RC=1 "$@"
+# the endpoint with the CPU and BAR2, in a copy (top_pkg PLUS_EDUBOS5 and
+# PLUS_BAR2_BURSTPIO 1): eduBOS5 and its firmware, and the firmware as native code
+DIR=$(bash top-copy.sh sanity-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
+DIR=$DIR run rtl-cpu   EP=rtl A7RC=1 "$@"
+DIR=$DIR run rtl-vproc EP=rtl CPU=vproc A7RC=1 "$@"
 
 same() {  # Verilator's log, Icarus' log
     if diff -q <(grep -a '===>' $LOG/$1.log) <(grep -a '===>' $LOG/$2.log) > /dev/null; then
