@@ -11,12 +11,16 @@
 //   (frontend/dma.py, BSD-2), registers as its driver writes them
 //   (writer_table_* at 0x04-0x1C of the DMA bank, the reader's at 0x24-0x3C).
 //
-//   - A descriptor: address (32 bits: DMA_ADDR_WIDTH 32), length in bytes
-//     (24 bits), irq_disable, and first. The driver's last_disable
-//     (value_hi[25]) is not kept: the stream has no last (dma_writer).
+//   - A descriptor: address (DMA_ADDR_W bits: the driver's DMA_ADDR_WIDTH),
+//     length in bytes (24 bits), irq_disable, and first. The driver's
+//     last_disable (value_hi[25]) is not kept: the stream has no last
+//     (dma_writer).
 //   - Prog mode (loop_prog_n 0): a write to table_we pushes {value_lo,
-//     value_hi}; it is the first when the table was empty. A push into a
-//     full table is lost, as in LitePCIe.
+//     value_hi}, and with PLUS_DMA_ADDR64 the value written to table_we as
+//     address [63:32] (addr_msb); it is the first when the table was empty.
+//     A push into a full table is lost, as in LitePCIe.
+//   - The pieces' addresses count on over all DMA_ADDR_W bits: with 64-bit
+//     addresses a descriptor may cross 4 GB.
 //   - Loop mode (loop_prog_n 1): every descriptor the engine takes goes
 //     back in at the end, its first flag kept: the engine runs the ring
 //     for ever.
@@ -55,44 +59,50 @@ module dma_table
     parameter  int DEPTH = DMA_TABLE_DEPTH,
     localparam int LW    = $clog2(DEPTH + 1)  // a level, 0 .. DEPTH
 ) (
-    input  logic          clk,
-    input  logic          rst_n,
-    input  logic [12:0]   max_bytes,    // 128 .. 4096, a power of two
+    input  logic               clk,
+    input  logic               rst_n,
+    input  logic      [12:0]   max_bytes,    // 128 .. 4096, a power of two
 
     // registers
-    input  logic [  31:0] value_hi,     // [24] irq_disable, [23:0] length
-    input  logic [  31:0] value_lo,     // address
-    input  logic          we_stb,       // table_we written: push
-    input  logic          loop_prog_n,  // 0 Prog, 1 Loop
-    input  logic          reset_stb,    // table_reset written with 1
-    output logic [  31:0] loop_status,  // [31:16] count, [15:0] index
-    output logic [LW-1:0] level,
+    input  logic      [  31:0] value_hi,     // [24] irq_disable, [23:0] length
+    input  logic      [  31:0] value_lo,     // address [31:0]
+    input  logic      [  31:0] addr_msb,     // address [63:32] (PLUS_DMA_ADDR64)
+    input  logic               we_stb,       // table_we written: push
+    input  logic               loop_prog_n,  // 0 Prog, 1 Loop
+    input  logic               reset_stb,    // table_reset written with 1
+    output logic      [  31:0] loop_status,  // [31:16] count, [15:0] index
+    output logic      [LW-1:0] level,
 
     // the next piece of the head descriptor, to the engine
-    output logic          pc_vld,
-    input  logic          pc_rdy,
-    output logic [31:0]   pc_addr,
-    output logic [ 9:0]   pc_words,     // 64-bit words, 1 .. max_bytes / 8
-    output logic          pc_last,      // the descriptor's last piece
-    output logic          pc_irq_dis,
-    output logic          pc_first,     // the descriptor's first flag (loop status)
+    output logic               pc_vld,
+    input  logic               pc_rdy,
+    output dma_addr_t          pc_addr,
+    output logic      [9:0]    pc_words,     // 64-bit words, 1 .. max_bytes / 8
+    output logic               pc_last,      // the descriptor's last piece
+    output logic               pc_irq_dis,
+    output logic               pc_first,     // the descriptor's first flag (loop status)
 
     // a descriptor done, in the order taken, with its first flag
-    input  logic          retire,
-    input  logic          retire_first
+    input  logic               retire,
+    input  logic               retire_first
 );
 
+  localparam int AW = DMA_ADDR_W - 3;  // an address in 64-bit words
+
+  // the slices with 32-bit addresses; with PLUS_DMA_ADDR64 addr is [60:0]
+  // and the others sit 32 bits higher
   typedef struct packed {
-    logic        first;    // [51]
-    logic        irq_dis;  // [50]
-    logic [20:0] len;      // [49:29] 64-bit words
-    logic [28:0] addr;     // [28:0] address / 8
+    logic          first;    // [51]
+    logic          irq_dis;  // [50]
+    logic [20:0]   len;      // [49:29] 64-bit words
+    logic [AW-1:0] addr;     // [28:0] address / 8
   } desc_t;
 
   // The table is a dma_fifo (CC_FIFO_40K with PLUS_CC_FIFO_HM): its head is the
-  // descriptor being cut. Room for one more than DEPTH: Loop mode puts back
-  // only what it takes, so the table holds DEPTH at most, and a Loop push
-  // always fits. A Prog push waits for the FIFO: it is busy for a few clocks
+  // descriptor being cut. A descriptor is 52 bits, 84 with 64-bit addresses:
+  // then two CC_FIFO_40K side by side. Room for one more than DEPTH: Loop
+  // mode puts back only what it takes, so the table holds DEPTH at most, and
+  // a Loop push always fits. A Prog push waits for the FIFO: it is busy for a few clocks
   // after table_reset, and the driver's next table_we comes far later
   localparam int FW = $clog2(DEPTH + 1 + 3);
 
@@ -106,6 +116,16 @@ module dma_table
   logic           loop_first;  // no retirement since the reset
   logic  [  15:0] idx;
   logic  [  15:0] lcnt;
+  logic  [AW-1:0] we_addr;  // the address table_we pushes, / 8
+
+  if (PLUS_DMA_ADDR64) begin : g_a64
+    assign we_addr = {addr_msb, value_lo[31:3]};
+  end
+  else begin : g_a32
+    logic  unused;  // address [63:32]: 32-bit addresses
+    assign unused  = ^addr_msb;
+    assign we_addr = value_lo[31:3];
+  end
 
   assign level = f_level;  // every descriptor held, the head too
   assign take  = head_vld & pc_rdy & pc_last;
@@ -119,7 +139,7 @@ module dma_table
     end
     else if (we_stb && push_rdy && (level != LW'(DEPTH))) begin
       push          = 1'b1;
-      wdata.addr    = value_lo[31:3];
+      wdata.addr    = we_addr;
       wdata.len     = value_hi[23:3];
       wdata.irq_dis = value_hi[24];
       wdata.first   = (level == '0);
@@ -145,12 +165,12 @@ module dma_table
   // ---- The head, in pieces ------------------------------------------------------
   // What the head has left after the pieces out, and its next address, in
   // registers: no subtraction ahead of pc_words and pc_last (#15)
-  logic [ 9:0] max_w;  // max_bytes in 64-bit words
-  logic        fresh;  // no piece of the head is out yet
-  logic [20:0] left_q;
-  logic [28:0] addr_q;
-  logic [20:0] left;
-  logic [28:0] addr;
+  logic [   9:0] max_w;  // max_bytes in 64-bit words
+  logic          fresh;  // no piece of the head is out yet
+  logic [  20:0] left_q;
+  logic [AW-1:0] addr_q;
+  logic [  20:0] left;
+  logic [AW-1:0] addr;
 
   assign max_w      = max_bytes[12:3];
   assign left       = fresh ? head.len  : left_q;
@@ -178,7 +198,7 @@ module dma_table
 
   always_ff @(posedge clk) begin
     if (pc_vld && pc_rdy) begin
-      addr_q <= addr + 29'(max_w);
+      addr_q <= addr + AW'(max_w);
     end
   end
 

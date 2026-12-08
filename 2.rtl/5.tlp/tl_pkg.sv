@@ -492,6 +492,7 @@ package tl_pkg;
     R_BAR0      = 10'h004,
     R_BAR1      = 10'h005,
     R_BAR2      = 10'h006,
+    R_BAR3      = 10'h007,  // BAR2's upper DW, with BAR2_PF
     R_SUBSYS    = 10'h00B,
     R_CAP_PTR   = 10'h00D,
     R_INT       = 10'h00F,
@@ -703,12 +704,13 @@ package tl_pkg;
 
   // What the configuration space tells the rest of the core
   typedef struct packed {
-    logic [7:0]  bus_number;         // [142:135]
-    logic [4:0]  device_number;      // [134:130]
-    logic        memory_enable;      // [129]
-    logic        bus_master_enable;  // [128]
-    logic [31:0] bar0_base;          // [127:96]
-    logic [31:0] bar1_base;          // [95:64] 0 without PLUS_BAR1_PIO
+    logic [7:0]  bus_number;         // [174:167]
+    logic [4:0]  device_number;      // [166:162]
+    logic        memory_enable;      // [161]
+    logic        bus_master_enable;  // [160]
+    logic [31:0] bar0_base;          // [159:128]
+    logic [31:0] bar1_base;          // [127:96] 0 without PLUS_BAR1_PIO
+    logic [31:0] bar2_ubase;         // [95:64] BAR2's Address[63:32] (BAR3); 0 without BAR2_PF
     logic [31:0] bar2_base;          // [63:32] 0 without PLUS_BAR2_BURSTPIO
     command_t    command;            // [31:16] Command register (UG477 cfg_command)
     dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS

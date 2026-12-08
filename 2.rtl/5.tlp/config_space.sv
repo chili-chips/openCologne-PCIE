@@ -71,6 +71,11 @@ module config_space
   localparam logic [31:0] BAR1_WMASK = PLUS_BAR1_PIO ? BAR1_SZMASK : '0;
   localparam logic [31:0] BAR2_SZMASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR2_WMASK = PLUS_BAR2_BURSTPIO ? BAR2_SZMASK : '0;
+  // BAR2_PF: BAR2 prefetchable, so 64-bit (PCIe 2.1, 7.5.2.1: required of a
+  // prefetchable BAR); BAR3 holds Address[63:32]. Type bits (PCI Local Bus 3.0, 6.2.5.1):
+  // [3] Prefetchable, [2:1] 10b 64-bit, [0] 0 memory
+  localparam logic [31:0] BAR2_TYPE = BAR2_PF ? 32'h0000_000C : '0;
+  localparam logic [31:0] BAR3_WMASK = BAR2_PF ? '1 : '0;
   localparam logic [31:0] DEV_WMASK = 32'h0000_78FF;
   localparam logic [31:0] DEV_W1C = 32'h000F_0000;
   localparam logic [31:0] PM_WMASK = 32'h0000_0003;
@@ -92,6 +97,7 @@ module config_space
   logic         [31:0] bar0;
   logic         [31:0] bar1;
   logic         [31:0] bar2;
+  logic         [31:0] bar3;
   logic         [31:0] int_reg;
   logic         [31:0] msi_ctl;
   logic         [31:0] msi_addr;
@@ -116,6 +122,7 @@ module config_space
   logic                wr_bar0;
   logic                wr_bar1;
   logic                wr_bar2;
+  logic                wr_bar3;
   logic                wr_int;
   logic                wr_pm;
   logic                wr_dev;
@@ -140,6 +147,7 @@ module config_space
   assign cfg.bus_master_enable = cmd.command.bus_master;
   assign cfg.bar0_base         = bar0;
   assign cfg.bar1_base         = bar1 & BAR1_WMASK;  // 0, a constant, without PLUS_BAR1_PIO
+  assign cfg.bar2_ubase        = bar3 & BAR3_WMASK;  // 0, a constant, without BAR2_PF
   assign cfg.bar2_base         = bar2;
   assign cfg.command           = cmd.command;
   assign cfg.dev_control       = dev.control;
@@ -192,7 +200,7 @@ module config_space
       R_CLASS:     rdata = {CLASS_CODE, REVISION_ID};
       R_MISC:      rdata = misc;
       R_BAR0:      rdata = bar0;
-      R_BAR2:      rdata = bar2;
+      R_BAR2:      rdata = bar2 | BAR2_TYPE;
       R_SUBSYS:    rdata = {SUBSYS_ID, SUBSYS_VENDOR_ID};
       R_CAP_PTR:   rdata = {24'h00_0000, CAP_PM};
       R_INT:       rdata = int_reg;
@@ -219,6 +227,11 @@ module config_space
     if (PLUS_BAR1_PIO && acc.regnum == R_BAR1) begin
       rdata = bar1;
     end
+    // BAR3, BAR2's upper DW, with BAR2_PF only: all ones written read back all
+    // ones, a window below 4 GB in size
+    if (BAR2_PF && acc.regnum == R_BAR3) begin
+      rdata = bar3;
+    end
   end
 
   assign wr_cmd = acc.write & (acc.regnum == R_CMD);
@@ -226,6 +239,7 @@ module config_space
   assign wr_bar0 = acc.write & (acc.regnum == R_BAR0);
   assign wr_bar1 = acc.write & (acc.regnum == R_BAR1);
   assign wr_bar2 = acc.write & (acc.regnum == R_BAR2);
+  assign wr_bar3 = acc.write & (acc.regnum == R_BAR3);
   assign wr_int = acc.write & (acc.regnum == R_INT);
   assign wr_pm = acc.write & (acc.regnum == R_PM_CSR);
   assign wr_dev = acc.write & (acc.regnum == R_DEV_CTL);
@@ -325,6 +339,7 @@ module config_space
       bar0                      <= '0;
       bar1                      <= '0;
       bar2                      <= '0;
+      bar3                      <= '0;
       int_reg                   <= '0;
       msi_ctl                   <= '0;
       msi_addr                  <= '0;
@@ -351,6 +366,9 @@ module config_space
       end
       if (wr_bar2) begin
         bar2 <= cfg_write_merge(bar2, acc.wdata, acc.be, BAR2_WMASK);
+      end
+      if (wr_bar3) begin
+        bar3 <= cfg_write_merge(bar3, acc.wdata, acc.be, BAR3_WMASK);
       end
       if (wr_int) begin
         int_reg <= cfg_write_merge(int_reg, acc.wdata, acc.be, BYTE0_WMASK);

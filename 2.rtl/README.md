@@ -233,9 +233,9 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it ([DMA](#dma-the-ep-moves-the-data)) |
 | Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
-| BARs | ✅ | 32-bit, non-prefetchable: BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`. 64-bit ❌, not planned; so no prefetchable BAR either, as that one must support 64-bit addressing (7.5.2.1) |
+| BARs | ✅ | BAR0 (and BAR1 with `PLUS_BAR1_PIO`): 32-bit, non-prefetchable. BAR2 with `PLUS_BAR2_BURSTPIO`: 64-bit and prefetchable when it is only RAM (`BAR2_PF`; a prefetchable BAR must be 64-bit, 7.5.2.1), else 32-bit, non-prefetchable ([prefetchable BAR2](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 | PIO accesses | ✅ | 4 bytes, 8 bytes, and bursts up to a full TLP (Max_Payload_Size). This is data width; a BAR's 32 or 64 bits is address width ([the difference](8.dma/README.md#8-byte-accesses-and-32-bit-bars-data-width-is-not-address-width)) |
-| Memory request headers | ✅ | 3 DW and 4 DW. A 4-DW one must have Address[63:32] = 0 to hit our 32-bit BARs |
+| Memory request headers | ✅ | 3 DW and 4 DW. A 4-DW one must have Address[63:32] = 0 to hit a 32-bit BAR, and equal to BAR3 to hit a 64-bit BAR2 |
 | Bus and Device Number capture | ✅ | on every Type 0 configuration write to function 0; Completer ID and Requester ID |
 | Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse |
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
@@ -251,7 +251,7 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 
 | Capability | Implemented | Notes |
 |---|---|---|
-| Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable, `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes |
+| Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes; BAR0 32-bit, non-prefetchable; BAR2 64-bit prefetchable (BAR3 its upper half) with `BAR2_PF`, else as BAR0 |
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size Supported 256 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
 | MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
@@ -350,7 +350,7 @@ TL <--trn_tx-- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 | `BAR2_SIZE_BITS` | `16` | BAR2, 2^N bytes: 64 KB |
 | `BAR2_RAM_KB`, `BAR2_SOC_IF` | `64`, `1'b0` | its RAM, all of the window; no soc_if ([5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 
-BAR2 is a 32-bit, non-prefetchable memory BAR, like BAR0. The design met timing with it at 32.4 MHz (6-seed mean, 2026-12-01; PCLK is 31.25 MHz).
+BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there is), so Linux user space can map it write-combined (`resource2_wc`); `BAR2_PREFETCH` 0 makes it 32-bit and non-prefetchable, like BAR0. The design met timing with it at 32.4 MHz (6-seed mean, 2026-12-01; PCLK is 31.25 MHz).
 
 **How it is tested.**
 

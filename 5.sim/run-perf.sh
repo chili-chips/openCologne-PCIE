@@ -20,50 +20,82 @@
 #       512-byte reads, 8 outstanding, per BAR
 #     - DMA: LitePCIe's dma_test in its Loop mode, 8 KB buffers, Reader and
 #       Writer at once (A7RC_LP_BYTES), every word checked
+#   With the DMA, one more run at 256: 512-byte buffers, 128 a table, every
+#   word checked (lp512.log); no rate, a check of many small buffers.
 #   The DMA rate only with PLUS_DMA 1, BAR2 only with PLUS_BAR2_BURSTPIO 1.
+#   PLUS_DMA_ADDR64=1 (default 0): the DMA with 64-bit addresses, its buffers
+#   above 4 GB (A7RC_LP_BASE, default 0x1001000000: RAM from 0x10_0000_0000,
+#   as on a Raspberry Pi CM5), so every DMA request has a 4-DW header.
+#   RC_HOST=<profile> puts a real host's CPU behind the RC (openPCIE_BFM
+#   3.sw/a7rc/README.md, Host profiles; e.g. rpi_cm5): its CPU lines then
+#   match that board.
 #   Not measured here: eduBOS5 as the host (openPCIE's own figures).
-#   Logs in obj/perf-<E><B><D>/, the three options (e.g. obj/perf-111/);
-#   exits 1 if a run fails.
+#   Logs in obj/perf-<E><B><D>[-a64][-<profile>]/, the options (e.g.
+#   obj/perf-111/; obj/perf-111-a64/ with PLUS_DMA_ADDR64=1); exits 1 if a
+#   run fails.
 #
 #   Usage: bash run-perf.sh [PLUS_EDUBOS5=0|1] [PLUS_BAR2_BURSTPIO=0|1] [PLUS_DMA=0|1]
+#                           [PLUS_DMA_ADDR64=0|1] [RC_HOST=<profile>]
 #                           [make variables, e.g. SIM=icarus]
 #==========================================================================
 
 set -u
 cd "$(dirname "$0")"
 HERE=$(pwd)
-declare -A OPT=([PLUS_EDUBOS5]=1 [PLUS_BAR2_BURSTPIO]=1 [PLUS_DMA]=1)
+declare -A OPT=([PLUS_EDUBOS5]=1 [PLUS_BAR2_BURSTPIO]=1 [PLUS_DMA]=1 [PLUS_DMA_ADDR64]=0)
+RC_HOST=
 args=()
 for a in "$@"; do
     case $a in
-        PLUS_EDUBOS5=[01]|PLUS_BAR2_BURSTPIO=[01]|PLUS_DMA=[01]) OPT[${a%%=*}]=${a#*=};;
-        PLUS_*) echo "run-perf: $a: an option is PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO or PLUS_DMA, 0 or 1" >&2; exit 2;;
+        RC_HOST=*) RC_HOST=${a#*=};;
+        PLUS_EDUBOS5=[01]|PLUS_BAR2_BURSTPIO=[01]|PLUS_DMA=[01]|PLUS_DMA_ADDR64=[01]) OPT[${a%%=*}]=${a#*=};;
+        PLUS_*) echo "run-perf: $a: an option is PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA or PLUS_DMA_ADDR64, 0 or 1" >&2; exit 2;;
         *) args+=("$a");;
     esac
 done
 set -- "${args[@]}"
-E=${OPT[PLUS_EDUBOS5]} B=${OPT[PLUS_BAR2_BURSTPIO]} D=${OPT[PLUS_DMA]}
+E=${OPT[PLUS_EDUBOS5]} B=${OPT[PLUS_BAR2_BURSTPIO]} D=${OPT[PLUS_DMA]} A=${OPT[PLUS_DMA_ADDR64]}
 TOP=("PLUS_EDUBOS5=1'b$E" "PLUS_BAR2_BURSTPIO=1'b$B" "PLUS_DMA=1'b$D")
 LOG=$HERE/obj/perf-$E$B$D
-# the DMA: LitePCIe's dma_test, with it
+# the DMA: LitePCIe's dma_test, with it; 64-bit addresses: its buffers above 4 GB
 LP=()
 [ $D = 1 ] && LP=(LITEPCIE=1)
+LP_BASE=0x01000000
+if [ $A = 1 ]; then
+    TOP+=("PLUS_DMA_ADDR64=1'b1")
+    LOG=$LOG-a64
+    LP_BASE=${A7RC_LP_BASE:-0x1001000000}
+fi
+LOG=$LOG${RC_HOST:+-$RC_HOST}
+export A7RC_HOST=$RC_HOST
 mkdir -p "$LOG"
 COPY=$(bash top-copy.sh perf "${TOP[@]}") || exit 1
 
 fails=0
 for mps in 128 256; do
     t0=$SECONDS
-    A7RC_LP_BYTES=8192 make -C "$COPY/5.sim" run EP=rtl "${LP[@]}" MPS=$mps SEED=1 INIT_SEED=off \
-        USRSIMFLAGS=-GRUN_SIM_US=20000 "$@" > "$LOG/mps$mps.log" 2>&1
+    A7RC_LP_BYTES=8192 A7RC_LP_BASE=$LP_BASE make -C "$COPY/5.sim" run EP=rtl "${LP[@]}" MPS=$mps SEED=1 \
+        INIT_SEED=off USRSIMFLAGS=-GRUN_SIM_US=20000 "$@" > "$LOG/mps$mps.log" 2>&1
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' "$LOG/mps$mps.log")
     case "$r" in
         *"RESULT: PASS"*) ;;
         *) fails=$((fails + 1)) ;;
     esac
     printf 'MPS %d, %4d s: %s\n' $mps $((SECONDS - t0)) "${r:-no result, see $LOG/mps$mps.log}"
-    grep -a 'posted burst from the RC\|===> CPU: BAR\|===> Stream: BAR\|LitePCIe: Loop mode, .* MB/s' "$LOG/mps$mps.log" |
+    grep -a 'posted burst from the RC\|RC model: host \|===> CPU: BAR\|===> Stream: BAR\|LitePCIe: Loop mode, .* MB/s\|LitePCIe: buffers at' "$LOG/mps$mps.log" |
         sed 's/^.*===> /  /'
 done
+# the DMA with 512-byte buffers (the RC model's default): a check, no rate
+if [ $D = 1 ]; then
+    t0=$SECONDS
+    A7RC_LP_BYTES=512 A7RC_LP_BASE=$LP_BASE make -C "$COPY/5.sim" run EP=rtl "${LP[@]}" MPS=256 SEED=1 INIT_SEED=off \
+        USRSIMFLAGS=-GRUN_SIM_US=20000 "$@" > "$LOG/lp512.log" 2>&1
+    r=$(grep -a -m1 'RC MODEL RESULT\|time limit' "$LOG/lp512.log")
+    case "$r" in
+        *"RESULT: PASS"*) ;;
+        *) fails=$((fails + 1)) ;;
+    esac
+    printf 'MPS 256, 512-byte DMA buffers, %4d s: %s\n' $((SECONDS - t0)) "${r:-no result, see $LOG/lp512.log}"
+fi
 echo "perf: $fails failed"
 [ $fails = 0 ]

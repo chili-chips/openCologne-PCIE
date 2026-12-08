@@ -12,10 +12,13 @@
 //   tag, TC, length); the identifier, scratch, pcie_phy, the DMA bank (the
 //   strobes and values the tables see, the status the engines give), and
 //   LitePCIeMSI (vector, enable, clear, one MSI held until taken). Random
-//   back-pressure on the CplDs.
+//   back-pressure on the CplDs. table_we: with PLUS_DMA_ADDR64 (top_pkg;
+//   run-csr.sh --addr64) its value is address [63:32], beside the push
+//   strobe and read back; without, it is ignored and reads 0.
 //==========================================================================
 
 module tb_dma_csr
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -40,6 +43,8 @@ module tb_dma_csr
   trn_tx_if tx ();
 
   logic [31:0] w_value_hi, w_value_lo, r_value_hi, r_value_lo;
+  logic [31:0] w_addr_msb, r_addr_msb;
+  logic [31:0] w_msb_pushed = '0, r_msb_pushed = '0;  // address [63:32] beside the last push
   logic        w_we_stb, w_loop_prog_n, w_reset_stb, w_enable, r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
   logic        loopback, msi_req;
   logic [31:0] w_loop_status = 32'h0003_0011;
@@ -56,9 +61,11 @@ module tb_dma_csr
   dma_csr dut (
       .clk(clk), .rst_n(rst_n), .completer_id(CPL_ID), .link_up(1'b1), .msi_enabled(1'b1), .bme(1'b1),
       .mrrs_bytes(13'd512), .mps_bytes(13'd256), .rx(rx), .tx(tx),
-      .w_value_hi(w_value_hi), .w_value_lo(w_value_lo), .w_we_stb(w_we_stb), .w_loop_prog_n(w_loop_prog_n),
+      .w_value_hi(w_value_hi), .w_value_lo(w_value_lo), .w_addr_msb(w_addr_msb), .w_we_stb(w_we_stb),
+      .w_loop_prog_n(w_loop_prog_n),
       .w_reset_stb(w_reset_stb), .w_enable(w_enable), .w_loop_status(w_loop_status), .w_level(w_level),
-      .w_idle(w_idle), .r_value_hi(r_value_hi), .r_value_lo(r_value_lo), .r_we_stb(r_we_stb),
+      .w_idle(w_idle), .r_value_hi(r_value_hi), .r_value_lo(r_value_lo), .r_addr_msb(r_addr_msb),
+      .r_we_stb(r_we_stb),
       .r_loop_prog_n(r_loop_prog_n), .r_reset_stb(r_reset_stb), .r_enable(r_enable),
       .r_loop_status(r_loop_status), .r_level(r_level), .r_idle(r_idle), .loopback(loopback), .irqs(irqs),
       .cpl_err(cpl_err), .unexpected(unexpected),
@@ -72,6 +79,8 @@ module tb_dma_csr
     tx.rdy <= (urnd() % 3) != 0;
     if (w_we_stb) n_we_w++;
     if (r_we_stb) n_we_r++;
+    if (w_we_stb) w_msb_pushed <= w_addr_msb;
+    if (r_we_stb) r_msb_pushed <= r_addr_msb;
     if (w_reset_stb) n_rst_w++;
     if (r_reset_stb) n_rst_r++;
   end
@@ -213,7 +222,8 @@ module tb_dma_csr
       wr1(16'hC008, 32'h1000_0000 + 32'(i * 8192));
       check("writer value_hi", w_value_hi, 32'h0300_2000 + 32'(i));
       check("writer value_lo", w_value_lo, 32'h1000_0000 + 32'(i * 8192));
-      wr1(16'hC00C, 32'h0);  // push
+      wr1(16'hC00C, 32'h0000_0010 + 32'(i));  // push, address [63:32]
+      check("writer address [63:32] with the push", w_msb_pushed, PLUS_DMA_ADDR64 ? 32'h0000_0010 + 32'(i) : 32'h0);
     end
     wr1(16'hC010, 32'h1);  // Loop
     wr1(16'hC000, 32'h1);  // enable
@@ -230,7 +240,8 @@ module tb_dma_csr
       q.push_back(32'h2000_0000);
       mem_wr(16'hC024, q);
     end
-    wr1(16'hC02C, 32'h0);
+    wr1(16'hC02C, 32'hFEDC_BA98);
+    check("reader address [63:32] with the push", r_msb_pushed, PLUS_DMA_ADDR64 ? 32'hFEDC_BA98 : 32'h0);
     wr1(16'hC020, 32'h1);
     wr1(16'hC040, 32'h1);  // loopback
     repeat (3) @(posedge clk);
@@ -245,6 +256,8 @@ module tb_dma_csr
     mem_rd(16'hC000, 17, v);
     check("writer_enable (idle, enabled)", v[0], 32'h3);
     check("writer value_hi read", v[1], 32'h0300_2002);
+    check("writer table_we read", v[3], PLUS_DMA_ADDR64 ? 32'h0000_0012 : 32'h0);
+    check("reader table_we read", v[11], PLUS_DMA_ADDR64 ? 32'hFEDC_BA98 : 32'h0);
     check("writer loop_status", v[5], 32'h0003_0011);
     check("writer level", v[6], 32'd5);
     check("reader_enable (busy, enabled)", v[8], 32'h1);

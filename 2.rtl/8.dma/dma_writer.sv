@@ -32,37 +32,37 @@ module dma_writer
     parameter  int MAX_DW     = DMA_MAX_DW,
     localparam int CW         = $clog2(MAX_DW) + 1
 ) (
-    input  logic          clk,
-    input  logic          rst_n,
-    input  logic          enable,
-    input  logic          clr,           // table reset
-    output logic          idle,
+    input  logic               clk,
+    input  logic               rst_n,
+    input  logic               enable,
+    input  logic               clr,           // table reset
+    output logic               idle,
 
     // the next piece of the table's head (dma_table)
-    input  logic          pc_vld,
-    output logic          pc_rdy,
-    input  logic [31:0]   pc_addr,
-    input  logic [ 9:0]   pc_words,      // 64-bit words
-    input  logic          pc_last,
-    input  logic          pc_irq_dis,
-    input  logic          pc_first,
-    output logic          retire,
-    output logic          retire_first,
-    output logic          irq,
+    input  logic               pc_vld,
+    output logic               pc_rdy,
+    input  dma_addr_t          pc_addr,
+    input  logic      [9:0]    pc_words,      // 64-bit words
+    input  logic               pc_last,
+    input  logic               pc_irq_dis,
+    input  logic               pc_first,
+    output logic               retire,
+    output logic               retire_first,
+    output logic               irq,
 
     // the stream in
-    input  logic          snk_vld,
-    output logic          snk_rdy,
-    input  logic [63:0]   snk_dat,
+    input  logic               snk_vld,
+    output logic               snk_rdy,
+    input  logic      [63:0]   snk_dat,
 
     // dma_tx
-    output logic          wr_vld,
-    input  logic          wr_rdy,
-    output logic [  31:0] wr_addr,
-    output logic [CW-1:0] wr_dw,
-    output logic          wd_vld,
-    input  logic          wd_rdy,
-    output logic [  63:0] wd_dat
+    output logic               wr_vld,
+    input  logic               wr_rdy,
+    output dma_addr_t          wr_addr,
+    output logic      [CW-1:0] wr_dw,
+    output logic               wd_vld,
+    input  logic               wd_rdy,
+    output logic      [  63:0] wd_dat
 );
 
   localparam int LW = $clog2(FIFO_DEPTH + 3);
@@ -106,7 +106,7 @@ module dma_writer
 
   // The piece under way, held from its start: a table reset (the driver's
   // stop) changes what the table shows, not this MemWr
-  logic [31:0] c_addr;
+  dma_addr_t c_addr;
   logic [9:0] c_words;
   logic c_last;
   logic c_irq_dis;

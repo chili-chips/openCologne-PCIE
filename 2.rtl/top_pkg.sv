@@ -30,6 +30,18 @@ package top_pkg;
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
   localparam bit PLUS_DMA = 1'b0;
 
+  // DMA with 64-bit host addresses (PLUS_DMA), as LitePCIe's address_width 64:
+  // a descriptor's address [63:32] comes with its table_we write, and the
+  // driver needs DMA_ADDR_WIDTH 64 in its soc.h. For hosts with RAM above
+  // 4 GB, e.g. a Raspberry Pi CM5. A request at 4 GB or above gets a 4-DW
+  // header, one below it a 3-DW header (Base 2.1, 2.2.4.1). Cost, full build:
+  // +635 CPE_LT, +193 CPE_FF, +4 RAM_HALF (a second CC_FIFO_40K per table);
+  // PCLK 36.46 MHz against 34.88, one seed each (2026-12-08). The DMA's MB/s
+  // stay the same: a 4-DW header is 4 bytes more a TLP (1.4% of the line at
+  // MPS 256), and the DMA does not fill the line. 0 (default): 32-bit
+  // addresses, 3-DW headers only
+  localparam bit PLUS_DMA_ADDR64 = 1'b0;
+
   // FIFOs in GateMate's own block RAM FIFO controller (CC_FIFO_40K, DS1001
   // 2.4.9): its pointers and flags, no fabric logic for them. 0: the FIFO
   // logic in the fabric, around a plain block RAM. Not yet tried on hardware
@@ -64,6 +76,17 @@ package top_pkg;
   localparam int BAR2_RAM_KB = 64;  // the whole window
   localparam bit BAR2_SOC_IF = 1'b0;
 
+  // BAR2 prefetchable (PCIe 2.1, 7.5.2.1): reads have no side effects and writes
+  // may be merged, so Linux gives user space a write-combined mapping
+  // (resource2_wc): 64-byte writes, no kernel driver. A prefetchable BAR must be
+  // 64-bit (same section): BAR2 and BAR3. 1 (default): when BAR2 is RAM only
+  // (BAR2_SOC_IF 0); never with soc_if, whose registers may have read side
+  // effects. 0: 32-bit, non-prefetchable. BAR0 and BAR1 stay so: BAR0 holds the
+  // MSI doorbell, the DMA registers or the firmware; a 64-bit BAR1 would take
+  // BAR2's slot
+  localparam bit BAR2_PREFETCH = 1'b1;
+  localparam bit BAR2_PF = PLUS_BAR2_BURSTPIO & BAR2_PREFETCH & ~BAR2_SOC_IF;  // in effect
+
   // ---- SOC --------------------------------------------------------------------------
 
   // eduBOS5 pipeline. 0: 3-stage, its register file in block RAM (GateMate
@@ -92,7 +115,8 @@ package top_pkg;
   // at most this (Device Control); the buffers below hold this one
   localparam int PCIE_MPS_BYTES = 256;
 
-  // BAR sizes, 2^N bytes; 32-bit, non-prefetchable memory BARs. BAR0: the
+  // BAR sizes, 2^N bytes; memory BARs, 32-bit and non-prefetchable, except
+  // BAR2 with BAR2_PF. BAR0: the
   // firmware's PIO window (4 KB of SOC RAM, aliased over the BAR). At 64 KB
   // a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
   localparam int BAR0_SIZE_BITS = 16;
@@ -122,6 +146,9 @@ package top_pkg;
   localparam int DMA_TX_WINDOW = 4;  // ... clocks the TX side is back below
 
   typedef logic [$clog2(DMA_TABLE_DEPTH + 1)-1:0] dma_level_t;  // a table level, 0 .. DEPTH
+
+  localparam int DMA_ADDR_W = 32 + 32 * PLUS_DMA_ADDR64;  // a host address, bits: 32 or 64
+  typedef logic [DMA_ADDR_W-1:0] dma_addr_t;
 
   // ---- MAC --------------------------------------------------------------------------
 

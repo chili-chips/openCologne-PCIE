@@ -4,8 +4,9 @@
 
 //==========================================================================
 // soc.h for LitePCIe's Linux driver and litepcie_util, with csr.h: one DMA
-// channel, 32-bit DMA addresses (3-DW headers only), the IRQ bits of
-// LitePCIeMSI as dma_csr sets them ([0] Reader, [1] Writer).
+// channel, 32-bit DMA addresses, the IRQ bits of LitePCIeMSI as dma_csr sets
+// them ([0] Reader, [1] Writer). DMA_ADDR_WIDTH 64 for a build with
+// PLUS_DMA_ADDR64 = 1 (top_pkg): the driver's buffers may then lie above 4 GB.
 //==========================================================================
 
 #ifndef __GENERATED_SOC_H

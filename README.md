@@ -73,7 +73,7 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 | Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
 | Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
 | Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
-| Configuration Space | Bare minimum, mostly hard-coded. **BAR0** (firmware PIO) and **BAR2** (Burst PIO in hardware), 32-bit, programmable from the Root Port. One MSI vector. No 64-bit BARs. |
+| Configuration Space | Bare minimum, mostly hard-coded. **BAR0** (firmware PIO) and **BAR2** (Burst PIO in hardware), programmable from the Root Port. BAR0 32-bit; BAR2 64-bit prefetchable when it is only RAM (`BAR2_PF`, BAR3 its upper half), else 32-bit. One MSI vector. |
 | Power states | Least extent possible, mainly for the SerDes, the largest consumer. See [PHY](2.rtl/1.phy/README.md). |
 
 > The GateMate A1 die has one SerDes. A 2-lane link on the two-die A2 would need the protocol stack split across two dice, a major project of its own. The PCIE stack is expected to fill most of the A1, so the A2 and A4 serve as logic banks for the user app.
@@ -221,43 +221,57 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 
 ### Every build: speed and size
 
-Three options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build: `PLUS_EDUBOS5` (the CPU answers BAR0; without it a `hw_pio` and `msi_doorbell` do, in hardware), `PLUS_BAR2_BURSTPIO` (BAR2) and `PLUS_DMA`. A `hw_pio` per BAR can also hand the rest of its window to the user's logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware). **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
+Three options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build: `PLUS_EDUBOS5` (the CPU answers BAR0; without it a `hw_pio` and `msi_doorbell` do, in hardware), `PLUS_BAR2_BURSTPIO` (BAR2) and `PLUS_DMA`; a fourth, `PLUS_DMA_ADDR64`, gives the DMA 64-bit host addresses, for hosts with RAM above 4 GB (a Raspberry Pi CM5): [the cost](2.rtl/8.dma/README.md#64-bit-addresses). A `hw_pio` per BAR can also hand the rest of its window to the user's logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware). **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
 
-**Speed.** MB/s of data, host → EP / EP → host. Linux CPU: 4-, 8- and 64-byte accesses (64: write-combined, with a kernel driver). Bursts: hardware in the host, full packets of 128 or 256 bytes. Rounded to 3 digits. – : the build has no such access.
+**Speed.** MB/s of data, host → EP / EP → host. Linux CPU: 4-, 8- and 64-byte accesses (64: write-combined; on BAR2 from user space, on BAR0 with a kernel driver). Bursts: hardware in the host, full packets of 128 or 256 bytes. Rounded to 3 digits. – : the build has no such access.
 
-| CPU · BAR2 · DMA | BAR0, Linux CPU 4 · 8 · 64 B | BAR0, bursts 128 · 256 B | BAR2, Linux CPU 4 · 8 · 64 B | BAR2, bursts 128 · 256 B | DMA 128 · 256 B |
+| CPU · BAR2 · DMA · DMA64 | BAR0, Linux CPU 4 · 8 · 64 B | BAR0, bursts 128 · 256 B | BAR2, Linux CPU 4 · 8 · 64 B | BAR2, bursts 128 · 256 B | DMA 128 · 256 B |
 |---|---|---|---|---|---|
-| **0 · 0 · 0 (default)** | **40.6/3.2 · 62/5.8 · 178/31** | **205/182 · 220/197** | – | – | – |
-| 0 · 0 · 1 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – | – | 139/138 · 173/170 |
-| 0 · 1 · 0 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – |
-| 0 · 1 · 1 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/170 |
-| 1 · 0 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | – |
-| 1 · 0 · 1 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | 139/138 · 173/170 |
-| 1 · 1 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – |
-| 1 · 1 · 1 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/170 |
+| **0 · 0 · 0 · 0 (default)** | **40.6/3.2 · 62/5.8 · 178/31** | **205/182 · 220/197** | – | – | – |
+| 0 · 0 · 1 · 0 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – | – | 139/138 · 173/170 |
+| 0 · 0 · 1 · 1 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – | – | 139/138 · 173/170 |
+| 0 · 1 · 0 · 0 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – |
+| 0 · 1 · 1 · 0 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/170 |
+| 0 · 1 · 1 · 1 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 41.2/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/171 |
+| 1 · 0 · 0 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | – |
+| 1 · 0 · 1 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | 139/138 · 173/170 |
+| 1 · 0 · 1 · 1 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | – | – | 139/138 · 173/171 |
+| 1 · 1 · 0 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | – |
+| 1 · 1 · 1 · 0 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/170 |
+| 1 · 1 · 1 · 1 | 0.50/0.25 · 0.68/0.47 · 3.0/2.9 | –/5.7 · –/5.7 | 40.6/3.2 · 62/5.8 · 178/31 | 205/182 · 220/197 | 139/138 · 173/171 |
+
+DMA64 rows: the DMA's buffers above 4 GB, so every DMA request has a 4-DW header; the rate is the same (the DMA does not fill the line).
 
 With the CPU, BAR0 is the firmware on eduBOS5: about 90 µs for a 512-byte read, so its bursts are reads only. eduBOS5 as the *host* (openPCIE's Root Complex, not measured here): 3.8/0.8 MB/s with 4 bytes, 13.5/6.1 with 128.
 
 **Size** on the CCGM1A1 (of 40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`), and PCLK, target 31.25 MHz:
 
-| CPU · BAR2 · DMA | `CPE_LT` | `CPE_FF` | `RAM_HALF` | PCLK, MHz | Yosys: cells, DFF, block RAM |
+| CPU · BAR2 · DMA · DMA64 | `CPE_LT` | `CPE_FF` | `RAM_HALF` | PCLK, MHz | Yosys: cells, DFF, block RAM |
 |---|---|---|---|---|---|
-| **0 · 0 · 0 (default)** | **10,647 (26%)** | **3,217** | **10** | **41.33, pass** | **10,429, 3,217, 4 BRAM_40K + 2 BRAM_20K** |
-| 0 · 0 · 1 | 14,760 (36%) | 4,191 | 18 | 36.94, pass | 14,198, 4,191, 4 + 4, 3 FIFO_40K |
-| 0 · 1 · 0 | 12,852 (31%) | 3,572 | 36 | 42.84, pass | 11,691, 3,572, 4 + 28 |
-| 0 · 1 · 1 | 16,885 (41%) | 4,546 | 44 | 36.79, pass | 15,352, 4,546, 4 + 30, 3 FIFO_40K |
-| 1 · 0 · 0 | 12,598 (31%) | 3,984 | 18 | 37.27, pass | 12,105, 3,984, 8 + 2 |
-| 1 · 0 · 1 | 16,549 (40%) | 4,959 | 26 | 38.38, pass | 15,865, 4,959, 8 + 4, 3 FIFO_40K |
-| 1 · 1 · 0 | 14,923 (36%) | 4,339 | 44 | 39.54, pass | 13,598, 4,339, 8 + 28 |
-| 1 · 1 · 1 | 18,758 (46%) | 5,314 | 52 | 35.26, pass | 17,121, 5,314, 8 + 30, 3 FIFO_40K |
+| **0 · 0 · 0 · 0 (default)** | **10,931 (27%)** | **3,231** | **10** | **37.22, pass** | **10,607, 3,231, 4 BRAM_40K + 2 BRAM_20K** |
+| 0 · 0 · 1 · 0 | 14,933 (36%) | 4,205 | 18 | 39.99, pass | 14,277, 4,205, 4 + 4, 3 FIFO_40K |
+| 0 · 0 · 1 · 1 | 15,623 (38%) | 4,398 | 22 | 34.97, pass | 14,771, 4,398, 4 + 4, 5 FIFO_40K |
+| 0 · 1 · 0 · 0 | 13,267 (32%) | 3,618 | 36 | 38.18, pass | 12,034, 3,618, 4 + 28 |
+| 0 · 1 · 1 · 0 | 17,391 (42%) | 4,592 | 44 | 31.58, pass | 15,825, 4,592, 4 + 30, 3 FIFO_40K |
+| 0 · 1 · 1 · 1 | 18,273 (45%) | 4,785 | 48 | 37.96, pass | 16,461, 4,785, 4 + 30, 5 FIFO_40K |
+| 1 · 0 · 0 · 0 | 12,738 (31%) | 3,998 | 18 | 35.47, pass | 12,253, 3,998, 8 + 2 |
+| 1 · 0 · 1 · 0 | 16,703 (41%) | 4,973 | 26 | 33.20, pass | 15,970, 4,973, 8 + 4, 3 FIFO_40K |
+| 1 · 0 · 1 · 1 | 17,658 (43%) | 5,166 | 30 | 37.20, pass | 16,633, 5,166, 8 + 4, 5 FIFO_40K |
+| 1 · 1 · 0 · 0 | 15,141 (37%) | 4,385 | 44 | 37.50, pass | 13,804, 4,385, 8 + 28 |
+| 1 · 1 · 1 · 0 | 19,207 (47%) | 5,360 | 52 | 36.40, pass | 17,513, 5,360, 8 + 30, 3 FIFO_40K |
+| 1 · 1 · 1 · 1 | 20,016 (49%) | 5,553 | 56 | 32.96, pass | 18,113, 5,553, 8 + 30, 5 FIFO_40K |
 
-Measured 2026-12-07. Speed: co-simulation of our RTL against openPCIE_BFM's Root Complex model, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size: [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. One seed: other seeds land a few MHz either way.
+DMA64 costs 690 to 960 `CPE_LT`, 193 FF and 4 `RAM_HALF` (descriptors 84 bits wide: a second FIFO_40K per table).
+
+Speed measured 2026-12-07 (DMA64 rows 2026-12-08), size 2026-12-08. Speed: co-simulation of our RTL against openPCIE_BFM's Root Complex model, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size: [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. One seed: other seeds land a few MHz either way.
 
 **On a board** (Raspberry Pi CM5 host, Cortex-A76; build 0 · 1 · 1, BAR2), the PIO write ceiling is the host's, not the core's: the CM5 issues about 4.9 million writes a second at any size, so 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62. DMA and 64-byte write-combined writes match the table within 3 %. Reads one at a time are about 40 % slower (the CM5 adds about 1 µs to each); a CPU reading an array keeps about 4 reads in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
 
+**Write-combined from user space.** On that board BAR2 was not prefetchable, so its 64-byte write-combined writes (182 MB/s, against 20 and 39 for 4 and 8 bytes) needed a kernel `ioremap_wc()` mapping. A BAR that is only RAM is now prefetchable (BAR2, 64-bit): Linux gives user space `resource2_wc`, no driver needed ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
+
 ### What 1 MB takes
 
-Worked out from the rates above. Write-combined PIO needs a kernel driver ([why](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable)); on the board it matched the table.
+Worked out from the rates above. Write-combined PIO on BAR2 works from user space ([how](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)); on the board it matched the table.
 
 | Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
 |---|---|---|---|---|---|

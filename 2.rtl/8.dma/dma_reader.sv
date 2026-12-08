@@ -36,38 +36,38 @@ module dma_reader
     parameter  int MAX_DW = DMA_MAX_DW,
     localparam int CW     = $clog2(MAX_DW) + 1
 ) (
-    input  logic          clk,
-    input  logic          rst_n,
-    input  logic          enable,
-    output logic          idle,
+    input  logic               clk,
+    input  logic               rst_n,
+    input  logic               enable,
+    output logic               idle,
 
     // the next piece of the table's head (dma_table)
-    input  logic          pc_vld,
-    output logic          pc_rdy,
-    input  logic [31:0]   pc_addr,
-    input  logic [ 9:0]   pc_words,      // 64-bit words
-    input  logic          pc_last,
-    input  logic          pc_irq_dis,
-    input  logic          pc_first,
-    output logic          retire,
-    output logic          retire_first,
-    output logic          irq,
+    input  logic               pc_vld,
+    output logic               pc_rdy,
+    input  dma_addr_t          pc_addr,
+    input  logic      [9:0]    pc_words,      // 64-bit words
+    input  logic               pc_last,
+    input  logic               pc_irq_dis,
+    input  logic               pc_first,
+    output logic               retire,
+    output logic               retire_first,
+    output logic               irq,
 
     // dma_tags
-    output logic          req_vld,
-    input  logic          req_rdy,
-    output logic [  31:0] req_addr,
-    output logic [CW-1:0] req_dw,
-    input  logic          t_vld,
-    output logic          t_rdy,
-    input  logic [  63:0] t_dat,
-    input  logic          t_last,
-    input  logic          t_err,
+    output logic               req_vld,
+    input  logic               req_rdy,
+    output dma_addr_t          req_addr,
+    output logic      [CW-1:0] req_dw,
+    input  logic               t_vld,
+    output logic               t_rdy,
+    input  logic      [  63:0] t_dat,
+    input  logic               t_last,
+    input  logic               t_err,
 
     // the stream out
-    output logic          src_vld,
-    input  logic          src_rdy,
-    output logic [63:0]   src_dat
+    output logic               src_vld,
+    input  logic               src_rdy,
+    output logic      [63:0]   src_dat
 );
 
   localparam int MW = $clog2(TAGS + 1);

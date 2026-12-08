@@ -14,9 +14,13 @@
 //   descriptor after its last piece, a random while later, in order.
 //   Checked every clock: each piece against the model's head descriptor,
 //   the level, and the loop status after each retirement.
+//   With PLUS_DMA_ADDR64 (top_pkg; run-table.sh --addr64) the addresses are
+//   64-bit, address [63:32] written with table_we, some descriptors across
+//   4 GB; without, table_we's value is random and must be ignored.
 //==========================================================================
 
 module tb_dma_table;
+  import top_pkg::*;
   import rnd_pkg::*;
 
   localparam int CLK_PERIOD = 10;
@@ -33,6 +37,7 @@ module tb_dma_table;
 
   logic   [31:0] value_hi = '0;
   logic   [31:0] value_lo = '0;
+  logic   [31:0] addr_msb = '0;
   logic          we_stb = 1'b0;
   logic          loop_prog_n = 1'b0;
   logic          reset_stb = 1'b0;
@@ -43,7 +48,7 @@ module tb_dma_table;
   logic   [12:0] max_bytes = 13'd128;
   logic          pc_vld;
   logic          pc_rdy;
-  logic   [31:0] pc_addr;
+  dma_addr_t     pc_addr;
   logic   [ 9:0] pc_words;
   logic          pc_last;
   logic          pc_irq_dis;
@@ -59,6 +64,7 @@ module tb_dma_table;
       .max_bytes     (max_bytes),
       .value_hi      (value_hi),
       .value_lo      (value_lo),
+      .addr_msb      (addr_msb),
       .we_stb        (we_stb),
       .loop_prog_n   (loop_prog_n),
       .reset_stb     (reset_stb),
@@ -80,7 +86,7 @@ module tb_dma_table;
   // ---- The model -----------------------------------------------------------
 
   typedef struct {
-    logic [31:0] addr;
+    dma_addr_t   addr;
     int          len;
     bit          irq_dis;
     bit          first;
@@ -97,6 +103,7 @@ module tb_dma_table;
   int    n_ret = 0;
   int    n_push = 0;
   int    n_lost = 0;
+  int    n_cross = 0;  // descriptors across 4 GB
 
   always @(posedge clk) begin
     if (rst_n) begin
@@ -146,10 +153,10 @@ module tb_dma_table;
             automatic int    left = d.len - off;
             automatic int    n = (left < int'(max_bytes)) ? left : int'(max_bytes);
             automatic bit    last = (left <= int'(max_bytes));
-            if (pc_addr !== d.addr + 32'(off) || 8 * int'(pc_words) != n || pc_last !== last
+            if (pc_addr !== d.addr + dma_addr_t'(off) || 8 * int'(pc_words) != n || pc_last !== last
                 || pc_irq_dis !== d.irq_dis || pc_first !== d.first) begin
               $error("piece: addr %h %0d bytes last %0d; expected %h %0d %0d", pc_addr, 8 * pc_words,
-                     pc_last, d.addr + 32'(off), n, last);
+                     pc_last, d.addr + dma_addr_t'(off), n, last);
               errors++;
             end
             n_req++;
@@ -169,7 +176,7 @@ module tb_dma_table;
           end
           else begin
             automatic desc_t d;
-            d.addr     = value_lo;
+            d.addr     = dma_addr_t'({PLUS_DMA_ADDR64 ? addr_msb : 32'h0, value_lo});
             d.len      = int'(value_hi[23:0]);
             d.irq_dis  = value_hi[24];
             d.first    = first_if_pushed;
@@ -194,15 +201,34 @@ module tb_dma_table;
 
   // ---- The driver --------------------------------------------------------------
 
-  task automatic csr_push(input logic [31:0] a, input int len, input bit irq_dis, input bit last_dis);
+  // the driver's three writes: value_hi, value_lo, then table_we with address
+  // [63:32] (0 from a 32-bit driver; random here then, which must not matter)
+  task automatic csr_push(input logic [63:0] a, input int len, input bit irq_dis, input bit last_dis);
     value_hi <= {6'd0, last_dis, irq_dis, 24'(len)};
     @(posedge clk);
-    value_lo <= a;
+    value_lo <= a[31:0];
     @(posedge clk);
-    we_stb <= 1'b1;
+    we_stb   <= 1'b1;
+    addr_msb <= PLUS_DMA_ADDR64 ? a[63:32] : urnd();
+    if (PLUS_DMA_ADDR64 && (a[63:32] != (a + 64'(len) - 64'd1) >> 32)) n_cross++;
     @(posedge clk);
     we_stb <= 1'b0;
   endtask
+
+  // a page-aligned buffer; 64-bit: some above 4 GB, some just below a 4 GB
+  // boundary, so a descriptor longer than 4 or 8 KB crosses it
+  function automatic logic [63:0] rnd_addr();
+    logic [63:0] a = 64'((urnd() % 32'h10000) * 4096);
+    if (PLUS_DMA_ADDR64) begin
+      unique case (urnd() % 4)
+        1: a[63:32] = 32'(1 + urnd() % 15);
+        2: a[63:32] = urnd();
+        3: a = {32'(1 + urnd() % 15), 32'h0} - 64'(4096 * (1 + urnd() % 2));
+        default: ;
+      endcase
+    end
+    return a;
+  endfunction
 
   task automatic phase();
     automatic int n = 1 + urnd() % 40;
@@ -222,7 +248,7 @@ module tb_dma_table;
     if (run_early) eng_en <= 1'b1;
     if ((urnd() % 8) == 0) n = DEPTH + 3;  // past a full table
     for (int i = 0; i < n; i++) begin
-      csr_push(32'((urnd() % 32'h10000) * 4096), 8 * (1 + urnd() % 1024), urnd() % 2, urnd() % 2);
+      csr_push(rnd_addr(), 8 * (1 + urnd() % 1024), urnd() % 2, urnd() % 2);
     end
     loop_prog_n <= loop;
     @(posedge clk);
@@ -240,6 +266,7 @@ module tb_dma_table;
     repeat (n_phases) phase();
     $display("tb_dma_table: seed %0d, %0d phases, %0d descriptors pushed (%0d lost to a full table), %0d pieces, %0d retired",
              seed, n_phases, n_push, n_lost, n_req, n_ret);
+    $display("tb_dma_table: %0d-bit addresses, %0d descriptors across 4 GB", DMA_ADDR_W, n_cross);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

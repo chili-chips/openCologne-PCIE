@@ -20,21 +20,27 @@
 
 // BAR sizing reads: BAR0 and BAR2 64 KB (top_pkg BAR0_SIZE_BITS,
 // BAR2_SIZE_BITS), 32-bit, non-prefetchable; BAR2 only with top_pkg
-// PLUS_BAR2_BURSTPIO (the Makefile defines EP_NO_BAR2 without it); BAR1 only
+// PLUS_BAR2_BURSTPIO (the Makefile defines EP_NO_BAR2 without it), 64-bit
+// prefetchable with BAR2_PF (EP_BAR2_64): BAR3 its upper half; BAR1 only
 // with PLUS_BAR1_PIO (the Makefile defines EP_BAR1_BITS, BAR1_SIZE_BITS);
-// BAR3-5 not implemented
+// BAR3-5 not implemented otherwise
 #ifdef EP_BAR1_BITS
 #define EP_BAR1_SIZE          (~((1u << EP_BAR1_BITS) - 1u))
 #else
 #define EP_BAR1_SIZE          0x00000000
 #endif
-#ifdef EP_NO_BAR2
+#if defined(EP_NO_BAR2)
 #define EP_BAR2_SIZE          0x00000000
+#define EP_BAR3_SIZE          0x00000000
+#elif defined(EP_BAR2_64)
+#define EP_BAR2_SIZE          0xffff000c
+#define EP_BAR3_SIZE          0xffffffff
 #else
 #define EP_BAR2_SIZE          0xffff0000
+#define EP_BAR3_SIZE          0x00000000
 #endif
 static const uint32_t ep_bar_size[FW_NUM_BARS] = {0xffff0000, EP_BAR1_SIZE, EP_BAR2_SIZE,
-                                                  0x00000000, 0x00000000, 0x00000000};
+                                                  EP_BAR3_SIZE, 0x00000000, 0x00000000};
 
 // The tester's memory requests (Mix(), Unsupported()...) stay in the first 4 KB
 // of each BAR: BAR0's PIO memory (aliased over the BAR), BAR2's block RAM, and

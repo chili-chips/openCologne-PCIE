@@ -1124,6 +1124,16 @@ module tb_tl_top
         cfg_write(10'h004, 4'b1111, BAR0);
         cfg_read(10'h004, rd_val);
         check("BAR0", rd_val, BAR0);
+        // BAR2 and BAR3: 64-bit prefetchable with BAR2_PF (type bits 1100b), else
+        // BAR2 32-bit or 0 and BAR3 0. Left at 0
+        cfg_write(10'h006, 4'b1111, 32'hFFFF_FFFF);
+        cfg_read(10'h006, rd_val);
+        check("BAR2 size mask", rd_val, PLUS_BAR2_BURSTPIO ? ~((32'd1 << BAR2_SIZE_BITS) - 32'd1) | (BAR2_PF ? 32'hC : 32'h0) : 32'h0);
+        cfg_write(10'h007, 4'b1111, 32'hFFFF_FFFF);
+        cfg_read(10'h007, rd_val);
+        check("BAR3 size mask", rd_val, BAR2_PF ? 32'hFFFF_FFFF : 32'h0);
+        cfg_write(10'h006, 4'b1111, 32'h0);
+        cfg_write(10'h007, 4'b1111, 32'h0);
 
         $display("=== Step 3: capability list ===");
         cfg_read(10'h001, rd_val);

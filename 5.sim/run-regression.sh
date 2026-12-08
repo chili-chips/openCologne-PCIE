@@ -16,7 +16,9 @@
 #   and the block benches
 #   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
-#   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU.
+#   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU,
+#   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64). The DMA
+#   benches also run with 64-bit addresses (dma-*64).
 #   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
 #   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh);
 #   the tester also on three hw_pio with soc_if (3bar-tester, a copy).
@@ -292,6 +294,9 @@ rtl_runs() {
 CPU_DIR=$(bash top-copy.sh regress-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
 rtl_runs run "" "$(dirname "$HERE")" "$@"
 rtl_runs cpu cpu- "$CPU_DIR" "$@"
+# BAR2 there is 64-bit and prefetchable (top_pkg BAR2_PF): the host places it
+# above 4 GB, so the tester's requests to it have 4-DW headers
+cpu cpu-rtl-bar-hi EP=rtl BAR_HI=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
 # Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
 # RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
 # reads and writes each BAR
@@ -304,6 +309,8 @@ bar3 3bar-tester   EP=rtl "$@"
 # the MB/s
 bench perf    .                    "run-perf.sh"       'perf: 0 failed'
 bench perf-hw .                    "run-perf.sh PLUS_EDUBOS5=0" 'perf: 0 failed'
+# ... the same with 64-bit DMA addresses, its buffers above 4 GB: 4-DW headers
+bench perf-a64 .                   "run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1" 'perf: 0 failed'
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its
@@ -347,6 +354,10 @@ bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Read
 bench dma-table ../2.rtl/8.dma/sim "run-table.sh"      'TEST PASSED'  # ... descriptor tables
 bench dma-tx    ../2.rtl/8.dma/sim "run-tx.sh"         'TEST PASSED'  # ... its turn on TX
 bench dma-csr   ../2.rtl/8.dma/sim "run-csr.sh"        'TEST PASSED'  # ... LitePCIe's registers
+bench dma-loop64  ../2.rtl/8.dma/sim "run-loop.sh --addr64"  'TEST PASSED'  # ... 64-bit addresses, across 4 GB
+bench dma-table64 ../2.rtl/8.dma/sim "run-table.sh --addr64" 'TEST PASSED'
+bench dma-tx64    ../2.rtl/8.dma/sim "run-tx.sh --addr64"    'TEST PASSED'  # ... 3-DW and 4-DW headers
+bench dma-csr64   ../2.rtl/8.dma/sim "run-csr.sh --addr64"   'TEST PASSED'
 bench soc-tx  ../2.rtl/7.soc/sim   "run-soc.sh tx"     'TEST PASSED'  # TX batch
 bench soc-rx  ../2.rtl/7.soc/sim   "run-soc.sh rx"     'TEST PASSED'  # RX ring, burst loopback
 bench soc-cpl ../2.rtl/7.soc/sim   "run-soc.sh cpl"    'TEST PASSED'  # EP: split CplDs, UR

@@ -23,9 +23,15 @@
 //   nothing had been. Or the driver stops while the lost one is out: the
 //   Reader is idle only once it has timed out. A lost read's Completions come
 //   late, in the next phase.
+//   With PLUS_DMA_ADDR64 (top_pkg; run-loop.sh --addr64) the buffers lie
+//   below 4 GB, above it (as on a Raspberry Pi CM5, RAM from 0x10_0000_0000),
+//   or across it: buffers of 4 to 8 KB, one starting a page below 4 GB on the
+//   Reader's side, below 8 GB on the Writer's. A request at 4 GB or above must
+//   have a 4-DW header, one below it a 3-DW header (2.2.4.1).
 //==========================================================================
 
 module tb_dma_loop
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -37,8 +43,6 @@ module tb_dma_loop
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int LW = $clog2(256 + 1);
-  localparam logic [31:0] TX_BASE = 32'h1000_0000;  // host buffers the Reader reads
-  localparam logic [31:0] RX_BASE = 32'h2000_0000;  // the Writer writes
   localparam int TO_W = 13;  // longer than the TL model ever holds an MRd back
   localparam int TO_MAX = 3 * (1 << TO_W);
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
@@ -51,11 +55,17 @@ module tb_dma_loop
 
   always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
 
+  // the host buffers of a phase: buffer b at base + b * stride
+  logic [63:0] tx_base = 64'h1000_0000;  // the Reader reads them
+  logic [63:0] rx_base = 64'h2000_0000;  // the Writer writes them
+  int          stride = 4096;
+
   // ---- The registers, as the driver writes them --------------------------------
 
   typedef struct {
     logic [31:0] value_hi;
     logic [31:0] value_lo;
+    logic [31:0] addr_msb;  // table_we's value
     logic        we_stb;
     logic        loop_prog_n;
     logic        reset_stb;
@@ -72,19 +82,21 @@ module tb_dma_loop
   logic [31:0] r_ls, w_ls;
   logic [LW-1:0] r_level, w_level;
   logic r_pvld, r_prdy, r_plast, r_pirq, r_pfirst, w_pvld, w_prdy, w_plast, w_pirq, w_pfirst;
-  logic [31:0] r_paddr, w_paddr;
+  dma_addr_t r_paddr, w_paddr;
   logic [ 9:0] r_pwords, w_pwords;
   logic r_ret, r_ret_first, r_irq, r_idle, w_ret, w_ret_first, w_irq, w_idle;
 
   dma_table u_rtab (
-      .clk(clk), .rst_n(rst_n), .max_bytes(mrrs), .value_hi(rr.value_hi), .value_lo(rr.value_lo), .we_stb(rr.we_stb),
+      .clk(clk), .rst_n(rst_n), .max_bytes(mrrs), .value_hi(rr.value_hi), .value_lo(rr.value_lo),
+      .addr_msb(rr.addr_msb), .we_stb(rr.we_stb),
       .loop_prog_n(rr.loop_prog_n), .reset_stb(rr.reset_stb), .loop_status(r_ls), .level(r_level),
       .pc_vld(r_pvld), .pc_rdy(r_prdy), .pc_addr(r_paddr), .pc_words(r_pwords), .pc_last(r_plast),
       .pc_irq_dis(r_pirq), .pc_first(r_pfirst), .retire(r_ret), .retire_first(r_ret_first)
   );
 
   dma_table u_wtab (
-      .clk(clk), .rst_n(rst_n), .max_bytes(mps), .value_hi(wr.value_hi), .value_lo(wr.value_lo), .we_stb(wr.we_stb),
+      .clk(clk), .rst_n(rst_n), .max_bytes(mps), .value_hi(wr.value_hi), .value_lo(wr.value_lo),
+      .addr_msb(wr.addr_msb), .we_stb(wr.we_stb),
       .loop_prog_n(wr.loop_prog_n), .reset_stb(wr.reset_stb), .loop_status(w_ls), .level(w_level),
       .pc_vld(w_pvld), .pc_rdy(w_prdy), .pc_addr(w_paddr), .pc_words(w_pwords), .pc_last(w_plast),
       .pc_irq_dis(w_pirq), .pc_first(w_pfirst), .retire(w_ret), .retire_first(w_ret_first)
@@ -92,13 +104,13 @@ module tb_dma_loop
 
   logic          q_vld, q_rdy, t_vld, t_rdy, t_last, t_err, unexpected;
   cpl_err_t      cpl_err;
-  logic   [31:0] q_addr;
+  dma_addr_t     q_addr;
   logic [CW-1:0] q_dw;
   logic   [63:0] t_dat;
   logic          s_vld, s_rdy;
   logic   [63:0] s_dat;
   logic          mrd_vld, mrd_rdy, wrc_vld, wrc_rdy, wd_vld, wd_rdy;
-  logic   [31:0] mrd_addr, wrc_addr;
+  dma_addr_t     mrd_addr, wrc_addr;
   logic [CW-1:0] mrd_dw, wrc_dw;
   logic   [ 7:0] mrd_tag;
   logic   [63:0] wd_dat;
@@ -153,15 +165,15 @@ module tb_dma_loop
 
   // ---- The host: memory, MRds answered, MemWrs taken ---------------------------
 
-  logic [31:0] mem[logic [31:0]];  // little-endian DWs by DW address
+  logic [31:0] mem[logic [63:0]];  // little-endian DWs by DW address
 
-  function automatic logic [31:0] rd_dw(input logic [31:0] a);
+  function automatic logic [31:0] rd_dw(input logic [63:0] a);
     return mem.exists(a >> 2) ? mem[a>>2] : 32'hDEAD_BEEF;
   endfunction
 
   typedef struct {
     int          tag;
-    logic [31:0] addr;
+    logic [63:0] addr;
     int          dw;
     int          sent;
     int          rcb;
@@ -176,6 +188,8 @@ module tb_dma_loop
   int   errors = 0;
   int   n_mrd = 0;
   int   n_mwr = 0;
+  int   n_4dw = 0;  // MRds and MemWrs with a 4-DW header
+  int   n_cross = 0;  // buffers across 4 GB
 
   logic [31:0] got[$];
   logic        tl_mid = 1'b0;
@@ -197,17 +211,24 @@ module tb_dma_loop
         if (tx_tl.eof) begin
           automatic dw0_t        h = dw0_t'(got[0]);
           automatic int          n = int'(tlp_length_dw(h));
-          automatic logic [31:0] a = got[2];
-          if (a[11:0] + 32'(4 * n) > 32'h1000) begin
-            $error("a TLP across a 4 KB page: 0x%08h, %0d DWs", a, n);
+          automatic bit          h4 = h.fmt[0];  // a 4-DW header
+          automatic logic [63:0] a = h4 ? {got[2], got[3]} : {32'h0, got[2]};
+          if (a[11:0] + 13'(4 * n) > 13'h1000) begin
+            $error("a TLP across a 4 KB page: 0x%h, %0d DWs", a, n);
             errors++;
           end
-          if (h.fmt == TLP_FMT_3DW_DATA) begin
+          // 2.2.4.1: below 4 GB the 3-DW format
+          if (h4 != (a[63:32] != '0)) begin
+            $error("a %0d-DW header for 0x%h", h4 ? 4 : 3, a);
+            errors++;
+          end
+          if (h4) n_4dw++;
+          if (h.fmt[1]) begin  // MemWr
             if (4 * n > int'(mps)) begin
               $error("MemWr of %0d bytes, MPS %0d", 4 * n, mps);
               errors++;
             end
-            for (int k = 0; k < n; k++) mem[(a>>2)+32'(k)] = dw_byte_swap(got[3+k]);
+            for (int k = 0; k < n; k++) mem[(a>>2)+64'(k)] = dw_byte_swap(got[(h4?4:3)+k]);
             n_mwr++;
           end
           else begin
@@ -222,7 +243,7 @@ module tb_dma_loop
             j.sent = 0;
             j.rcb  = (urnd() % 2) ? 128 : 64;
             if (fail_in == 0) begin
-              fail_buf = int'((a - TX_BASE) >> 12);
+              fail_buf = int'((a - tx_base) / 64'(stride));
               if (fail_lost) lost.push_back(j);
               else begin
                 j.rcb = 0;  // UR
@@ -254,7 +275,7 @@ module tb_dma_loop
       if (jobs.size() != 0 && (urnd() % 2) == 0) begin
         automatic int          i = urnd() % jobs.size();
         automatic bit          ur = (jobs[i].rcb == 0);
-        automatic logic [31:0] a = jobs[i].addr + 32'(4 * jobs[i].sent);
+        automatic logic [63:0] a = jobs[i].addr + 64'(4 * jobs[i].sent);
         automatic int          left = jobs[i].dw - jobs[i].sent;
         automatic int          n = ur ? left : (jobs[i].rcb - int'(a % jobs[i].rcb)) / 4;
         automatic logic [31:0] d[$];
@@ -277,7 +298,7 @@ module tb_dma_loop
         d.push_back(h0);
         d.push_back(h1);
         d.push_back(h2);
-        for (int k = 0; k < n && !ur; k++) d.push_back(dw_byte_swap(rd_dw(a + 32'(4 * k))));
+        for (int k = 0; k < n && !ur; k++) d.push_back(dw_byte_swap(rd_dw(a + 64'(4 * k))));
         jobs[i].sent += n;
         if (jobs[i].sent == jobs[i].dw) jobs.delete(i);
         for (int k = 0; k < d.size(); k += 2) begin
@@ -309,9 +330,11 @@ module tb_dma_loop
 
   // ---- The driver ----------------------------------------------------------------
 
-  task automatic push(ref regs_t r, input logic [31:0] a, input int len, input bit irq_dis);
+  task automatic push(ref regs_t r, input logic [63:0] a, input int len, input bit irq_dis);
     r.value_hi = {6'd0, 1'b1, irq_dis, 24'(len)};  // last_disable, as the driver sets it
-    r.value_lo = a;
+    r.value_lo = a[31:0];
+    r.addr_msb = a[63:32];  // with table_we, as the driver writes it
+    if (a[63:32] != (a + 64'(len) - 64'd1) >> 32) n_cross++;
     @(posedge clk);
     r.we_stb = 1'b1;
     @(posedge clk);
@@ -334,14 +357,33 @@ module tb_dma_loop
     automatic bit loop = !bad && (urnd() % 2);
     automatic int rret0, unexp0, to0, ur0, mrd0, exp_unexp;
     automatic int wret0, wirq0, rirq0, exp_irq;
+    automatic int zone = PLUS_DMA_ADDR64 ? (p + p / 3) % 3 : 0;  // below 4 GB, above, across
     if (size > 4096) size = 4096;
     mps  = 13'(128 << (urnd() % 2));
     mrrs = 13'(128 << (urnd() % 3));
+    unique case (zone)
+      1: begin  // RAM above 4 GB, as a Raspberry Pi CM5's
+        tx_base = 64'h10_1000_0000;
+        rx_base = 64'h10_2000_0000;
+        stride  = 4096;
+      end
+      2: begin  // the middle buffer from a page below 4 GB (8 GB) on: across it
+        stride  = 8192;
+        size    = 4096 + 8 * (1 + urnd() % 512);
+        tx_base = 64'h1_0000_0000 - 64'(stride * (nbuf / 2) + 4096);
+        rx_base = 64'h2_0000_0000 - 64'(stride * (nbuf / 2) + 4096);
+      end
+      default: begin
+        tx_base = 64'h1000_0000;
+        rx_base = 64'h2000_0000;
+        stride  = 4096;
+      end
+    endcase
     // TX buffers: random data; RX buffers: cleared
     for (int b = 0; b < nbuf; b++) begin
       for (int k = 0; k < size / 4; k++) begin
-        mem[(TX_BASE>>2)+32'(b*1024+k)] = urnd();
-        mem[(RX_BASE>>2)+32'(b*1024+k)] = 32'h0;
+        mem[(tx_base>>2)+64'(b*stride/4+k)] = urnd();
+        mem[(rx_base>>2)+64'(b*stride/4+k)] = 32'h0;
       end
     end
     // the driver's start: Writer first, then Reader (each: disable, reset, Prog, descriptors, Loop, enable)
@@ -355,8 +397,8 @@ module tb_dma_loop
     for (int b = 0; b < nbuf; b++) begin
       automatic bit irq_dis = (b % 4) != 0;
       if (!irq_dis) exp_irq++;
-      push(wr, RX_BASE + 32'(4096 * b), size, irq_dis);
-      push(rr, TX_BASE + 32'(4096 * b), size, irq_dis);
+      push(wr, rx_base + 64'(stride * b), size, irq_dis);
+      push(rr, tx_base + 64'(stride * b), size, irq_dis);
     end
     wret0 = n_wret;
     wirq0 = n_wirq;
@@ -465,8 +507,8 @@ module tb_dma_loop
     // every RX buffer equal to its TX buffer
     for (int b = 0; b < nbuf; b++) begin
       for (int k = 0; k < size / 4; k++) begin
-        automatic logic [31:0] t = mem[(TX_BASE>>2)+32'(b*1024+k)];
-        automatic logic [31:0] r = mem[(RX_BASE>>2)+32'(b*1024+k)];
+        automatic logic [31:0] t = mem[(tx_base>>2)+64'(b*stride/4+k)];
+        automatic logic [31:0] r = mem[(rx_base>>2)+64'(b*stride/4+k)];
         if (r !== t) begin
           $error("phase %0d: buffer %0d DW %0d: 0x%08h, expected 0x%08h", p, b, k, r, t);
           errors++;
@@ -475,8 +517,8 @@ module tb_dma_loop
       end
     end
     if (bad) what = early ? ", a read lost, stopped at once" : fail_lost ? ", a read lost" : ", a read refused";
-    $display("tb_dma_loop: phase %0d: %0d buffers of %0d bytes, %s, MPS %0d, MRRS %0d%s", p, nbuf, size,
-             loop ? "Loop" : "Prog", mps, mrrs, what);
+    $display("tb_dma_loop: phase %0d: %0d buffers of %0d bytes, %s, MPS %0d, MRRS %0d%s, TX at 0x%0h", p, nbuf,
+             size, loop ? "Loop" : "Prog", mps, mrrs, what, tx_base);
   endtask
 
   initial begin
@@ -491,6 +533,12 @@ module tb_dma_loop
     $display("tb_dma_loop: seed %0d, %0d MRd, %0d MemWr; %0d Reader and %0d Writer retirements, %0d and %0d IRQs",
              seed, n_mrd, n_mwr, n_rret, n_wret, n_rirq, n_wirq);
     $display("tb_dma_loop: %0d reads timed out, %0d refused, %0d answered late", n_to, n_ur, n_late);
+    $display("tb_dma_loop: %0d-bit addresses, %0d TLPs with a 4-DW header, %0d buffers across 4 GB", DMA_ADDR_W,
+             n_4dw, n_cross);
+    if (PLUS_DMA_ADDR64 && n_phases >= 3 && (n_4dw == 0 || n_cross == 0)) begin
+      $error("64-bit addresses: no TLP above 4 GB, or no buffer across it");
+      errors++;
+    end
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

@@ -23,11 +23,11 @@ The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 |---|---|---|
 | [`dma_top`](dma_top.sv) | `LitePCIeDMA` | the blocks below, wired; loopback; MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
 | [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a request of several DWs takes the registers that follow. The single-vector MSI: enable, clear, vector |
-| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable`, `LitePCIeDMADescriptorSplitter` | 256 descriptors in a `dma_fifo`, Prog and Loop modes, loop status and level as the driver reads them, table reset; the head cut into pieces of MPS (Writer) or MRRS (Reader), counted in 64-bit words. As in LitePCIe, the pieces stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0; simulation checks both (`a_4k`, `a_desc`) |
+| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable`, `LitePCIeDMADescriptorSplitter` | 256 descriptors in a `dma_fifo`, Prog and Loop modes, loop status and level as the driver reads them, table reset; the head cut into pieces of MPS (Writer) or MRRS (Reader), counted in 64-bit words, the address over all its bits (a descriptor may cross 4 GB). As in LitePCIe, the pieces stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0; simulation checks both (`a_4k`, `a_desc`) |
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
 | [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | 4 tags, a 512-byte buffer each; CplDs split at 64 or 128 bytes and interleaved across tags; data out in request order, in host byte order, straight from the buffer RAM's read register; Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start: the driver's stop resets the table under it |
-| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55), LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
+| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds the MRd and MemWr (data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, the data in place behind it), passes `dma_csr`'s CplDs, and shares the Tx side: it takes it only between the TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55), LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`): no fabric logic for its pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. As `hw_pio` does, `dma_tx` shows the ones below no Tx room, waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
@@ -56,7 +56,9 @@ The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
 
 IRQs: Reader bit 0, Writer bit 1.
 
-**The driver.** Our [`csr.h`](../../6.test/1.sw/litepcie/csr.h) and [`soc.h`](../../6.test/1.sw/litepcie/soc.h), in LiteX's format: copy them into LitePCIe's `software/kernel` and `software/user/liblitepcie` before building. `litepcie_util` builds with them. The driver does not know our IDs: bind it with `echo 1397 cc00 > /sys/bus/pci/drivers/litepcie/new_id`.
+`table_we` (`0x0C`, Reader `0x2C`): a write pushes the descriptor. With [64-bit addresses](#64-bit-addresses) its value is the descriptor's address [63:32] (LitePCIe's `address_msb`), and it reads back; with 32-bit ones it is ignored and reads 0.
+
+**The driver.** Our [`csr.h`](../../6.test/1.sw/litepcie/csr.h) and [`soc.h`](../../6.test/1.sw/litepcie/soc.h), in LiteX's format: copy them into LitePCIe's `software/kernel` and `software/user/liblitepcie` before building; with `PLUS_DMA_ADDR64 = 1`, `DMA_ADDR_WIDTH` 64 in `soc.h`. `litepcie_util` builds with them. The driver does not know our IDs: bind it with `echo 1397 cc00 > /sys/bus/pci/drivers/litepcie/new_id`.
 
 ## When a read fails
 A read of host memory fails if the host answers with Unsupported Request, Completer Abort or poisoned data, or not at all: after 17 to 25 ms it has timed out (Completion Timeout, Base 2.1, 2.8).
@@ -82,13 +84,41 @@ Any write clears it; 0 means all is well. LitePCIe's driver does not read it.
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
 | `PLUS_DMA` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the DMA in `pcie_core`; needs `BAR0_SIZE_BITS` 16 or more |
+| `PLUS_DMA_ADDR64` | [`top_pkg`](../top_pkg.sv) | `1'b0` | [64-bit addresses](#64-bit-addresses), for hosts with RAM above 4 GB; 0: 32-bit |
 | `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`; 0: in the fabric |
 | `TAGS` | `dma_top` | 4 | reads outstanding |
 | `MAX_DW` | `dma_top` | 128 | largest MRd: MRRS clamped to 512 bytes |
 | `MPS_MAX` | `dma_top` | `PCIE_MPS_BYTES` (256) | largest MemWr, bytes |
 | `TO_W` | `dma_top` | 18 | Completion Timeout: 2 to 3 times 2^`TO_W` PCLK, 17 to 25 ms |
 
-Addresses are 32-bit (3-DW headers, `DMA_ADDR_WIDTH 32`), 8-byte aligned.
+Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 32`), 64-bit with `PLUS_DMA_ADDR64` ([below](#64-bit-addresses)).
+
+## 64-bit addresses
+**For hosts with RAM above 4 GB.** A Raspberry Pi CM5 has its RAM at bus address `0x10_0000_0000`. With 32-bit addresses, LitePCIe's driver asks Linux for buffers below 4 GB (`dma_set_mask(DMA_BIT_MASK(DMA_ADDR_WIDTH))`). There are none, so it fails at probe with "Failed to allocate dma buffers" (-12), unless an overlay gives it 32-bit DMA memory.
+
+`PLUS_DMA_ADDR64 = 1` in [`top_pkg`](../top_pkg.sv) does what LitePCIe's `address_width=64` does. The unchanged driver then works, built with `DMA_ADDR_WIDTH 64` in our `soc.h`:
+
+| | LitePCIe (`frontend/dma.py`, `tlp/packetizer.py`, the driver) | Here |
+|---|---|---|
+| Address [63:32] of a descriptor | the value written to `table_we`, the write that pushes it (`address_msb`) | the same (`dma_csr`, `dma_table`); it reads back |
+| Header | 4 DWs when address [63:32] is not 0, else 3 DWs | the same (`dma_tx`). Base 2.1, 2.2.4.1 asks for it: below 4 GB a Requester must use the 3-DW format |
+| A descriptor across 4 GB | the Splitter adds over the whole address | the same: the pieces count on over all bits |
+| The driver | writes `table_we` with `handle >> 32` in both widths | unchanged; a 32-bit build ignores that value |
+
+**MSI.** Our MSI Capability is 64-bit capable (an Endpoint must be, 7.7), and the MSI gets a 4-DW header when Message Upper Address is not 0 ([`cpl_gen`](../5.tlp/cpl_gen.sv)). The MSI address is the host's interrupt doorbell, not RAM; some hosts put it above 4 GB, and Linux then refuses a function with 32-bit MSI only. Ours works either way: nothing to change. The 64-bit co-simulation puts the MSI at `0xF_FFFF_FFFC`.
+
+**What it costs** (2026-12-08). Size and PCLK: the full build (CPU, BAR2, DMA), [`run-synth.sh`, `run-pnr.sh`](../../4.build/README.md#utilization), seed 1. MB/s: [`run-perf.sh`](../../5.sim/run-perf.sh), without the CPU, `dma_test` with 8 KB buffers; with 64 bits they lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
+
+| | 32-bit | 64-bit | |
+|---|---|---|---|
+| `CPE_LT` | 19,155 | 19,790 | +635 (+3.3%) |
+| `CPE_FF` | 5,328 | 5,521 | +193: address [63:32] in the registers, the table's cut, the Writer and `dma_tx` |
+| `RAM_HALF` | 52 | 56 | +4: a descriptor is 84 bits, so each table takes two `CC_FIFO_40K` |
+| PCLK, MHz | 34.88 | 36.46 | one seed each: within the seed noise |
+| DMA, MPS 128, host → EP / EP → host | 139.4 / 138.0 | 139.4 / 138.0 | none |
+| DMA, MPS 256 | 173.5 / 170.0 | 173.5 / 170.1 | none |
+
+On the line, a 4-DW header is 4 bytes more per MemWr and per MRd: the line limit drops 1.4% at MPS 256 (256 of 284 bytes instead of 280) and 2.6% at 128. The DMA does not reach that limit (170 of about 228 MB/s at 256), so its rates stay the same. Nor does the data need realigning: behind a 4-DW header it stays 8-byte aligned, as it comes from the FIFO.
 
 ## Performance: the numbers behind the chart
 What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Access Performance](../../README.md#access-performance-for-our-core). Here are the exact numbers, how they were measured, and what limits them.
@@ -130,27 +160,29 @@ Two different things in PCIe are called "64-bit":
 | | What is 64 bits wide | In the TLP | Our EP |
 |---|---|---|---|
 | A 64-bit **access** | the data of one CPU load or store: 8 bytes | `Length` = 2 DW | ✅ |
-| A 64-bit **BAR** | the address of the window: it may sit above 4 GB | above 4 GB, a 4-DW header with `Address[63:32]` | ❌ 32-bit BARs only |
+| A 64-bit **BAR** | the address of the window: it may sit above 4 GB | above 4 GB, a 4-DW header with `Address[63:32]` | ✅ BAR2 when prefetchable (below); BAR0, BAR1 32-bit |
 
 A BAR only answers "is this address mine?". How much data follows is up to `Length`. So the same 32-bit BAR takes 4 bytes, 8 bytes or a full 128-byte TLP. That is why the tables here say 4 and 8 bytes, not 32 and 64 bits.
 
-### Why BAR2 is not prefetchable
-**In short:** it would speed up mainly one case, writes from a Linux CPU. The DMA is as fast there, frees the CPU, and is faster for reads too.
+### Prefetchable BAR2: write-combined writes from user space
+**In short:** a BAR2 that is only RAM is now prefetchable and 64-bit (`top_pkg` `BAR2_PF`, [the option](../5.tlp/README.md#hw_pio-pio-in-hardware)). A Linux program then writes 64 bytes a TLP with no kernel driver. Reads gain little: for them, and to free the CPU, use the DMA.
 
-The Prefetchable bit tells the host that reads have no side effects and that writes may be merged. Linux then offers a write-combined mapping (`resource2_wc`): the CPU gathers neighbouring stores into one larger write, typically up to 64 bytes on x86.
+The Prefetchable bit tells the host that reads have no side effects and that writes may be merged. Linux then offers a write-combined mapping (`resource2_wc`): the CPU gathers neighbouring stores into one larger write, up to 64 bytes.
 
-| | With a prefetchable BAR2 | What we offer instead |
+| | Prefetchable BAR2, CPU stores | Other ways |
 |---|---|---|
-| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 178 MB/s in simulation, against 62. The CPU still moves the data | **DMA:** 173 MB/s, and the CPU is free |
+| Linux CPU, writes | up to 64 bytes a TLP instead of 8: 178 MB/s in simulation, against 62; 182 on a Raspberry Pi CM5 host, against 20 and 39 for 4 and 8 bytes. The CPU still moves the data | **DMA:** 173 MB/s, and the CPU is free |
 | Linux CPU, reads | little gain: ordinary loads stay small, one at a time | **DMA:** the EP writes the data into host memory, so the CPU has no slow reads to wait for |
 | Embedded CPU that builds its TLPs itself | nothing: the bit is about merging loads and stores | **Burst PIO:** 128 bytes a TLP already |
 
-It would also need a 64-bit BAR (Base 2.1, 7.5.2.1), and with it a 32-bit address compare in the TL's receive path.
+A prefetchable BAR must be 64-bit (Base 2.1, 7.5.2.1). BAR2 takes BAR3 for its upper half, and the TL compares 32 more address bits for it.
 
 What this means for Linux software:
 
-- **A program in user space** has no `resource2_wc`, so it stays at 4 or 8 bytes a TLP.
-- **A kernel driver** could still map BAR2 write-combined: `ioremap_wc()` does not check the Prefetchable bit, and BAR2 is plain RAM, so merged writes do no harm. We have not tried it.
+- **A program in user space** maps `/sys/bus/pci/devices/<BDF>/resource2_wc` and gets 64-byte writes. Linux offers that file for a memory BAR with the Prefetchable bit, on an architecture that can map write-combined (arm64; x86 with PAT).
+- **Before**, BAR2 was 32-bit and non-prefetchable: user space had only `resource2`, uncached, 4 or 8 bytes a TLP. 64-byte writes needed a kernel driver with `ioremap_wc()`, which does not check the Prefetchable bit: 182 MB/s on the CM5 that way.
+- **The host bridge** places a 64-bit prefetchable BAR in its prefetchable window, which may sit above 4 GB. Without such a window Linux can place it in the non-prefetchable one, below 4 GB. `resource2_wc` follows the BAR's bit, not the window.
+- **Turn it off** (`BAR2_PREFETCH` 0) to get the old 32-bit, non-prefetchable BAR2. It is always off with soc_if (`BAR2_SOC_IF` 1): the user's registers may have read side effects.
 
 ## Synthesis cost of the DMA
 Size and speed of every build, with and without the DMA: [README](../../README.md#every-build-speed-and-size). The DMA costs 3,835 to 4,113 `CPE_LT`, 974 or 975 `CPE_FF` and 8 `RAM_HALF` (2026-12-07, one seed).
@@ -181,23 +213,27 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 | Max_Payload_Size 256 bytes, both ways | ✅ done |
 | Completion Timeout, every Completion checked, a stop at a failed read ([above](#when-a-read-fails), [#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | ✅ done |
 | Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | to do |
+| [64-bit addresses](#64-bit-addresses) for hosts with RAM above 4 GB (`PLUS_DMA_ADDR64`), in simulation | ✅ done |
+| The same on a Raspberry Pi CM5, with `DMA_ADDR_WIDTH 64` and no 32-bit DMA overlay | to do |
 
 ## Simulation
-Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<name>.sh [--seed N] [--dump]`. Each prints `TEST PASSED` or `TEST FAILED`; [`run-lint.sh`](../../4.build/hw_build/run-lint.sh) lints them all (bench phase), and [`run-regression.sh`](../../5.sim/run-regression.sh) runs them.
+Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<name>.sh [--seed N] [--dump]`. Each prints `TEST PASSED` or `TEST FAILED`; [`run-lint.sh`](../../4.build/hw_build/run-lint.sh) lints them all (bench phase), and [`run-regression.sh`](../../5.sim/run-regression.sh) runs them. `--addr64` (tx, table, loop, csr) runs one with [64-bit addresses](#64-bit-addresses): a copy of `top_pkg` with `PLUS_DMA_ADDR64 = 1` ([`addr64.sh`](sim/addr64.sh)); the regression runs both.
 
 | Bench | What |
 |---|---|
 | [`run-tags.sh`](sim/run-tags.sh) | `dma_tags` against a host model: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, random back-pressure; every beat against host memory, in request order. Some reads fail: UR, CA, poisoned, or lost and answered late; or their CplDs cross the timeout. Some Completions fit no request, or have one field wrong. Which TLPs reach the DMA: `tb_tlp_rx` checks the TL's `cpl` and `dma_csr` flags |
-| [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a model of `trn_bridge` (a TLP whole once started, whatever `rdy` says); random MRds and MemWrs, and CplDs as `dma_csr` sends them; every TLP on the Tx side checked whole, in each source's order, no beat from below lost |
-| [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each piece, the level and the loop status checked every clock |
-| [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved); Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence; TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean |
-| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped |
+| [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a model of `trn_bridge` (a TLP whole once started, whatever `rdy` says); random MRds and MemWrs, and CplDs as `dma_csr` sends them; every TLP on the Tx side checked whole, in each source's order, no beat from below lost. `--addr64`: half of them at 4 GB or above, with 4-DW headers |
+| [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512; each piece, the level and the loop status checked every clock. `--addr64`: address [63:32] with `table_we`, some descriptors across 4 GB; without, a random `table_we` value must be ignored |
+| [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved); Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence; TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean. `--addr64`: the buffers below 4 GB, above it (`0x10_1000_0000`), or across it (4 to 8 KB, one starting a page below 4 GB, on the Writer's side below 8 GB); each TLP's header size against its address (2.2.4.1) |
+| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped. `table_we`: address [63:32] with `--addr64`, read back; ignored without |
 
 `run-tx.sh` also pauses at random: no MRd or MemWr may be picked under `pause`.
 
-Mutants caught (a bug put in by hand, the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads; each check of a Completion left out, a tag used again unchanged after a timeout, a timeout too soon, never, or in the middle of a CplD, a Reader that goes on after a failed read or reports its buffer done.
+Mutants caught (a bug put in by hand, the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads; each check of a Completion left out, a tag used again unchanged after a timeout, a timeout too soon, never, or in the middle of a CplD, a Reader that goes on after a failed read or reports its buffer done. With 64-bit addresses: always 3 DWs, always 4 DWs, DW2 and DW3 swapped, no carry into address [63:32] in the table's cut, the Reader's `table_we` value not kept, the Writer's address [63:32] dropped.
 
-**Co-simulation** ([5.sim](../../5.sim/README.md)). With `PLUS_DMA = 1`, `make EP=rtl run` (tester and `A7RC=1`) passes, the PIO through `dma_top`. `make EP=rtl LITEPCIE=1 run` adds the tester's LitePCIe stage ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), `litepcie_host.h`): what the driver and `dma_test` do, on the RC's memory. Probe (identifier, scratch, PHY registers); Prog mode, where the n-th MSI must find its buffers in memory; Loop mode with the driver's interrupt handler and stop; every RX buffer against its TX buffer. It passes, 0 violations: 8 buffers of 512 bytes in Prog mode, then about 30 each way in Loop mode, 13 MSIs. It found the MSI starvation above.
+**Co-simulation** ([5.sim](../../5.sim/README.md)). With `PLUS_DMA = 1`, `make EP=rtl run` (tester and `A7RC=1`) passes, the PIO through `dma_top`. `make EP=rtl LITEPCIE=1 run` adds the tester's LitePCIe stage ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), `litepcie_host.h`): what the driver and `dma_test` do, on the RC's memory. Probe (identifier, scratch, PHY registers); Prog mode, where the n-th MSI must find its buffers in memory; Loop mode with the driver's interrupt handler and stop; every RX buffer against its TX buffer. It passes, 0 violations: 128 buffers of 512 bytes in Prog mode, then 384 each way in Loop mode, 24 MSIs; with 8 KB buffers ([`run-perf.sh`](../../5.sim/run-perf.sh)) 8 and 24. The RC model keeps a table of 64 KB at least: in Loop mode the Reader runs on by itself, and a table of 8 small buffers was read again before the RC's interrupt handler refilled it. It found the MSI starvation above.
+
+With [64-bit addresses](#64-bit-addresses) the stage takes its buffers where `A7RC_LP_BASE` says. It passes with 8 KB buffers above 4 GB (`0x10_0100_0000`, the MSI at `0xF_FFFF_FFFC`: `run-perf.sh PLUS_DMA_ADDR64=1`, regression `perf-a64`), and across 4 GB (`A7RC_LP_BASE=0xFFFFF000`: the Reader's first buffer crosses it, the Writer's lie above it). The 64-bit build also passes the tester and `A7RC=1`, where its buffers lie below 4 GB.
 
 ## References
 - LitePCIe: [github.com/enjoy-digital/litepcie](https://github.com/enjoy-digital/litepcie), `frontend/dma.py`, `core/msi.py`, `software/kernel`

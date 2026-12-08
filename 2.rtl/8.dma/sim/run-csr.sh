@@ -10,7 +10,8 @@
 #   dma_csr block bench (Verilator): LitePCIe's registers in BAR0 0x8000-0xFFFF
 #   and its single-vector MSI, through MemWr and MemRd TLPs.
 #
-#   usage: bash run-csr.sh [--dump] [--seed N]
+#   usage: bash run-csr.sh [--dump] [--addr64] [--seed N]
+#     --addr64  64-bit DMA addresses: top_pkg with PLUS_DMA_ADDR64 = 1
 #==========================================================================
 
 set -e
@@ -23,22 +24,27 @@ BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/dma_csr"
 VERILATOR=${VERILATOR:-verilator}
 
 DUMP=""
+ADDR64=0
 SEED=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --dump)    DUMP="-DDUMP --trace-fst" ;;
+    --addr64)  ADDR64=1 ;;
     --seed)    shift; SEED="$1" ;;
-    -h|--help) echo "usage: $0 [--dump] [--seed N]"; exit 0 ;;
+    -h|--help) echo "usage: $0 [--dump] [--addr64] [--seed N]"; exit 0 ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac
   shift
 done
 
+[ $ADDR64 = 1 ] && BUILD="${BUILD}64"
 mkdir -p "${BUILD}"
 cd "${BUILD}"
 
-# the sources: tb_dma_csr.filelist, rendered (4.build/hw_build/filelist.sh)
+# the sources: tb_dma_csr.filelist, rendered (4.build/hw_build/filelist.sh);
+# --addr64: a copy of top_pkg with PLUS_DMA_ADDR64 = 1 in its place
 bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_dma_csr.filelist" > sources.f
+[ $ADDR64 = 1 ] && . "${HERE}/addr64.sh"
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps ${DUMP} \
     --top-module tb_dma_csr -Mdir obj -o tb_dma_csr \
     -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }

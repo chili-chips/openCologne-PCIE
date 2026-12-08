@@ -10,7 +10,8 @@
 //   fall through), a word a clock in and out. level counts every word held.
 //
 //   PLUS_CC_FIFO_HM 1: GateMate's own FIFO controller in one 40K block RAM
-//   (CC_FIFO_40K, DS1001 2.4.9), SYNC, SDP, 512 x 80 bits. Its pointers and
+//   (CC_FIFO_40K, DS1001 2.4.9), SYNC, SDP, 512 x 80 bits; a second one beside
+//   it for a word of 81 to 160 bits. Its pointers and
 //   flags are in the RAM, but nextpnr does not time them (#56), so its
 //   empty flag is not used; its output register holds the head. A pop shows
 //   the next word a clock later, so the head is read again as it goes.
@@ -55,16 +56,18 @@ module dma_fifo
     // "is synchronized into clock domain internally" (DS1001): it is driven
     // from a flip-flop, and the FIFO is used 3 clocks after it rises. DEPTH
     // words at most, of its 512, so level keeps its width
-    logic          f_rst_n;
-    logic [   1:0] f_wait;  // clocks since F_RST_N rose
-    logic          f_ok;
-    logic          hv;  // the head is on the FIFO's output
-    logic          rd;  // A_EN: pop the FIFO's next word onto its output
-    logic [  79:0] f_di;
-    logic [  79:0] f_do;
-    logic [  79:0] f_bm;
-    logic          f_one;
-    logic [LW-1:0] cnt;
+    localparam int NB = (W > 80) ? 2 : 1;  // blocks side by side, 80 bits each
+
+    logic             f_rst_n;
+    logic [      1:0] f_wait;  // clocks since F_RST_N rose
+    logic             f_ok;
+    logic             hv;  // the head is on the FIFO's output
+    logic             rd;  // A_EN: pop the FIFO's next word onto its output
+    logic [NB*80-1:0] f_di;
+    logic [NB*80-1:0] f_do;
+    logic [NB*80-1:0] f_bm;
+    logic             f_one;
+    logic [   LW-1:0] cnt;
 
     assign f_ok    = (f_wait == 2'd3) & ~clr;
     assign in_rdy  = f_ok & (cnt != LW'(DEPTH));
@@ -72,7 +75,7 @@ module dma_fifo
     assign out_vld = hv;
     assign out_dat = f_do[W-1:0];
     assign level   = cnt;
-    assign f_di    = 80'(in_dat);
+    assign f_di    = (NB * 80)'(in_dat);
     assign f_bm    = '1;
     assign f_one   = 1'b1;
 
@@ -136,10 +139,48 @@ module dma_fifo
         .F_WR_PTR              (  /*LINT:OK*/)   // BEWARE (#56): not timed
     );
 
+    // bits 80 and up: the same FIFO again, on the same controls
+    if (NB > 1) begin : g_hi
+      CC_FIFO_40K #(
+          .RAM_MODE  ("SDP"),
+          .FIFO_MODE ("SYNC"),
+          .A_WIDTH   (80),
+          .B_WIDTH   (80)
+      ) u_fifo (
+          .A_ECC_1B_ERR          (  /*LINT:OK*/),
+          .B_ECC_1B_ERR          (  /*LINT:OK*/),
+          .A_ECC_2B_ERR          (  /*LINT:OK*/),
+          .B_ECC_2B_ERR          (  /*LINT:OK*/),
+          .A_DO                  (f_do[119:80]),
+          .B_DO                  (f_do[159:120]),
+          .A_CLK                 (clk),
+          .A_EN                  (rd),
+          .A_DI                  (f_di[119:80]),
+          .B_DI                  (f_di[159:120]),
+          .A_BM                  (f_bm[119:80]),
+          .B_BM                  (f_bm[159:120]),
+          .B_CLK                 (clk),
+          .B_EN                  (push),
+          .B_WE                  (f_one),
+          .F_RST_N               (f_rst_n),        // BEWARE (#56): not timed
+          .F_ALMOST_FULL_OFFSET  (15'd0),          // BEWARE (#56): not timed
+          .F_ALMOST_EMPTY_OFFSET (15'd0),          // BEWARE (#56): not timed
+          .F_FULL                (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_EMPTY               (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_ALMOST_FULL         (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_ALMOST_EMPTY        (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_RD_ERROR            (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_WR_ERROR            (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_RD_PTR              (  /*LINT:OK*/),  // BEWARE (#56): not timed
+          .F_WR_PTR              (  /*LINT:OK*/)   // BEWARE (#56): not timed
+      );
+    end
+
 `ifndef SYNTHESIS
     always @(posedge clk) begin : a_depth
-      if (DEPTH > 512) begin
-        $error("dma_fifo: DEPTH %0d, CC_FIFO_40K holds 512 words of 80 bits", DEPTH);
+      if (DEPTH > 512 || W > 160) begin
+        $error("dma_fifo: DEPTH %0d, W %0d: a CC_FIFO_40K holds 512 words of 80 bits, two 160",
+               DEPTH, W);
       end
     end
 `endif

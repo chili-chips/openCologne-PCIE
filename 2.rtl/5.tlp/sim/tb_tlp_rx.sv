@@ -258,6 +258,7 @@ module tb_tlp_rx
   int no = 0;
   fc_cred_t [1:0] used = '0;  // credits consumed
   localparam logic [31:0] BAR0_AT = 32'hF000_0000, BAR2_AT = 32'hE000_0000;
+  localparam logic [31:0] BAR2_HI = BAR2_PF ? 32'h0000_0010 : '0;  // a 64-bit BAR2 above 4 GB
   int mps;
 
   task automatic play(input logic [31:0] dw[$], input bit ok, input int more);  // more: words too many, or too few
@@ -447,7 +448,8 @@ module tb_tlp_rx
       pay    = len;
       known  = 0;
     end
-    in_bar = (hit0 || (hit2 && PLUS_BAR2_BURSTPIO)) && cfg.memory_enable;
+    // BAR2 above 4 GB: 4-DW requests only
+    in_bar = (hit0 || (hit2 && PLUS_BAR2_BURSTPIO && (four || BAR2_HI == '0))) && cfg.memory_enable;
     if (four && (t.name == "MWr" || t.name == "MRd") && rnd(4) == 0) in_bar = 0;  // over 4 GB
     if (t.name == "MWr") begin
       t.what = !in_bar ? W_UR : ep ? W_DROP : W_APP;
@@ -473,7 +475,7 @@ module tb_tlp_rx
     t.dw.push_back(h1);
     if (t.name == "CplD" || t.name == "Cpl") t.dw.push_back((rnd(2) == 0) ? a : urnd());  // it may look like an address
     else if (four) begin
-      t.dw.push_back((t.name == "Msg" || t.name == "MsgD") ? urnd() : (in_bar || !(hit0 || hit2) || !cfg.memory_enable) ? 32'd0 : 32'(1 + rnd(9)));
+      t.dw.push_back((t.name == "Msg" || t.name == "MsgD") ? urnd() : (in_bar && hit2) ? BAR2_HI : (in_bar || !(hit0 || hit2) || !cfg.memory_enable) ? 32'd0 : 32'(1 + rnd(9)));
       t.dw.push_back(a);
     end
     else t.dw.push_back(a);
@@ -594,6 +596,7 @@ module tb_tlp_rx
     cfg.bar0_base                   = BAR0_AT;
     cfg.bar1_base                   = '0;
     cfg.bar2_base                   = BAR2_AT;
+    cfg.bar2_ubase                  = BAR2_HI;
     cfg.dev_control.max_payload     = (mps == 256) ? SZ_256B : SZ_128B;
     repeat (5) @(posedge clk);
     rst_n = 1'b1;

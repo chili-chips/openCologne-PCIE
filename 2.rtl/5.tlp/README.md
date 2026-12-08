@@ -214,8 +214,16 @@ Behind it, per BAR, two sub-options (`top_pkg` `BARn_SOC_IF` 1), as the user put
 | window, `BARn_SIZE_BITS` | 16: 64 KB | 12: 4 KB   | 16: 64 KB            |
 | `BARn_RAM_KB`    | 4                | 4               | 64                   |
 | `BARn_SOC_IF`    | 0                | 0               | 0                    |
+| prefetchable, 64-bit | never        | never           | `BAR2_PREFETCH` 1 and `BAR2_SOC_IF` 0 |
 
 A TLP may not cross a 4 KB boundary (2.2.7). So with a RAM of 0 or a multiple of 4 KB, every TLP goes all to the RAM or all to soc_if, by its address: none is split.
+
+**Prefetchable BAR2.** A BAR that is only RAM is declared prefetchable (`BAR2_PF` in `top_pkg`): reads have no side effects, and merged writes do no harm. Linux then gives user space a write-combined mapping, `resource2_wc` in sysfs: the CPU gathers its stores into 64-byte writes, with no kernel driver. On by default with BAR2 (`BAR2_PREFETCH` 1); 0 turns it off.
+
+- **A prefetchable BAR is 64-bit** (7.5.2.1). BAR2 takes BAR3 for its upper half: the type bits read `1100b`, BAR3 is writable, and the TL compares `Address[63:32]` of a 4-DW request with it. The host may place BAR2 above 4 GB; its requests then come in 4-DW headers (2.2.4.1).
+- **Never with soc_if** (`BAR2_SOC_IF` 1): the user's registers may have read side effects, or may not take merged writes.
+- **BAR0 stays non-prefetchable**: it holds `msi_doorbell` (a write there sends an MSI; merged writes would break that), the DMA registers, or the firmware.
+- **BAR1 stays non-prefetchable**: a 64-bit BAR1 would take BAR2's slot.
 
 **The soc_if contract.** soc_if is eduBOS5's SOC bus ([`7.soc/soc_if.sv`](../7.soc/soc_if.sv)); `hw_pio` is the master, the user's logic the slave.
 
@@ -251,7 +259,8 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 | Status                   | Capabilities List set; Signaled System Error, Detected Parity Error and, for the DMA's reads, Received Master Abort, Received Target Abort and Master Data Parity Error are RW1C |
 | BAR0                     | 32-bit, non-prefetchable memory, `2^BAR0_SIZE_BITS` bytes                               |
 | BAR1                     | with `PLUS_BAR1_PIO`: 32-bit, non-prefetchable memory, `2^BAR1_SIZE_BITS` bytes; else reads 0 |
-| BAR2                     | with `PLUS_BAR2_BURSTPIO`: 32-bit, non-prefetchable memory, `2^BAR2_SIZE_BITS` bytes; else reads 0 |
+| BAR2                     | with `PLUS_BAR2_BURSTPIO`: memory, `2^BAR2_SIZE_BITS` bytes; 64-bit and prefetchable with `BAR2_PF`, else 32-bit and non-prefetchable; without it reads 0 |
+| BAR3                     | with `BAR2_PF`: BAR2's upper 32 address bits, all writable; else reads 0       |
 | PMCSR                    | D0 and D3hot; writes of D1/D2 are ignored; No_Soft_Reset set                            |
 | PCI Express Capabilities | Version 2, PCI Express Endpoint                                                         |
 | Device Capabilities      | Max_Payload_Size 256 bytes, Role-Based Error Reporting, Captured Slot Power Limit       |
@@ -291,7 +300,7 @@ ERR_FATAL is sent when Fatal Error Reporting Enable or SERR# Enable is set. ERR_
 | Error Messages coalesce: while one of a kind waits to be sent, more errors of that kind send no more (Figure 6-2: one per error) | 6.2.5 | |
 | No ASPM: Link Capabilities ASPM Support 00b, Reserved in Base 2.1 (L0s support required), No ASPM Support from Base 3.0 | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | PM_Enter_L1 is never sent: D3hot does not take the link to L1 | 5.3.2.1 | |
-| BAR2 is 32-bit and non-prefetchable, by choice. It is plain RAM, so it should be prefetchable, and a prefetchable BAR must support 64-bit addressing ([why not](../8.dma/README.md#why-bar2-is-not-prefetchable)) | 7.5.2.1 | |
+| BAR1 is non-prefetchable even when it is only RAM, by choice: a prefetchable BAR is 64-bit, and BAR1's upper half would take BAR2's slot. BAR2 that is only RAM is prefetchable ([prefetchable BAR2](#hw_pio-pio-in-hardware)) | 7.5.2.1 | |
 
 ## Simulation
 [`sim/tb_tl_top.sv`](sim/tb_tl_top.sv) tests `tl_top` with `trn_bridge` above it, as in `pcie_core`, through their interfaces. The test bench plays:

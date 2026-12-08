@@ -53,36 +53,36 @@ module dma_tags
     localparam int RW     = $clog2(MAX_DW / 2),  // a row: two DWs
     localparam int CW     = $clog2(MAX_DW) + 1   // a DW count, 0 .. MAX_DW
 ) (
-    input  logic              clk,
-    input  logic              rst_n,
-    input  pcie_id_t          id,         // our Requester ID
-    input  logic              to_en,      // the Completion Timeout runs
+    input  logic               clk,
+    input  logic               rst_n,
+    input  pcie_id_t           id,         // our Requester ID
+    input  logic               to_en,      // the Completion Timeout runs
 
     // read requests, from the Reader
-    input  logic              req_vld,
-    output logic              req_rdy,
-    input  logic     [  31:0] req_addr,
-    input  logic     [CW-1:0] req_dw,     // 2 .. MAX_DW, even
+    input  logic               req_vld,
+    output logic               req_rdy,
+    input  dma_addr_t          req_addr,
+    input  logic      [CW-1:0] req_dw,     // 2 .. MAX_DW, even
 
     // the MRd to send, with its tag
-    output logic              mrd_vld,
-    input  logic              mrd_rdy,
-    output logic     [  31:0] mrd_addr,
-    output logic     [CW-1:0] mrd_dw,
-    output logic     [   7:0] mrd_tag,
+    output logic               mrd_vld,
+    input  logic               mrd_rdy,
+    output dma_addr_t          mrd_addr,
+    output logic      [CW-1:0] mrd_dw,
+    output logic      [   7:0] mrd_tag,
 
-    trn_rx_if.dst             cpl,        // Completions only
+    trn_rx_if.dst              cpl,        // Completions only
 
     // the data, in request order
-    output logic              out_vld,
-    input  logic              out_rdy,
-    output logic     [63:0]   out_dat,
-    output logic              out_last,   // the request's last beat
-    output logic              out_err,    // the request failed: no data in this beat
+    output logic               out_vld,
+    input  logic               out_rdy,
+    output logic      [63:0]   out_dat,
+    output logic               out_last,   // the request's last beat
+    output logic               out_err,    // the request failed: no data in this beat
 
-    output logic              pend,       // requests outstanding
-    output cpl_err_t          cpl_err,    // a pulse each
-    output logic              unexpected  // a pulse: a Completion that fits no request, dropped
+    output logic               pend,       // requests outstanding
+    output cpl_err_t           cpl_err,    // a pulse each
+    output logic               unexpected  // a pulse: a Completion that fits no request, dropped
 );
 
   typedef logic [TW-1:0] tag_t;

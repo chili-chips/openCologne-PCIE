@@ -13,12 +13,15 @@
 //   - The TL: rdy drops only between TLPs, while a largest TLP would not
 //     fit; free_words walks at random around that threshold.
 //   - The DMA: random MRds (2 to 128 DWs) and MemWrs (2 to 32 DWs, inside a
-//     4 KB page, random data, random gaps in the data).
+//     4 KB page, random data, random gaps in the data). With PLUS_DMA_ADDR64
+//     (top_pkg; run-tx.sh --addr64) half of them at 4 GB or above: a 4-DW
+//     header there, a 3-DW one below.
 //   Every TLP on tx_tl must be whole and equal what its source sent, in the
 //   source's order; no beat from below may be lost.
 //==========================================================================
 
 module tb_dma_tx
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -42,12 +45,12 @@ module tb_dma_tx
 
   logic          mrd_vld = 1'b0;
   logic          mrd_rdy;
-  logic   [31:0] mrd_addr = '0;
+  dma_addr_t     mrd_addr = '0;
   logic [CW-1:0] mrd_dw = '0;
   logic   [ 7:0] mrd_tag = '0;
   logic          wr_vld = 1'b0;
   logic          wr_rdy;
-  logic   [31:0] wr_addr = '0;
+  dma_addr_t     wr_addr = '0;
   logic [CW-1:0] wr_dw = '0;
   logic          pause = 1'b0;  // random: no MRd or MemWr may start under it
   logic          pause_q = 1'b0;
@@ -100,24 +103,45 @@ module tb_dma_tx
   int   n_dn = 0;
   int   n_csr = 0;
   int   n_seen = 0;
+  int   n_4dw = 0;  // DMA TLPs with a 4-DW header
   bit   stop = 0;
 
   // ---- The DMA: MRds and MemWrs ------------------------------------------------
+
+  // an 8-byte aligned address; 64-bit: half of them 4 GB or above
+  function automatic logic [63:0] rnd_addr();
+    logic [63:0] a = {32'h0, (urnd() % 32'h4000_0000) & ~32'h7};
+    if (PLUS_DMA_ADDR64 && (urnd() % 2)) begin
+      a[63:32] = ((urnd() % 4) == 0) ? 32'h1 : urnd() | 32'h1;
+    end
+    return a;
+  endfunction
+
+  // the header: Fmt (MRd 000/001, MemWr 010/011, 4 DWs at 4 GB or above,
+  // 2.2.4.1), Type 00000, Length; DW1; then the address
+  function automatic dws_t hdr(input bit wr, input int dw, input logic [7:0] tag, input logic [63:0] a);
+    dws_t d;
+    d.push_back({1'b0, wr, a[63:32] != '0, 29'(dw)});
+    d.push_back({REQ_ID, tag, 8'hFF});
+    if (a[63:32] != '0) d.push_back(a[63:32]);
+    d.push_back(a[31:0]);
+    return d;
+  endfunction
 
   initial begin
     @(posedge rst_n);
     while (!stop) begin
       if (!mrd_vld && (urnd() % 3) == 0) begin
-        automatic dws_t d;
-        automatic int   dw = 2 * (1 + urnd() % (MAX_DW / 2));
-        mrd_addr <= (urnd() % 32'h4000_0000) & ~32'h7;
+        automatic dws_t        d;
+        automatic int          dw = 2 * (1 + urnd() % (MAX_DW / 2));
+        automatic logic [63:0] a = rnd_addr();
+        automatic logic [ 7:0] tag = 8'(urnd() % 4);
+        mrd_addr <= dma_addr_t'(a);
         mrd_dw   <= CW'(dw);
-        mrd_tag  <= 8'(urnd() % 4);
+        mrd_tag  <= tag;
         mrd_vld  <= 1'b1;
         @(posedge clk);
-        d.push_back(32'(dw));  // Fmt 000, Type 00000: MRd, 3-DW header
-        d.push_back({REQ_ID, mrd_tag, 8'hFF});
-        d.push_back(mrd_addr);
+        d = hdr(1'b0, dw, tag, a);
         exp_mrd.push_back(d);
         while (!mrd_rdy) @(posedge clk);
         mrd_vld <= 1'b0;
@@ -135,19 +159,17 @@ module tb_dma_tx
       if ((urnd() % 3) == 0) begin
         automatic dws_t        d;
         automatic int          dw = 2 * (1 + urnd() % 16);
-        automatic logic [31:0] a = (urnd() % 32'h4000_0000) & ~32'h7;
+        automatic logic [63:0] a = rnd_addr();
         automatic logic [63:0] w[$];
-        if (a[11:0] + 32'(4 * dw) > 32'h1000) a = a - 32'(4 * dw);  // inside its 4 KB page
+        if (a[11:0] + 12'(4 * dw) > 13'h1000) a = a - 64'(4 * dw);  // inside its 4 KB page
         for (int k = 0; k < dw / 2; k++) w.push_back({urnd(), urnd()});
-        d.push_back(32'h4000_0000 | 32'(dw));  // MemWr, 3-DW header
-        d.push_back({REQ_ID, 8'h00, 8'hFF});
-        d.push_back(a);
+        d = hdr(1'b1, dw, 8'h00, a);
         foreach (w[k]) begin
           d.push_back(dw_byte_swap(w[k][31:0]));  // on the wire: byte A first
           d.push_back(dw_byte_swap(w[k][63:32]));
         end
         exp_wr.push_back(d);
-        wr_addr <= a;
+        wr_addr <= dma_addr_t'(a);
         wr_dw   <= CW'(dw);
         wr_vld  <= 1'b1;
         @(posedge clk);
@@ -270,7 +292,7 @@ module tb_dma_tx
       if (pause_q) n_paused++;
       // a DMA TLP first shown now was picked last clock: pause was low then
       sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
-      if (tx_tl.vld && tx_tl.sof && !sof_wait && (pause_q || !bme_q) && tx_tl.dat[63:56] inside {8'h00, 8'h40}) begin
+      if (tx_tl.vld && tx_tl.sof && !sof_wait && (pause_q || !bme_q) && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
         $error("TL: a DMA TLP picked under pause or without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
         errors++;
       end
@@ -298,10 +320,12 @@ module tb_dma_tx
           else if (g[0][30]) begin
             who = "MemWr";
             if (exp_wr.size() != 0) e = exp_wr.pop_front();
+            if (g[0][29]) n_4dw++;
           end
           else begin
             who = "MRd";
             if (exp_mrd.size() != 0) e = exp_mrd.pop_front();
+            if (g[0][29]) n_4dw++;
           end
           if (e.size() == 0) begin
             $error("TL: a %s TLP nobody sent", who);
@@ -348,6 +372,11 @@ module tb_dma_tx
     end
     $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked, %0d clocks paused",
              seed, n_mrd, n_wr, n_csr, n_dn, n_seen, n_paused);
+    $display("tb_dma_tx: %0d-bit addresses, %0d DMA TLPs with a 4-DW header", DMA_ADDR_W, n_4dw);
+    if (PLUS_DMA_ADDR64 && n_4dw == 0) begin
+      $error("no 4-DW header seen");
+      errors++;
+    end
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

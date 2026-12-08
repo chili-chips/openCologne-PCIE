@@ -20,6 +20,9 @@
 //   - Loopback (pcie_dma0 loopback = 1, as litepcie_util dma_test sets it):
 //     the Reader's stream into the Writer. With 0 the Reader's data is
 //     dropped and the Writer gets none: no user streams here yet.
+//   - Host addresses: 32 bits, or 64 with PLUS_DMA_ADDR64 (dma_addr_t), as
+//     LitePCIe's address_width; then a request at 4 GB or above has a 4-DW
+//     header (dma_tx).
 //   - MPS and MRRS from Device Control, clamped to what the buffers hold:
 //     MPS PCIE_MPS_BYTES (the Writer), MRRS 512 bytes (a dma_tags buffer).
 //   - MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
@@ -107,6 +110,7 @@ module dma_top
   // ---- Registers and MSI ---------------------------------------------------
 
   logic [31:0] r_value_hi, r_value_lo, w_value_hi, w_value_lo;
+  logic [31:0] r_addr_msb, w_addr_msb;  // table_we: address [63:32]
   logic r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
   logic w_we_stb, w_loop_prog_n, w_reset_stb, w_enable;
   logic [31:0] r_loop_status, w_loop_status;
@@ -127,6 +131,7 @@ module dma_top
       .tx            (tx_csr),
       .w_value_hi    (w_value_hi),
       .w_value_lo    (w_value_lo),
+      .w_addr_msb    (w_addr_msb),
       .w_we_stb      (w_we_stb),
       .w_loop_prog_n (w_loop_prog_n),
       .w_reset_stb   (w_reset_stb),
@@ -136,6 +141,7 @@ module dma_top
       .w_idle        (w_idle),
       .r_value_hi    (r_value_hi),
       .r_value_lo    (r_value_lo),
+      .r_addr_msb    (r_addr_msb),
       .r_we_stb      (r_we_stb),
       .r_loop_prog_n (r_loop_prog_n),
       .r_reset_stb   (r_reset_stb),
@@ -155,7 +161,7 @@ module dma_top
 
   logic r_pvld, r_prdy, r_plast, r_pirq, r_pfirst, r_ret, r_ret_first;
   logic w_pvld, w_prdy, w_plast, w_pirq, w_pfirst, w_ret, w_ret_first;
-  logic [31:0] r_paddr, w_paddr;
+  dma_addr_t r_paddr, w_paddr;
   logic [9:0] r_pwords, w_pwords;
 
   dma_table #(
@@ -166,6 +172,7 @@ module dma_top
       .max_bytes    (mrrs_bytes),
       .value_hi     (r_value_hi),
       .value_lo     (r_value_lo),
+      .addr_msb     (r_addr_msb),
       .we_stb       (r_we_stb),
       .loop_prog_n  (r_loop_prog_n),
       .reset_stb    (r_reset_stb),
@@ -190,6 +197,7 @@ module dma_top
       .max_bytes    (mps_bytes),
       .value_hi     (w_value_hi),
       .value_lo     (w_value_lo),
+      .addr_msb     (w_addr_msb),
       .we_stb       (w_we_stb),
       .loop_prog_n  (w_loop_prog_n),
       .reset_stb    (w_reset_stb),
@@ -209,15 +217,15 @@ module dma_top
   // ---- Reader ------------------------------------------------------------------
 
   logic q_vld, q_rdy, t_vld, t_rdy, t_last, t_err;
-  logic [  31:0] q_addr;
-  logic [CW-1:0] q_dw;
-  logic [  63:0] t_dat;
+  dma_addr_t          q_addr;
+  logic      [CW-1:0] q_dw;
+  logic      [  63:0] t_dat;
   logic s_vld, s_rdy;
   logic [63:0] s_dat;
   logic mrd_vld, mrd_rdy;
-  logic [  31:0] mrd_addr;
-  logic [CW-1:0] mrd_dw;
-  logic [   7:0] mrd_tag;
+  dma_addr_t          mrd_addr;
+  logic      [CW-1:0] mrd_dw;
+  logic      [   7:0] mrd_tag;
 
   dma_reader #(
       .TAGS   (DMA_TAGS),
@@ -287,9 +295,9 @@ module dma_top
 
   logic k_vld, k_rdy;
   logic wr_vld, wr_rdy, wd_vld, wd_rdy;
-  logic [  31:0] wr_addr;
-  logic [CW-1:0] wr_dw;
-  logic [  63:0] wd_dat;
+  dma_addr_t          wr_addr;
+  logic      [CW-1:0] wr_dw;
+  logic      [  63:0] wd_dat;
 
   assign k_vld = s_vld & loopback;
   assign s_rdy = loopback ? k_rdy : 1'b1;  // no loopback: the Reader's data dropped

@@ -25,6 +25,7 @@
 //==========================================================================
 
 module tb_dma_tags
+  import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -49,11 +50,11 @@ module tb_dma_tags
 
   logic          req_vld = 1'b0;
   logic          req_rdy;
-  logic   [31:0] req_addr = '0;
+  dma_addr_t     req_addr = '0;
   logic [CW-1:0] req_dw = '0;
   logic          mrd_vld;
   logic          mrd_rdy = 1'b0;
-  logic   [31:0] mrd_addr;
+  dma_addr_t     mrd_addr;
   logic [CW-1:0] mrd_dw;
   logic   [ 7:0] mrd_tag;
   logic          out_vld;
@@ -170,14 +171,14 @@ module tb_dma_tags
           $error("tag %0d: more than 5 bits", mrd_tag);
           errors++;
         end
-        r.addr = mrd_addr;
+        r.addr = 32'(mrd_addr);
         r.dw   = mrd_dw;
         r.at   = now;
         r.how  = (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
         exp_q.push_back(r);
         n_how[r.how]++;
         j.tag   = int'(mrd_tag);
-        j.addr  = mrd_addr;
+        j.addr  = 32'(mrd_addr);
         j.dw    = mrd_dw;
         j.sent  = 0;
         j.stop  = (urnd() % 2) ? 0 : urnd() % int'(mrd_dw);
@@ -191,7 +192,7 @@ module tb_dma_tags
       if (!req_vld || req_rdy) begin
         if (issued + (req_vld && req_rdy) < n_reqs && (urnd() % 3) != 0) begin
           req_vld  <= 1'b1;
-          req_addr <= {urnd() % 32'h1_0000} & ~32'h7;
+          req_addr <= dma_addr_t'({urnd() % 32'h1_0000} & ~32'h7);
           req_dw   <= CW'(2 * (1 + urnd() % (MAX_DW / 2)));
         end
         else begin

@@ -17,14 +17,18 @@
 //   - pause: no new MRd or MemWr (CplDs still go). The TL sends an MSI only
 //     once its user TX queue is empty (cpl_gen app_idle); a DMA that never
 //     stops would starve it.
-//   - MRd: from dma_tags, a 3-DW header, 2 beats.
+//   - MRd: from dma_tags, a 3-DW or 4-DW header, 2 beats.
 //   - MemWr: a header (wr_*), then wr_dw/2 64-bit data words (wd_*), host
 //     byte A+k in wd_dat[8k+7:8k]. Behind a 3-DW header the payload sits
 //     one DW on: each beat takes the next word's low DW and the word
-//     before's high one, and the last beat holds one DW.
-//   - Addresses below 4 GB (3-DW headers), 8-byte aligned, an even number
-//     of DWs; a MemWr at most Max_Payload_Size and inside a 4 KB page, as
-//     LitePCIe's Splitter makes them. TC 0, no attributes, all bytes on.
+//     before's high one, and the last beat holds one DW. Behind a 4-DW
+//     header each beat is one word, as it comes.
+//   - The header: 3 DWs below 4 GB, 4 DWs at 4 GB and above, as LitePCIe
+//     does (Base 2.1, 2.2.4.1: below 4 GB a Requester must use the 3-DW
+//     format). 4 DWs only with PLUS_DMA_ADDR64 (DMA_ADDR_W 64).
+//   - Addresses 8-byte aligned, an even number of DWs; a MemWr at most
+//     Max_Payload_Size and inside a 4 KB page, as LitePCIe's Splitter makes
+//     them. TC 0, no attributes, all bytes on.
 //   - Sharing: trn_bridge sends a TLP whole once it starts, so the DMA
 //     takes the Tx side only between TLPs. As hw_pio does: it shows the
 //     ones below no Tx room (free_words 0), waits 3 clocks for a TLP they
@@ -43,29 +47,29 @@ module dma_tx
     parameter  int WINDOW = DMA_TX_WINDOW,      // clocks the Tx side is back below
     localparam int CW     = $clog2(MAX_DW) + 1
 ) (
-    input  logic              clk,
-    input  logic              rst_n,
-    input  pcie_id_t          requester_id,  // cfg.id
-    input  logic              pause,         // an MSI waits: no new MRd or MemWr
-    input  logic              bme,           // Bus Master Enable: MRd and MemWr may go
+    input  logic               clk,
+    input  logic               rst_n,
+    input  pcie_id_t           requester_id,  // cfg.id
+    input  logic               pause,         // an MSI waits: no new MRd or MemWr
+    input  logic               bme,           // Bus Master Enable: MRd and MemWr may go
 
-    input  logic              mrd_vld,
-    output logic              mrd_rdy,
-    input  logic     [  31:0] mrd_addr,
-    input  logic     [CW-1:0] mrd_dw,
-    input  logic     [   7:0] mrd_tag,
+    input  logic               mrd_vld,
+    output logic               mrd_rdy,
+    input  dma_addr_t          mrd_addr,
+    input  logic      [CW-1:0] mrd_dw,
+    input  logic      [   7:0] mrd_tag,
 
-    input  logic              wr_vld,
-    output logic              wr_rdy,
-    input  logic     [  31:0] wr_addr,
-    input  logic     [CW-1:0] wr_dw,
-    input  logic              wd_vld,
-    output logic              wd_rdy,
-    input  logic     [  63:0] wd_dat,
+    input  logic               wr_vld,
+    output logic               wr_rdy,
+    input  dma_addr_t          wr_addr,
+    input  logic      [CW-1:0] wr_dw,
+    input  logic               wd_vld,
+    output logic               wd_rdy,
+    input  logic      [  63:0] wd_dat,
 
-    trn_tx_if.dst             tx_csr,        // dma_csr's CplDs
-    trn_tx_if.src             tx_tl,         // to the TL
-    trn_tx_if.dst             tx_dn          // from hw_pio / trn_bridge
+    trn_tx_if.dst              tx_csr,        // dma_csr's CplDs
+    trn_tx_if.src              tx_tl,         // to the TL
+    trn_tx_if.dst              tx_dn          // from hw_pio / trn_bridge
 );
 
   typedef logic [CW-1:0] cnt_t;
@@ -119,6 +123,8 @@ module dma_tx
   logic             hdr_beat;
   logic      [ 7:0] tag;  // the MRd's
   logic      [29:0] addr;  // its address [31:2]
+  logic      [31:0] addr_hi;  // ... [63:32]
+  logic             a4;  // a 4-DW header: the address is 4 GB or above
   hdr_dw01_t        h01;  // the header, from what is kept of the TLP
   dw2_t             h2;
   logic      [31:0] carry;  // the high DW of the last data word
@@ -139,10 +145,15 @@ module dma_tx
   assign mrd_rdy = pick_mrd;
   assign wr_rdy = pick_wr;
 
-  // 3-DW header, all bytes on (2 DWs or more), TC 0, no attributes
+  // 3-DW or 4-DW header, all bytes on (2 DWs or more), TC 0, no attributes
   always_comb begin
-    h01                      = '0;
-    h01.dw0.fmt              = (b == B_MRD) ? TLP_FMT_3DW : TLP_FMT_3DW_DATA;
+    h01 = '0;
+    if (a4) begin
+      h01.dw0.fmt = (b == B_MRD) ? TLP_FMT_4DW : TLP_FMT_4DW_DATA;
+    end
+    else begin
+      h01.dw0.fmt = (b == B_MRD) ? TLP_FMT_3DW : TLP_FMT_3DW_DATA;
+    end
     h01.dw0.tlp_type         = TLP_TYPE_MEM;
     h01.dw0.length           = tlp_len_t'(n_dw);
     h01.dw1.req.requester_id = requester_id;
@@ -153,8 +164,10 @@ module dma_tx
     h2.addr_lo.addr          = addr;
   end
 
-  // MemWr: beats 1 .. n_dw/2 take a word, the last one (n_dw/2 + 1) the carry
-  assign b_word = (b == B_WR) & (j != '0) & (j <= (n_dw >> 1));
+  // MemWr, 3-DW header: beats 1 .. n_dw/2 take a word, the last one (n_dw/2
+  // + 1) the carry. 4-DW header: beat 1 is DW2 and DW3, beats 2 .. n_dw/2 + 1
+  // take a word
+  assign b_word = (b == B_WR) & (j != '0) & (a4 ? (j != cnt_t'(1)) : (j <= (n_dw >> 1)));
   always_comb begin
     unique case (b)
       B_MRD:   b_eof = (j == cnt_t'(1));
@@ -171,6 +184,12 @@ module dma_tx
     beat = '0;
     if (j == '0) begin
       beat = h01;
+    end
+    else if (a4 && (j == cnt_t'(1))) begin  // DW2 Address[63:32], DW3 Address[31:2]
+      beat = {h2, addr_hi};
+    end
+    else if (a4) begin
+      beat = {dw_byte_swap(wd_dat[63:32]), dw_byte_swap(wd_dat[31:0])};
     end
     else if (b == B_MRD) begin
       beat = {32'h0, h2};
@@ -282,6 +301,26 @@ module dma_tx
         end
       end
     end
+  end
+
+  // The address's upper half, and the header size it calls for: 3 DWs below
+  // 4 GB, 4 DWs at or above (Base 2.1, 2.2.4.1: "For Addresses below 4 GB,
+  // Requesters must use the 32-bit format")
+  if (PLUS_DMA_ADDR64) begin : g_a64
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        addr_hi <= '0;
+        a4      <= 1'b0;
+      end
+      else if (pick_mrd || pick_wr) begin
+        addr_hi <= pick_mrd ? mrd_addr[63:32] : wr_addr[63:32];
+        a4      <= pick_mrd ? (mrd_addr[63:32] != '0) : (wr_addr[63:32] != '0);
+      end
+    end
+  end
+  else begin : g_a32
+    assign addr_hi = '0;
+    assign a4      = 1'b0;
   end
 
 `ifndef SYNTHESIS

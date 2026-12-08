@@ -23,6 +23,10 @@
 //     0xB800  identifier   one byte a word, a NUL-ended string
 //     0xC000  pcie_dma0    writer_* 0x00-0x1C, reader_* 0x20-0x3C, loopback 0x40
 //
+//   table_we (0x0C, 0x2C): a write pushes the descriptor. With PLUS_DMA_ADDR64
+//   its value is the descriptor's address [63:32] (LitePCIe's address_msb),
+//   kept and read back; without, it reads 0.
+//
 //   bus_errors: the Reader's errors, three counters that stop at 255: [7:0]
 //   Completion Timeouts, [15:8] failed Completions (Unsupported Request,
 //   Completer Abort, poisoned), [23:16] Unexpected Completions. 0: all is
@@ -59,6 +63,7 @@ module dma_csr
     // pcie_dma0: the Writer's table and engine, then the Reader's
     output logic       [31:0] w_value_hi,
     output logic       [31:0] w_value_lo,
+    output logic       [31:0] w_addr_msb,     // table_we: address [63:32]
     output logic              w_we_stb,
     output logic              w_loop_prog_n,
     output logic              w_reset_stb,
@@ -68,6 +73,7 @@ module dma_csr
     input  logic              w_idle,
     output logic       [31:0] r_value_hi,
     output logic       [31:0] r_value_lo,
+    output logic       [31:0] r_addr_msb,
     output logic              r_we_stb,
     output logic              r_loop_prog_n,
     output logic              r_reset_stb,
@@ -154,12 +160,14 @@ module dma_csr
           9'd0:    v = {30'd0, w_idle, w_enable};
           9'd1:    v = w_value_hi;
           9'd2:    v = w_value_lo;
+          9'd3:    v = w_addr_msb;
           9'd4:    v = {31'd0, w_loop_prog_n};
           9'd5:    v = w_loop_status;
           9'd6:    v = 32'(w_level);
           9'd8:    v = {30'd0, r_idle, r_enable};
           9'd9:    v = r_value_hi;
           9'd10:   v = r_value_lo;
+          9'd11:   v = r_addr_msb;
           9'd12:   v = {31'd0, r_loop_prog_n};
           9'd13:   v = r_loop_status;
           9'd14:   v = 32'(r_level);
@@ -430,6 +438,29 @@ module dma_csr
         endcase
       end
     end
+  end
+
+  // table_we's value: the descriptor's address [63:32] (LitePCIe's
+  // address_msb), with 64-bit DMA addresses only
+  if (PLUS_DMA_ADDR64) begin : g_a64
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        w_addr_msb <= '0;
+        r_addr_msb <= '0;
+      end
+      else if (wr_en && (wr_off[14:11] == 4'd8)) begin
+        if (wr_off[10:2] == 9'd3) begin
+          w_addr_msb <= wr_val;
+        end
+        if (wr_off[10:2] == 9'd11) begin
+          r_addr_msb <= wr_val;
+        end
+      end
+    end
+  end
+  else begin : g_a32
+    assign w_addr_msb = '0;
+    assign r_addr_msb = '0;
   end
 
   // ---- bus_errors --------------------------------------------------------------

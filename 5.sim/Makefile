@@ -73,10 +73,12 @@ else ifeq ($(EP),rtl)
   # our EP scrambles at the PIPE too; SCRAMBLE=0: the RC sets Disable Scrambling (#10)
   A7RC_EXPECT  = -DA7RC_EP_EXPECT='"a7rc_ep.h"' $(if $(filter 0,$(SCRAMBLE)),,-DA7RC_PIPE_SCRAMBLE) $(TOP_DEFS)
   # what the host expects of top_pkg's options (a7rc_ep.h): no BAR2, or BAR0
-  # through the firmware as the only BAR; BAR1 and its size with PLUS_BAR1_PIO
+  # through the firmware as the only BAR; BAR1 and its size with PLUS_BAR1_PIO;
+  # BAR2 64-bit prefetchable (BAR2_PF: BAR2 on, BAR2_PREFETCH 1, BAR2_SOC_IF 0)
   TOP_DEFS     = $(if $(filter 0,$(call TOP_OPT,PLUS_BAR2_BURSTPIO)),-DEP_NO_BAR2 \
                    $(if $(filter 1,$(call TOP_OPT,PLUS_EDUBOS5)),-DEP_FW_BAR0)) \
-                 $(if $(filter 1,$(call TOP_OPT,PLUS_BAR1_PIO)),-DEP_BAR1_BITS=$(call TOP_INT,BAR1_SIZE_BITS))
+                 $(if $(filter 1,$(call TOP_OPT,PLUS_BAR1_PIO)),-DEP_BAR1_BITS=$(call TOP_INT,BAR1_SIZE_BITS)) \
+                 $(if $(filter 110,$(call TOP_OPT,PLUS_BAR2_BURSTPIO)$(call TOP_OPT,BAR2_PREFETCH)$(call TOP_OPT,BAR2_SOC_IF)),-DEP_BAR2_64)
   EP_LISTS     = ../2.rtl/pcie_top.filelist ep_rtl.f
   EP_VLT       = --assert models/ep_sva.sv
   # the user's logic behind a hw_pio (top_pkg BARn_SOC_IF 1): a memory model in
@@ -147,7 +149,10 @@ LTSSM_DIR      = $(BFM)/3.sw/ltssm
 # request with the EP model
 # SCRAMBLE=0 (EP=rtl, at the PIPE): the RC sends Disable Scrambling in its TS
 # and does not scramble; our EP must stop too (4.2.6.3.5, #10). Default 1
+# BAR_HI=1: the host places 64-bit BARs above 4 GB (A7RC_BAR64_HI): requests
+# to them in 4-DW headers. Default 0: below 4 GB, as the lab RC's firmware
 A7RC          ?= 0
+BAR_HI        ?= 0
 SCRAMBLE      ?= 1
 ifeq ($(SCRAMBLE),0)
   ifneq ($(EP)/$(IFACE),rtl/pipe)
@@ -321,7 +326,7 @@ else ifneq ($(TL),0)
   $(error TL must be 0 or 1 (got "$(TL)"))
 endif
 HOST_DEFS      = -DRC_GEN=2 -DA7RC_LITERAL=$(A7RC) $(A7RC_EXPECT) $(if $(filter serial phy,$(IFACE)),-DSIM_SERIAL) \
-                 $(if $(filter 0,$(DMA)),-DA7RC_NO_DMA) $(if $(filter 1,$(LITEPCIE)),-DEP_LITEPCIE_CSR=$(LITEPCIE_CSR)u) $(IFACE_DEFS) \
+                 $(if $(filter 0,$(DMA)),-DA7RC_NO_DMA) $(if $(filter 1,$(BAR_HI)),-DA7RC_BAR64_HI) $(if $(filter 1,$(LITEPCIE)),-DEP_LITEPCIE_CSR=$(LITEPCIE_CSR)u) $(IFACE_DEFS) \
                  $(if $(filter-out none,$(SIM_FAULT)),-DSIM_FAULT_$(shell echo $(SIM_FAULT) | tr a-z A-Z))
 VIP_ENV        = VIP_PATCH=$(BFM)/1.upstream/patches/pcievhost-speed.patch \
                  VPROC_PATCH=$(BFM)/1.upstream/patches/vproc-coroutine.patch \
@@ -409,7 +414,7 @@ INCLPATHS      = -I$(USRCODEDIR) -I$(A7RC_DIR) -I$(VIP_DIR)/include
 # with copies of the files it reads there; its FST goes there too
 OBJ_TAG       ?=
 RUN_DIR       ?= $(CURDIR)
-OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(LITEPCIE)),_lp)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(OBJ_TAG),_$(OBJ_TAG))
+OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(LITEPCIE)),_lp)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(filter 1,$(BAR_HI)),_barhi)$(if $(OBJ_TAG),_$(OBJ_TAG))
 USERLIB        = $(OBJDIR)/libuser.a
 
 USER_ALL       = $(USER_C) VUserMain2.cpp a7rc_check.cpp ltssm.c
@@ -706,6 +711,7 @@ help:
 	@echo "make IFACE=phy run                 the EP model behind our PHY (phy_top, PIPE logic, SerDes BFM), the host on the serial line"
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"
+	@echo "make EP=rtl BAR_HI=1 run           a 64-bit BAR2 (top_pkg BAR2_PF) placed above 4 GB: 4-DW requests to it"
 	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
 	@echo "make EP=rtl LITEPCIE=1 run         the tester's LitePCIe stage: a model of the driver and dma_test on our DMA (top_pkg PLUS_DMA = 1)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"

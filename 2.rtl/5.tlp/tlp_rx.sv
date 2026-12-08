@@ -129,29 +129,34 @@ module tlp_rx
   localparam logic [31:0] BAR1_MASK = ~((32'd1 << BAR1_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR2_MASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
 
+  // ubase: the BAR's Address[63:32], 0 for a 32-bit BAR. A 4-DW request hits
+  // with Address[63:32] equal to it; a 3-DW one only while it is 0: an address
+  // below 4 GB comes in 3 DWs (PCIe 2.1, 2.2.4.1, a must for the Requester; a
+  // 4-DW one with Address[63:32] 0 is unspecified, we take it)
   function automatic logic bar_hit(
       input hdr_dw23_t        dw23,
       input logic             four_dw,
+      input logic      [31:0] ubase,
       input logic      [31:0] base,
       input logic      [31:0] mask
   );
     logic [31:0] lo;
     lo = four_dw ? dw23.dw3.addr_lo : dw23.dw2.addr_lo;
-    return (~four_dw | (dw23.dw2.addr_hi == '0)) & (((lo ^ base) & mask) == '0);
+    return (four_dw ? (dw23.dw2.addr_hi == ubase) : (ubase == '0)) & (((lo ^ base) & mask) == '0);
   endfunction
 
   // The host sends no request to a BAR before its write of the BAR, or of Command,
   // has completed, so these are settled
-  assign bar0 = cfg.memory_enable & bar_hit(next, ctx.four_dw, cfg.bar0_base, BAR0_MASK);
+  assign bar0 = cfg.memory_enable & bar_hit(next, ctx.four_dw, '0, cfg.bar0_base, BAR0_MASK);
   // BAR1 and BAR2, a hw_pio each (PLUS_BAR1_PIO, PLUS_BAR2_BURSTPIO): MemRd and
   // MemWr only, all a hw_pio serves
   assign bar1 = cfg.memory_enable
               & PLUS_BAR1_PIO
-              & bar_hit(next, ctx.four_dw, cfg.bar1_base, BAR1_MASK)
+              & bar_hit(next, ctx.four_dw, '0, cfg.bar1_base, BAR1_MASK)
               & ((ctx.kind == K_MRD) | (ctx.kind == K_MWR));
   assign bar2 = cfg.memory_enable
               & PLUS_BAR2_BURSTPIO
-              & bar_hit(next, ctx.four_dw, cfg.bar2_base, BAR2_MASK)
+              & bar_hit(next, ctx.four_dw, cfg.bar2_ubase, cfg.bar2_base, BAR2_MASK)
               & ((ctx.kind == K_MRD) | (ctx.kind == K_MWR));
   // With PLUS_DMA, BAR0 0x8000-0xFFFF holds LitePCIe's registers (8.dma,
   // dma_csr): a 3-DW MRd or MWr there, address bit 15. A 4-DW one goes to the
