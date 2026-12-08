@@ -41,7 +41,7 @@ Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), Cologne Chip's 
 
 | What | Spec | Note |
 |---|---|---|
-| TX de-emphasis level not measured | 4.3.3 (-3.5 dB at 2.5 GT/s) | `phy_top` sets Goran Mahovlic's board-proven recipe (`TX_SEL_POST` 5, `TX_BRANCH_EN_POST` 12, `TX_AMP` 12); its dB is not measured |
+| TX de-emphasis level not measured | 4.3.3 (-3.5 dB at 2.5 GT/s) | `phy_top` sets Goran Mahovlic's board-proven recipe (`TX_SEL_POST` 5, `TX_BRANCH_EN_POST` 12, `TX_AMP` 12); its dB is not measured. In electrical idle and receiver detection the swing is full (`TX_AMP_EI`, `TX_AMP_RXDET` 15): at 12 a Raspberry Pi CM5 host fails Detect |
 | No clock tolerance compensation: `phy_top` leaves `RX_CLKCOR_USE` at 0 (as Cologne Chip's wrapper), so the RX buffer adds or removes no SKP | 4.2.7 | fine with a common REFCLK, which most PCIe systems use: the slot's 100 MHz goes to both ends. Only two separate oscillators (up to 600 ppm apart) would over- or underflow the RX buffer: at +300 ppm it does so every 0.1 ms, and we reset it each time ([2.pipe](../2.pipe/README.md#when-the-serdes-does-not-do-its-part)) |
 | RxStatus only 000, 011 (receiver detected), 100 (decode error), 111 (disparity error); no SKP added/removed, no buffer error | PIPE | the RX buffer error goes to the [link counters](../../6.test/README.md#link-counters) instead |
 | Power states P0 and P1 only | 4.2.6 | no L0s, L1, L2 |

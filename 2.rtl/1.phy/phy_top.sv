@@ -133,6 +133,8 @@ module phy_top
       .TX_SEL_PRE           (5'h0),
       .TX_SEL_POST          (5'h5),
       .TX_AMP               (5'd12),
+      .TX_AMP_EI            (5'd15),               // full swing in idle and Detect: at 12
+      .TX_AMP_RXDET         (5'd15),               // the board (CM5 host) fails Detect
       .TX_BRANCH_EN_PRE     (5'hC),
       .TX_BRANCH_EN_MAIN    (6'h3F),
       .TX_BRANCH_EN_POST    (5'hC),

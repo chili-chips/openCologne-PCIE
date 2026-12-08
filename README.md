@@ -223,7 +223,7 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 
 Three options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build: `PLUS_EDUBOS5` (the CPU answers BAR0; without it a `hw_pio` and `msi_doorbell` do, in hardware), `PLUS_BAR2_BURSTPIO` (BAR2) and `PLUS_DMA`. A `hw_pio` per BAR can also hand the rest of its window to the user's logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware). **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
 
-**Speed.** MB/s of data, host → EP / EP → host. Linux CPU: 4-, 8- and 64-byte accesses (64: write-combined, possible, not tried). Bursts: hardware in the host, full packets of 128 or 256 bytes. Rounded to 3 digits. – : the build has no such access.
+**Speed.** MB/s of data, host → EP / EP → host. Linux CPU: 4-, 8- and 64-byte accesses (64: write-combined, with a kernel driver). Bursts: hardware in the host, full packets of 128 or 256 bytes. Rounded to 3 digits. – : the build has no such access.
 
 | CPU · BAR2 · DMA | BAR0, Linux CPU 4 · 8 · 64 B | BAR0, bursts 128 · 256 B | BAR2, Linux CPU 4 · 8 · 64 B | BAR2, bursts 128 · 256 B | DMA 128 · 256 B |
 |---|---|---|---|---|---|
@@ -253,9 +253,11 @@ With the CPU, BAR0 is the firmware on eduBOS5: about 90 µs for a 512-byte read,
 
 Measured 2026-12-07. Speed: co-simulation of our RTL against openPCIE_BFM's Root Complex model, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size: [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. One seed: other seeds land a few MHz either way.
 
+**On a board** (Raspberry Pi CM5 host, Cortex-A76; build 0 · 1 · 1, BAR2), the PIO write ceiling is the host's, not the core's: the CM5 issues about 4.9 million writes a second at any size, so 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62. DMA and 64-byte write-combined writes match the table within 3 %. Reads one at a time are about 40 % slower (the CM5 adds about 1 µs to each); a CPU reading an array keeps about 4 reads in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
+
 ### What 1 MB takes
 
-Worked out from the rates above. Write-combined PIO is [possible](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable), not tried.
+Worked out from the rates above. Write-combined PIO needs a kernel driver ([why](2.rtl/8.dma/README.md#why-bar2-is-not-prefetchable)); on the board it matched the table.
 
 | Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
 |---|---|---|---|---|---|
