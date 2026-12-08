@@ -147,7 +147,7 @@ Every received TLP is checked before it is committed to a queue; a failed check 
 | Number of DWs does not match the header (Length, TD; 2.2.2, 2.2.3): words, and the DLL's `rx_tlp.half` for the last one | Malformed TLP |
 | Payload larger than Max_Payload_Size                                   | Malformed TLP              |
 | Configuration or I/O request with TC, Attr, Length or Last BE not as required | Malformed TLP       |
-| Set_Slot_Power_Limit not on TC0                                        | Malformed TLP              |
+| A Message that must use TC0 on another TC: Unlock, PM, INTx, Error, Set_Slot_Power_Limit (2.2.8.1-5) | Malformed TLP |
 | TLP exceeds the credits allocated to the link partner                  | Receiver Overflow          |
 
 The digest of a TLP with TD set is not checked (no ECRC support); it is accounted for in the length.

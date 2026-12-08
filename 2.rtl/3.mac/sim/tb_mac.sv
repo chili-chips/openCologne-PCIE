@@ -251,15 +251,17 @@ module tb_mac
   // TX
   //------------------------------------------------------------------------
   tx_sel_e sel = TX_IDLE;
-  ts_num_t num = {1'b1, 1'b1, K_PAD, K_PAD};
+  ts_num_t num = {1'b0, 1'b0, 1'b1, 1'b1, K_PAD, K_PAD};  // no Hot Reset, Disable Link
   logic dis_scr = 1'b0;
   pipe_sym_t tx = '0, pipe_tx;
-  logic tx_free = 1'b1, sent, skp_due;
+  logic tx_free = 1'b1, sent, eios_sent, skp_due;
 
   mac_tx u_tx (
       .clk(clk), .rst_n(rst_n), .sel(sel), .num(num), .dis_scr(dis_scr), .tx(tx), .tx_free(tx_free),
-      .pipe_tx(pipe_tx), .sent(sent), .skp_due(skp_due)
+      .pipe_tx(pipe_tx), .sent(sent), .eios_sent(eios_sent), .skp_due(skp_due)
   );
+
+  always @(posedge clk) if (rst_n && eios_sent) fail("an EIOS, none asked for");
 
   pipe_sym_t pkts [$];  // packet words on their way
   int   left = 0;  // words of the packet under way

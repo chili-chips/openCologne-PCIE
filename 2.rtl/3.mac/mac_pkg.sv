@@ -29,7 +29,9 @@ package mac_pkg;
     L0                      = 4'd10,
     RECOVERY_RCVRLOCK       = 4'd11,
     RECOVERY_RCVRCFG        = 4'd12,
-    RECOVERY_IDLE           = 4'd13
+    RECOVERY_IDLE           = 4'd13,
+    HOT_RESET               = 4'd14,  // the host's Hot Reset (4.2.6.11)
+    DISABLED                = 4'd15   // the host's Disable Link (4.2.6.9)
   } ltssm_state_e;
 
   // ---- TS1 and TS2 (PCIe 2.1, Tables 4-2, 4-3) ---------------------------------------
@@ -40,7 +42,10 @@ package mac_pkg;
   localparam logic [7:0] TS2_ID_INV   = 8'hBA;
 
   localparam logic [7:0] TS_RATE_2G5  = 8'h02;  // data rate identifier: 2.5 GT/s
-  localparam int         CTRL_DIS_SCR = 3;      // Disable Scrambling, in symbol 5
+  // Training Control, symbol 5 (Tables 4-2, 4-3): its bits
+  localparam int         CTRL_HOT_RST = 0;      // Hot Reset
+  localparam int         CTRL_DIS_LNK = 1;      // Disable Link
+  localparam int         CTRL_DIS_SCR = 3;      // Disable Scrambling
 
   // The first word of one, symbol 0 (COM) in the low byte. The second is all
   // identifiers
@@ -56,29 +61,35 @@ package mac_pkg;
 
   // A received Ordered Set that is not SKP: a pulse each (mac_rx to ltssm)
   typedef struct packed {
-    logic       valid;    // [20]
-    logic       ts1;      // [19]
-    logic       ts2;      // [18]
-    logic       inv;      // [17]   a TS1 or TS2 in inverted polarity
-    logic       dis_scr;  // [16]   its Disable Scrambling bit
-    logic [7:0] link;     // [15:8]
-    logic [7:0] lane;     // [7:0]
+    logic       valid;      // [22]
+    logic       ts1;        // [21]
+    logic       ts2;        // [20]
+    logic       inv;        // [19]   a TS1 or TS2 in inverted polarity
+    logic       hot_reset;  // [18]   its Training Control bits: Hot Reset
+    logic       dis_link;   // [17]   ... Disable Link
+    logic       dis_scr;    // [16]   ... Disable Scrambling
+    logic [7:0] link;       // [15:8]
+    logic [7:0] lane;       // [7:0]
   } rx_os_t;
 
-  // The numbers in the TSs we send, and their K flags: PAD is a K symbol
+  // The numbers in the TSs we send, and their K flags: PAD is a K symbol; and
+  // the Training Control bits we set
   typedef struct packed {
-    logic       link_pad;  // [17]
-    logic       lane_pad;  // [16]
-    logic [7:0] link;      // [15:8]
-    logic [7:0] lane;      // [7:0]
+    logic       hot_reset;  // [19]
+    logic       dis_link;   // [18]
+    logic       link_pad;   // [17]
+    logic       lane_pad;   // [16]
+    logic [7:0] link;       // [15:8]
+    logic [7:0] lane;       // [7:0]
   } ts_num_t;
 
   // What mac_tx sends
-  typedef enum logic [1:0] {
-    TX_IDLE = 2'd0,
-    TX_TS1  = 2'd1,
-    TX_TS2  = 2'd2,
-    TX_DATA = 2'd3   // the DLL's words
+  typedef enum logic [2:0] {
+    TX_IDLE = 3'd0,
+    TX_TS1  = 3'd1,
+    TX_TS2  = 3'd2,
+    TX_DATA = 3'd3,  // the DLL's words
+    TX_EIOS = 3'd4   // Electrical Idle Ordered Sets, then electrical idle (4.2.4.2)
   } tx_sel_e;
 
   // Symbols from a SKP Ordered Set to the next, at least (4.2.7.1)
@@ -155,5 +166,5 @@ endpackage : mac_pkg
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 4, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

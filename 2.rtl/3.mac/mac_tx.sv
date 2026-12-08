@@ -20,24 +20,26 @@ module mac_tx
     input  logic      rst_n,
 
     // from the LTSSM
-    input  tx_sel_e   sel,      // what to send
-    input  ts_num_t   num,      // Link and Lane number, for the TSs
-    input  logic      dis_scr,  // scrambling is off, and our TSs say so
+    input  tx_sel_e   sel,        // what to send
+    input  ts_num_t   num,        // Link and Lane number, for the TSs
+    input  logic      dis_scr,    // scrambling is off, and our TSs say so
 
-    input  pipe_sym_t tx,       // from the DLL
-    input  logic      tx_free,  // ... a word with no packet in it
+    input  pipe_sym_t tx,         // from the DLL
+    input  logic      tx_free,    // ... a word with no packet in it
 
-    output pipe_sym_t pipe_tx,  // to the PHY
-    output logic      sent,     // to the LTSSM: a TS is complete, or a word of Idle data went out
-    output logic      skp_due   // to the DLL: a SKP Ordered Set needs a word with no packet in it
+    output pipe_sym_t pipe_tx,    // to the PHY
+    output logic      sent,       // to the LTSSM: a TS is complete, or a word of Idle data went out
+    output logic      eios_sent,  // ... a word of two EIOS went out
+    output logic      skp_due     // to the DLL: a SKP Ordered Set needs a word with no packet in it
 );
 
   // A SKP Ordered Set is due every 1180 to 1538 symbols (4.2.7.1). It goes
   // between two Ordered Sets or packets. The longest one is far shorter than
   // the interval, so there is never a second one waiting
-  localparam int                      SKP_WORDS = (SKP_INTERVAL + DATA_BYTES - 1) / DATA_BYTES;
-  localparam int                      SKP_W     = $clog2(SKP_WORDS);
-  localparam logic [DATA_WIDTH/2-1:0] SKP_OS    = {K_SKP, K_SKP, K_SKP, K_COM};
+  localparam int SKP_WORDS = (SKP_INTERVAL + DATA_BYTES - 1) / DATA_BYTES;
+  localparam int SKP_W = $clog2(SKP_WORDS);
+  localparam logic [DATA_WIDTH/2-1:0] SKP_OS = {K_SKP, K_SKP, K_SKP, K_COM};
+  localparam logic [DATA_WIDTH/2-1:0] EIOS = {K_IDL, K_IDL, K_IDL, K_COM};  // 4.2.4.2
 
   logic [SKP_W-1:0] skp_cnt;
   logic             skp_now;
@@ -56,6 +58,8 @@ module mac_tx
     end
     ts                    = '0;
     ts.id                 = ids[15:0];
+    ts.ctrl[CTRL_HOT_RST] = num.hot_reset;
+    ts.ctrl[CTRL_DIS_LNK] = num.dis_link;
     ts.ctrl[CTRL_DIS_SCR] = dis_scr;
     ts.rate               = TS_RATE_2G5;
     ts.lane               = num.lane;
@@ -86,15 +90,17 @@ module mac_tx
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      pipe_tx <= '0;
-      lfsr    <= SCR_SEED;
-      second  <= 1'b0;
-      ts2     <= 1'b0;
-      sent    <= 1'b0;
+      pipe_tx   <= '0;
+      lfsr      <= SCR_SEED;
+      second    <= 1'b0;
+      ts2       <= 1'b0;
+      sent      <= 1'b0;
+      eios_sent <= 1'b0;
     end
     else begin
       second        <= 1'b0;
       sent          <= 1'b0;
+      eios_sent     <= 1'b0;
       lfsr          <= scr_next(lfsr);
       pipe_tx.kcode <= '0;
       if (second) begin
@@ -122,6 +128,12 @@ module mac_tx
         pipe_tx.kcode <= tx_k;
         pipe_tx.data  <= tx_d ^ tx_key;
       end
+      else if (sel == TX_EIOS) begin  // not scrambled; COM sets the LFSR (4.2.3)
+        pipe_tx.kcode <= 8'hFF;
+        pipe_tx.data  <= {EIOS, EIOS};
+        lfsr          <= SCR_SEED;
+        eios_sent     <= 1'b1;
+      end
       else begin
         pipe_tx.data <= key;  // Idle data: 00
         sent         <= 1'b1;
@@ -146,5 +158,5 @@ endmodule : mac_tx
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 4, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

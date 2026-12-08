@@ -169,7 +169,7 @@ module mac_rx
   logic ids_1, ids_1q;  // the identifiers in word 1 (and 0, if p is 0) are equal
   logic ids_2;  // ... in word 2
   logic [7:0] link, lane;
-  logic dis_scr;
+  logic [3:0] ctrl;  // Training Control, bits 3:0 (Tables 4-2, 4-3)
 
   always_comb begin
     for (int b = 0; b < DATA_BYTES; b++) begin
@@ -205,7 +205,7 @@ module mac_rx
       is_inv   <= 1'b0;
       link     <= '0;
       lane     <= '0;
-      dis_scr  <= 1'b0;
+      ctrl     <= '0;
       skp      <= 1'b0;
       os       <= '0;
     end
@@ -216,14 +216,14 @@ module mac_rx
 
       // word 0: the fields that are in it; word 1: those that are not
       if (|com) begin
-        link    <= '0;
-        lane    <= '0;
-        dis_scr <= 1'b0;
+        link <= '0;
+        lane <= '0;
+        ctrl <= '0;
         for (int p = 0; p < DATA_BYTES; p++) begin
           if (os0[p]) begin
-            link    <= (p + 1 < 8) ? d[8*((p+1)%8)+:8] : '0;
-            lane    <= (p + 2 < 8) ? d[8*((p+2)%8)+:8] : '0;
-            dis_scr <= (p + 5 < 8) ? d[8*((p+5)%8)+CTRL_DIS_SCR] : 1'b0;
+            link <= (p + 1 < 8) ? d[8*((p+1)%8)+:8] : '0;
+            lane <= (p + 2 < 8) ? d[8*((p+2)%8)+:8] : '0;
+            ctrl <= (p + 5 < 8) ? d[8*((p+5)%8)+:4] : '0;
           end
         end
       end
@@ -237,27 +237,29 @@ module mac_rx
               lane <= d[8*((p+2)%8)+:8];
             end
             if (p + 5 >= 8) begin
-              dis_scr <= d[8*((p+5)%8)+CTRL_DIS_SCR];
+              ctrl <= d[8*((p+5)%8)+:4];
             end
           end
         end
       end
 
-      os1        <= os0;
-      os2        <= is_skp ? '0 : os1;
-      skp        <= is_skp;
-      ids_1q     <= ids_1;
-      is_ts1     <= (id == TS1_ID);
-      is_ts2     <= (id == TS2_ID);
-      is_inv     <= (id == TS1_ID_INV) | (id == TS2_ID_INV);
+      os1          <= os0;
+      os2          <= is_skp ? '0 : os1;
+      skp          <= is_skp;
+      ids_1q       <= ids_1;
+      is_ts1       <= (id == TS1_ID);
+      is_ts2       <= (id == TS2_ID);
+      is_inv       <= (id == TS1_ID_INV) | (id == TS2_ID_INV);
 
-      os.valid   <= |os2;
-      os.ts1     <= (|os2) & ids_1q & ids_2 & is_ts1;
-      os.ts2     <= (|os2) & ids_1q & ids_2 & is_ts2;
-      os.inv     <= (|os2) & ids_1q & ids_2 & is_inv;
-      os.link    <= link;
-      os.lane    <= lane;
-      os.dis_scr <= dis_scr;
+      os.valid     <= |os2;
+      os.ts1       <= (|os2) & ids_1q & ids_2 & is_ts1;
+      os.ts2       <= (|os2) & ids_1q & ids_2 & is_ts2;
+      os.inv       <= (|os2) & ids_1q & ids_2 & is_inv;
+      os.link      <= link;
+      os.lane      <= lane;
+      os.hot_reset <= ctrl[CTRL_HOT_RST];
+      os.dis_link  <= ctrl[CTRL_DIS_LNK];
+      os.dis_scr   <= ctrl[CTRL_DIS_SCR];
     end
   end
 
@@ -267,5 +269,5 @@ endmodule : mac_rx
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 4, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

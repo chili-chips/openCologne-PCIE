@@ -145,7 +145,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, lay
 |---|---|---|---|
 | PHY | Gen1, x1 | ✅ | Gen2 is future work |
 | PHY | Clock tolerance compensation | ❌ | common REFCLK only ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)) |
-| MAC | LTSSM | 🟠 | no L0s, L1, L2, Disabled, Loopback, Hot Reset, Compliance |
+| MAC | LTSSM | 🟠 | no L0s, L1, L2, Loopback, Compliance (Hot Reset and Disabled from the host: yes) |
 | MAC | Scrambling, lane polarity inversion | ✅ | |
 | DLL | Ack/Nak, LCRC, sequence numbers, replay | ✅ | retry buffer: 14 TLPs |
 | DLL | Flow control: InitFC, UpdateFC | ✅ | |

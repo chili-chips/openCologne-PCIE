@@ -53,7 +53,7 @@ module tlp_rx
   hdr_dw01_t   h;  // rx.data as a TLP's first word
   ctx_t        h_ctx;
   tlp_dw_cnt_t mps_dw;
-  logic cfg_io, cfg_io_bad, too_long, bad_msg;
+  logic cfg_io, cfg_io_bad, too_long, tc0_msg, bad_msg;
 
   assign h              = wire_byte_swap(rx.data);
   assign h_ctx.kind     = tlp_kind(h.dw0);
@@ -77,7 +77,7 @@ module tlp_rx
 
   // Malformed by the header alone (2.2.7, 2.2.8.6, 2.2.2): a Configuration or I/O
   // request with a TC, Attributes, a Length or Last BEs it may not have; a
-  // payload over Max_Payload_Size; Set_Slot_Power_Limit with a TC
+  // payload over Max_Payload_Size; a Message that must use TC0 with another TC
   assign cfg_io = (h_ctx.kind == K_CFGRD0)
                 | (h_ctx.kind == K_CFGWR0)
                 | (h_ctx.kind == K_CFGRD1)
@@ -89,9 +89,20 @@ module tlp_rx
                     | (h.dw0.length      != 10'd1)
                     | (h.dw1.req.last_be != 4'd0);
   assign too_long = tlp_has_data(h.dw0) & (tlp_length_dw(h.dw0) > mps_dw);
-  assign bad_msg = (h_ctx.kind == K_MSGD)
-                 & (h.dw1.msg.msg_code == MSG_SET_SLOT_POWER)
-                 & (h.dw0.tc != 3'd0);
+  // Messages on TC0 only, required, the Receiver checks (Malformed): INTx
+  // 2.2.8.1, Power Management 2.2.8.2, Error Signaling 2.2.8.3, Unlock
+  // 2.2.8.4, Set_Slot_Power_Limit 2.2.8.5. Vendor-defined ones may use any TC
+  assign tc0_msg = (h.dw1.msg.msg_code == MSG_UNLOCK)
+                 | (h.dw1.msg.msg_code == MSG_PM_ASPM_NAK)
+                 | (h.dw1.msg.msg_code == MSG_PM_PME)
+                 | (h.dw1.msg.msg_code == MSG_PME_TURN_OFF)
+                 | (h.dw1.msg.msg_code == MSG_PME_TO_ACK)
+                 | (h.dw1.msg.msg_code[7:3] == 5'b00100)  // Assert/Deassert_INTx
+      | (h.dw1.msg.msg_code == MSG_ERR_COR)
+                 | (h.dw1.msg.msg_code == MSG_ERR_NONFATAL)
+                 | (h.dw1.msg.msg_code == MSG_ERR_FATAL)
+                 | (h.dw1.msg.msg_code == MSG_SET_SLOT_POWER);
+  assign bad_msg = ((h_ctx.kind == K_MSG) | (h_ctx.kind == K_MSGD)) & tc0_msg & (h.dw0.tc != 3'd0);
   assign h_ctx.bad = (h_ctx.kind == K_UNKNOWN) | (cfg_io & cfg_io_bad) | too_long | bad_msg;
 
   ctx_t       ctx;
@@ -279,5 +290,5 @@ endmodule : tlp_rx
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 5, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

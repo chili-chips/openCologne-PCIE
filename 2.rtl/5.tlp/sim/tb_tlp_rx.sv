@@ -84,6 +84,11 @@ module tb_tlp_rx
   function automatic int rnd(input int n);
     return int'(urnd_range(n - 1));
   endfunction
+  // Messages on TC0 only: Unlock, PM, INTx, Error, Set_Slot_Power_Limit (2.2.8.1-5)
+  function automatic bit tc0_msg(input logic [7:0] c);
+    return c == 8'h00 || c == 8'h14 || c == 8'h18 || c == 8'h19 || c == 8'h1B || c[7:3] == 5'b00100
+        || c == 8'h30 || c == 8'h31 || c == 8'h33 || c == 8'h50;
+  endfunction
 
   // ---- What a TLP must lead to -------------------------------------------------------------
   typedef enum int {
@@ -420,8 +425,8 @@ module tb_tlp_rx
       endcase
       len    = d ? ((code == 8'h50) ? 1 : 1 + rnd(8)) : 0;
       pay    = len;
-      if (code == 8'h50 && d && rnd(4) != 0) tc = '0;
-      bad    = d && code == 8'h50 && tc != 0;
+      if (tc0_msg(code) && rnd(4) != 0) tc = '0;
+      bad    = tc0_msg(code) && tc != 0;  // Malformed (2.2.8)
       t.what = (code == 8'h7F || code == 8'h00 || code == 8'h14 || (code >= 8'h40 && code <= 8'h48)) ? W_DROP
              : (!d && code == 8'h19) ? W_PME : (d && code == 8'h50 && !ep) ? W_SSPL : W_UR;
     end

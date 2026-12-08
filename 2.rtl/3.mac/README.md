@@ -72,10 +72,10 @@ The heart of the MAC control plane. Top-level states for endpoint bring-up:
 
 | | Full LTSSM | Ours |
 |---|---|---|
-| States | 11: Detect, Polling, Configuration, L0, L0s, L1, L2, Recovery, Disabled, Loopback, Hot Reset | 5: Detect, Polling, Configuration, L0, Recovery |
+| States | 11: Detect, Polling, Configuration, L0, L0s, L1, L2, Recovery, Disabled, Loopback, Hot Reset | 7: Detect, Polling, Configuration, L0, Recovery, Disabled, Hot Reset |
 | PIPE power states | P0, P0s, P1, P2 | P1 in Detect, P0 elsewhere |
 | Low power | L0s, L1, L2 | none |
-| Link control | Disabled, Loopback, Hot Reset | none |
+| Link control | Disabled, Loopback, Hot Reset | as an Upstream Port, from the host: Hot Reset (two TS1 with the bit in Recovery.Idle; TS1 with it back, 2 ms after the host's last, then an EIOS (4.2.4.2) and Detect; LinkUp 0, so DL_Down resets the DLL, the TL and the configuration space, 4.2.6.11, 2.9.1) and Disabled (two TS1 with Disable Link in Configuration.Linkwidth.Start or Recovery.Idle; 17 TS1 with the bit, EIOS, electrical idle, then Detect when the host leaves electrical idle, 4.2.6.9). No Loopback |
 | Speed change | Recovery.Speed | none: Gen1 only |
 
 ## Symbols and Ordered Sets
@@ -145,7 +145,7 @@ If the host is heard again, the link is back in a few microseconds and nothing i
 |---|---|---|
 | Framing (STP, SDP, END, EDB) is done in the DLL, not the Physical Layer | 4.2.2 | |
 | No clock tolerance compensation: SerDes clock correction off; common REFCLK only | 4.2.7 | |
-| No L0s (required of every component), L1, L2, Disabled, Loopback, Hot Reset or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
+| No L0s (required of every component), L1, L2, Loopback or Polling.Compliance | 4.2.6, 5.4.1 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | Gen1 only: TS advertise 2.5 GT/s, no Recovery.Speed | 4.2.6.4 | |
 | x1 only: no Configuration.Lanenum.Wait. Its 2 ms timeout is Lanenum.Accept's; the Lane number is taken as the host gives it, once | 4.2.6.3 | |
 | Polling.Active times out straight to Detect | 4.2.6.2.1 | |

@@ -219,7 +219,8 @@ bind pcie_core ep_sva sva (
     .dis_scr     (u_mac.dis_scr),
     .dis_scr_clear(mac.ltssm_state == mac_pkg::DETECT_QUIET || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START),
     .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::POLLING_P0,
-                                           mac_pkg::CONFIG_IDLE, mac_pkg::L0, mac_pkg::RECOVERY_IDLE}))
+                                           mac_pkg::CONFIG_IDLE, mac_pkg::L0, mac_pkg::RECOVERY_IDLE})
+                 && !pipe.tx_elec_idle)  // Disabled: idle after its EIOS
 );
 
 // -----------------------------------------------------------------------------

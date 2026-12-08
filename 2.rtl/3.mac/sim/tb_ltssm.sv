@@ -34,7 +34,7 @@ module tb_ltssm
   power_state_e power;
   logic tx_det, tx_idle, polarity;
   rx_os_t os = '0;
-  logic idle = 1'b0, skp = 1'b0, pkt_en, dis_scr, sent = 1'b0, retrain = 1'b0, link_up;
+  logic idle = 1'b0, skp = 1'b0, pkt_en, dis_scr, sent = 1'b0, eios_sent = 1'b0, retrain = 1'b0, link_up;
   tx_sel_e      sel;
   ts_num_t      num;
   ltssm_state_e st;
@@ -46,8 +46,11 @@ module tb_ltssm
       .clk(clk), .rst_n(rst_n), .phy_status(phy_status), .rx_status(rx_status), .rx_elec_idle(elec_idle),
       .rx_valid(rx_valid), .power_down(power), .tx_detect_rx(tx_det), .tx_elec_idle(tx_idle), .rx_polarity(polarity),
       .os(os), .idle(idle), .skp(skp), .pkt_en(pkt_en), .tx_sel(sel), .tx_num(num), .dis_scr(dis_scr), .sent(sent),
-      .retrain(retrain), .state(st), .link_up(link_up)
+      .eios_sent(eios_sent), .retrain(retrain), .state(st), .link_up(link_up)
   );
+
+  // mac_tx: an EIOS word a clock
+  always @(posedge clk) eios_sent <= (sel == TX_EIOS);
 
   // mac_tx: a TS takes two clocks, a word of Idle data one
   logic half = 1'b0, sending = 1'b1;
@@ -100,7 +103,7 @@ module tb_ltssm
   // n Ordered Sets from the host, one every two clocks
   task automatic put(input int n, input int ts, input logic [7:0] link, input logic [7:0] lane, input logic dis = 1'b0);
     repeat (n) begin
-      os = {1'b1, ts == 1, ts == 2, ts == -1, dis, link, lane};
+      os = {1'b1, ts == 1, ts == 2, ts == -1, 1'b0, 1'b0, dis, link, lane};
       @(negedge clk);
       os.valid = 1'b0;
       os.ts1   = 1'b0;
@@ -423,7 +426,7 @@ module tb_ltssm
     to_config();
     clocks(2);
     put(1, 1, 8'h01, K_PAD);
-    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 8'h01, K_PAD};
+    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 8'h01, K_PAD};
     clocks(1);
     os = '0;
     wait_st("to Linkwidth.Accept", CONFIG_LINKWIDTH_ACCEPT, 0, 2);
@@ -434,7 +437,7 @@ module tb_ltssm
     put(2, 1, 8'h01, K_PAD);
     clocks(2);
     put(1, 1, 8'h01, 8'h00);
-    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 8'h01, 8'h00};
+    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 8'h01, 8'h00};
     clocks(1);
     os = '0;
     wait_st("to Lanenum.Accept", CONFIG_LANENUM_ACCEPT, 0, 2);
@@ -620,7 +623,7 @@ module tb_ltssm
     to_rlock();
     clocks(2);
     put(7, 1, 8'h12, 8'h00);
-    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 8'h12, 8'h00};
+    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 8'h12, 8'h00};
     clocks(1);
     os = '0;
     wait_st("to RcvrCfg", RECOVERY_RCVRCFG, 0, 2);
@@ -633,7 +636,7 @@ module tb_ltssm
       put(8, 1, 8'h12, 8'h00);
       clocks(60);
       put(7, 2, 8'h12, 8'h00);
-      os = {1'b1, 1'b0, 1'b1, 1'b0, 1'b0, 8'h12, 8'h00};
+      os = {1'b1, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 8'h12, 8'h00};
       clocks(1);
       os = '0;
       wait_st("to Recovery.Idle", RECOVERY_IDLE, 0, 60);

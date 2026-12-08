@@ -172,7 +172,7 @@ static void ConfigureType0PcieCfg (pcieModelClass *pcie, const int node)
     // Construct PCI compatible structure value, and set writable bits where appropriate
     type0.type0_struct.vendor_id               = 0x14fc;
     type0.type0_struct.device_id               = 0x0002;
-    type0.type0_struct.command                 = 0x0006;     type0_mask.type0_struct.command = 0xfab8;
+    type0.type0_struct.command                 = 0x0000;     type0_mask.type0_struct.command = 0xfab8;   // reset 0 (7.5.1.1)
     type0.type0_struct.status                  = 0x0010;
     type0.type0_struct.revision_id             = 0x01;
     type0.type0_struct.prog_if                 = 0x00;       // don't care

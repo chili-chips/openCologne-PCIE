@@ -37,6 +37,7 @@ module mac_top
   logic    dis_scr;
   logic    descramble;
   logic    sent;
+  logic    eios_sent;
 
   assign descramble = ~dis_scr;
 
@@ -75,6 +76,7 @@ module mac_top
       .tx_num       (tx_num),
       .dis_scr      (dis_scr),
       .sent         (sent),
+      .eios_sent    (eios_sent),
       .retrain      (mac.retrain),
       .state        (mac.ltssm_state),
       .link_up      (mac.link_up)
@@ -120,16 +122,17 @@ module mac_top
   end
 
   mac_tx u_tx (
-      .clk     (pipe.pclk),
-      .rst_n   (rst_n),
-      .sel     (tx_sel),
-      .num     (tx_num),
-      .dis_scr (dis_scr),
-      .tx      (mac.tx),
-      .tx_free (mac.tx_free),
-      .pipe_tx (pipe.tx),
-      .sent    (sent),
-      .skp_due (mac.skp_due)
+      .clk       (pipe.pclk),
+      .rst_n     (rst_n),
+      .sel       (tx_sel),
+      .num       (tx_num),
+      .dis_scr   (dis_scr),
+      .tx        (mac.tx),
+      .tx_free   (mac.tx_free),
+      .pipe_tx   (pipe.tx),
+      .sent      (sent),
+      .eios_sent (eios_sent),
+      .skp_due   (mac.skp_due)
   );
 
 endmodule : mac_top
@@ -138,5 +141,5 @@ endmodule : mac_top
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 4, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

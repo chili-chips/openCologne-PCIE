@@ -92,7 +92,7 @@ module tb_dll_rx;
   int          got_bad = 0, got_dup = 0, got_bad_dllp = 0, got_rcv = 0, n_tlps = 0;
 
   logic [31:0] got[$];  // the TLP coming in
-  bit got_last = 0;
+  bit got_last = 0, got_half = 0;  // half: the last word holds one DW (the TL checks Length to the DW)
   always @(posedge clk) begin
     if (!reset) begin
       if (rx_tlp.valid) begin
@@ -100,6 +100,8 @@ module tb_dll_rx;
         got.push_back(rx_tlp.data[31:0]);
         got.push_back(rx_tlp.data[63:32]);
         got_last = rx_tlp.last;
+        got_half = rx_tlp.half;
+        if (rx_tlp.half && !rx_tlp.last) fail("half on a word that is not the last");
       end
       if (rx_tlp.ok) begin
         if (want_tlp.size() == 0) fail("a TLP nobody sent");
@@ -107,11 +109,13 @@ module tb_dll_rx;
           automatic tlp_t w = want_tlp.pop_front();
           automatic int   n = w.dw.size();
           if (!got_last || got.size() != (n + 1) / 2 * 2) fail($sformatf("%0d DWs and last %0d, %0d sent", got.size(), got_last, n));
+          else if (got_half != n[0]) fail($sformatf("half %0d, %0d DWs sent", got_half, n));
           else for (int i = 0; i < n; i++) if (got[i] !== w.dw[i]) fail($sformatf("DW %0d of %0d: %h, sent %h", i, n, got[i], w.dw[i]));
           n_tlps++;
         end
         got.delete();  // an ok for nothing would show
         got_last = 0;
+        got_half = 0;
       end
       if (ack_due && nak_due) fail("an Ack and a Nak");
       if (ack_due || nak_due) begin

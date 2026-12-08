@@ -243,8 +243,9 @@ rtl_runs() {
     local how=$1 p=$2 d=$3
     shift 3
     # Our EP against the tester: its faults, the Recovery stage, Device Status
-    # (#13). 20 ms: the tester's later stages need it (a build of its own)
-    $how ${p}rtl-tester     EP=rtl SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+    # (#13), the host's Hot Reset (HOT_RESET=1: 2 ms and more). 30 ms: the
+    # tester's later stages need it (a build of its own)
+    $how ${p}rtl-tester     EP=rtl HOT_RESET=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=30000 OBJ_TAG=tester "$@"
     $how ${p}rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
     # The RC sets Disable Scrambling at the PIPE: our EP must stop scrambling, and
     # hold it (SVA #10)

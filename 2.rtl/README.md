@@ -168,7 +168,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 
 | Feature | Support | Notes |
 |---|---|---|
-| LTSSM | partial | Detect, Polling (Active, Configuration), Configuration (all but Lanenum.Wait, unused at x1), L0, Recovery (RcvrLock, RcvrCfg, Idle). No Polling.Compliance, L0s, L1, L2, Disabled, Loopback or Hot Reset |
+| LTSSM | partial | Detect, Polling (Active, Configuration), Configuration (all but Lanenum.Wait, unused at x1), L0, Recovery (RcvrLock, RcvrCfg, Idle), Hot Reset and Disabled as the host directs them. No Polling.Compliance, L0s, L1, L2 or Loopback |
 | Speed | Gen1 | no Recovery.Speed |
 | Scrambling | ✅ | data symbols only, reset by COM; Disable Scrambling (TS Training Control bit 3) from two consecutive TS2 in Configuration.Complete, held until Detect, both ways ([#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed) ([3.mac](3.mac/README.md#scrambling)) |
 | Lane polarity inversion | ✅ | detected in Polling, `RxPolarity` to the PHY |
@@ -387,7 +387,7 @@ It is a hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA
 ---
 # Where it departs from PCIe 2.1
 
-By design: Gen1 and x1 only; no L0s, L1, L2, Disabled, Loopback, Hot Reset or Compliance; no clock tolerance compensation (common REFCLK only); framing in the DLL. Open bugs and the full lists, with spec sections and issues, per layer: [PHY](1.phy/README.md#where-it-departs-from-pcie-21), [PIPE](2.pipe/README.md#where-it-departs-from-pcie-21), [MAC](3.mac/README.md#where-it-departs-from-pcie-21), [DLL](4.dll/README.md#where-it-departs-from-pcie-21), [TL](5.tlp/README.md#where-it-departs-from-pcie-21).
+By design: Gen1 and x1 only; no L0s, L1, L2, Loopback or Compliance; no clock tolerance compensation (common REFCLK only); framing in the DLL. Open bugs and the full lists, with spec sections and issues, per layer: [PHY](1.phy/README.md#where-it-departs-from-pcie-21), [PIPE](2.pipe/README.md#where-it-departs-from-pcie-21), [MAC](3.mac/README.md#where-it-departs-from-pcie-21), [DLL](4.dll/README.md#where-it-departs-from-pcie-21), [TL](5.tlp/README.md#where-it-departs-from-pcie-21).
 
 ---
 # On-chip debug: fpgacapZero

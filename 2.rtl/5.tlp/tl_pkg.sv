@@ -62,6 +62,7 @@ package tl_pkg;
   typedef enum logic [7:0] {
     MSG_UNLOCK         = 8'd0,
     MSG_PM_ASPM_NAK    = 8'd20,
+    MSG_PM_PME         = 8'd24,
     MSG_PME_TURN_OFF   = 8'd25,
     MSG_PME_TO_ACK     = 8'd27,
     MSG_ERR_COR        = 8'd48,
@@ -818,5 +819,5 @@ endpackage : tl_pkg
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        April 2025
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------

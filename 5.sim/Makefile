@@ -183,6 +183,17 @@ export A7RC_LOCK_TO = $(LOCK_TO)
 # Recovery by itself (#48); read at run time (A7RC_NO_SKP); 0 (default): off
 NO_SKP        ?= 0
 export A7RC_NO_SKP = $(NO_SKP)
+# HOT_RESET: 1, the RC directs a Hot Reset (4.2.6.11): DL_Down, the
+# configuration space to its defaults, then Detect and enumeration again; read
+# at run time (A7RC_HOT_RESET); 0 (default): off. Link Disable (4.2.6.9) runs
+# always (A7RC_DISABLE=0 leaves it out)
+HOT_RESET     ?= 0
+export A7RC_HOT_RESET = $(HOT_RESET)
+# PROFILE: lite (default here), the rules a Linux host and its endpoint driver
+# need, what our minimal endpoint targets; full, every rule of the tester
+# (openPCIE_BFM 3.sw/a7rc/README.md). Read at run time (A7RC_PROFILE)
+PROFILE       ?= lite
+export A7RC_PROFILE = $(PROFILE)
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit; past the EP's replay
@@ -671,10 +682,11 @@ wavecrux_run: all
 
 # The checker against broken endpoint models (EP=model, at the PIPE), each in
 # obj/mutants/<name>/: each must fail the rule it breaks (openPCIE_BFM
-# 4.build/mutants.py). Our EP model is Gen1: the PL.EIOS mutants are n/a
+# 4.build/mutants.py). Our EP model is Gen1: the PL.EIOS mutants are n/a. The
+# Hot Reset stage runs (HOT_RESET=1): DL.DOWN and CFG.RESET need a link down
 MUTANT_JOBS   ?= 3
 mutants:
-	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 -- run EP=model IFACE=pipe SIM=$(SIM)
+	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
 
 # For run-regression.sh: the VIP built, and its directory; the build directory
 vip:

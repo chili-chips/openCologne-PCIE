@@ -43,9 +43,10 @@ module ltssm
 
     // mac_tx
     output tx_sel_e      tx_sel,
-    output ts_num_t      tx_num,        // our Link and Lane number
+    output ts_num_t      tx_num,        // our Link and Lane number, Training Control
     output logic         dis_scr,       // the host has turned scrambling off, on both sides
     input  logic         sent,
+    input  logic         eios_sent,     // ... the EIOS before electrical idle (Disabled)
 
     // the DLL
     input  logic         retrain,       // go from L0 to Recovery
@@ -162,6 +163,43 @@ module ltssm
     end
   end
 
+  // ---- Hot Reset and Disable Link from the host ---------------------------------------
+  // Required of an Upstream Port: two TS1 in a row with the Hot Reset bit and our
+  // Link and Lane numbers (4.2.6.4.4 to Hot Reset; 4.2.6.11 holds it), or with the
+  // Disable Link bit (4.2.6.3.1, 4.2.6.4.4 to Disabled)
+  logic last_hr, last_dl;  // the last Ordered Set was such a TS1
+  logic hr2, dl2;
+  // Disabled, and Hot Reset on its way to Detect: our EIOS went, we are
+  // electrically idle (4.2.4.2: an EIOS before every electrical idle; 4.2.6.9)
+  logic eidle;
+  logic rx_quiet;  // ... and so has the host been since
+
+  assign hr2 = os.ts1 & os.hot_reset & ours & last_hr;
+  assign dl2 = os.ts1 & os.dis_link & last_dl;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      last_hr  <= 1'b0;
+      last_dl  <= 1'b0;
+      eidle    <= 1'b0;
+      rx_quiet <= 1'b0;
+    end
+    else begin
+      if (os.valid) begin
+        last_hr <= os.ts1 & os.hot_reset & ours;
+        last_dl <= os.ts1 & os.dis_link;
+      end
+      if ((state != DISABLED) && (state != HOT_RESET)) begin
+        eidle    <= 1'b0;
+        rx_quiet <= 1'b0;
+      end
+      else begin
+        eidle    <= eidle | eios_sent;
+        rx_quiet <= rx_quiet | (eidle & rx_elec_idle);
+      end
+    end
+  end
+
   // ---- What we have sent ------------------------------------------------------------
   // "After receiving one": the one under way then does not count, so it is one more
   logic [10:0] to_send;
@@ -172,7 +210,7 @@ module ltssm
     if (!rst_n) begin
       to_send <= '0;
     end
-    else if (fresh || (!seen && (state != POLLING_ACTIVE))) begin
+    else if (fresh || (!seen && (state != POLLING_ACTIVE) && (state != DISABLED))) begin
       unique case (state)
         POLLING_ACTIVE:             to_send <= 11'd1024;
         CONFIG_IDLE, RECOVERY_IDLE: to_send <= 11'(16 / DATA_BYTES + 1);  // 16 symbols
@@ -193,7 +231,8 @@ module ltssm
     if (!rst_n) begin
       timer <= us(DETECT_TIMEOUT_US);
     end
-    else if (fresh || ((state == L0) && skp)) begin
+    // Hot Reset: the host's two TS1 with the bit start its 2 ms again (4.2.6.11)
+    else if (fresh || ((state == L0) && skp) || ((state == HOT_RESET) && hr2)) begin
       unique case (state)
         DETECT_QUIET, DETECT_ACTIVE:                               timer <= us(DETECT_TIMEOUT_US);
         POLLING_ACTIVE, CONFIG_LINKWIDTH_START, RECOVERY_RCVRLOCK: timer <= us(24_000);
@@ -255,8 +294,11 @@ module ltssm
   end
 
   assign tx_detect_rx = (state == DETECT_ACTIVE);
-  assign tx_elec_idle = (state == DETECT_QUIET) | (state == DETECT_ACTIVE) | (state == POLLING_P0);
-  assign phy_ready    = phy_up & (phy_p0 == want_p0);
+  assign tx_elec_idle = (state == DETECT_QUIET)
+                      | (state == DETECT_ACTIVE)
+                      | (state == POLLING_P0)
+                      | eidle;
+  assign phy_ready = phy_up & (phy_p0 == want_p0);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -311,11 +353,15 @@ module ltssm
 
       // LinkUp (Table 4-7) holds through Recovery, and a Configuration from it
       // (#46): the DLL and all above it keep their state, so the host need not
-      // enumerate us again
+      // enumerate us again. Hot Reset and Disabled end it: DL_Down, the DLL and
+      // the TL with the configuration space reset (4.2.6.11, 4.2.6.9, 2.9.1)
       if (state == L0) begin
         link_up <= 1'b1;
       end
-      else if ((state == DETECT_QUIET) || (state == POLLING_ACTIVE)) begin
+      else if ((state == DETECT_QUIET)
+               || (state == POLLING_ACTIVE)
+               || (state == HOT_RESET)
+               || (state == DISABLED)) begin
         link_up <= 1'b0;
       end
     end
@@ -329,6 +375,27 @@ module ltssm
       tx_sel = TX_TS1;
       POLLING_CONFIG, CONFIG_COMPLETE, RECOVERY_RCVRCFG: tx_sel = TX_TS2;
       L0: tx_sel = TX_DATA;
+      // TS1 with Hot Reset; at the timeout an EIOS, then to Detect (4.2.6.11, 4.2.4.2)
+      HOT_RESET: begin
+        if (!timeout) begin
+          tx_sel = TX_TS1;
+        end
+        else begin
+          tx_sel = TX_EIOS;
+        end
+      end
+      // 16 to 32 TS1 with Disable Link, then EIOS, then electrical idle (4.2.6.9)
+      DISABLED: begin
+        if (!all_sent) begin
+          tx_sel = TX_TS1;
+        end
+        else if (!eidle) begin
+          tx_sel = TX_EIOS;
+        end
+        else begin
+          tx_sel = TX_IDLE;
+        end
+      end
       default: tx_sel = TX_IDLE;
     endcase
   end
@@ -350,8 +417,10 @@ module ltssm
         tx_num.lane_pad = 1'b0;
       end
     endcase
-    tx_num.link = tx_num.link_pad ? K_PAD : link_num;
-    tx_num.lane = tx_num.lane_pad ? K_PAD : lane_num;
+    tx_num.link      = tx_num.link_pad ? K_PAD : link_num;
+    tx_num.lane      = tx_num.lane_pad ? K_PAD : lane_num;
+    tx_num.hot_reset = (state == HOT_RESET);  // 4.2.6.11
+    tx_num.dis_link  = (state == DISABLED);  // 4.2.6.9
   end
 
   // The host sends packets as soon as it is in L0, which can be before we are:
@@ -366,7 +435,7 @@ module ltssm
 
   // ---- The states ---------------------------------------------------------------------------
   // Upstream lanes of a x1 link at 2.5 GT/s (4.2.6). Not there: Polling.Compliance,
-  // Disabled, Loopback, Hot Reset, L0s, L1, L2, Recovery.Speed
+  // Loopback, L0s, L1, L2, Recovery.Speed (our choice: a minimal endpoint)
   always_comb begin
     next = state;
     if (!fresh) begin
@@ -409,7 +478,10 @@ module ltssm
           end
         end
         CONFIG_LINKWIDTH_START: begin
-          if (got) begin
+          if (dl2) begin  // required (4.2.6.3.1)
+            next = DISABLED;
+          end
+          else if (got) begin
             next = CONFIG_LINKWIDTH_ACCEPT;
           end
           else if (timeout) begin
@@ -444,7 +516,14 @@ module ltssm
         end
         // From both Idle states, a timeout goes to Recovery.RcvrLock once
         CONFIG_IDLE, RECOVERY_IDLE: begin
-          if (got & all_sent) begin
+          // Recovery.Idle, required of an Upstream Port (4.2.6.4.4)
+          if (dl2 & (state == RECOVERY_IDLE)) begin
+            next = DISABLED;
+          end
+          else if (hr2 & (state == RECOVERY_IDLE)) begin
+            next = HOT_RESET;
+          end
+          else if (got & all_sent) begin
             next = L0;
           end
           else if (got_bad) begin
@@ -489,6 +568,18 @@ module ltssm
             next = DETECT_QUIET;
           end
         end
+        // Not directed, an Upstream Port stays while the host's TS1 with Hot
+        // Reset come, then 2 ms; then, its EIOS sent, Detect (4.2.6.11)
+        HOT_RESET:
+        if (timeout & eidle) begin
+          next = DETECT_QUIET;
+        end
+        // Detect "when directed" (4.2.6.9): our choice, when the host leaves
+        // electrical idle after both sides went idle, i.e. it left Disabled
+        DISABLED:
+        if (rx_quiet & ~rx_elec_idle) begin
+          next = DETECT_QUIET;
+        end
         default: next = DETECT_QUIET;
       endcase
     end
@@ -511,5 +602,5 @@ endmodule : ltssm
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Dec 4, 2026
+// Date:        Dec 7, 2026
 // -----------------------------------------------------------------------------
