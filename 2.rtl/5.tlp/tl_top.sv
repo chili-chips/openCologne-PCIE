@@ -269,7 +269,7 @@ module tl_top
   tlp_queue #(
       .ADDR_W     (TRN_TX_ADDR_W),
       .W          ($bits(tl_txq_t)),
-      .GUARD_FULL (1'b0)            // tx_room keeps a whole TLP's room: never full
+      .GUARD_FULL (1'b0)              // tx_room keeps a whole TLP's room: never full
   ) u_app_queue (
       .clk    (clk),
       .rst_n  (dl_up),

@@ -46,8 +46,8 @@ module tlp_queue #(
 
   assign wr_addr = start ? commit_ptr : wr_ptr;
   assign full    = (wr_addr + 1'b1 == rd_ptr);
-  assign write   = GUARD_FULL ? (we & ~full) : we;
-  assign wr_next = write ? wr_addr + 1'b1 : wr_addr;
+  assign write   = GUARD_FULL ? (we & ~full)   : we;
+  assign wr_next = write      ? wr_addr + 1'b1 : wr_addr;
   assign empty   = (rd_ptr == wr_ptr);
   assign rd_next = pop ? rd_ptr + 1'b1 : rd_ptr;
 
