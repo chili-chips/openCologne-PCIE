@@ -278,9 +278,10 @@ rtl_runs() {
     local how=$1 p=$2 d=$3
     shift 3
     # Our EP against the tester: its faults, the Recovery stage, Device Status
-    # (#13), the host's Hot Reset (HOT_RESET=1: 2 ms and more). 30 ms: the
-    # tester's later stages need it (a build of its own)
-    $how ${p}rtl-tester     EP=rtl HOT_RESET=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=30000 OBJ_TAG=tester "$@"
+    # (#13), the host's Hot Reset (HOT_RESET=1: 2 ms and more), line noise each
+    # way (NOISE=20: Recovery on lost symbol lock, #58) and PERST# in the run
+    # (PERST=1). 30 ms: the tester's later stages need it (a build of its own)
+    $how ${p}rtl-tester     EP=rtl HOT_RESET=1 NOISE=20 PERST=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=30000 OBJ_TAG=tester "$@"
     $how ${p}rtl-serial     EP=rtl IFACE=serial A7RC=1 "$@"
     # The RC sets Disable Scrambling at the PIPE: our EP must stop scrambling, and
     # hold it (SVA #10)
@@ -288,7 +289,7 @@ rtl_runs() {
     # The tester's faults on the serial line, through our PHY: a symbol from the
     # wrong disparity column and a code error (Receiver Errors, #3); the Recovery
     # stage (#9)
-    $how ${p}rtl-serial-tester EP=rtl IFACE=serial SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+    $how ${p}rtl-serial-tester EP=rtl IFACE=serial NOISE=20 PERST=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
     # Recovery.Idle without Idle data from the RC: our EP must time out to
     # Recovery.RcvrLock, not Detect (PL.IDLE-TO, #34)
     $how ${p}rtl-idle-to    EP=rtl IDLE_TO=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=idle "$@"
@@ -340,6 +341,9 @@ job cto rtl-cto do_cto rtl-cto EP=rtl LITEPCIE=1 CPL_TO=1 STREAM=0 MPS=256 SEED=
     USRSIMFLAGS=-GRUN_SIM_US=80000 OBJ_TAG=cto "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
+# The EP model through line noise and PERST# (the BFM's own endpoint: the
+# stages themselves, on this bench)
+run noise-perst    NOISE=20 PERST=1 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its
 # completions against the EP model's
 run tl-shadow      TL=1 "$@"

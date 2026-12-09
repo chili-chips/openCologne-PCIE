@@ -10,7 +10,9 @@
 //   It is the PHY side of pipe_if for our MAC, PCLK from the test bench: a
 //   wrapper of openPCIE_BFM's 2.rtl/pipe_phy_core.sv (vip/openPCIE_BFM), which gives the
 //   PIPE handshakes (PhyStatus, receiver detection) and electrical idle both
-//   ways (NOSIG on the host's data).
+//   ways (NOSIG on the host's data). PIPE Reset# (pipe.reset_n: rst_pipe_n,
+//   PERST#) resets it, as it resets phy_top's SerDes: phy_rdy drops, and with
+//   it mac_rst_n (clk_rst_gen); a PERST# in the run reaches the MAC as on the chip
 //==========================================================================
 
 module phy_vproc_rc
@@ -43,7 +45,7 @@ module phy_vproc_rc
       .RCVRDET_LAT  (4)     // 128 ns: the SerDes BFM detects in 120 ns
   ) u_core (
       .pclk         (pclk),
-      .rst_n        (rst_n),
+      .rst_n        (rst_n && pipe.reset_n),
       .phy_rdy      (phy_rdy),
 
       .mac_reset    (!pipe.reset_n),

@@ -154,6 +154,7 @@ module ep_model_phy
   ) bfm_pcie (
       .pclk               (pclk),
       .nreset             (mac_rst_n),
+      .PerstN             (),
 
       .Tx                 (vh_tx),
       .Rx                 (vh_rx),

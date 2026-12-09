@@ -184,6 +184,8 @@ The model also found that our DLL's InitFC advertised P 32/1008 and NP 32/1, whi
 | `SOAK` | `0` (default, off), any | the tester's read soak: N 1-DW reads at the highest rate, every one checked, read at run time (no rebuild); with 5000 it runs past the 4096 sequence-number wrap, about 4 min | |
 | `IDLE_TO` | `0` (default), `1` | the RC sends no Idle data in Recovery.Idle; our EP must time out to Recovery.RcvrLock (`PL.IDLE-TO`, [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34)), read at run time | passes, `EP=rtl` and `EP=model` |
 | `LOCK_TO` | `0` (default), `1` | a disturbed link: in a Recovery the RC never sends 8 good TS1 in a row, for 24 ms; our EP must go from Recovery.RcvrLock to Configuration with the link up, not to Detect ([#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)). Needs `USRSIMFLAGS=-GRUN_SIM_US=40000`; read at run time | passes, `EP=rtl` |
+| `PERST` | `0` (default), `1` | the host asserts PERST# in the run (a Fundamental Reset, 6.6.1; openPCIE_BFM `Perst()`): our EP silent through it, then trained from Detect at 2.5 GT/s and enumerated again, its configuration at the defaults (`PL.PERST`); read at run time | passes, `EP=rtl` and `EP=model` |
+| `NOISE` | `0` (default), µs | line noise for so many µs (openPCIE_BFM `Noise()`), towards our EP, then towards the host, reads outstanding: the link back in L0 through Recovery, LinkUp held, every read completed (`PL.NOISE`; [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); `20` is past four replay timers; read at run time | `NOISE=20` passes, `EP=rtl` (PIPE and serial) and `EP=model` |
 | `SEEDS` | `10` (default) | `make regress`: seeds 1 to `SEEDS` | 100 seeds pass with `EP=model`; at about 1 s a seed, 1000 seeds per regression are practical (about 3 minutes with `REGRESS_JOBS=8`) |
 | `REGRESS_JOBS` | `1` (default), any | seeds run side by side, each in `<REGRESS_DIR>/<seed>/` (default `obj/regress`; not `5.sim` or above it: it is emptied first; openPCIE_BFM's `4.build/regress.sh`) | a seed takes about 1 s with the EP model (coroutine VProc, below) |
 | `REGRESS_QUIET` | `1` (default), `0` | the packet display off in `regress` (`0`: as `hex/ContDisps.hex`) | |
@@ -233,6 +235,8 @@ make EP=rtl LITEPCIE=1 CPL_TO=1 run                   # ... the host never answe
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
 make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
 make EP=rtl HOT_RESET=1 run                           # the RC's Hot Reset: our EP resets and is enumerated again (regression: rtl-tester, cpu-rtl-tester)
+make EP=rtl NOISE=20 PERST=1 run                      # line noise each way, then PERST#: our EP recovers, resets (rtl-tester, rtl-serial-tester, cpu-*)
+make NOISE=20 PERST=1 run                             # the same, EP model (noise-perst)
 make EP=rtl PROFILE=full run                          # every rule of the tester; default PROFILE=lite: what a Linux host and its driver use, our target
 make EP=rtl IFACE=serial A7RC=1 run                   # our EP with the real PHY
 make EP=rtl A7RC=1 SCRAMBLE=0 run                     # our EP, the RC sets Disable Scrambling

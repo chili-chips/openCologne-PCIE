@@ -200,6 +200,16 @@ export A7RC_NO_SKP = $(NO_SKP)
 # always (A7RC_DISABLE=0 leaves it out)
 HOT_RESET     ?= 0
 export A7RC_HOT_RESET = $(HOT_RESET)
+# PERST: 1, the host asserts PERST# in the run (a Fundamental Reset, 6.6.1): the
+# EP silent through it, then trained from Detect at 2.5 GT/s and enumerated
+# again, the configuration space at its defaults (PL.PERST); NOISE: US, line
+# noise for US microseconds towards the EP, then the host, reads outstanding:
+# the link back in L0, LinkUp held, every read completed (PL.NOISE; 20 is past
+# four replay timers). Read at run time (A7RC_PERST, A7RC_NOISE); 0 (default): off
+PERST         ?= 0
+export A7RC_PERST = $(PERST)
+NOISE         ?= 0
+export A7RC_NOISE = $(NOISE)
 # PROFILE: lite (default here), the rules a Linux host and its endpoint driver
 # need, what our minimal endpoint targets; full, every rule of the tester
 # (openPCIE_BFM 3.sw/a7rc/README.md). Read at run time (A7RC_PROFILE)
@@ -703,7 +713,7 @@ wavecrux_run: all
 # Hot Reset stage runs (HOT_RESET=1): DL.DOWN and CFG.RESET need a link down
 MUTANT_JOBS   ?= 3
 mutants:
-	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
+	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 --need perst=PERST=1 --need noise=NOISE=20 -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
 
 # For run-regression.sh: the VIP built, and its directory; the build directory
 vip:

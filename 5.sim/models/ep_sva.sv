@@ -25,7 +25,10 @@
 //     FCINIT  when the DLL enters DL_Active, the TL holds the TX credit
 //             limits of P, NP and Cpl, taken in DL_Init: the DLL leaves
 //             FC_INIT1 only with an InitFC of each type (3.2.1, 3.3.1)
-//     RXFULL  no received word finds the TL's queue full: the credits see to that
+//     RXFULL  no TLP the TL takes (commits) lost a word to a full queue: the
+//             credits see to that. A TLP the DLL drops never commits: one
+//             longer than any credit allows (line noise, a missing END) may
+//             fill the queue, its words go with it
 //     IDLE    Configuration.Idle and Recovery.Idle go on to L0 only after
 //             eight D0.0 data symbols in a row received since the state
 //             began, across PCLK words (4.2.6.3.6, 4.2.6.4.5): not the body
@@ -54,7 +57,9 @@ module ep_sva (
     input logic [11:0] tlp_seq,   // ... its sequence number
     input logic [11:0] ackd_seq,  // the last one Acked
     input logic [2:0] fc_init,  // the TL's TX credit limits of P, NP, Cpl are set
-    input logic rx_full,        // a received word the TL's queue has no room for
+    input logic [1:0] rx_full,    // P, NP queue: a received word finds it full, and is lost
+    input logic       rx_start,   // ... a TLP's first word is written: what was not committed goes
+    input logic [1:0] rx_commit,  // ... a TLP is committed: the TL takes it
     input logic idle_state,     // the LTSSM in Configuration.Idle or Recovery.Idle
     input logic [63:0] rx_data,   // the MAC's received word, descrambled
     input logic [ 7:0] rx_datak,
@@ -120,9 +125,16 @@ module ep_sva (
   else $error("**** SVA FCINIT: DL_Active, but the TL has not taken the InitFC credit limits (Cpl, NP, P: %b)",
               fc_init);
 
+  // the words lost since the TLP being written began, per queue
+  logic [1:0] rx_lost;
+  always_ff @(posedge pclk) begin
+    if (!rst_n) rx_lost <= '0;
+    else rx_lost <= ((rx_start || |rx_commit) ? 2'b00 : rx_lost) | rx_full;
+  end
+
   a_rx_full :
-  assert property (@(posedge pclk) disable iff (!rst_n) !rx_full)
-  else $error("**** SVA RXFULL: a received word finds the TL's queue full, though the credits should see to that");
+  assert property (@(posedge pclk) disable iff (!rst_n) !(|(rx_commit & (rx_lost | rx_full))))
+  else $error("**** SVA RXFULL: the TL takes a TLP that lost a word to a full queue, though the credits should see to that");
 
   // Idle data symbol by symbol, symbol 0 first: the run in a row, and
   // whether it reached eight since the Idle state began
@@ -212,7 +224,9 @@ bind pcie_core ep_sva sva (
     .ackd_seq (u_dll.u_retry.ackd_seq),
     .fc_init  ({u_tl.u_tx.fc[2].init, u_tl.u_tx.fc[1].init,
                 u_tl.u_tx.fc[0].init}),
-    .rx_full    ((u_tl.u_p_queue.we && u_tl.u_p_queue.full) || (u_tl.u_np_queue.we && u_tl.u_np_queue.full)),
+    .rx_full    ({u_tl.u_np_queue.we && u_tl.u_np_queue.full, u_tl.u_p_queue.we && u_tl.u_p_queue.full}),
+    .rx_start   (u_tl.q_start && |u_tl.q_we),
+    .rx_commit  ({u_tl.u_np_queue.commit, u_tl.u_p_queue.commit}),
     .idle_state (mac.ltssm_state == mac_pkg::CONFIG_IDLE || mac.ltssm_state == mac_pkg::RECOVERY_IDLE),
     .rx_data    (mac.rx.data),
     .rx_datak   (mac.rx.kcode),

@@ -70,6 +70,10 @@ module tb #(
   logic       clk_p;
   wire        clk_n;
   logic       rst_n;
+  logic       rc_perst_n;     // PERST# from the host (its PERST_N register): a Fundamental Reset in the run
+  logic       ep_perst_n;     // the EP's PERST#: the board's reset, then the host's
+
+  assign ep_perst_n = rst_n & rc_perst_n;
   bit         pclk;
   logic       dut_mac_rst_n;  // our EP's core reset (EP=rtl), from models/tb_glue_ep_rtl*.sv
 
@@ -267,7 +271,7 @@ module tb #(
     top dut
     (
       .clk_brd                           (clk_brd),
-      .perst_n                           (rst_n),
+      .perst_n                           (ep_perst_n),
       .clkreq_n                          (),
       .link_up                           (link_up),
       .fw_pass                           (fw_pass)
@@ -299,7 +303,7 @@ module tb #(
     pcie_top dut
     (
       .clk_brd                           (clk_brd),
-      .perst_n                           (rst_n),
+      .perst_n                           (ep_perst_n),
       .pipe_mac                          (pipe_mac),
       .phy_rdy                           (phy_rdy),
       .rst_pipe_n                        (),
@@ -318,7 +322,7 @@ module tb #(
     // SerDes BFM, the EP model on its PIPE (models/ep_model_phy.sv)
     ep_model_phy dut
     (
-      .rst_n                             (rst_n),
+      .rst_n                             (ep_perst_n),
       .refclk                            (refclk),
       .ser_rxp                           (ser_dn_p),
       .ser_rxn                           (ser_dn_n),
@@ -339,9 +343,10 @@ module tb #(
     (
       .Clk                               (pcieclk2),
       .SerClk                            (serclk),
-      .notReset                          (rst_n),
+      .notReset                          (ep_perst_n),
       .ClkOut                            (),
       .SerClkOut                         (),
+      .PerstN                            (),
       .LinkIn0                           (ser_dn),
       .LinkIn1                           (1'b0),
       .LinkIn2                           (1'b0),
@@ -398,7 +403,7 @@ module tb #(
       .DataWidth                         (PIPE_DATAWIDTH)
     ) dut
     (
-      .rst_n                             (rst_n),
+      .rst_n                             (ep_perst_n),
       .pclk                              (pclk),
 
       // PCIE PIPE data
@@ -452,6 +457,7 @@ module tb #(
       .notReset                          (rst_n),
       .ClkOut                            (),
       .SerClkOut                         (),
+      .PerstN                            (rc_perst_n),
       .LinkIn0                           (ser_up),
       .LinkIn1                           (1'b0),
       .LinkIn2                           (1'b0),
@@ -496,6 +502,7 @@ module tb #(
     (
       .pclk                              (pclk),
       .nreset                            (rst_n),
+      .PerstN                            (rc_perst_n),
 
       // PIPE: the link, and its copies by direction for the decoders
       .Tx                                (down),

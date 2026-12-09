@@ -49,6 +49,7 @@ module EPPIPEx1__pcieVHost_DUT
   (
     .pclk                              (pclk),
     .nreset                            (rst_n),
+    .PerstN                            (),
 
     .Tx                                (tx),
     .Rx                                (ep_rx),
