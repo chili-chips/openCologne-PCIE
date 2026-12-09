@@ -4,6 +4,9 @@
 //   clk_brd, perst_n --> clk_rst_gen --> phy_top (CC_SERDES) <-pipe-> pcie_core
 //   s_axis_tx / m_axis_rx / cfg_* <--> LitePCIe
 //
+//   Build with PCIE_LITEX defined: top_pkg then routes BAR0 and Completions
+//   to trn_bridge (PLUS_EDUBOS5=1, no soc_top), so every TLP reaches LitePCIe.
+//
 //   Clocks: everything on the user side is in the pcie_clk domain (PCLK,
 //   31.25 MHz at Gen1). pcie_clk only runs once the SerDes PLL is up, hold
 //   the LiteX side in reset with pcie_rst_n (core_rst_n).
@@ -89,6 +92,19 @@ module pcie_litex_top
 
   cfg_if cfg ();
 
+  soc_if bar0_soc (.arst_n (pcie_rst_n), .clk (pipe_mac.pclk));
+  soc_if bar1_soc (.arst_n (pcie_rst_n), .clk (pipe_mac.pclk));
+  soc_if bar2_soc (.arst_n (pcie_rst_n), .clk (pipe_mac.pclk));
+
+  assign bar0_soc.rdy  = 1'b1;
+  assign bar0_soc.rdat = '0;
+  assign bar1_soc.rdy  = 1'b1;
+  assign bar1_soc.rdat = '0;
+  assign bar2_soc.rdy  = 1'b1;
+  assign bar2_soc.rdat = '0;
+
+  logic hw_pass;
+
   pcie_core u_core (
       .rst_pipe_n (rst_pipe_n),
       .mac_rst_n  (mac_rst_n),
@@ -97,8 +113,19 @@ module pcie_litex_top
       .dll_up     (dll_up),
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
-      .cfg        (cfg)
+      .cfg        (cfg),
+      .bar0_soc   (bar0_soc),
+      .bar1_soc   (bar1_soc),
+      .bar2_soc   (bar2_soc),
+      .hw_pass    (hw_pass)
   );
+
+  // unused logic for synthesis
+  logic  unused;
+  assign unused = ^{hw_pass,
+                    bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat,
+                    bar1_soc.vld, bar1_soc.addr, bar1_soc.we, bar1_soc.wdat,
+                    bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
 
   // interfaces to flat ports
   assign s_axis_tx.tdata  = s_axis_tx_tdata;
@@ -124,4 +151,3 @@ module pcie_litex_top
   assign cfg_int_rdy  = cfg.int_rdy;
 
 endmodule : pcie_litex_top
-
