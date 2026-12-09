@@ -14,7 +14,8 @@
 #   line, our EP against the tester and with the real PHY, our EP behind the
 #   real Artix-7 PCIE_2_1 hard macro (openPCIE beside this checkout, XSIM),
 #   and the block benches
-#   of the PHY, DLL, TL, BAR2 PIO and SOC. The EP DMA
+#   of the PHY, DLL, TL, BAR2 PIO and SOC, and cocotbext-pcie's Root Complex
+#   on our TL (the BFM's cocotb bench). The EP DMA
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
 #   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU,
 #   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64). The DMA
@@ -162,6 +163,15 @@ do_bench() {  # name, directory, command, pass pattern
     (cd "$d" && SERDES_BUILD_DIR=${SERDES_BUILD_DIR:-$BENCH} SOC_BUILD=${SOC_BUILD:-$BENCH/soc} bash $c) \
         > $LOG/$n.log 2>&1 && grep -a -q -E "$p" $LOG/$n.log && ok=1
     result $n $((SECONDS - t0)) $ok "$c" "log: $LOG/$n.log"
+}
+
+# cocotbext-pcie's Root Complex on this checkout's TL (tl_top + trn_compat): the
+# BFM's cocotb bench, a second host model beside pcieVHost
+do_cocotb() {  # name
+    local n=$1 t0=$SECONDS ok=0
+    make -C vip/openPCIE_BFM/5.sim-regression --no-print-directory cocotb OC_RTL="${HERE%/*}" \
+        > $LOG/$n.log 2>&1 && ok=1
+    result $n $((SECONDS - t0)) $ok "cocotb" "$(grep -aoE 'TESTS=[0-9]+ PASS=[0-9]+ FAIL=[0-9]+' $LOG/$n.log | tail -1)"
 }
 
 # Our EP behind the real Artix-7 PCIE_2_1 hard macro: openPCIE's bench (XSIM,
@@ -361,6 +371,7 @@ bench dma-csr64   ../2.rtl/8.dma/sim "run-csr.sh --addr64"   'TEST PASSED'
 bench soc-tx  ../2.rtl/7.soc/sim   "run-soc.sh tx"     'TEST PASSED'  # TX batch
 bench soc-rx  ../2.rtl/7.soc/sim   "run-soc.sh rx"     'TEST PASSED'  # RX ring, burst loopback
 bench soc-cpl ../2.rtl/7.soc/sim   "run-soc.sh cpl"    'TEST PASSED'  # EP: split CplDs, UR
+job cocotb cocotb do_cocotb cocotb  # cocotbext-pcie's RC on our TL
 
 # ---- run the list: JOBS at a time, each when its build is free -------------
 RES=$LOG/.jobs  # job i's report() call
