@@ -168,7 +168,23 @@ module pipe_top
   //   clocks. A COM on the right boundary changes nothing.
   // - No symbol lock for 131 us with a signal: the CDR reset, again every 131 us.
   //   Without, the receiver could stay deaf until the LTSSM gave up on the link.
-  logic [ 8:0] sig_cnt;  // clocks since rx_elec_idle last changed, at most 511
+  // RxElecIdle is asynchronous to PCLK (PIPE 7.1, RxElecIdle): the SerDes drives
+  // RX_EI_EN_O from its reference clock (checkrtl, run-lint.sh). 2 PCLK flops (our
+  // choice), for this block and the MAC; idle in reset
+  logic ei_meta, ei_sync;
+
+  always_ff @(posedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      ei_meta <= 1'b1;
+      ei_sync <= 1'b1;
+    end
+    else begin
+      ei_meta <= rx_elec_idle;
+      ei_sync <= ei_meta;
+    end
+  end
+
+  logic [ 8:0] sig_cnt;  // clocks since ei_sync last changed, at most 511
   logic        idle_q;
   logic        eqa_armed;  // after reset, and after 2 us of electrical idle
   logic [ 3:0] win_cnt;  // a window of 16 clocks
@@ -191,14 +207,14 @@ module pipe_top
       rx_cdr_reset <= 1'b0;
     end
     else begin
-      idle_q       <= rx_elec_idle;
-      sig_cnt      <= (rx_elec_idle != idle_q) ? 9'd0 : sig_cnt + {8'd0, ~&sig_cnt};
+      idle_q       <= ei_sync;
+      sig_cnt      <= (ei_sync != idle_q) ? 9'd0 : sig_cnt + {8'd0, ~&sig_cnt};
       // sig_cnt counts the level since the last clock's. The pulse: 8 clocks, at 8.2 us
-      rx_eqa_reset <= eqa_armed & ~rx_elec_idle & ~idle_q & (sig_cnt[8:3] == 6'h20);
-      if (rx_elec_idle && idle_q && sig_cnt[6]) begin
+      rx_eqa_reset <= eqa_armed & ~ei_sync & ~idle_q & (sig_cnt[8:3] == 6'h20);
+      if (ei_sync && idle_q && sig_cnt[6]) begin
         eqa_armed <= 1'b1;
       end
-      else if (!rx_elec_idle && (sig_cnt[8:3] == 6'h21)) begin  // the pulse is over
+      else if (!ei_sync && (sig_cnt[8:3] == 6'h21)) begin  // the pulse is over
         eqa_armed <= 1'b0;
       end
 
@@ -216,7 +232,7 @@ module pipe_top
         align_cnt <= align_cnt - 1'b1;
       end
 
-      dog_cnt      <= (in_p0 & ~rx_aligned & ~rx_elec_idle) ? dog_cnt + 1'b1 : 12'd0;
+      dog_cnt      <= (in_p0 & ~rx_aligned & ~ei_sync) ? dog_cnt + 1'b1 : 12'd0;
       rx_cdr_reset <= &dog_cnt[11:3];  // the last 8 clocks of each 4096
     end
   end
@@ -270,7 +286,7 @@ module pipe_top
   assign pipe.pclk         = clk;
   assign pipe.phy_status   = phy_status;
   assign pipe.rx_valid     = (wait_cnt == '0);
-  assign pipe.rx_elec_idle = rx_elec_idle;
+  assign pipe.rx_elec_idle = ei_sync;
   assign pipe.rx_buf_err   = rx_buf_err;
   assign pipe.rx.data      = rx_out;
   assign pipe.rx.kcode     = rx.kcode;

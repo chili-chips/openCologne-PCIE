@@ -5,7 +5,7 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | ram | iob | slang | verible | bench
+#   <phase>  tags | verilator | yosys | reset | ram | iob | checkrtl | slang | verible | bench
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
 # A finding that matches is waived. Put the reason on a comment line above it.
@@ -123,3 +123,39 @@ reset 'u_alu\.(alu_minus_reg|aluin_[12]_31_reg)'
 iob ^2\.rtl/clk_rst_gen\.sv:[0-9]+: 'perst_n' input: no flop takes it directly
 # iob: link_up drives an LED, a slow status pin, not data (pcie_core.sv)
 iob ^2\.rtl/pcie_core\.sv:[0-9]+: 'link_up' output: driven by logic
+
+# ---- checkrtl (added 2026-12-08, with the phase) ----
+# checkrtl rule clkedge: by design, not a false positive. pipe_top drives the
+# SerDes TX inputs from falling-edge PCLK flops (#35): nextpnr does not time
+# the CC_SERDES ports, so they change half a clock before the SerDes samples
+# them, wherever the placer puts them
+checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.ei_q \[0\]' clkedge/both_edges:
+# checkrtl rule rstsync: rst_pipe_n, released on clk_aon, resets pipe_top's
+# PCLK flops with no synchronizer of PCLK. It is also the SerDes PLL reset
+# (PLL_RESET_I, phy_top), and PCLK is that PLL's clock, which runs only once
+# the PLL has locked after the release (DS1001 2.5.3; clk_rst_gen.sv; the
+# openSERDES_BFM: PLL_CLK_O runs only when locked): no PCLK edge meets it
+checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.state \[0\]' rstsync/unsynchronized: asynchronous reset \{perst_n, u_pcie_top\.u_clk_rst_gen\.usr_rstn\} is generated in clock clk_brd and resets [0-9]+ flip-flop bits of clock pipe_mac\.pclk
+# checkrtl rule reconv: receiver detection's DONE and PRESENT, each through
+# its own synchronizer inside the SerDes. The SerDes sets PRESENT 11 reference
+# clocks before DONE rises and holds both (openSERDES_BFM rx_detect_fsm), and pipe_top takes PRESENT on DONE's rise: settled by then
+checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.det_status \[1:0\]' reconv/reconvergence: .*\(u_phy_top\.u_serdes\.u_serdes\.det_done, u_phy_top\.u_serdes\.u_serdes\.det_present\)
+# checkrtl rule sdc: the SerDes reference and recovered clocks are inside
+# CC_SERDES (checkrtl_models/CC_SERDES.sv), no fabric flop runs on them, and
+# nextpnr does not time the CC_SERDES ports (#35): no clock for top.M2.sdc
+checkrtl ^(checkrtl_models/CC_SERDES\.sv|2\.rtl/1\.phy/2\.openSERDES_BFM/1\.gatemate/1\.model/ccfpga_serdes\.SYNTH\.sv):[0-9]+: 'u_phy_top\.u_serdes\.(u_serdes\.ser_clk|clk_core_rx_o)' sdc/unconstrained:
+# checkrtl rule cdcbus, kind recombined: inside CC_SERDES. The macro
+# synchronizes each RX control pin into the recovered clock on its own, then
+# its comma aligner combines the comma controls; quasi-static enables, and
+# nothing in the fabric can change it (checkrtl_models/CC_SERDES.sv, g_ctl_sync)
+checkrtl ^checkrtl_models/CC_SERDES\.sv:[0-9]+: 'u_phy_top\.u_serdes\.u_serdes\.rx_(aligned|realign)' cdcbus/recombined:
+# checkrtl rule xctrl, kind unreset_self (a false positive, as eduBOS5's
+# dmem_addr there): the retry buffer's read register, a block RAM output with
+# no reset. Its last mark picks the next read address only while tlp_sending
+# (which has a reset); otherwise the address is rp (reset), so the X cannot stay
+checkrtl ^2\.rtl/4\.dll/retry_buffer\.sv:[0-9]+: 'u_pcie_top\.u_core\.u_dll\.u_retry\.rdata \[[0-9:]+\]' xctrl/unreset_self:
+# checkrtl rule xctrl, kind unreset_control, eduBOS5's instruction port (as
+# eduBOS5's waiver for its imem): the word steers the CPU's FSM. Not data, but
+# the X is not taken: the port reads the RAM ($readmemh) at pc, which has a
+# reset, in every clock, the reset's too
+checkrtl ^2\.rtl/7\.soc/soc_top\.sv:[0-9]+: 'u_pcie_top\.u_soc\.imem_rdat \[[0-9:]+\]' xctrl/unreset_control:

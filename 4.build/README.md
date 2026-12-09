@@ -27,6 +27,8 @@ eduBOS5 is a copy from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5
 
 **Firmware CI.** [`firmware.yml`](../.github/workflows/firmware.yml) builds the EP firmware with xPack GCC 15.2.0-1 and fails if it differs from the tracked `sw_build/firmware.hex`: rebuild and commit it with every firmware change. It also builds at `-O0` and `-O2`, and runs the SOC tests ([`run-soc.sh`](../2.rtl/7.soc/sim/run-soc.sh) `tx`, `rx`, `cpl`) at the default `OPT`, `-O2` and `-O0`: each must pass at every level. At `-O0` the EP firmware does not fit the 8 KB RAM, so it links with a larger one and `cpl` is skipped.
 
+**CDC lint.** `run-lint.sh checkrtl` runs [checkrtl](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl), a Yosys plugin, on the chip view of top: clock and reset domain crossings, reset synchronizers, logic on asynchronous resets, gated clocks, unreset registers that steer control (`xctrl`), and the clocks of `top.M2.sdc` (rule `sdc`). The hard macros `CC_SERDES` and `CC_FIFO_40K` are small plain-RTL models there ([`checkrtl_models`](hw_build/checkrtl_models/README.md)), so the SerDes clocks and the pins they sample are checked. A data register with no reset that the plugin takes for control carries `(* checkrtl_data *)`. It found one real crossing: `RX_EI_EN_O`, a flop of the SerDes reference clock, was used on PCLK with no synchronizer; pipe_top now takes it through 2 PCLK flops. CI builds the plugin at `CHECKRTL_SHA` ([`lint.yml`](../.github/workflows/lint.yml)); locally, build it the same way for your Yosys and set `CHECKRTL=<checkrtl.so>` (default: `checkrtl` in Yosys' plugins directory). Without it, the phase is skipped.
+
 ### Build Structure
 
 <div align="center"><img src="../0.doc/4.build/build-flow.drawio.png" width="100%" alt="Build flow: csr.rdl through PeakRDL into the register RTL and the firmware HAL, firmware build, Yosys + nextpnr-himbaechel to the bitstream, co-simulation, lint and logic equivalence"></div>
@@ -40,14 +42,15 @@ The versions this repo has been run with so far. "Runs" means the step completes
 | PeakRDL | 1.5.0 | CSR RTL, headers, docs (`MakefileCSR`) | generates |
 | xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,800 bytes of code (with the MSI doorbell and the unrolled PIO copies), 4,120 at `-O0` (measured before both) | builds |
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
-| Yosys | 0.70, with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
+| Yosys | 0.71+220 (main `0717fcba`, OSS CAD Suite 2026-12-09; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
+| checkrtl | chipsalliance/uhdm2rtlil `17fbba4a`, built for the OSS CAD Suite 2026-12-09 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
 | Icarus Verilog | 14.0 (devel, master `addeab31d`, 2026-11-23) | PHY and DLL-over-PHY simulations, co-sim (`make SIM=icarus run`); 14 or later for the PIPE, MAC and DLL interface ports | runs |
 | Verilator | 5.055 (devel, master `v5.054-519-gaf83d9f1`, 2026-12-04; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.25.0 | co-sim (`make SIM=janushdl run`): `EP=model`; `EP=rtl` not run yet ([#30](https://github.com/chili-chips/openCologne-PCIE/issues/30), its blocker, fixed in 0.25.0); free, closed source | runs |
 | nextpnr-himbaechel (GateMate) | master `2b23279` (2026-12-01, `nextpnr-0.11.1-144-g2b232794`), built from source with Project Peppercorn `2531c15` (chipdb 1.15) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later**: [how to build it](#nextpnr-built-from-master) | meets 31.25 MHz on every seed tried, the DMA in |
 | gmpack | Project Peppercorn `2531c15` | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
-| OSS CAD Suite | 2026-11-26 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)). Its Yosys runs the CI lint (`yosys -m slang`). Its nextpnr (`gc54af70b`) is too old for us: about 3 MHz slower | runs |
+| OSS CAD Suite | 2026-12-09 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)). Its Yosys runs the CI lint (`yosys -m slang`). Its nextpnr (`gc54af70b`) is too old for us: about 3 MHz slower | runs |
 | openFPGALoader | 1.2.0 | loading the bitstream over JTAG | not yet used on the board |
 | WaveCrux Pro | 1.2.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
 | Python | 3.12 | build scripts, `run-format.sh` | runs |

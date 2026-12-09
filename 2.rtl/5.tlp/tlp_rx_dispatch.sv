@@ -61,7 +61,10 @@ module tlp_rx_dispatch
   logic             is_cpl;
   logic      [ 4:0] credits;
   logic      [ 1:0] n;  // the TLP's words so far: 0 to 2, then 3
+  // checkrtl: data, the header as it was taken; acted on only after (DONE)
+  (* checkrtl_data *)
   hdr_dw01_t        dw01;
+  (* checkrtl_data *)
   hdr_dw23_t        dw23;
   logic      [31:0] dw4;
 

@@ -28,6 +28,14 @@
 #                and nothing else), so the flop can sit in the I/O cell; the
 #                SerDes and clock pins are skipped, the slow pins (the link LED,
 #                PERST#) waived by name
+#     checkrtl   Yosys plugin checkrtl (chipsalliance/uhdm2rtlil) on the netlist
+#                of top: clock and reset domain crossings, reset synchronizers,
+#                logic on asynchronous resets, clocks used as data, gated
+#                clocks, registers with no reset that steer themselves or
+#                control (xctrl), and the clocks of top.M2.sdc (rule sdc)
+#                (run-lint-checkrtl.py). The GateMate hard macros CC_SERDES and
+#                CC_FIFO_40K are plain RTL here (checkrtl_models), so the
+#                SerDes clocks and the pins they sample are checked
 #     slang      read_slang -Wextra: strict IEEE parse, second opinion
 #     verible    Verible style rules (run-lint.verible) on all RTL (not the BFM, csr.sv, eduBOS5): our case
 #                rule -- signals and ports lower case, constants UPPER case --
@@ -40,8 +48,8 @@
 #
 #   The phase names and helpers are those of openPCIE and wireguard-fpga. Their
 #   Vivado phases (cdc, check-timing, methodology) do not apply: GateMate has no
-#   Vivado, and there is no opensource CDC checker mature enough to replace
-#   report_cdc. Their ghdl phases lint VHDL: there is none here.
+#   Vivado; checkrtl checks the crossings instead. Their ghdl phases lint VHDL:
+#   there is none here.
 #
 #   usage:  bash run-lint.sh [phase ...]    default: all phases
 #           VIEW=sim bash run-lint.sh        lint the simulation view of phy_top
@@ -49,7 +57,11 @@
 #                                            (default chip: SYNTHESIS defined)
 #
 #   A phase whose tool is not found is skipped. The tool commands can be
-#   overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, PYTHON, VERIBLE.
+#   overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, PYTHON, VERIBLE,
+#   and CHECKRTL, the checkrtl plugin: a .so built for this Yosys (a Yosys
+#   plugin runs only in the Yosys it was built for), default checkrtl, the one
+#   in Yosys' plugins directory. Not there: the phase is skipped; there but
+#   does not load, or CHECKRTL set and not there: it fails.
 #   read_slang is built into the openXC7 Yosys, a plugin in the OSS CAD Suite.
 #   When YOSYS_ARGS is not set, it is "" if the Yosys has read_slang, else
 #   "-m slang".
@@ -95,6 +107,10 @@ if [ -z "${YOSYS_ARGS+set}" ]; then
   fi
 fi
 VERIBLE=${VERIBLE:-verible-verilog-lint}
+# a phase fails on a plugin that was asked for (CHECKRTL set) and is not there
+CHECKRTL_SET=${CHECKRTL:+1}
+CHECKRTL=${CHECKRTL:-checkrtl}
+case $CHECKRTL in */*) CHECKRTL=$(realpath -m "$CHECKRTL") ;; esac
 VIEW=${VIEW:-chip}
 case $VIEW in
   chip) VL_DEFS="-DSYNTHESIS"; SL_DEFS="-D SYNTHESIS"; SIM="" ;;
@@ -103,8 +119,8 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset ram iob slang verible bench}
-PHASE_NAMES="tags verilator yosys reset ram iob slang verible bench"
+PHASES=${*:-tags verilator yosys reset ram iob checkrtl slang verible bench}
+PHASE_NAMES="tags verilator yosys reset ram iob checkrtl slang verible bench"
 for ph in $PHASES; do  # every name first, before any phase runs
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -125,7 +141,7 @@ mkdir -p "$W"
 # reset's netlist when both run)
 # (the lists with them: 2.rtl/top.filelist and its sub-lists, the generated
 # CSRs where top.filelist names them, 4.build/csr_build/generated-files)
-rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json
+rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json "$W"/checkrtl.*
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/*.filelist 2.rtl/*/*.filelist 2.rtl/sim 2.rtl/1.phy/phy_top.sv \
    2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
    2.rtl/2.pipe/*.sv 2.rtl/2.pipe/sim/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
@@ -384,6 +400,93 @@ run_iob() {
   "$PYTHON" "$HERE/run-lint-iob.py" reset.json > iob.out 2>> iob.log ||
     { failed iob "netlist check failed"; return; }
   found iob < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' iob.out | sort -u)
+}
+
+# CDC, reset and clock checks with the checkrtl plugin, on the netlist of top
+# after opt_dff, as the reset phase makes it: read_slang gives a synchronous
+# reset as a mux before a $dff, which the plugin would take for logic before a
+# synchronizer; opt_dff makes it the flop's reset pin.
+#   checkrtl_models the plugin's pass (8ce297e2 or newer): plain RTL in place of
+#                   the black boxes that have a model in our checkrtl_models
+#                   (<name>.sv, -dir, ahead of the plugin's own: CC_SERDES,
+#                   CC_FIFO_40K) or are listed in one-clock.txt (a clocked
+#                   shell made from the ports). The checker follows clocks
+#                   through them and sees what samples their pins. README.md
+#                   there: the method, how to add one. NO_CHECKRTL_MODELS=1
+#                   runs without the pass, to compare. CC_USR_RSTN stays a
+#                   black box: a reset from the configuration, no clock
+#   (defaults)      the plugin's -clock-buffers (CC_BUFG, ...) pass a clock on
+#   -cdc-attr none  ASYNC_REG does not excuse a crossing: the plugin would
+#                   accept a single marked flop with no second stage
+#   -sdc            top.M2.sdc, the clocks of run-pnr.sh's default board (EVB:
+#                   the same clocks on the same objects), the reference for
+#                   rule sdc: every clock of the design declared, every declared
+#                   clock on a real object, every crossing between two clocks
+#                   declared asynchronous
+#   -data           CHECKRTL_DATA, as design names: data registers of eduBOS5
+#                   (a copy) the plugin takes for control, kept out of its RTL;
+#                   ours carry (* checkrtl_data *)
+# The rules are those on clocks and resets, sdc, and xctrl (17fbba4a or newer,
+# uhdm2rtlil#1920): kind unreset_self (a register with no reset whose own
+# value decides what it captures: X for ever) and kind unreset_control (a
+# register with no reset whose X is taken by control) are findings.
+# Then rstglitch once more with -all, in a run of its own (-all also widens
+# cdc, rdc and cdcbus): kind gated, any logic on an asynchronous reset. No
+# -testmode: the design has no scan test pin.
+# Not rstmix: opt_dff makes a synchronous reset pin of any select that picks a
+# constant, of either level. Widths, unused signals, latches and loops are the
+# business of the verilator and yosys phases
+CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath sdc xctrl"
+CHECKRTL_DATA=(
+  '*.cpu.dmem_wdat'  # eduBOS5's store data: taken by the SOC only on its write strobe
+)
+run_checkrtl() {
+  [ -z "$SIM" ] || { skip checkrtl "sim view: the SerDes BFM is behavioural, not for synthesis tools"; return; }
+  have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
+  bb || { skip checkrtl "no GateMate stubs"; return; }
+  if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl' > checkrtl.log 2>&1 ||
+     ! grep -q '^ *checkrtl \[' checkrtl.log; then
+    if [ -z "$CHECKRTL_SET" ] && grep -q 'checkrtl\.so: cannot open shared object file' checkrtl.log; then
+      skip checkrtl "no checkrtl plugin in $YOSYS (set CHECKRTL=<checkrtl.so>)"
+    else
+      failed checkrtl "plugin $CHECKRTL does not load"
+    fi
+    return
+  fi
+  # older ones report every data register as unreset_control
+  grep -q '^ *-data <pattern>' checkrtl.log ||
+    { failed checkrtl "checkrtl plugin too old, need 17fbba4a or newer (no -data)"; return; }
+  # a black box that has a model is that RTL here
+  local rc models="checkrtl_models -dir $HERE/checkrtl_models -one-clock-file $HERE/checkrtl_models/one-clock.txt;"
+  if [ -n "${NO_CHECKRTL_MODELS:-}" ]; then
+    models=""
+  elif ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl_models' > checkrtl.log 2>&1 ||
+       ! grep -q '^ *checkrtl_models \[' checkrtl.log; then
+    failed checkrtl "checkrtl plugin too old, need 8ce297e2 or newer (no checkrtl_models pass)"
+    return
+  fi
+  cp "$HERE/top.M2.sdc" .
+  # CHECKRTL_MODELS_PATH unset: only our models and the plugin's
+  env -u CHECKRTL_MODELS_PATH \
+  "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l checkrtl.log -p "read_slang $SL_DEFS --top $TOP bb.v $SV; \
+      $models hierarchy -check -top $TOP; \
+      proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json checkrtl.net.json; \
+      checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) \
+      $(printf -- '-data %s ' "${CHECKRTL_DATA[@]}") \
+      -sdc top.M2.sdc -cdc-attr none -max-violations 0 -json checkrtl.json; \
+      checkrtl -rule rstglitch -all -cdc-attr none \
+      -max-violations 0 -json checkrtl.rstglitch.json" >/dev/null 2>&1
+  rc=$?
+  [ $rc -eq 0 ] && [ "$(grep -c '^==== end of checkrtl report' checkrtl.log)" -eq 2 ] &&
+    [ -s checkrtl.json ] && [ -s checkrtl.rstglitch.json ] ||
+    { failed checkrtl "exit $rc, no report"; return; }
+  "$PYTHON" "$HERE/run-lint-checkrtl.py" checkrtl.json checkrtl.net.json checkrtl.rstglitch.json \
+    > checkrtl.out 2>> checkrtl.log ||
+    { failed checkrtl "report check failed"; return; }
+  # paths relative to the work directory, as in the other phases; the models
+  # by their folder
+  found checkrtl < <(sed -E -e 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' \
+    -e 's#^[^ :]*/hw_build/(checkrtl_models/)#\1#' checkrtl.out | sort -u)
 }
 
 run_slang() {

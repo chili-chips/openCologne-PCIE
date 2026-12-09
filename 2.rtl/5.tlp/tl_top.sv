@@ -74,6 +74,8 @@ module tl_top
   logic               app_we;
   hdr_dw01_t          app_q_dw01;  // the beat, a clock later
   logic               app_q_first;
+  // checkrtl: data, the beat's eof; taken only with app_we
+  (* checkrtl_data *)
   logic               app_q_last;
   tlp_kind_e          app_kind;
   tl_txq_t            app_word;

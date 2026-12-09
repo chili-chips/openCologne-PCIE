@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Black boxes with one clock: the checkrtl plugin makes a clocked shell of each
+# (checkrtl_models -one-clock-file, run-lint.sh checkrtl): a flop of the clock
+# on every input and every output.
+# <module>  <clock port>
+#
+# None yet: the GateMate primitives top instantiates are CC_SERDES and
+# CC_FIFO_40K (models of their own: several clocks), CC_BUFG (a clock buffer
+# the plugin follows) and CC_USR_RSTN (a reset, no clock).

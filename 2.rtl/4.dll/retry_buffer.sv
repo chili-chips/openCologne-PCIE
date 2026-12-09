@@ -325,6 +325,8 @@ module retry_buffer
   end
 
   // ---- Send -----------------------------------------------------------------------------
+  // checkrtl: data, the RAM's read register (no reset); read while sending
+  (* checkrtl_data *)
   word_t    rdata;  // the word at rp
   addr_t    raddr;
   addr_t    rp;

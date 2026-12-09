@@ -33,6 +33,8 @@ module tlp_queue #(
 
     input  logic         pop,    // only while valid
     output logic         valid,  // head is a word of a committed TLP, and so are all up to its last
+    // checkrtl: data, the RAM's read register (no reset); looked at only while valid
+    (* checkrtl_data *)
     output logic [W-1:0] head,   // straight from the RAM
     output logic         empty   // no word at all, also none that is not committed
 );
