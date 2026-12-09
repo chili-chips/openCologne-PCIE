@@ -21,14 +21,22 @@ package top_pkg;
 
   // BAR2: Burst PIO in hardware (hw_pio on BAR2): MemWr and MemRd served from
   // block RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
-  localparam bit PLUS_BAR2_BURSTPIO = 1'b0;
+  `ifdef PCIE_LITEX
+      localparam bit PLUS_BAR2_BURSTPIO = 1'b0;  // LiteX: LitePCIe owns BAR0, no BAR2
+  `else
+      localparam bit PLUS_BAR2_BURSTPIO = 1'b1;
+  `endif
 
   // BAR1: a hw_pio there too (the 3-BAR configuration). 0 (default): BAR1 not
   // implemented
   localparam bit PLUS_BAR1_PIO = 1'b0;
 
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
-  localparam bit PLUS_DMA = 1'b0;
+  `ifdef PCIE_LITEX
+      localparam bit PLUS_DMA = 1'b0;  // LiteX: LitePCIe brings its own DMA
+  `else
+      localparam bit PLUS_DMA = 1'b0;
+  `endif
 
   // DMA with 64-bit host addresses (PLUS_DMA), as LitePCIe's address_width 64:
   // a descriptor's address [63:32] comes with its table_we write, and the

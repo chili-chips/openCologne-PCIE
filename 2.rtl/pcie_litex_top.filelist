@@ -1,0 +1,7 @@
+// The design RTL of pcie_litex_top (LiteX), in compile order. Build with
+// -D PCIE_LITEX. As top.filelist, without top.sv; the SerDes comes from
+// 1.phy/2.openSERDES_BFM/1.gatemate/1.model/synth.filelist.
+-F pcie_top.filelist
+-F 1.phy/phy.filelist
+pcie_litex_top.sv
+
