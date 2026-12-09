@@ -21,14 +21,26 @@ package top_pkg;
 
   // BAR2: Burst PIO in hardware (hw_pio on BAR2): MemWr and MemRd served from
   // block RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
+`ifdef PCIE_LITEX
+  localparam bit PLUS_BAR2_BURSTPIO = 1'b1;  // LiteX: Burst PIO on BAR2 (#39 level 2)
+`else
   localparam bit PLUS_BAR2_BURSTPIO = 1'b0;
+`endif
 
   // BAR1: a hw_pio there too (the 3-BAR configuration). 0 (default): BAR1 not
   // implemented
+`ifdef PCIE_LITEX
+  localparam bit PLUS_BAR1_PIO = 1'b0;  // LiteX: LitePCIe uses BAR0 only
+`else
   localparam bit PLUS_BAR1_PIO = 1'b0;
+`endif
 
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
+`ifdef PCIE_LITEX
+  localparam bit PLUS_DMA = 1'b0;  // LiteX: LitePCIe brings its own DMA
+`else
   localparam bit PLUS_DMA = 1'b0;
+`endif
 
   // DMA with 64-bit host addresses (PLUS_DMA), as LitePCIe's address_width 64:
   // a descriptor's address [63:32] comes with its table_we write, and the
@@ -51,7 +63,14 @@ package top_pkg;
   // PIO. 0 (default): a pure hardware endpoint, no CPU, no SOC: a hw_pio on
   // BAR0 and msi_doorbell do in hardware what the firmware does for the host
   // (4 KB PIO memory aliased over BAR0, the MSI doorbell, fw_pass)
+`ifdef PCIE_LITEX
+  // LiteX: BAR0 and the Completions go to trn_bridge, on to LitePCIe, as with
+  // the CPU (pcie_core g_cpu); no hw_pio on BAR0, no msi_doorbell. soc_top is
+  // not built: pcie_litex_top has no SOC
+  localparam bit PLUS_EDUBOS5 = 1'b1;
+`else
   localparam bit PLUS_EDUBOS5 = 1'b0;
+`endif
   localparam bit PLUS_BAR0_PIO = ~PLUS_EDUBOS5;  // the hw_pio of BAR0: without the CPU
 
   // msi_doorbell, BAR0 without the CPU, as the firmware (3.sw/EP/main.c): the
