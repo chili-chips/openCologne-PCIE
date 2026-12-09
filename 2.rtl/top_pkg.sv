@@ -21,7 +21,11 @@ package top_pkg;
 
   // BAR2: Burst PIO in hardware (hw_pio on BAR2): MemWr and MemRd served from
   // block RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
-  localparam bit PLUS_BAR2_BURSTPIO = 1'b0;
+  `ifdef PCIE_LITEX
+      localparam bit PLUS_BAR2_BURSTPIO = 1'b0;  // LiteX: LitePCIe owns BAR0, no BAR2
+  `else
+      localparam bit PLUS_BAR2_BURSTPIO = 1'b1;
+  `endif
 
   // BAR1: a hw_pio there too (the 3-BAR configuration). 0 (default): BAR1 not
   // implemented
