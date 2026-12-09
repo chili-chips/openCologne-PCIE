@@ -18,7 +18,8 @@
 #   on our TL (the BFM's cocotb bench). The EP DMA
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
 #   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU,
-#   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64). The DMA
+#   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64); its
+#   Completion Timeout, the Reader's reads never answered (rtl-cto). The DMA
 #   benches also run with 64-bit addresses (dma-*64).
 #   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
 #   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh);
@@ -133,6 +134,16 @@ do_cpu() {  # name, make variables: make run as do_run, in the copy with the CPU
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
     case "$r" in *"RESULT: PASS"*) ok=1;; esac
     result $n $((SECONDS - t0)) $ok "make $* (CPU, BAR2)" "${r:-no result}"
+}
+
+do_cto() {  # name, make variables: make run as do_run, in the copy with the DMA, no CPU (CTO_DIR)
+    local n=$1 t0=$SECONDS r ok=0
+    shift
+    rm -rf $LOG/$n
+    make -C "$CTO_DIR/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
+    case "$r" in *"RESULT: PASS"*) ok=1;; esac
+    result $n $((SECONDS - t0)) $ok "make $* (DMA)" "${r:-no result}"
 }
 
 do_3bar() {  # name, make variables: make run as do_run, in the 3-BAR copy (BAR3_DIR)
@@ -321,6 +332,12 @@ bench perf    .                    "run-perf.sh"       'perf: 0 failed'
 bench perf-hw .                    "run-perf.sh PLUS_EDUBOS5=0" 'perf: 0 failed'
 # ... the same with 64-bit DMA addresses, its buffers above 4 GB: 4-DW headers
 bench perf-a64 .                   "run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1" 'perf: 0 failed'
+# ... the host never answers the DMA Reader's reads: our EP's Completion Timeout,
+# 50 us to 50 ms, Non-Fatal, then one buffer through the DMA (TL.CPL-TO; about
+# 21 ms of link time). In a copy with the DMA, no CPU
+CTO_DIR=$(bash top-copy.sh regress-cto PLUS_EDUBOS5=0 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=1) || exit 1
+job cto rtl-cto do_cto rtl-cto EP=rtl LITEPCIE=1 CPL_TO=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=80000 OBJ_TAG=cto "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # Our TL beside the EP model, fed what the EP model's DLL hands its TL: its

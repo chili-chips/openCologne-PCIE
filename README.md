@@ -69,7 +69,7 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
 
 | Area | Scope |
 |---|---|
-| Application | **PIO** reads and writes, plus one MSI. **DMA** is built and simulated, off by default until it has run on a board ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The difference: [Access Types](#access-types). |
+| Application | **PIO** reads and writes, plus one MSI. **DMA** (LitePCIe's) is an option, off by default; it has run on a board (a Raspberry Pi CM5 host). The difference: [Access Types](#access-types). |
 | Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
 | Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
 | Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
@@ -166,7 +166,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. The full tables, lay
 | Config | Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
 | Data | Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0), the default), or firmware (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
 | Data | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
-| Data | [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; off by default, not on a board yet |
+| Data | [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; an option (`PLUS_DMA`), run on a board |
 
 --------------------
 
@@ -204,7 +204,7 @@ So Burst PIO is almost a poor man's DMA. Our hardware takes full packets as fast
 | Embedded CPU, builds its own packets | PIO, with full packets where it can | **DMA** if its CPU should be free, else Burst PIO |
 | Hardware that sends full packets | PIO | **Burst PIO**: on par with DMA, and nothing to set up |
 
-> The DMA is off by default (`PLUS_DMA = 0`): it meets timing since 2026-12-02 ([with a recent nextpnr](4.build/README.md#nextpnr-built-from-master)), but has not run on a board yet. Until then a Linux host has Burst PIO.
+> The DMA is off by default (`PLUS_DMA = 0`), to keep the default build small. It meets timing since 2026-12-02 ([with a recent nextpnr](4.build/README.md#nextpnr-built-from-master)), and has run on a board: a Raspberry Pi CM5 host, LitePCIe's driver and `dma_test` unchanged, 0 errors. A host with RAM above 4 GB needs `PLUS_DMA_ADDR64`, or a 32-bit DMA window (on the CM5, `dtoverlay=pcie-32bit-dma-pi5`).
 
 More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma/README.md), [firmware](3.sw/README.md).
 
@@ -302,7 +302,7 @@ DMA rows: three register writes for the descriptor, the data, the MSI and the ha
 - **For a packet or less, use PIO.** DMA's set-up and interrupt take longer than the data.
 - **For many packets, use DMA.** It breaks even with 8-byte PIO at a few hundred bytes towards the EP, a few tens towards the host; with the host's software, at a few hundred bytes to a few KB.
 
-> Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Not yet measured on a board.
+> Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Board results: [above](#access-performance-for-our-core).
 
 The exact numbers, how they were measured and what limits them: [8.dma](2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart).
 
@@ -587,7 +587,8 @@ A sampler of relevant posts:
 | Icarus Verilog | iverilog#1703 | `?:` between values of one enum needs a cast ([#18](https://github.com/chili-chips/openCologne-PCIE/issues/18)) | open, as [iverilog#1048](https://github.com/steveicarus/iverilog/issues/1048) |
 | Icarus Verilog | iverilog#1699 | an imported package constant in a `?:` port connection reads as z | closed (fixed, [iverilog#1702](https://github.com/steveicarus/iverilog/pull/1702)) |
 | WaveCrux | [wavecrux#100](https://github.com/Ferrite-Engineering/wavecrux/issues/100), [#101](https://github.com/Ferrite-Engineering/wavecrux/issues/101), [#102](https://github.com/Ferrite-Engineering/wavecrux/issues/102), [#103](https://github.com/Ferrite-Engineering/wavecrux/issues/103), [#89](https://github.com/Ferrite-Engineering/wavecrux/issues/89) (comment), ours [#22](https://github.com/chili-chips/openCologne-PCIE/issues/22) | decoder row colors; type to filter the signal pickers; session decoder bindings, WCP item names and tabs; raw 8b/10b symbol lane; WCP load of a session | #102 closed (fixed in 1.2.0 and for 2.0; the rest is [#118](https://github.com/Ferrite-Engineering/wavecrux/issues/118) and [#119](https://github.com/Ferrite-Engineering/wavecrux/issues/119)); the others open |
-| JanusHDL | [#57](https://github.com/chili-chips/openCologne-PCIE/issues/57) | 0.30.0: an integral output port drives an enum without an error (XSIM rejects it) | open |
+| JanusHDL | [#59](https://github.com/chili-chips/openCologne-PCIE/issues/59) | 0.33.0: `--strict` rejects an enum field of a packed struct array element (`tlp_rx_dispatch`; `EP=rtl` stops at elaboration) | open |
+| JanusHDL | [#57](https://github.com/chili-chips/openCologne-PCIE/issues/57) | 0.30.0: an integral output port drives an enum without an error (XSIM rejects it) | closed (fixed in 0.33.0) |
 | JanusHDL | [#1](https://github.com/chili-chips/openCologne-PCIE/issues/1) | 0.17.0: what simulates and what does not | open |
 | JanusHDL | [#2](https://github.com/chili-chips/openCologne-PCIE/issues/2) | performance against Verilator and Icarus | open |
 | JanusHDL | [#30](https://github.com/chili-chips/openCologne-PCIE/issues/30) | 0.24.0: a constant function's local unpacked array has its dimensions swapped (our LCRC masks come out X) | closed (fixed in 0.25.0) |

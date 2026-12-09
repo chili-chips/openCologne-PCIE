@@ -106,7 +106,7 @@ BAR2 is 64 KB of block RAM that the EP answers in hardware, with no CPU in the p
 | Host | What its CPU sends to BAR2 | What the test shows |
 |---|---|---|
 | openPCIE's Artix-7 RC | 32-DW MemWr and MemRd, built by its firmware | the bursts themselves, both ways, against BAR0's firmware |
-| Linux (Raspberry Pi CM5, PC) | 1-DW loads and stores (2-DW for a 64-bit one): BAR2 is not prefetchable, so the kernel maps it uncached | the hardware path: correct data, and how much faster a read comes back than from the firmware |
+| Linux (Raspberry Pi CM5, PC) | 1-DW loads and stores (2-DW for a 64-bit one) through `resource2`, uncached; BAR2 is prefetchable when it is only RAM (`BAR2_PF`), so `resource2_wc` also gives write-combined stores, 64 B a MemWr | the hardware path: correct data, and how much faster a read comes back than from the firmware |
 
 ### With openPCIE's RC
 
@@ -124,7 +124,7 @@ sudo ./ep-link-test -b 0 -i 60 -t 60    # the firmware's PIO
 sudo ./ep-link-test -b 2 -i 60 -t 60    # Burst PIO in hardware: same test
 ```
 
-Compare the two report lines. The write rate stays near the 1-DW line limit (41.7 MB/s) in both: the host sends 1-DW writes either way. The read latency is where BAR2 shows: the firmware answers a read in software, BAR2 in a few clocks. Bursts from Linux need a prefetchable BAR2 (`resource2_wc`, write-combined stores) for writes, and DMA for reads: the next step, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39).
+Compare the two report lines. The write rate stays near the 1-DW line limit (41.7 MB/s) in both: the host sends 1-DW writes either way. The read latency is where BAR2 shows: the firmware answers a read in software, BAR2 in a few clocks. Burst writes from Linux: map `resource2_wc` (64-byte write-combined MemWr; 182 MB/s on a Raspberry Pi CM5). Burst reads need the DMA.
 
 ### In simulation
 

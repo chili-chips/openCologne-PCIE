@@ -9,11 +9,18 @@
 //   tlp_queue: a queue for TLPs in a block RAM. A TLP is written word by word, and
 //   can be read once it is committed, whole. Its reader sees the next word at
 //   the RAM's output, with no register behind it.
+//
+//   GUARD_FULL 1: a word that would not fit is lost (full), the queue stays
+//   whole. 0: for a writer that never writes into a full queue (it counts the
+//   room itself, as the TL's TX side does): the write enable then comes
+//   straight from we, without the pointer compare, which was a critical path.
+//   Simulation checks that such a writer never meets full.
 //==========================================================================
 
 module tlp_queue #(
-    parameter int ADDR_W = 7,
-    parameter int W      = 80
+    parameter int ADDR_W     = 7,
+    parameter int W          = 80,
+    parameter bit GUARD_FULL = 1'b1
 ) (
     input logic clk,
     input logic rst_n,
@@ -39,7 +46,7 @@ module tlp_queue #(
 
   assign wr_addr = start ? commit_ptr : wr_ptr;
   assign full    = (wr_addr + 1'b1 == rd_ptr);
-  assign write   = we & ~full;
+  assign write   = GUARD_FULL ? (we & ~full) : we;
   assign wr_next = write ? wr_addr + 1'b1 : wr_addr;
   assign empty   = (rd_ptr == wr_ptr);
   assign rd_next = pop ? rd_ptr + 1'b1 : rd_ptr;
@@ -72,6 +79,17 @@ module tlp_queue #(
       valid  <= (rd_next != commit_ptr);
     end
   end
+
+`ifndef SYNTHESIS
+  always @(posedge clk or negedge rst_n) begin : a_full
+    if (rst_n && !GUARD_FULL) begin
+      assert (!(we && full))
+      else begin
+        $error("tlp_queue: a word is written into a full queue, and the queue is lost");
+      end
+    end
+  end
+`endif
 
 endmodule : tlp_queue
 

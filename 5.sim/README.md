@@ -229,6 +229,7 @@ make EP=rtl BAR_HI=1 run                              # ... BAR2 (64-bit, prefet
 make EP=rtl run                                       # the tester on three hw_pio with soc_if, in a copy (3bar-tester)
 bash run-perf.sh; bash run-perf.sh PLUS_EDUBOS5=0     # our EP's DMA: the full build, and without the CPU
 bash run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1     # ... with 64-bit addresses, its buffers above 4 GB (perf-a64)
+make EP=rtl LITEPCIE=1 CPL_TO=1 run                   # ... the host never answers its Reader: its Completion Timeout, 50 us to 50 ms (rtl-cto)
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
 make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
 make EP=rtl HOT_RESET=1 run                           # the RC's Hot Reset: our EP resets and is enumerated again (regression: rtl-tester, cpu-rtl-tester)

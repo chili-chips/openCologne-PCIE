@@ -225,6 +225,12 @@ export A7RC_MPS = $(MPS)
 # 0: none)
 STREAM        ?=
 export A7RC_STREAM = $(STREAM)
+# CPL_TO: 1 (LITEPCIE=1), the host never answers the DMA Reader's reads: our
+# EP's Completion Timeout, 50 us to 50 ms (Base 2.1, 2.8; TL.CPL-TO), then one
+# buffer through the DMA; read at run time (A7RC_CPL_TO), up to 50 ms more of
+# link time (USRSIMFLAGS=-GRUN_SIM_US=...); 0 (default): off
+CPL_TO        ?= 0
+export A7RC_CPL_TO = $(CPL_TO)
 # SIM_FAULT (EP=model): none (default), or the EP model misbehaves, to drive
 # the RC model's error paths: crs (CRS to the first 3 Configuration
 # Requests), nocpl (no Completion for the request after the BAR0 write), late
