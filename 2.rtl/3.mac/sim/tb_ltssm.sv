@@ -486,6 +486,24 @@ module tb_ltssm
     is_1("polarity", polarity, 1'b0);
     put(1, -1, K_PAD, K_PAD);
     is_1("inverted", polarity, 1'b1);
+    // ... held through Configuration, cleared in Detect (U3)
+    clocks(2060);
+    put(8, 1, K_PAD, K_PAD);
+    wait_st("to Polling.Configuration", POLLING_CONFIG, 0, 2);
+    clocks(2);
+    put(8, 2, K_PAD, K_PAD);
+    wait_st("to Configuration", CONFIG_LINKWIDTH_START, 0, 60);
+    to_complete(8'h01, 8'h00);
+    is_1("inverted in Configuration", polarity, 1'b1);
+    clocks(62_500 + 10);
+    is_st("Complete, timeout", DETECT_QUIET);
+    is_1("polarity cleared in Detect (U3)", polarity, 1'b0);
+    // an inverted TS outside Polling does not invert (U3)
+    reset();
+    to_l0();
+    to_rlock();
+    put(2, -1, 8'h12, 8'h00);
+    is_1("not inverted in Recovery (U3)", polarity, 1'b0);
 
     //---- 5. L0 ----
     reset();

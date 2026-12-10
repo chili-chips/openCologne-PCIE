@@ -346,8 +346,14 @@ module ltssm
         dis_scr  <= dis_scr | (os.ts2 & os.dis_scr & last_dis);
       end
 
-      // wired the wrong way round: so it stays (4.2.4.4)
-      if (os.inv) begin
+      // wired the wrong way round (4.2.4.4, required): Polling configures the
+      // polarity (4.2.5.2, 4.2.6.2.3), later states keep it ("determined in
+      // Polling", 4.2.6.10.2). Our choice: cleared in Detect, so one
+      // inverted-looking TS after noise does not hold for good (U3)
+      if (state == DETECT_QUIET) begin
+        rx_polarity <= 1'b0;
+      end
+      else if (os.inv && ((state == POLLING_ACTIVE) || (state == POLLING_CONFIG))) begin
         rx_polarity <= 1'b1;
       end
 
