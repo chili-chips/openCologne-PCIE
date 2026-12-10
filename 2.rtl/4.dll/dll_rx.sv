@@ -64,13 +64,15 @@ module dll_rx
   dllp_wire_t dllp;
   logic  dllp_good;
   logic  dllp_ours;
-  assign dllp      = w1.bytes[63:0];
+  logic  dllp_pm;  // a PM DLLP: its low bits are its kind
+  assign dllp = w1.bytes[63:0];
   // the Type byte is one we support (Table 3-1): VC0's InitFC and UpdateFC,
   // Ack and Nak with their low bits 0, a PM DLLP (0010_0xxx), the vendor's.
   // Required: any other, reserved or of another VC, is "discarded without
   // further action", not an error (3.5.2.2)
-  assign dllp_ours = ~dllp.dtype.rsvd0 & ((dllp.dtype.vc == 3'd0)
-                   | ((dllp.dtype.packet_type == DLLP_OTHER) & (dllp.dtype.update_type.other == DLLP_PM)));
+  assign dllp_pm   = (dllp.dtype.packet_type       == DLLP_OTHER)
+                   & (dllp.dtype.update_type.other == DLLP_PM);
+  assign dllp_ours = ~dllp.dtype.rsvd0 & ((dllp.dtype.vc == 3'd0) | dllp_pm);
   assign dllp_good = (dllp_crc({dllp.body, dllp.dtype}) == dllp.crc) & ~w1.err;
 
   always_ff @(posedge clk or posedge reset) begin

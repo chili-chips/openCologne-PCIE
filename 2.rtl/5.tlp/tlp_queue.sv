@@ -50,14 +50,14 @@ module tlp_queue #(
   logic lost;  // the TLP being written lost a word (GUARD_FULL)
   logic lost_now;  // ... with this clock's word
 
-  assign wr_addr = start ? commit_ptr : wr_ptr;
-  assign full    = (wr_addr + 1'b1 == rd_ptr);
-  assign write   = GUARD_FULL ? (we & ~full)   : we;
-  assign wr_next = write      ? wr_addr + 1'b1 : wr_addr;
-  assign empty   = (rd_ptr == wr_ptr);
-  assign rd_next = pop ? rd_ptr + 1'b1 : rd_ptr;
+  assign wr_addr  = start ? commit_ptr : wr_ptr;
+  assign full     = (wr_addr + 1'b1 == rd_ptr);
+  assign write    = GUARD_FULL ? (we & ~full)   : we;
+  assign wr_next  = write      ? wr_addr + 1'b1 : wr_addr;
+  assign empty    = (rd_ptr == wr_ptr);
+  assign rd_next  = pop ? rd_ptr + 1'b1 : rd_ptr;
   assign lost_now = GUARD_FULL & ((lost & ~(we & start)) | (we & full));
-  assign drop    = commit & lost_now;
+  assign drop     = commit & lost_now;
 
   // GateMate block RAM has no read-first mode: a read that meets a write of the
   // same word reads X here, as it does in the RAM (4.build/README.md, "Block RAM
@@ -87,7 +87,7 @@ module tlp_queue #(
       if (commit && !drop) begin
         commit_ptr <= we ? wr_next : wr_ptr;
       end
-      lost <= lost_now & ~commit;
+      lost   <= lost_now & ~commit;
       rd_ptr <= rd_next;
       valid  <= (rd_next != commit_ptr);
     end

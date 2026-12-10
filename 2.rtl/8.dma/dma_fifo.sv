@@ -180,7 +180,9 @@ module dma_fifo
 `ifndef SYNTHESIS
     always @(posedge clk or negedge rst_n) begin : a_rst
       assert (!(rst_n && push && !f_rst_n))
-      else $error("dma_fifo: a word pushed while the FIFO's F_RST_N is low: lost");
+      else begin
+        $error("dma_fifo: a word pushed while the FIFO's F_RST_N is low: lost");
+      end
     end
 
     always @(posedge clk) begin : a_depth

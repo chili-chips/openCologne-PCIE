@@ -169,10 +169,10 @@ module config_space
   end
   assign cfg.dev_control = dev_ctl_use;
 
-  assign msi.enable            = msi_ctl[16];
-  assign msi.uaddr             = msi_uaddr;
-  assign msi.addr              = msi_addr[31:2];
-  assign msi.data              = msi_data[15:0];
+  assign msi.enable      = msi_ctl[16];
+  assign msi.uaddr       = msi_uaddr;
+  assign msi.addr        = msi_addr[31:2];
+  assign msi.data        = msi_data[15:0];
 
   always_comb begin
     dev_cap                  = '0;
@@ -277,7 +277,8 @@ module config_space
   // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR
   // and a poisoned TLP whose data goes on (Detected Parity Error) are
   // Advisory Non-Fatal (6.2.3.2.4, Role-Based Error Reporting): no Message;
-  // of Device Status only UR Detected, for the UR (below). A poisoned MWr dropped is Non-Fatal, and so is a
+  // of Device Status only UR Detected, for the UR (below). A poisoned MWr
+  // dropped is Non-Fatal, and so is a
   // Completion Timeout (6.2.3.2.4.4: the DMA does not try again). An
   // Unexpected Completion is Advisory (6.2.3.2.4.5), a UR or CA Completion
   // the DMA's driver's to see (6.2.3.2.5): Status bits only. A Correctable

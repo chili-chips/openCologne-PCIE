@@ -237,10 +237,11 @@ module dma_csr
     // the read with this CplD, from its first enabled byte (the first CplD)
     // to the last enabled one. A 1-DW read takes both ends from First DW BE;
     // First DW BE 0000 (a zero-length read) counts 1. As hw_pio's m_bc
-    c_lo     = (q_dw1.first_be == 4'b0000) ? 2'd0 : be_first_on(q_dw1.first_be[2:0]);
-    c_hi_off = be_last_on((tlp_length_dw(q_dw0) == 11'd1) ? q_dw1.first_be[3:1] : q_dw1.last_be[3:1]);
-    c_first  = (q_left == tlp_length_dw(q_dw0));
-    c_n      = (q_left < 11'(6'd32 - {1'b0, q_off[6:2]})) ? 6'(q_left) : 6'd32 - {1'b0, q_off[6:2]};
+    c_lo = (q_dw1.first_be == 4'b0000) ? 2'd0 : be_first_on(q_dw1.first_be[2:0]);
+    c_hi_off =
+        be_last_on((tlp_length_dw(q_dw0) == 11'd1) ? q_dw1.first_be[3:1] : q_dw1.last_be[3:1]);
+    c_first = (q_left == tlp_length_dw(q_dw0));
+    c_n = (q_left < 11'(6'd32 - {1'b0, q_off[6:2]})) ? 6'(q_left) : 6'd32 - {1'b0, q_off[6:2]};
     c_dw0 = '0;
     c_dw0.fmt = TLP_FMT_3DW_DATA;
     c_dw0.tlp_type = TLP_TYPE_CPL;
@@ -542,7 +543,9 @@ module dma_csr
   always @(posedge clk or negedge rst_n) begin : a_3dw
     if (rst_n && (st == Q_H2) && take) begin
       assert (!q_dw0.fmt[0])
-      else $error("dma_csr: a request with a 4-DW header, it gets no Completion");
+      else begin
+        $error("dma_csr: a request with a 4-DW header, it gets no Completion");
+      end
     end
   end
 `endif

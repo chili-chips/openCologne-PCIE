@@ -65,6 +65,8 @@ module tl_top
   logic        [ 1:0] q_we;
   logic        [ 1:0] q_commit;
   logic        [ 1:0] q_drop;  // a TLP that did not fit, dropped whole
+  logic               p_kept;  // ... not dropped: the ordering counts take only these
+  logic               np_kept;
   logic               p_commit;
   logic        [ 1:0] q_pop;
   logic        [ 1:0] q_valid;
@@ -302,29 +304,35 @@ module tl_top
   // at most RD_BUDGET_WORDS words of Completions outstanding (5.tlp/README.md).
   // A TLP that does not fit is dropped whole, never cut (tlp_queue's drop):
   // a Completion so lost is the Requester's Completion Timeout
+  assign p_kept  = p_commit & ~q_drop[0];
+  assign np_kept = q_commit[1] & ~q_drop[1];
+
 `ifndef SYNTHESIS
-  localparam int P_WORDS = (5 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
-  localparam int NP_WORDS = (5 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
-  localparam int DMA_CPL_WORDS = PLUS_DMA ? DMA_TAGS * (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2 : 0;
+  localparam int P_WORDS         = (5 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
+  localparam int NP_WORDS        = (5 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
+  localparam int DMA_CPLD_WORDS  = (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2;      // one read's
+  localparam int DMA_CPL_WORDS   = PLUS_DMA ? DMA_TAGS * DMA_CPLD_WORDS : 0;
   localparam int RD_BUDGET_WORDS = (1 << TL_P_ADDR_W) - 1 - P_WORDS - DMA_CPL_WORDS;
 
   initial begin : a_room
     if (RD_BUDGET_WORDS < 0 || NP_WORDS > (1 << TL_NP_ADDR_W) - 1) begin
-      $fatal(1, "tl_top: the receive queues are too small: P %0d of %0d words, NP %0d of %0d", P_WORDS + DMA_CPL_WORDS,
-             (1 << TL_P_ADDR_W) - 1, NP_WORDS, (1 << TL_NP_ADDR_W) - 1);
+      $fatal(1, "tl_top: the receive queues are too small: P %0d of %0d words, NP %0d of %0d",
+             P_WORDS + DMA_CPL_WORDS, (1 << TL_P_ADDR_W) - 1, NP_WORDS, (1 << TL_NP_ADDR_W) - 1);
     end
   end
 
   // a TLP dropped for want of room: never a posted or non-posted one (the
   // credits fit, above); a Completion only past the requesters' budget
   always @(posedge clk or negedge rst_n) begin : a_q_drop
-    if (rst_n && dl_up && (q_drop != '0)) begin
+    // (the queues reset while DL_Up is low: no drop then)
+    if (rst_n && (q_drop != '0)) begin
       if (q_drop[1] || !q_word.is_cpl) begin
-        $error("tl_top: a %s TLP dropped, the queue full: its credits did not fit", q_drop[1] ? "non-posted" : "posted");
+        $error("tl_top: a %s TLP dropped, the queue full: its credits did not fit",
+               q_drop[1] ? "non-posted" : "posted");
       end
       else begin
-        $warning("tl_top: a Completion dropped, the P queue full: reads outstanding past the budget (RD_BUDGET_WORDS %0d)",
-                 RD_BUDGET_WORDS);
+        $warning("tl_top: a Completion dropped, the P queue full: %s (RD_BUDGET_WORDS %0d)",
+                 "reads outstanding past the budget", RD_BUDGET_WORDS);
       end
     end
   end
@@ -336,8 +344,8 @@ module tl_top
       .q_head        (q_head),
       .q_valid       (q_valid),
       .q_pop         (q_pop),
-      .p_commit      (p_commit & ~q_drop[0]),     // not one dropped: it is not there
-      .np_commit     (q_commit[1] & ~q_drop[1]),
+      .p_commit      (p_kept),
+      .np_commit     (np_kept),
       .app_rx        (app_rx),
       .app_rx_ready  (trn_rx.rdy),
       .cfg_acc       (cfg_acc),

@@ -556,7 +556,8 @@ module soc_top
         f_dw0
     ) > 11'd32)))
     else begin
-      $error("SOC_TX_CHECK: payload of %0d DWORDs, over 32 (128 bytes, the smallest MPS)", tlp_length_dw(f_dw0));
+      $error("SOC_TX_CHECK: payload of %0d DWORDs, over 32 (128 bytes, the smallest MPS)",
+             tlp_length_dw(f_dw0));
     end
     assert (!(resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))))
     else begin
