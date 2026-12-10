@@ -96,7 +96,7 @@ Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 ## 64-bit addresses
 **For hosts with RAM above 4 GB.** A Raspberry Pi CM5 has its RAM at bus address `0x10_0000_0000`. With 32-bit addresses, LitePCIe's driver asks Linux for buffers below 4 GB (`dma_set_mask(DMA_BIT_MASK(DMA_ADDR_WIDTH))`). There are none, so it fails at probe with "Failed to allocate dma buffers" (-12), unless an overlay gives it 32-bit DMA memory.
 
-`PLUS_DMA_ADDR64 = 1` in [`top_pkg`](../top_pkg.sv) does what LitePCIe's `address_width=64` does. The unchanged driver then works, built with `DMA_ADDR_WIDTH 64` in our `soc.h`:
+`PLUS_DMA_ADDR64 = 1` in [`top_pkg`](../top_pkg.sv) does what LitePCIe's `address_width=64` does:
 
 | | LitePCIe (`frontend/dma.py`, `tlp/packetizer.py`, the driver) | Here |
 |---|---|---|
@@ -104,6 +104,8 @@ Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 | Header | 4 DWs when address [63:32] is not 0, else 3 DWs | the same (`dma_tx`). Base 2.1, 2.2.4.1 asks for it: below 4 GB a Requester must use the 3-DW format |
 | A descriptor across 4 GB | the Splitter adds over the whole address | the same: the pieces count on over all bits |
 | The driver | writes `table_we` with `handle >> 32` in both widths | unchanged; a 32-bit build ignores that value |
+
+**The driver needs one line.** Built with `DMA_ADDR_WIDTH 64` in our `soc.h`, LitePCIe's driver still fails at probe with -12: `dma_set_mask()` sets only the streaming mask, and the driver allocates its buffers with `dmam_alloc_coherent()`, which follows the coherent mask, still 32 bits. In `software/kernel/main.c`, `dma_set_mask_and_coherent(&dev->dev, DMA_BIT_MASK(DMA_ADDR_WIDTH))` instead of `dma_set_mask()` fixes it (not yet in LitePCIe). With it, on a CM5 without the 32-bit DMA overlay (main `1762a03`, 2026-12-10): 4 of 4 loads, `dma_test` 0 errors, 176.2 MB/s at MPS 256.
 
 **MSI.** Our MSI Capability is 64-bit capable (an Endpoint must be, 7.7), and the MSI gets a 4-DW header when Message Upper Address is not 0 ([`cpl_gen`](../5.tlp/cpl_gen.sv)). The MSI address is the host's interrupt doorbell, not RAM; some hosts put it above 4 GB, and Linux then refuses a function with 32-bit MSI only. Ours works either way: nothing to change. The 64-bit co-simulation puts the MSI at `0xF_FFFF_FFFC`.
 
