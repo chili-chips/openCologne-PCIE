@@ -63,7 +63,10 @@ module config_space
   localparam logic [15:0] PM_CAPS = 16'h0003;
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
-  localparam logic [31:0] CMD_WMASK = 32'h0000_0147;
+  // Command: Memory Space, Bus Master, Parity Error Response, SERR# Enable.
+  // I/O Space Enable hardwired 0: we have no I/O BAR (PCI Local Bus 3.0
+  // 6.2.2, Base 2.1 7.5.1.1; required)
+  localparam logic [31:0] CMD_WMASK = 32'h0000_0146;
   localparam logic [31:0] CMD_W1C = 32'hF100_0000;
   localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
   localparam logic [31:0] BAR0_WMASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);

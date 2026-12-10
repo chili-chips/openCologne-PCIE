@@ -1437,7 +1437,9 @@ module tb_tl_top
         wait_cycles(5);
 
         $display("=== Step 17: D3hot disables memory space and bus mastering ===");
-        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0007);
+        cfg_read(10'h001, rd_val);
+        check("I/O Space Enable hardwired 0 (nit 5)", rd_val[2:0], 3'b110);
         check("D0: Bus Master Enable in effect", cfg_bus_master_enable, 1'b1);
         cfg_write(10'h011, 4'b0001, 32'h0000_0003);
         check("cfg_power_state", cfg_power_state, 2'b11);
