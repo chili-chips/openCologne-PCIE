@@ -58,7 +58,11 @@
 // DW0, all TLPs
 #define TLP_FMT(dw0)       (((dw0) >> 29) & 0x3)   // [0]: 4-DW header, [1]: with data
 #define TLP_TYPE(dw0)      (((dw0) >> 24) & 0x1F)
-#define TLP_TC_ATTR(dw0)   ((dw0) & 0x00703000)    // TC [22:20], Attr [13:12]
+// TC [22:20] and Attr [13:12] (Relaxed Ordering, No Snoop), copied from a
+// request into its Completions (Base 2.1, 2.2.9). Not Attr[2] (IDO, bit 18):
+// a Completer may set it only with IDO Completion Enable, which our Device
+// Control 2 keeps 0, and need not copy it (2.2.6.4)
+#define TLP_TC_ATTR(dw0)   ((dw0) & 0x00703000)
 #define TLP_LENGTH(dw0)    ((dw0) & 0x3FF)         // in DW, 0 = 1024
 
 #define FMT_3DW_NODATA     0x0
