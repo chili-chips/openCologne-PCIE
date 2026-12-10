@@ -95,7 +95,7 @@ The SOC adds none: it is the user side, which the spec does not cover. The depar
 **The RVFI Commit Inspector** (View -> Toggle Stage Panel), the same core and view in the eduBOS5 repo: each retired instruction with its effect, a register written or a store:
 
 <div align="center">
-  <img alt="WaveCrux RVFI Commit Inspector: eduBOS5 commits" src="https://github.com/chili-chips/eduBOS5/raw/main/4.sim/5.wavecrux/wavecrux-rvfi-commits.png" width="900">
+  <img alt="WaveCrux RVFI Commit Inspector: eduBOS5 commits" src="https://github.com/chili-chips/eduBOS5/raw/main/5.sim/5.wavecrux/wavecrux-rvfi-commits.png" width="900">
 </div>
 
 --------------------
