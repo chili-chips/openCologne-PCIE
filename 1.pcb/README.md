@@ -60,7 +60,7 @@ The ULX5M-M2 v0.2 boards are made (2026-11-01). Bare boards, top and bottom, and
   <img alt="ULX5M-M2 v0.2, assembled: GateMate, SDRAM, LEDs, buttons, USB-C" width="45%" src="../0.doc/1.pcb/PCIE-M2.Rev2.2.jpg">
 </div>
 
-On a Raspberry Pi CM5 IO board (2026-11-24): the v0.2 card in its M.2 slot, a Raspberry Pi Pico as its JTAG probe.
+On a Raspberry Pi CM5 IO board (2026-11-24): the v0.2 card in its M.2 slot, a Raspberry Pi Pico as its JTAG probe. Loading a bitstream: [4.build](../4.build/README.md#load-the-bitstream).
 
 <div align="center">
   <img alt="ULX5M-M2 v0.2 in the M.2 slot of a Raspberry Pi CM5 IO board, a Pico as JTAG" width="60%" src="../0.doc/1.pcb/test-results/serdes-test-jig---2026-11-24.jpg">
@@ -93,7 +93,9 @@ Just for illustration, and to get the ball rolling, here is an earlier attempt a
   <img alt="Earlier ULX4M PCIe slot edge card prototype" width="45%" src="../0.doc/1.pcb/PCIe_1X.png">
 </div>
 
-The ULX5-PCIe v0.1 boards: bare, then assembled with the GateMate, SDRAM, a Raspberry Pi Pico as programmer and USB-C, and in a slot of the openPCIE backplane. As built, v0.1 does not route PCIE REFCLK to the SerDes ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)).
+The ULX5-PCIe v0.1 boards: bare, then assembled with the GateMate, SDRAM, a Raspberry Pi Pico as programmer and USB-C, and in a slot of the openPCIE backplane. As built, v0.1 does not route PCIE REFCLK to the SerDes ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)). On the lab's Raspberry Pi CM5, the card's REFCLK comes from the CM5 host: a common clock (confirmed 2026-12-09). Our core needs that: it does no SKP clock correction ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)).
+
+This card ran the board tests of [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58) on the CM5: PIO and DMA traffic, 15 loads, no data corruption. How a load is done: [Load the bitstream](../4.build/README.md#load-the-bitstream).
 
 <div align="center">
   <img alt="ULX5-PCIe v0.1, bare board" width="45%" src="../0.doc/1.pcb/PCIE-Slot.Rev1.1.png">
@@ -115,11 +117,11 @@ For additional detail, check the source repo:
 ---
 #### Interoperability test, part 1: Raspberry Pi, 2026-11-20
 
-> **One part of a multi-way interoperability test.** Our GateMate endpoint is validated against several hosts and link partners, not one:
-> - **Raspberry Pi** CM5 (BCM2712) as Root Complex: this part
-> - a **Linux PC**
-> - the **Artix-7 Root Complex** of [openPCIE](https://github.com/chili-chips/openPCIE)
-> - our **[openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb)**, through its **ASM1184e PCIe switch**
+> **One part of a multi-way interoperability test.** Our GateMate endpoint is to be validated against several hosts and link partners, not one:
+> - **Raspberry Pi** CM5 (BCM2712) as Root Complex: this part; our endpoint has since run PIO and DMA on it ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
+> - a **Linux PC**: planned
+> - the **Artix-7 Root Complex** of [openPCIE](https://github.com/chili-chips/openPCIE): planned
+> - our **[openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb)**, through its **ASM1184e PCIe switch**: planned
 >
 > In this first part, an ECP5 card running another open-source endpoint, [pci_eerie](https://github.com/regymm/pci_eerie), serves as a second, independent endpoint on the same Raspberry Pi host: a reference point, one small facet of the whole validation.
 
