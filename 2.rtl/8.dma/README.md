@@ -5,7 +5,7 @@ A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-
 
 With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs, once Bus Master Enable is set. The host's CPU only fills in descriptors and takes an MSI when a block is done. Burst PIO ([BAR2](../README.md#burst-pio-bar2-in-hardware)) still needs the host's CPU for every byte.
 
-**Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it, end to end, and passes ([Simulation](#simulation)). Run on a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`, 32-bit DMA window: no data corruption over 15 loads (2026-12-09, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+**Status: built, block-tested, off by default by decision** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it, end to end, and passes ([Simulation](#simulation)). Run on a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`, 32-bit DMA window: no data corruption over 15 loads (2026-12-09, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 ## Architecture
 [`dma_top`](dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks, in [`pcie_core`](../pcie_core.sv):
@@ -85,7 +85,7 @@ Any write clears it; 0 means all is well. LitePCIe's driver does not read it.
 |---|---|---|---|
 | `PLUS_DMA` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the DMA in `pcie_core`; needs `BAR0_SIZE_BITS` 16 or more |
 | `PLUS_DMA_ADDR64` | [`top_pkg`](../top_pkg.sv) | `1'b0` | [64-bit addresses](#64-bit-addresses), for hosts with RAM above 4 GB; 0: 32-bit |
-| `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`; 0: in the fabric |
+| `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`, tried on hardware (#58); 0: in the fabric, not yet tried on hardware |
 | `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 4 | reads outstanding: a power of 2, 2 to 16 (`dma_tags` checks) |
 | `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
 | `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size |
@@ -207,8 +207,8 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 | Part | Status |
 |---|---|
 | Timing with the DMA in: [met](../../4.build/README.md#utilization), 37.92 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
-| `PLUS_DMA = 1` by default: it has run on the board ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the default stays 0 until decided | to do |
-| `CC_FIFO_40K` on the board (`PLUS_CC_FIFO_HM`); then drop `dma_fifo`'s fabric form | to do |
+| `PLUS_DMA` default: stays 0 (decided 2026-12-09: the default build stays small), though it has run on the board ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) | ✅ decided |
+| `CC_FIFO_40K` on the board (`PLUS_CC_FIFO_HM` 1, the default): tried on the Raspberry Pi CM5 with LitePCIe's driver ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the fabric form (`PLUS_CC_FIFO_HM` 0) is not yet tried on hardware | ✅ done |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |
 | Max_Payload_Size 256 bytes, both ways | ✅ done |
 | Completion Timeout, every Completion checked, a stop at a failed read ([above](#when-a-read-fails), [#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | ✅ done |
