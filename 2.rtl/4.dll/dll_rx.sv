@@ -63,7 +63,14 @@ module dll_rx
   // ---- DLLPs -------------------------------------------------------------------
   dllp_wire_t dllp;
   logic  dllp_good;
+  logic  dllp_ours;
   assign dllp      = w1.bytes[63:0];
+  // the Type byte is one we support (Table 3-1): VC0's InitFC and UpdateFC,
+  // Ack and Nak with their low bits 0, a PM DLLP (0010_0xxx), the vendor's.
+  // Required: any other, reserved or of another VC, is "discarded without
+  // further action", not an error (3.5.2.2)
+  assign dllp_ours = ~dllp.dtype.rsvd0 & ((dllp.dtype.vc == 3'd0)
+                   | ((dllp.dtype.packet_type == DLLP_OTHER) & (dllp.dtype.update_type.other == DLLP_PM)));
   assign dllp_good = (dllp_crc({dllp.body, dllp.dtype}) == dllp.crc) & ~w1.err;
 
   always_ff @(posedge clk or posedge reset) begin
@@ -74,7 +81,7 @@ module dll_rx
     end
     else begin
       tlp_seen      <= w1.stp;
-      rx_dllp.valid <= w1.sdp & dllp_good;
+      rx_dllp.valid <= w1.sdp & dllp_good & dllp_ours;
       bad_dllp      <= w1.sdp & ~dllp_good & ~w1.err;  // a Receiver Error is logged as one
       if (w1.sdp) begin  // an Ack or Nak has its number in DataFC's place
         rx_dllp.packet_type <= dllp.dtype.packet_type;

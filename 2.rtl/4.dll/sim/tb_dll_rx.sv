@@ -297,7 +297,10 @@ module tb_dll_rx;
       if (err_next != 0) maybe_rcv++;  // the pulse may meet the one of a TLP just before
     end
     else if (bad) want_bad_dllp++;
-    else want_dllp.push_back({b[0][7:4], b[1][5:0], b[2][7:6], b[2][3:0], b[3]});
+    // only a Type byte of VC0 or a PM DLLP's (0010_0xxx) comes out: a reserved
+    // one, or one of another VC, is discarded, no error (3.5.2.2, nit 6)
+    else if (!b[0][3] && (b[0][2:0] == 3'd0 || b[0][7:4] == 4'b0010))
+      want_dllp.push_back({b[0][7:4], b[1][5:0], b[2][7:6], b[2][3:0], b[3]});
     if (err_next != 0) err_next--;
   endtask
 
