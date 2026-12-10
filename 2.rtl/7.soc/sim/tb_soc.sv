@@ -169,7 +169,8 @@ module tb_soc
 
   // +cpl_check (run-soc.sh cpl, the EP firmware 3.sw/EP): two MemWrs fill
   // BAR0, then MemRds that cross the 128-byte Read Completion Boundary, with
-  // partial byte enables, a zero-length read, and two IORds. The expected
+  // partial byte enables, a zero-length read, and two IORds; Completions the
+  // EP never asked for, which it must drop. The expected
   // Completions are worked out here from the Base Specification (2.3.1.1,
   // 2.2.9), not from the firmware: its Byte Count what is left of the read
   // from its first byte, its Lower Address that byte; UR for the IORds. One
@@ -246,6 +247,11 @@ module tb_soc
       end
       push_tlp(dw, 1'b0);
     end
+    // Completions the EP never asked for (the TL passes them on): dropped, no
+    // TLP back. An Unexpected Completion, not a request (Base 2.1, 2.3.2)
+    unexpected_cpl(32'h4A00_0001);  // CplD, 1 DW
+    unexpected_cpl(32'h0A00_0000);  // Cpl
+    unexpected_cpl(32'h4B00_0001);  // CplDLk, 1 DW
     cpl_read(8'h01, 1'b0, 32'h78, 8, 4'hF, 4'hF);   // crosses 0x80: 2 + 6 DW
     cpl_read(8'h02, 1'b0, 32'h00, 40, 4'hE, 4'h3);  // 32 + 8 DW, BC 157 then 30
     cpl_read(8'h03, 1'b1, 32'h7C, 2, 4'hF, 4'hF);   // 4-DW header: 1 + 1 DW
@@ -255,6 +261,16 @@ module tb_soc
     // Byte Count 4 and Lower Address 0 whatever the byte enables (2.2.9)
     io_read_ur(8'h05, 4'hF);
     io_read_ur(8'h07, 4'h3);
+  endfunction
+
+  // A Completion to the EP, Completer ID 0100h, Requester ID 0 (ours), Tag 55h
+  function automatic void unexpected_cpl(input logic [31:0] dw0);
+    logic [31:0] dw[$];
+    dw.push_back(dw0);
+    dw.push_back({CPL_REQ_ID, 3'b000, 1'b0, 12'd4});
+    dw.push_back({16'h0000, 8'h55, 8'h00});
+    if (dw0[30]) dw.push_back(32'hDEAD_BEEF);
+    push_tlp(dw, 1'b0);
   endfunction
 
   function automatic void io_read_ur(input logic [7:0] tag, input logic [3:0] fbe);

@@ -69,6 +69,8 @@
 #define TYPE_MEM           0x00  // MemRd / MemWr, by Fmt
 #define TYPE_MSG_MASK      0x18  // Type[4:3] = 10: Message (posted)
 #define TYPE_MSG           0x10
+#define TYPE_CPL_MASK      0x1E  // Type 0101x: a Completion (Cpl, CplD; CplLk, CplDLk)
+#define TYPE_CPL           0x0A
 
 // Request DW1
 #define REQ_REQUESTER_ID(dw1) (((dw1) >> 16) & 0xFFFF)

@@ -15,6 +15,7 @@
 //     - MemRd: the stored DWORDs go back in Completions with Data, split at
 //       the Read Completion Boundary
 //     - any other non-posted request: a Completion with Unsupported Request
+//     - a Completion: dropped (the EP sends no reads, so none is expected)
 //   The PIO window is an array in the SOC RAM, PIO_WORDS DWORDs (4 KB);
 //   BAR0 (64 KB) aliases it: an access past its end wraps around to its start.
 //   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr to one of the 32
@@ -175,6 +176,10 @@ int main() {
             mem_read(&req);
             PCIE_RESULT = RESULT_PASS;
 
+        } else if ((type & TYPE_CPL_MASK) == TYPE_CPL) {
+            // A Completion: the EP has no read of its own outstanding, so it
+            // is an Unexpected Completion, dropped (Base 2.1, 2.3.2). Never
+            // answered: a Completion is not a request
         } else if (!is_posted(&req)) {
             send_completion(&req, CPL_STAT_UR, 0, 0);
         }
