@@ -46,11 +46,14 @@
 //     cut at max_bytes, a power of two up to 4 KB, from the descriptor's
 //     address: they stay inside a page when that address is a multiple of
 //     max_bytes. LitePCIe's driver gives page-aligned buffers.
-//   - A descriptor's address and length are multiples of 8 bytes, the
-//     length not 0: the engines move whole 64-bit words, so the table keeps
-//     both in 64-bit words, and a length of 0 would make a piece of Length 0,
-//     which means 1024 DW (2.2.2). The driver's buffers are DMA_BUFFER_SIZE
-//     bytes (8192, its config.h).
+//   - A descriptor's address and length are multiples of 8 bytes: the
+//     engines move whole 64-bit words, so the table keeps both in 64-bit
+//     words (the bytes past the last whole word are not moved). The driver's
+//     buffers are DMA_BUFFER_SIZE bytes (8192, its config.h).
+//   One is checked in hardware: a descriptor of 0 to 7 bytes, no whole word,
+//   is dropped at its push (never done, no IRQ). As 0 words it would make a
+//   piece of Length 0, which means 1024 DW (2.2.2), with no data: a Malformed
+//   MemWr and a Writer waiting for ever.
 //==========================================================================
 
 module dma_table
@@ -137,7 +140,8 @@ module dma_table
     if (loop_prog_n) begin
       push = take;
     end
-    else if (we_stb && push_rdy && (level != LW'(DEPTH))) begin
+    // a descriptor under one 64-bit word (0 to 7 bytes) is dropped (above)
+    else if (we_stb && push_rdy && (level != LW'(DEPTH)) && (value_hi[23:3] != '0)) begin
       push          = 1'b1;
       wdata.addr    = we_addr;
       wdata.len     = value_hi[23:3];
@@ -243,9 +247,9 @@ module dma_table
   // the driver's rules above
   always @(posedge clk or negedge rst_n) begin : a_desc
     assert (!(rst_n && we_stb && !loop_prog_n
-        && ((value_hi[23:0] == '0) || (value_hi[2:0] != 3'd0) || (value_lo[2:0] != 3'd0))))
+        && (value_hi[23:3] != '0) && ((value_hi[2:0] != 3'd0) || (value_lo[2:0] != 3'd0))))
     else begin
-      $error("dma_table: a descriptor of %0d bytes at 0x%08h: 8-byte aligned, 8n bytes, n > 0",
+      $error("dma_table: a descriptor of %0d bytes at 0x%08h: 8-byte aligned, 8n bytes",
              value_hi[23:0], value_lo);
     end
   end

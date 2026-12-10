@@ -80,7 +80,13 @@ module cpl_gen
                    & msi.enable
                    & bus_master
                    & app_idle;
-  assign int_rdy = start_msi;
+  // A request while MSI Enable or Bus Master Enable is clear is dropped: no
+  // MSI may go then (Base 2.1, 6.1.4; 7.5.1.1: Bus Master Enable 0, no
+  // Memory Requests, MSI being one), and a request held would hold its user:
+  // msi_doorbell takes no RX meanwhile, and the CfgWr that would set them
+  // again waits behind it (S5). Our choice: no MSI once they are set again,
+  // the user's status (dma_csr's vector, the firmware's) still shows the event
+  assign int_rdy = start_msi | (int_req & ~(msi.enable & bus_master));
   assign msi_4dw = (msi.uaddr != '0);
 
   assign cpl_ready = (state == IDLE) & ~cpl_req;

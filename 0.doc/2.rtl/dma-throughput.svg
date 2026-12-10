@@ -58,7 +58,7 @@
   <text x="28" y="396" font-size="13" fill="#666666">full packets back to back</text>
   <text x="232" y="377" font-size="15" fill="#191919">Burst PIO, 128 bytes</text>
   <path d="M440 363h169.4a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-169.4z" fill="#9c9c9c"/>
-  <text x="621.4" y="377" font-size="15" fill="#191919">204</text>
+  <text x="621.4" y="377" font-size="15" fill="#191919">205</text>
   <path d="M712 363h150.7a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-150.7z" fill="#9c9c9c"/>
   <text x="874.7" y="377" font-size="15" fill="#191919">182</text>
   <text x="232" y="409" font-size="15" fill="#191919">Burst PIO, 256 bytes</text>

@@ -7,15 +7,15 @@
 # openCologne-PCIE * NLnet-sponsored open-source implementation
 #--------------------------------------------------------------------------
 # Description:
-#   Convert the VCD that "make run USRSIMOPTS=--define DUMP_VCD" writes into FST
-#   (GTKWave's compressed format, also read by WaveCrux and Surfer). XSIM writes
-#   only VCD; tb.fst is the tracked copy, tb.vcd stays local.
+#   Convert a VCD into FST
+#   (GTKWave's compressed format, also read by WaveCrux). make DUMP=1 run writes
+#   FST itself; this is for a VCD from another simulator, such as XSIM.
 #
 #   usage:  bash 5.sim/tools/vcd2fst.sh [in.vcd [out.fst]]
 #           defaults: 5.sim/tb.vcd -> 5.sim/tb.fst
 #
-#   Needs vcd2fst from GTKWave (sudo apt install gtkwave), or VCD2FST set by
-#   4.build/set-env.sh.
+#   Needs vcd2fst from GTKWave (sudo apt install gtkwave), or VCD2FST set to
+#   its path.
 #==========================================================================
 
 set -euo pipefail
@@ -29,7 +29,7 @@ command -v "$VCD2FST" >/dev/null || { echo "vcd2fst.sh: $VCD2FST not found (sudo
 
 # -Z: zlib blocks, smaller than the default lz4
 "$VCD2FST" -Z "$IN" "$OUT" >/dev/null ||
-    { echo "vcd2fst.sh: cannot write $OUT -- close it in WaveCrux or any other viewer, then: make fst" >&2; exit 1; }
+    { echo "vcd2fst.sh: cannot write $OUT -- close it in WaveCrux or any other viewer, then run this again" >&2; exit 1; }
 echo "vcd2fst.sh: $(basename "$IN") $(stat -c %s "$IN") B -> $(basename "$OUT") $(stat -c %s "$OUT") B"
 
 # -----------------------------------------------------------------------------

@@ -73,6 +73,28 @@ module tb_soc
   assign m_axis_rx.tuser     = '0;
   assign cfg.id              = '0;
 
+  // MSI, as the TL does it (cpl_gen): it takes the SOC's int_req, a one-clock
+  // int_rdy, only while MSI Enable and Bus Master Enable are on. +cpl_check
+  // turns both on; after the second doorbell's marker (below) the stand-in
+  // stops taking MSIs and, 100 clocks later, the host clears MSI Enable: the
+  // firmware must withdraw its request and go on
+  logic msi_on = 1'b0;  // MSI Enable and Bus Master Enable, as the host set them
+  logic msi_take = 1'b1;  // the TL stand-in takes an MSI
+  logic int_rdy = 1'b0;
+  int   msi_n = 0;  // MSIs taken
+  int   msi_off_in = 0;  // clocks until the host clears MSI Enable
+  assign cfg.msi_en  = msi_on;
+  assign cfg.bme     = msi_on;
+  assign cfg.int_rdy = int_rdy;
+  always @(posedge clk) begin
+    int_rdy <= cfg.int_req & msi_on & msi_take & !int_rdy;
+    if (int_rdy) msi_n <= msi_n + 1;
+    if (msi_off_in != 0) begin
+      msi_off_in <= msi_off_in - 1;
+      if (msi_off_in == 1) msi_on <= 1'b0;
+    end
+  end
+
   logic fw_pass;
 
   soc_top #(
@@ -169,7 +191,8 @@ module tb_soc
 
   // +cpl_check (run-soc.sh cpl, the EP firmware 3.sw/EP): two MemWrs fill
   // BAR0, then MemRds that cross the 128-byte Read Completion Boundary, with
-  // partial byte enables, a zero-length read, and two IORds. The expected
+  // partial byte enables, a zero-length read, and two IORds; Completions the
+  // EP never asked for, which it must drop. The expected
   // Completions are worked out here from the Base Specification (2.3.1.1,
   // 2.2.9), not from the firmware: its Byte Count what is left of the read
   // from its first byte, its Lower Address that byte; UR for the IORds. One
@@ -179,9 +202,11 @@ module tb_soc
 
   beat_t       exp_q[$];  // +cpl_check: the TX beats expected
   logic [31:0] cpl_mem[CPL_MEM_DW];
+  int          cpl_in = 0;  // +cpl_check: the TLPs sent to the SOC
 
   // a TLP's DWORDs as beats, DW 2k low, into rx_q or exp_q
   function automatic void push_tlp(input logic [31:0] dw[$], input bit to_exp);
+    if (!to_exp) cpl_in++;
     for (int k = 0; k < dw.size(); k += 2) begin
       beat_t b = '{data: {(k + 1 < dw.size()) ? dw[k+1] : 32'h0, dw[k]},
                    keep: (k + 1 < dw.size()) ? 8'hFF : 8'h0F,
@@ -244,6 +269,11 @@ module tb_soc
       end
       push_tlp(dw, 1'b0);
     end
+    // Completions the EP never asked for (the TL passes them on): dropped, no
+    // TLP back. An Unexpected Completion, not a request (Base 2.1, 2.3.2)
+    unexpected_cpl(32'h4A00_0001);  // CplD, 1 DW
+    unexpected_cpl(32'h0A00_0000);  // Cpl
+    unexpected_cpl(32'h4B00_0001);  // CplDLk, 1 DW
     cpl_read(8'h01, 1'b0, 32'h78, 8, 4'hF, 4'hF);   // crosses 0x80: 2 + 6 DW
     cpl_read(8'h02, 1'b0, 32'h00, 40, 4'hE, 4'h3);  // 32 + 8 DW, BC 157 then 30
     cpl_read(8'h03, 1'b1, 32'h7C, 2, 4'hF, 4'hF);   // 4-DW header: 1 + 1 DW
@@ -253,6 +283,38 @@ module tb_soc
     // Byte Count 4 and Lower Address 0 whatever the byte enables (2.2.9)
     io_read_ur(8'h05, 4'hF);
     io_read_ur(8'h07, 4'h3);
+    // The MSI doorbell (main.c): a 1-DW MemWr to BAR0 0xF80-0xFFC, with MSI
+    // on, goes to the host's memory at 0x0020_0000, then one MSI. The first
+    // MSI is taken; the second never is, the host clears MSI Enable instead
+    // (msi_take, msi_on above). The firmware must then withdraw it, and
+    // answer the MemRd behind it. Writes that are not a whole DWORD (a
+    // zero-length write, byte enables 0000; bytes 0-1 only) ring nothing
+    doorbell(32'hFC0, 32'hD00B_0000, 4'h0);
+    doorbell(32'hFC4, 32'hD00B_0003, 4'h3);
+    doorbell(32'hF80, 32'hD00B_0001, 4'hF);
+    doorbell(32'hF84, 32'hD00B_0002, 4'hF);
+    cpl_read(8'h08, 1'b0, 32'h10, 1, 4'hF, 4'h0);
+  endfunction
+
+  function automatic void doorbell(input logic [31:0] addr, input logic [31:0] data,
+                                   input logic [3:0] be);
+    logic [31:0] dw[$];
+    dw = '{32'h4000_0001, {CPL_REQ_ID, 8'h00, 4'h0, be}, addr, data};
+    push_tlp(dw, 1'b0);
+    if (be == 4'hF) begin
+      dw = '{32'h4000_0001, 32'h0000_000F, 32'h0020_0000, data};  // the marker MWr
+      push_tlp(dw, 1'b1);
+    end
+  endfunction
+
+  // A Completion to the EP, Completer ID 0100h, Requester ID 0 (ours), Tag 55h
+  function automatic void unexpected_cpl(input logic [31:0] dw0);
+    logic [31:0] dw[$];
+    dw.push_back(dw0);
+    dw.push_back({CPL_REQ_ID, 3'b000, 1'b0, 12'd4});
+    dw.push_back({16'h0000, 8'h55, 8'h00});
+    if (dw0[30]) dw.push_back(32'hDEAD_BEEF);
+    push_tlp(dw, 1'b0);
   endfunction
 
   function automatic void io_read_ur(input logic [7:0] tag, input logic [3:0] fbe);
@@ -273,6 +335,8 @@ module tb_soc
   logic cpl_check;
   int   nbeat = 0;
   int   errors = 0;
+  bit   tx_first = 1'b1;  // the next Tx beat starts a TLP
+  int   markers = 0;  // +cpl_check: marker MWrs sent
   beat_t got;
 
   initial begin
@@ -282,7 +346,10 @@ module tb_soc
     if (rx_check) begin
       for (int t = 0; t < RX_TLPS; t++) rx_tlp(t);
     end
-    if (cpl_check) cpl_tlps();
+    if (cpl_check) begin
+      cpl_tlps();
+      msi_on = 1'b1;
+    end
   end
 
   assign m_axis_rx.tvalid = (rx_check | cpl_check) & resetn & (rx_n < rx_q.size()) & (rx_gap == 0);
@@ -328,6 +395,12 @@ module tb_soc
       nbeat++;
     end
     if (cpl_check && resetn && s_axis_tx.tvalid && s_axis_tx.tready) begin
+      // a marker MWr's first beat: after the second, the MSI is not taken
+      if (tx_first && got.data[31:0] == 32'h4000_0001 && ++markers == 2) begin
+        msi_take   <= 1'b0;
+        msi_off_in <= 100;
+      end
+      tx_first = got.last;
       if (nbeat >= exp_q.size()) begin
         errors++;
         $display("tb_soc: ERROR beat %0d: none expected, got %h %h %b", nbeat, got.data, got.keep,
@@ -428,7 +501,12 @@ module tb_soc
         errors++;
         $display("tb_soc: ERROR the EP did not report PASS (a MemRd answered)");
       end
-      $display("tb_soc: Cpl check, 6 TLPs in, %0d beats out, %0d error(s): TEST %s",
+      if (msi_n != 1 || cfg.int_req) begin
+        errors++;
+        $display("tb_soc: ERROR %0d MSI(s) taken, 1 expected; MSI request %0b, 0 expected", msi_n,
+                 cfg.int_req);
+      end
+      $display("tb_soc: Cpl check, %0d TLPs in, %0d beats out, %0d error(s): TEST %s", cpl_in,
                exp_q.size(), errors, errors == 0 ? "PASSED" : "FAILED");
     end
     $finish;

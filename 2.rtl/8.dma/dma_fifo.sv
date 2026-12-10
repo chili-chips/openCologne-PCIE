@@ -69,7 +69,8 @@ module dma_fifo
     logic             f_one;
     logic [   LW-1:0] cnt;
 
-    assign f_ok    = (f_wait == 2'd3) & ~clr;
+    // not in the clock after a clr either: F_RST_N is low then, f_wait not yet 0
+    assign f_ok    = (f_wait == 2'd3) & f_rst_n & ~clr;
     assign in_rdy  = f_ok & (cnt != LW'(DEPTH));
     assign rd      = f_ok & (cnt != LW'(hv)) & (~hv | pop);
     assign out_vld = hv;
@@ -177,6 +178,13 @@ module dma_fifo
     end
 
 `ifndef SYNTHESIS
+    always @(posedge clk or negedge rst_n) begin : a_rst
+      assert (!(rst_n && push && !f_rst_n))
+      else begin
+        $error("dma_fifo: a word pushed while the FIFO's F_RST_N is low: lost");
+      end
+    end
+
     always @(posedge clk) begin : a_depth
       if (DEPTH > 512 || W > 160) begin
         $error("dma_fifo: DEPTH %0d, W %0d: a CC_FIFO_40K holds 512 words of 80 bits, two 160",
@@ -187,10 +195,12 @@ module dma_fifo
   end
   else begin : g_fabric
     // ---- In the fabric ------------------------------------------------------------------
-    logic [W-1:0] mem[DEPTH];
+    // 2^AW words, as the pointers wrap: DEPTH need not be a power of 2
+    // (dma_table: 257); cnt keeps the FIFO at DEPTH words
+    logic [W-1:0] mem[1 << AW];
     logic [AW-1:0] wp;
     logic [AW-1:0] rp;
-    logic [AW:0] cnt;  // in the RAM
+    logic [LW-1:0] cnt;  // in the RAM, up to DEPTH: level's width
     logic rd_q;  // a word on its way out of the RAM
     logic [W-1:0] rdata;
     logic [W-1:0] head[2];  // the oldest words outside the RAM
@@ -199,12 +209,12 @@ module dma_fifo
     logic h_wp;
     logic rd;
 
-    assign in_rdy  = (cnt != (AW + 1)'(DEPTH));
+    assign in_rdy  = (cnt != LW'(DEPTH));
     assign out_vld = (h_cnt != '0);
     assign out_dat = head[h_rp];
     // fetch while the head has room for it, counting the one in flight
     assign rd      = (cnt != '0) & (({1'b0, rd_q} + h_cnt - {1'b0, pop}) < 2'd2);
-    assign level   = cnt + LW'(rd_q) + LW'(h_cnt);
+    assign level   = cnt + LW'(rd_q) + LW'(h_cnt);  // at most DEPTH + 3
 
     always_ff @(posedge clk) begin
       if (push) begin
@@ -244,7 +254,7 @@ module dma_fifo
         if (rd) begin
           rp <= rp + 1'b1;
         end
-        cnt   <= cnt + (AW + 1)'(push) - (AW + 1)'(rd);
+        cnt   <= cnt + LW'(push) - LW'(rd);
         rd_q  <= rd;
         h_cnt <= h_cnt + 2'(rd_q) - 2'(pop);
         if (rd_q) begin

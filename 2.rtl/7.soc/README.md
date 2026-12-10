@@ -13,7 +13,7 @@
 
 ### CPU
 
-- **eduBOS5** (default): Chili.CHIPS' RV32I core, copied here in [`CPU.eduBOS5`](CPU.eduBOS5). The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5): before major work here, update the copy from it ([how](CPU.eduBOS5/README.md)). It builds the 3-stage core, with its register file in block RAM; `SOC_CPU_2STAGE` in [`top_pkg`](../top_pkg.sv) selects the 2-stage one. `soc_top` puts its data port on the bus as master: the byte address goes out as the word address, the byte lanes in `we`; it fetches from a second RAM port.
+- **eduBOS5** (only with `PLUS_EDUBOS5` = 1; the default build has no CPU): Chili.CHIPS' RV32I core, copied here in [`CPU.eduBOS5`](CPU.eduBOS5). The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5): before major work here, update the copy from it ([how](CPU.eduBOS5/README.md)). It builds the 3-stage core, with its register file in block RAM; `SOC_CPU_2STAGE` in [`top_pkg`](../top_pkg.sv) selects the 2-stage one. `soc_top` puts its data port on the bus as master: the byte address goes out as the word address, the byte lanes in `we`; it fetches from a second RAM port.
 - **VProc** (`` `define SOC_CPU_VPROC ``, co-simulation only): the same bus driven by native C/C++ or by the rv32 ISS, see [5.sim](../../5.sim).
 
 ### Address map
@@ -39,7 +39,7 @@
 
 Things worth knowing:
 
-- **The Rx window takes any TLP as-is.** The RC version decoded only Completions; an EP must see Memory requests. Every incoming TLP lands in `rx_payload`, header first, up to a MemWr of Max_Payload_Size (128 bytes) behind a 4-DW header, and the firmware decodes it. So the window is generic: the same RTL could serve the RC too.
+- **The Rx window takes any TLP as-is.** The RC version decoded only Completions; an EP must see Memory requests. Every incoming TLP lands in `rx_payload`, header first, up to a MemWr of Max_Payload_Size (up to 256 bytes, `PCIE_MPS_BYTES`) behind a 4-DW header, and the firmware decodes it. So the window is generic: the same RTL could serve the RC too.
 - **The payload windows are RAMs.** `rx_payload` and `tx_payload` are PeakRDL external memories, each one true-dual-port block RAM of 1024 DWORDs: a 64-bit beat writes (Rx) or reads (Tx) both its DWORDs in one clock, one on each port.
 - **Rx is a ring.** TLPs queue up in it at link speed, each from an even entry; `m_axis_rx.tready` drops only while it is full (511 of its 512 beats; one stays free), and the PCIE core waits, so nothing is lost. A TLP longer than 511 beats would never fit: a simulation check flags it. `rx.valid` reads 1 while the oldest TLP, the head, is there; writing 1 frees it, and the next one takes its place. The hardware reads the head's DW0 for its length.
 - **Rx drives the RAM from flops.** `rx_full` is a flop, so `tready` is too; a firmware read of `rx_payload` is taken into flops and served a clock later; the head's DW0 is flopped before its length is worked out. From openPCIE, where these paths missed x4 Gen2's 250 MHz.
@@ -95,7 +95,7 @@ The SOC adds none: it is the user side, which the spec does not cover. The depar
 **The RVFI Commit Inspector** (View -> Toggle Stage Panel), the same core and view in the eduBOS5 repo: each retired instruction with its effect, a register written or a store:
 
 <div align="center">
-  <img alt="WaveCrux RVFI Commit Inspector: eduBOS5 commits" src="https://github.com/chili-chips/eduBOS5/raw/main/4.sim/5.wavecrux/wavecrux-rvfi-commits.png" width="900">
+  <img alt="WaveCrux RVFI Commit Inspector: eduBOS5 commits" src="https://github.com/chili-chips/eduBOS5/raw/main/5.sim/5.wavecrux/wavecrux-rvfi-commits.png" width="900">
 </div>
 
 --------------------

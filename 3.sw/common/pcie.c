@@ -152,46 +152,16 @@ uint32_t be_mask(uint32_t first_be) {
     return mask;
 }
 
-// Byte Count and Lower Address of a 1-DW read, from its First DW Byte
-// Enables (Base Specification 2.1, tables 2-21 and 2-22): the count runs from
-// the first to the last enabled byte, the low address bits point at the first
-// enabled byte. No byte enabled still counts as 1 byte, at offset 0.
-static uint32_t cpl_byte_count(uint32_t be) {
-    if (be == 0) {
-        return 1;
-    }
-    int first = 0, last = 3;
-    while (!(be & (1u << first))) first++;
-    while (!(be & (1u << last)))  last--;
-    return (uint32_t)(last - first + 1);
-}
-
-static uint32_t cpl_lower_addr(const tlp_t *req) {
-    uint32_t be    = REQ_FIRST_BE(req->dw1);
-    uint32_t addr  = req_addr(req);
-    uint32_t first = 0;
-
-    if (be != 0) {
-        while (!(be & (1u << first))) first++;
-    }
-    return (addr & 0x7C) | first;
-}
-
-// Builds and sends the Completion of a non-posted request. TC and Attr are
-// copied from the request; Requester ID and Tag route it back to the host's
-// request; the Completer ID says who answers. Byte Count and Lower Address:
-// a Memory Read's, from its byte enables, also with an error status (as if
-// Successful, Base 2.1 2.3.1.1); for every other request, I/O and
-// Configuration, Byte Count 4 and Lower Address 0 (2.2.9). The Memory Read
-// case covers a 1-DW read only (Byte Count from its First DW BE); the EP sends
-// its read Completions with tx_cpld, and this only for UR today
+// Builds and sends the Completion of a non-posted request other than a
+// Memory Read (main.c answers those with tx_cpld): an I/O request, which the
+// TL passes on only in tb_soc, where the SOC runs without it. TC and Attr
+// are copied from the request; Requester ID and Tag route it back to the
+// host's request; the Completer ID says who answers. Byte Count 4 and Lower
+// Address 0, as for every request but a Memory Read (Base 2.1, 2.2.9)
 void send_completion(const tlp_t *req, uint32_t status, int with_data, uint32_t data) {
-    int      mem = (TLP_TYPE(req->dw0) == TYPE_MEM);  // non-posted: a Memory Read
     uint32_t dw0 = (with_data ? (TLP_CPLD | 1) : TLP_CPL) | TLP_TC_ATTR(req->dw0);
-    uint32_t dw1 = (completer_id() << 16) | ((status & 0x7) << 13) |
-                   (mem ? cpl_byte_count(REQ_FIRST_BE(req->dw1)) : 4);
-    uint32_t dw2 = (REQ_REQUESTER_ID(req->dw1) << 16) | (REQ_TAG(req->dw1) << 8) |
-                   (mem ? cpl_lower_addr(req) : 0);
+    uint32_t dw1 = (completer_id() << 16) | ((status & 0x7) << 13) | 4;
+    uint32_t dw2 = (REQ_REQUESTER_ID(req->dw1) << 16) | (REQ_TAG(req->dw1) << 8);
 
     send_tlp(dw0, dw1, dw2, &data, with_data ? 1 : 0);
 }
@@ -209,13 +179,6 @@ void tx_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
     tx_add(dw0, dw1, dw2, data, n);
 }
 
-// One Completion with Data, sent at once (with a batch not sent yet)
-void send_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
-               const uint32_t *data, uint32_t n) {
-    tx_cpld(req, byte_count, lower_addr, data, n);
-    tx_go();
-}
-
 // One Memory Write of one DWORD to the host's memory, below 4 GB (3-DW
 // header), as the data payload: tag 0, First DW BE 1111. The TL holds it,
 // and every TLP after it, until the host sets Bus Master Enable (7.5.1.1),
@@ -224,16 +187,33 @@ void send_mwr32(uint32_t addr, uint32_t data) {
     send_tlp(TLP_MWR32 | 1, (completer_id() << 16) | 0xF, addr & ~0x3u, &data, 1);
 }
 
-// One MSI to the host, after every TLP sent before. 0, and nothing sent,
-// while the host has MSI or Bus Master Enable off (the TL would hold the
-// MSI, and this would wait for it forever)
+// One MSI to the host, after every TLP sent before. 1 once the TL has
+// started it. 0, and the request withdrawn (writing 0 to irq.req), when the
+// host has MSI Enable or Bus Master Enable off, before or while it waits:
+// the TL sends no MSI then, and would hold the request until the host turns
+// them on again, a stale MSI. Also 0 after MSI_WAIT_MAX polls, so that a
+// lost MSI cannot stop the firmware for good. A request the TL takes in the
+// same clock as the withdrawal still goes out, with 0 returned
+#define MSI_ON_MASK  (IRQ_MSI_EN_MASK | IRQ_BME_MASK)
+#define MSI_WAIT_MAX 100000u  // polls of irq: tens of ms at PCLK
+
 int msi_send(void) {
-    if ((PCIE_IRQ & (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) != (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) {
+    if ((PCIE_IRQ & MSI_ON_MASK) != MSI_ON_MASK) {
         return 0;
     }
     PCIE_IRQ = IRQ_REQ_MASK;
-    while ((PCIE_IRQ & IRQ_REQ_MASK) != 0);
-    return 1;
+    for (uint32_t n = 0; n < MSI_WAIT_MAX; n++) {
+        uint32_t irq = PCIE_IRQ;  // one read: req, msi_en and bme together
+
+        if ((irq & IRQ_REQ_MASK) == 0) {
+            return 1;
+        }
+        if ((irq & MSI_ON_MASK) != MSI_ON_MASK) {
+            break;
+        }
+    }
+    PCIE_IRQ = 0;
+    return 0;
 }
 
 // -----------------------------------------------------------------------------

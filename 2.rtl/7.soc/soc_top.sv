@@ -542,8 +542,10 @@ module soc_top
   end
 
 `ifndef SYNTHESIS
-  // The firmware's contract: at most Max_Payload_Size (128 bytes, 32 DWORDs)
-  // of payload, and the batch within tx_payload. The hardware checks neither:
+  // The firmware's contract: at most 128 bytes (32 DWORDs) of payload, the
+  // smallest Max_Payload_Size the host may set (we support up to
+  // PCIE_MPS_BYTES; the firmware does not read the size in use), and the
+  // batch within tx_payload. The hardware checks neither:
   // a longer TLP goes out as its header says (the host sees a Malformed TLP),
   // and past the last entry the index wraps. Clocked checks, not an assert
   // property, which Icarus does not support (iverilog#120)
@@ -554,7 +556,8 @@ module soc_top
         f_dw0
     ) > 11'd32)))
     else begin
-      $error("SOC_TX_CHECK: payload of %0d DWORDs, over MPS (32)", tlp_length_dw(f_dw0));
+      $error("SOC_TX_CHECK: payload of %0d DWORDs, over 32 (128 bytes, the smallest MPS)",
+             tlp_length_dw(f_dw0));
     end
     assert (!(resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))))
     else begin
@@ -767,7 +770,10 @@ module soc_top
   end
 
   assign cfg.int_req = ON & csr_out.status.irq.req.value & (tx_idle_cnt == 4'(MSI_SETTLE));
-  assign csr_in.status.irq.req.hwclr = cfg.int_rdy;
+  // cleared by an int_rdy while this request is on int_req: not by one the
+  // DMA's or msi_doorbell's MSI (they share int_req) gets in MSI_SETTLE.
+  // While MSI or Bus Master Enable is off, int_rdy drops the request (cpl_gen)
+  assign csr_in.status.irq.req.hwclr = cfg.int_rdy & cfg.int_req;
   assign csr_in.status.irq.msi_en.next = cfg.msi_en;
   assign csr_in.status.irq.bme.next = cfg.bme;
 

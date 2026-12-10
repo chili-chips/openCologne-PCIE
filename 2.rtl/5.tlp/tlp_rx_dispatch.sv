@@ -40,7 +40,8 @@ module tlp_rx_dispatch
     output tl_cpl_t            cpl,
 
     output fc_rel_t            rel,            // the TLP has left the queue: its credits
-    output logic               ev_ur,
+    output logic               ev_ur,          // a posted UR, dropped
+    output logic               ev_ur_np,       // a non-posted UR, answered with a UR Completion
     output logic               ev_poison_mwr,  // a poisoned MWr dropped
     output logic               ev_poisoned
 );
@@ -228,6 +229,7 @@ module tlp_rx_dispatch
   assign ev_poisoned    = poisoned & (done | (last & (act == A_APP)));
   assign ev_poison_mwr  = done & poisoned & (act == A_DROP) & (kind == K_MWR);
   assign ev_ur          = done & (act == A_UR_DROP);
+  assign ev_ur_np       = done & (act == A_UR_CPL);
 
   // Configuration
   assign cfg_acc.write  = done & (act == A_CFG_WR);

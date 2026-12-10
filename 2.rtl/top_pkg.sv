@@ -17,7 +17,7 @@ package top_pkg;
   // ---- Features -------------------------------------------------------------------
   // The default build is the smallest: PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO and
   // PLUS_DMA all 0. The full build sets all three. Size and speed of each of
-  // the 8: README.md, Access Performance for our core
+  // the 12 (with PLUS_DMA_ADDR64): README.md, Access Performance for our core
 
   // BAR2: Burst PIO in hardware (hw_pio on BAR2): MemWr and MemRd served from
   // block RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
@@ -27,7 +27,9 @@ package top_pkg;
   // implemented
   localparam bit PLUS_BAR1_PIO = 1'b0;
 
-  // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
+  // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. Run on a
+  // board (Raspberry Pi CM5, LitePCIe's driver, #58). 0 (default, by
+  // decision: the default build stays small): no DMA
   localparam bit PLUS_DMA = 1'b0;
 
   // DMA with 64-bit host addresses (PLUS_DMA), as LitePCIe's address_width 64:
@@ -35,8 +37,8 @@ package top_pkg;
   // driver needs DMA_ADDR_WIDTH 64 in its soc.h. For hosts with RAM above
   // 4 GB, e.g. a Raspberry Pi CM5. A request at 4 GB or above gets a 4-DW
   // header, one below it a 3-DW header (Base 2.1, 2.2.4.1). Cost, full build:
-  // +635 CPE_LT, +193 CPE_FF, +4 RAM_HALF (a second CC_FIFO_40K per table);
-  // PCLK 36.46 MHz against 34.88, one seed each (2026-12-08). The DMA's MB/s
+  // +809 CPE_LT, +193 CPE_FF, +4 RAM_HALF (a second CC_FIFO_40K per table);
+  // PCLK 32.96 MHz against 36.40, one seed each (2026-12-08, README table). The DMA's MB/s
   // stay the same: a 4-DW header is 4 bytes more a TLP (1.4% of the line at
   // MPS 256), and the DMA does not fill the line. 0 (default): 32-bit
   // addresses, 3-DW headers only
@@ -44,7 +46,9 @@ package top_pkg;
 
   // FIFOs in GateMate's own block RAM FIFO controller (CC_FIFO_40K, DS1001
   // 2.4.9): its pointers and flags, no fabric logic for them. 0: the FIFO
-  // logic in the fabric, around a plain block RAM. Not yet tried on hardware
+  // logic in the fabric, around a plain block RAM. 1 (default) is tried on
+  // hardware (Raspberry Pi CM5, LitePCIe's driver, #58); 0 is not yet: it is
+  // lint clean and runs the DMA benches (run-regression.sh: dma-*-fab)
   localparam bit PLUS_CC_FIFO_HM = 1'b1;
 
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0, the Singular

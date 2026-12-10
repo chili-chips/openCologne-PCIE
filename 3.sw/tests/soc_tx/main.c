@@ -51,7 +51,7 @@ int main(void) {
     PCIE_TX_SEND        = 3;
     wait_tx_ready();
 
-    halt(0x0000FACEu);
+    halt(RESULT_PASS);
 }
 
 // -----------------------------------------------------------------------------

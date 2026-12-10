@@ -62,7 +62,9 @@ module dll_top
   assign fc_upd        = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_UPDATEFC);
 
   // A state is left when all three came and a set of ours is out whole (3.3.1).
-  // FC_INIT1 takes InitFC2 too; FC_INIT2 also ends with an UpdateFC or a TLP
+  // FC_INIT1 takes InitFC2 too; FC_INIT2 also ends with an UpdateFC or a TLP.
+  // 3.3.1 sets FI2 on any one InitFC2; ours waits for all three, which the
+  // partner sends as one set: at most two DLLPs later (our choice, U4)
   always_ff @(posedge phy_clk or posedge phy_reset) begin
     if (phy_reset) begin
       dl_state <= DL_INACTIVE;

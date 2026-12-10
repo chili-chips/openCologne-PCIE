@@ -59,7 +59,7 @@ Next to the TL:
 ### Data Link Layer (dll_if)
 - **DL_Up** is `dl_state` in DL_Init FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset: DL_Down resets the TL, as required for an upstream port. The TX credit limits are the exception: `tlp_tx` takes them from InitFC1 and InitFC2 in DL_Init, and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (DL_Up, 3.2.1); a credit it releases there goes out as an UpdateFC at once, between the InitFC2s. A partner still in FC_INIT1 ignores it, and the next UpdateFC carries the cumulative count.
 - **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, and sends it in consecutive words. The DLL drops `tx_tlp_ready` from the clock after a TLP's first word to the clock after its last, and raises it again while its retry buffer has room for another. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes. On receive, `dll.rx_tlp.half` marks it the same way (END in byte 11 of the word), so the TL checks Length to the DW.
-- **DLLPs**: the TL requests UpdateFC DLLPs (`tx_packet_type` is always UpdateFC) and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
+- **DLLPs**: the TL hands the DLL the credits given so far (`credits`, with `credits_new` when they move), which the DLL sends in UpdateFC DLLPs, and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
 
 InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 32/1008, NP 32/1, Cpl infinite). It now builds them from the `INIT_*` localparams in `dll_pkg`, which the TL reads too: both layers advertise and count the same credits.
 
@@ -75,8 +75,8 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
   - As on `PCIE_2_1`, `trn_bridge` does not wait for `rdy` inside a TLP: it throttles `s_axis_tx` between TLPs while `free_words` is below a largest TLP plus 4 (34 beats: a 4-DW header and a payload of `PCIE_MPS_BYTES`, 256), so a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
   - `rdy` is high in DL_Active, except between TLPs while a largest TLP would not fit. As on `PCIE_2_1` (UG477, Destination Throttling of the Transmit Datapath), a TLP the TL has begun to take is taken whole, so a source waiting for `rdy` instead of watching `free_words` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
-  - SOC memory and I/O requests wait in the buffer until Bus Master Enable is set.
-- The SOC must answer every memory read with a completion, Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions are advertised with infinite credits, so always taken from the link; a SOC that issues requests must keep accepting their completions.
+  - SOC memory and I/O requests are not sent while Bus Master Enable is clear (7.5.1.1): a read waits in the buffer until it is set; a posted write at the head is dropped, so it cannot hold the Completions behind it (2.4.1).
+- The SOC must answer every memory read with a completion, Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions are advertised with infinite credits, so always taken from the link; a SOC that issues requests must keep accepting their completions. The P queue holds them next to the posted credits we advertise and the DMA's reads (`tl_top`, RD_BUDGET_WORDS: 363 words without the DMA); a requester on TRN keeps its Completions outstanding within that, as a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole, never cut or merged with the next (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; a simulation warns (`a_q_drop`). A posted or non-posted TLP never fits short: `tl_top` checks the queue sizes against the credits at elaboration.
 - **cfg**: `id` (`pcie_id_t`): bus and device are captured from Type 0 configuration writes, the function is 0.
 
 #### TRN mapping
@@ -191,7 +191,7 @@ BAR hits require Memory Space Enable and the function in D0. For an Unsupported 
 
 `(CREDIT_LIMIT - (CREDITS_CONSUMED + needed)) mod 2^[Field Size] <= 2^[Field Size] / 2`
 
-Credit types that were advertised as 0 in InitFC are infinite and always pass. An internal completion is not sent ahead of a posted TLP of the SOC at the head of the TX buffer (2.4.1, D2a), and a request of the SOC waits for Bus Master Enable.
+Credit types that were advertised as 0 in InitFC are infinite and always pass. An internal completion is not sent ahead of a posted TLP of the SOC at the head of the TX buffer (2.4.1, D2a), and a request of the SOC needs Bus Master Enable: a Non-Posted one waits for it, a Posted one at the head is dropped while it is clear (our choice: held, it would hold every Completion behind it, and BAR0 reads with them).
 
 ## Flow control
 - **Transmit**: the credit limits are taken from the first InitFC1 or InitFC2 of each credit type, then from UpdateFC. They are kept during DL_Init and cleared while the DLL is in DL_Inactive.
@@ -269,13 +269,13 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 | Device Capabilities 2, Device Control 2 | with `PLUS_DMA`: Completion Timeout Disable; else read 0 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
-| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it |
+| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it. A request while MSI Enable or Bus Master Enable is clear is dropped: `int_rdy`, no MSI (a request held would stall its user: msi_doorbell takes no RX meanwhile) |
 | Vendor-Specific (A0h) | 16 bytes, revision 1: twelve 8-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)); a write of a byte clears its counter |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the byte enables of the configuration write (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built, and are used as Completer ID and Requester ID.
 
 ## Error handling
-The function has no Advanced Error Reporting, so errors are handled as in Figure 6-2 of the specification for a function without AER.
+The function has no Advanced Error Reporting, so errors are handled as in Figure 6-2 of the specification for a function without AER. One choice where the specification disagrees with itself: Figure 6-2 ends an Advisory Non-Fatal error without AER before any Device Status bit, while 7.8.5 (bit 3, "the Function received an Unsupported Request ... regardless of whether error reporting is enabled") and 6.2.6 ("the appropriate status bit(s) must be set upon detection of the error") ask for UR Detected. We set UR Detected for a non-posted UR too, and nothing else: no Correctable or Non-Fatal Error Detected, no Message (6.2.3.2.4: an agent without AER sends none).
 
 | Error                                    | Severity            | Device Status            | Message, if enabled |
 |:---------------------------------------- |:------------------- |:------------------------ |:------------------- |
@@ -283,7 +283,7 @@ The function has no Advanced Error Reporting, so errors are handled as in Figure
 | Receiver Overflow                        | Fatal               | Fatal Error Detected     | ERR_FATAL           |
 | Data Link Protocol Error (the DLL)       | Fatal               | Fatal Error Detected     | ERR_FATAL           |
 | Unsupported Request, posted              | Non-Fatal           | Non-Fatal, UR Detected   | ERR_NONFATAL        |
-| Unsupported Request, completion sent     | Advisory Non-Fatal  | not logged               | none                |
+| Unsupported Request, completion sent     | Advisory Non-Fatal  | UR Detected (7.8.5, 6.2.6) | none              |
 | Poisoned MWr to BAR0, discarded          | Non-Fatal           | Non-Fatal; Status: Detected Parity Error | ERR_NONFATAL |
 | Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Status: Detected Parity Error | none |
 | Completion Timeout (the DMA)             | Non-Fatal           | Non-Fatal                | ERR_NONFATAL        |
@@ -328,7 +328,7 @@ Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/
 bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
 ```
 
-[`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv) tests the transmit side alone: `tlp_tx`. Both sources send random TLPs, a host gives credits back late in UpdateFC and sends DLLPs to be ignored, the DLL is ready or not, Bus Master Enable comes and goes, and the link goes down between runs. A model of the spec checks that every TLP goes out whole and in order, never past the host's credits, with an exact count of the credits used; that a completion of ours does not pass the SOC's posted TLP; and that neither source waits for ever.
+[`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv) tests the transmit side alone: `tlp_tx`. Both sources send random TLPs, a host gives credits back late in UpdateFC and sends DLLPs to be ignored, the DLL is ready or not, Bus Master Enable comes and goes, and the link goes down between runs. A model of the spec checks that every TLP goes out whole and in order, never past the host's credits, with an exact count of the credits used; that a completion of ours does not pass the SOC's posted TLP; that a posted request at the head without Bus Master Enable is dropped whole, and nothing else; and that neither source waits for ever.
 
 ```sh
 bash run-tlp-tx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
@@ -350,7 +350,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 | 5    | Memory writes and reads through the SOC, 1 and 4 DWs, 64-bit address                    |
 | 6    | Unsupported requests with completion: BAR miss, other function, Type 1, I/O, MRdLk (CplLk), AtomicOp, Byte Count and Lower Address |
 | 7    | Posted Unsupported Request, Device Status, ERR_NONFATAL                                 |
-| 8    | Malformed TLPs, ERR_FATAL                                                                |
+| 8    | Malformed TLPs, ERR_FATAL; a MWr of Length 2 with 600 bytes on the wire, and one of 4 KB: Fatal, dropped, the next delivered |
 | 9    | PME_Turn_Off and PME_TO_Ack, Set_Slot_Power_Limit, discarded and unsupported messages   |
 | 10   | Poisoned configuration write                                                             |
 | 11   | UpdateFC values for all credits released so far                                          |
@@ -360,16 +360,20 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 | 15   | TLP with digest                                                                           |
 | 16   | Completions forwarded to the SOC, a poisoned CplD too (`trn_rerrfwd` 0, not supported)    |
 | 17   | D3hot disables Memory Space                                                                |
-| 18   | SOC requests wait in the TX buffer until Bus Master Enable; of 30 MWrs of 128 bytes (18 beats), 27 enter, `free_words` drops to 27 and `trn_bridge` holds the SOC back; all 30 go out in order |
+| 18   | SOC MWrs without Bus Master Enable: 30 of 128 bytes (18 beats), none sent, all dropped, the TX buffer empty again; none sent once Bus Master Enable is set |
 | 19   | 80 random memory writes and reads with random back-pressure from the SOC, credits respected as the DLL would |
 | 20   | DL_Down resets the TL, transmit stops at the completion credit limit and resumes after UpdateFC |
 | 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
 | 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR#; the DMA's failed reads in Status, Device Status and ERR_NONFATAL, Transactions Pending, Completion Timeout Disable |
-| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
+| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear, the request dropped (`cfg_interrupt_rdy`) and none after they are set again; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
+| 24   | The SOC takes nothing while 48 CplDs of 32 DWs arrive: the P queue fills, the CplDs that do not fit are dropped whole, and each one let through is whole and its own (`tlp_queue` GUARD_FULL) |
+| 25   | 30 SOC MWrs wait for credits: 27 enter, `free_words` drops to 25 and `trn_bridge` holds the SOC back; Bus Master Enable cleared: all 30 dropped, a BAR0 read behind them answered, none sent once it is set again (S5) |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
 
 [`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`) checks `link_counters` against a model, every clock: random events and clears, the stop at 255, 8b/10b errors counted only in L0.
+
+[`sim/tb_msi_doorbell.sv`](sim/tb_msi_doorbell.sv) (`bash run-db.sh`) checks which 1-DW MemWrs ring `msi_doorbell`: only one to BAR0 0xF80-0xFFF with First DW BE 1111, MSI Enable and Bus Master Enable on (3-DW and 4-DW headers); each rings once, its DW goes to BAR0_MSI_MARKER, one MSI follows, and every write goes on to the hw_pio below.
 
 ## Viewing the TL in WaveCrux
 

@@ -4,7 +4,7 @@
 |---|---|---|
 | `tb_dll_wavecrux.sv` | a fork of gatemate-pipe's `tb_dll_logic.v` with real TLP headers, makes the WaveCrux pictures | see [../README.md](../README.md#viewing-the-dll-in-wavecrux) |
 | `tb_dll_phy.sv` | the DLL over a real PHY: two link partners over a serial link | `bash run-dll-phy.sh` |
-| `tb_dll_rx.sv` | the DLL's receive side (`rx_framer`, `dll_rx`): 100,000 random TLPs and DLLPs at any byte, back to back or not, with bad LCRCs and CRCs, nullified TLPs, Receiver Errors, symbols that do not decode, lost ENDs, duplicates and TLPs out of sequence. A model of 3.5.3.1 gives every TLP, Ack, Nak, DLLP and error that must come out ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) | `bash run-dll-rx.sh [--seed N] [--packets N]`, a second to run |
+| `tb_dll_rx.sv` | the DLL's receive side (`rx_framer`, `dll_rx`): 100,000 random TLPs and DLLPs at any byte, a few TLPs up to 1029 DWs (Acked whole), back to back or not, with bad LCRCs and CRCs, nullified TLPs, Receiver Errors, symbols that do not decode, lost ENDs, duplicates and TLPs out of sequence. A model of 3.5.3.1 gives every TLP, Ack, Nak, DLLP and error that must come out ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) | `bash run-dll-rx.sh [--seed N] [--packets N]`, a second to run |
 | `tb_retry.sv` | the DLL's transmit side with several TLPs in flight ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): line rate first, then a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, sends old Acks and some for TLPs never sent, gives no answer at all (`REPLAY_NUM` rolls over), retrains and drops the link; each TLP must arrive once, whole and in order, and an SKP ordered set must find its word | `bash run-retry.sh [--seed N] [--tlps N]`, a second to run |
 
 ## DLL over the PHY: `run-dll-phy.sh`
@@ -73,8 +73,8 @@ Every TLP the two DLLs send has its LCRC checked on the way out against a CRC-32
 
 The MAC implements the upstream port. The Root Complex is a second instance of it, set to the downstream port role with `force`:
 
-* in Configuration it transmits link number 0, and from Config.Linkwidth.Accept on lane number 0 (`expected_link`, `expected_lane`)
-* in Config.Linkwidth.Accept and Config.Lanenum.Accept it accepts both TS1 and TS2 (`ts1_pattern_en`, `ts2_pattern_en`)
+* in Configuration it transmits link number 0, and from Config.Linkwidth.Accept on lane number 0
+* in Config.Linkwidth.Accept and Config.Lanenum.Accept it accepts both TS1 and TS2
 
 ### Settings
 
