@@ -174,8 +174,10 @@ addrmap csr {
    } status @ 0x24;
 
    //-----------------------------------------------------------------------
-   // Payload windows -- every DWORD of a TLP, header first, as many as a
-   // MemWr of Max_Payload_Size (128 bytes) and a 4-DW header take
+   // Payload windows -- every DWORD of a TLP, header first: 1024 DWORDs
+   // each, the RX ring and a TX batch, so many TLPs; a MemWr of
+   // Max_Payload_Size (top_pkg PCIE_MPS_BYTES, 256 bytes) with a 4-DW header
+   // takes 68
    //-----------------------------------------------------------------------
    external mem {
       name = "csr.rx_payload";
