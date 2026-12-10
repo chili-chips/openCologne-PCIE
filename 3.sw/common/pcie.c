@@ -224,16 +224,33 @@ void send_mwr32(uint32_t addr, uint32_t data) {
     send_tlp(TLP_MWR32 | 1, (completer_id() << 16) | 0xF, addr & ~0x3u, &data, 1);
 }
 
-// One MSI to the host, after every TLP sent before. 0, and nothing sent,
-// while the host has MSI or Bus Master Enable off (the TL would hold the
-// MSI, and this would wait for it forever)
+// One MSI to the host, after every TLP sent before. 1 once the TL has
+// started it. 0, and the request withdrawn (writing 0 to irq.req), when the
+// host has MSI Enable or Bus Master Enable off, before or while it waits:
+// the TL sends no MSI then, and would hold the request until the host turns
+// them on again, a stale MSI. Also 0 after MSI_WAIT_MAX polls, so that a
+// lost MSI cannot stop the firmware for good. A request the TL takes in the
+// same clock as the withdrawal still goes out, with 0 returned
+#define MSI_ON_MASK  (IRQ_MSI_EN_MASK | IRQ_BME_MASK)
+#define MSI_WAIT_MAX 100000u  // polls of irq: tens of ms at PCLK
+
 int msi_send(void) {
-    if ((PCIE_IRQ & (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) != (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) {
+    if ((PCIE_IRQ & MSI_ON_MASK) != MSI_ON_MASK) {
         return 0;
     }
     PCIE_IRQ = IRQ_REQ_MASK;
-    while ((PCIE_IRQ & IRQ_REQ_MASK) != 0);
-    return 1;
+    for (uint32_t n = 0; n < MSI_WAIT_MAX; n++) {
+        uint32_t irq = PCIE_IRQ;  // one read: req, msi_en and bme together
+
+        if ((irq & IRQ_REQ_MASK) == 0) {
+            return 1;
+        }
+        if ((irq & MSI_ON_MASK) != MSI_ON_MASK) {
+            break;
+        }
+    }
+    PCIE_IRQ = 0;
+    return 0;
 }
 
 // -----------------------------------------------------------------------------
