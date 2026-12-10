@@ -5,6 +5,7 @@ Tests of our EndPoint on a board, from the Linux host it is plugged into (a Rasp
 | File | What it does |
 |---|---|
 | [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) |
+| [`1.sw/host/test-ep-link-test.sh`](1.sw/host/test-ep-link-test.sh) | `ep-link-test` against a mock sysfs tree, no board needed: each fault (a dead EP, a retrain, an uncorrectable error, ...) must fail it |
 
 ## ep-link-test
 
@@ -12,12 +13,14 @@ A long run against the EP's BAR0, the firmware's 4 KB PIO memory ([3.sw](../3.sw
 
 | Phase | Default | What it does |
 |---|---|---|
-| Idle | 600 s | one 1-DW read of BAR0 a second: the link stays up with no traffic |
+| Idle | 600 s | a known value written once, then one 1-DW read of it a second, checked: the link stays up with no traffic |
 | Traffic | 600 s | every 5 s: a burst of 20,000 posted 1-DW writes to BAR0, timed (MB/s) and read back; then a write of a known value and 500 single reads of it, 20 µs apart, each timed (latency) and checked |
 
-Every second, in both phases, it reads the root port's AER status (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and clears it (RW1C), and the root port's Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors.
+Every second, in both phases, it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors. When Linux's AER driver owns the root port (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing: the driver reads and clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C).
 
-It ends with one report line per phase: the seconds with each AER flag set, retrains and link-down seconds; for traffic, the burst rate (min / mean / max), the read latency (min / mean / max) and the mismatches. It exits 0 when the link held and every read came back right.
+It ends with one report line per phase: AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, the reads checked and the mismatches (a read that comes back all ones, no answer, is one); for traffic, the burst rate (min / mean / max) and the read latency (min / mean / max). It exits 0 (`PASS`) when the link held (no drop, no retrain), the root port saw no uncorrectable error, and at least one read was checked and all came back right; else 1, with the reasons.
+
+No board at hand: `bash 1.sw/host/test-ep-link-test.sh` runs the tool against a mock sysfs tree, one fault at a time.
 
 ### Build and run
 
@@ -53,7 +56,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 sudo ./ep-link-test -c
 ```
 
-It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, and reports them beside the root port's AER.
+It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, never clears them (a clear would lose the events between the read and the write), and reports what they grew by beside the root port's AER; `+` marks a counter that reached 255.
 
 What it looks like, here with the values of our serial co-simulation, where the host injects one fault of each kind and retrains the link (not from a board):
 
