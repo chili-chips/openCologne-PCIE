@@ -544,6 +544,19 @@ ICAFLAGS       = -g2012 -DVPROC_BYTE_ENABLE $(addprefix -Ptb.,$(TB_PARAMS)) $(IC
 .PHONY: all run regress mutants wavecrux wavecrux_run vip objdir clean help FORCE
 .DEFAULT_GOAL := all
 
+# CPU=iss: the ISS loads firmware.elf (vusermain.cfg), which git does not
+# track: built from 3.sw each time (4.build/sw_build; the tracked firmware.hex
+# stays as it is), or a clear stop without the RISC-V GCC. Before the
+# simulation, so a missing compiler stops the build at once
+ifeq ($(CPU),iss)
+ISS_ELF        = $(CURDIR)/../4.build/sw_build/firmware.elf
+RISCV_PREFIX  ?= riscv-none-elf-
+all: $(ISS_ELF)
+$(ISS_ELF): FORCE
+	@command -v $(RISCV_PREFIX)gcc > /dev/null || { echo "CPU=iss runs 4.build/sw_build/firmware.elf, built from 3.sw with the RISC-V GCC, but $(RISCV_PREFIX)gcc is not on PATH: add the xPack riscv-none-elf-gcc (3.sw/README.md) or set RISCV_PREFIX"; exit 1; }
+	@$(MAKE) -s --no-print-directory -C $(CURDIR)/../4.build/sw_build RISCV_PREFIX=$(RISCV_PREFIX) firmware.elf > /dev/null
+endif
+
 all: $(SIMEXE)
 
 $(OBJDIR):
