@@ -767,7 +767,10 @@ module soc_top
   end
 
   assign cfg.int_req = ON & csr_out.status.irq.req.value & (tx_idle_cnt == 4'(MSI_SETTLE));
-  assign csr_in.status.irq.req.hwclr = cfg.int_rdy;
+  // cleared by an int_rdy while this request is on int_req: not by one the
+  // DMA's or msi_doorbell's MSI (they share int_req) gets in MSI_SETTLE.
+  // While MSI or Bus Master Enable is off, int_rdy drops the request (cpl_gen)
+  assign csr_in.status.irq.req.hwclr = cfg.int_rdy & cfg.int_req;
   assign csr_in.status.irq.msi_en.next = cfg.msi_en;
   assign csr_in.status.irq.bme.next = cfg.bme;
 

@@ -269,7 +269,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 | Device Capabilities 2, Device Control 2 | with `PLUS_DMA`: Completion Timeout Disable; else read 0 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
-| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it |
+| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it. A request while MSI Enable or Bus Master Enable is clear is dropped: `int_rdy`, no MSI (a request held would stall its user: msi_doorbell takes no RX meanwhile) |
 | Vendor-Specific (A0h) | 16 bytes, revision 1: twelve 8-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)); a write of a byte clears its counter |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the byte enables of the configuration write (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built, and are used as Completer ID and Requester ID.
@@ -365,7 +365,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 | 20   | DL_Down resets the TL, transmit stops at the completion credit limit and resumes after UpdateFC |
 | 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
 | 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR#; the DMA's failed reads in Status, Device Status and ERR_NONFATAL, Transactions Pending, Completion Timeout Disable |
-| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
+| 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear, the request dropped (`cfg_interrupt_rdy`) and none after they are set again; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
 

@@ -1687,11 +1687,12 @@ module tb_tl_top
         // and 4 more, too few for the SOC's 32-DW MWr at the end (8)
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd7);
-        // no MSI while MSI Enable is clear: the request waits
+        // no MSI while MSI Enable is clear: the request is dropped, int_rdy and
+        // no MSI (S5: a request held would hold its user, msi_doorbell holds RX)
         msi_req = 1'b1;
         expect_no_tx(200);
-        check("no int_rdy while MSI is off", msi_rdys, 0);
-        msi_req = 1'b0;
+        check("MSI off: the request dropped, int_rdy", msi_rdys, 1);
+        check("MSI off: the request dropped", msi_req, 1'b0);
         cfg_write(10'h025, 4'b1111, 32'hFEE0_1000);   // Message Address
         cfg_write(10'h027, 4'b0011, 32'hFFFF_4321);   // Message Data: [15:0] only
         cfg_read(10'h027, rd_val);
@@ -1712,7 +1713,7 @@ module tb_tl_top
         check("MSI 3DW: address", t1[31:0], dw_addr(32'hFEE0_1000));
         check("MSI 3DW: data", t1[63:32], 32'h0000_4321);
         check("MSI 3DW: 2 words, whole", {t_len[3:0], t_half}, {4'd2, 1'b0});
-        check("one int_rdy", msi_rdys, 1);
+        check("one int_rdy", msi_rdys, 2);
         // 4DW MWr with an upper address
         cfg_write(10'h026, 4'b1111, 32'h0000_0001);
         msi_req = 1'b1;
@@ -1723,28 +1724,28 @@ module tb_tl_top
         check("MSI 4DW: data", t2[31:0], 32'h0000_4321);
         check("MSI 4DW: 3 words, the last half", {t_len[3:0], t_half}, {4'd3, 1'b1});
         cfg_write(10'h026, 4'b1111, 32'h0000_0000);
-        // Bus Master Enable clear: none (MSI is a write)
+        // Bus Master Enable clear: none (MSI is a write); the request dropped
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
         msi_req = 1'b1;
         expect_no_tx(200);
-        check("no int_rdy without Bus Master Enable", msi_rdys, 2);
+        check("Bus Master Enable off: the request dropped, int_rdy", msi_rdys, 4);
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
-        tx_wait(2000, got);
-        check("MSI after Bus Master Enable", t0[7:0], 8'h40);
+        expect_no_tx(200);
+        check("no MSI after Bus Master Enable again", msi_rdys, 4);
         // not before the SOC's MWr handed over before it (2.4.1): the MWr
         // waits for data credits (8, 4 left) that the MSI alone would have
         atx_mwr32(32'h8000_0100, 32'h5A5A_0023, 32'h5A00_0000);
         wait_cycles(100);
         msi_req = 1'b1;
         expect_no_tx(300);
-        check("MSI waits behind the SOC's MWr", msi_rdys, 3);
+        check("MSI waits behind the SOC's MWr", msi_rdys, 4);
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd64);
         tx_wait(2000, got);
         check("SOC MWr first", t1[63:32], 32'h5A5A_0023);
         tx_wait(2000, got);
         check("then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
-        check("int_rdy per MSI", msi_rdys, 4);
+        check("int_rdy per MSI", msi_rdys, 5);
         // the same with the request right behind the MWr's last beat, 0 to 9 clocks
         // later: the MWr is in the queue, not at its output yet
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,

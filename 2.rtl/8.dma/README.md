@@ -32,7 +32,7 @@ The TL marks each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. As `hw_pio` does, `dma_tx` shows the ones below no Tx room, waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
 
-**MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`; one MSI serves both. The TL sends it after the TLPs before it, so it follows the Writer's last MemWr: it waits until its user TX queue is empty. A DMA in Loop mode never leaves it empty, so while an MSI waits, `dma_tx` starts no new MRd or MemWr (`pause`). Without that, the co-simulation's `dma_test` got no MSI after its first.
+**MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`; one MSI serves both. The TL sends it after the TLPs before it, so it follows the Writer's last MemWr: it waits until its user TX queue is empty. A DMA in Loop mode never leaves it empty, so while an MSI waits, `dma_tx` starts no new MRd or MemWr (`pause`). Without that, the co-simulation's `dma_test` got no MSI after its first. While MSI Enable or Bus Master Enable is clear, the TL drops a request (`int_rdy`, no MSI): the vector register still shows the IRQ.
 
 **Block RAM.** GateMate block RAM has no read-first mode. The tag buffers, and `dma_fifo` in the fabric (`PLUS_CC_FIFO_HM = 0`), read X when a read meets a write of the same word, as the RAM does, and a check (`a_mem_rw`) says so in simulation; it never fires ([4.build](../../4.build/README.md), "Block RAM without read-first").
 
