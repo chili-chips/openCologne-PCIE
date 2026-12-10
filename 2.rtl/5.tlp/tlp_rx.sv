@@ -180,7 +180,9 @@ module tlp_rx
     end
     else begin
       if (rx.valid) begin
-        seen      <= rx.first ? 11'd1 : seen + 1'b1;
+        // stops at the top: a TLP of any length (the DLL takes them all) is no
+        // shorter than it is
+        seen      <= rx.first ? 11'd1 : seen + 11'(seen != '1);
         seen_half <= rx.half;
         if (rx.first) begin
           ctx <= h_ctx;

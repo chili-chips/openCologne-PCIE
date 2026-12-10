@@ -95,17 +95,19 @@ module dll_rx
   end
 
   // ---- TLPs, step 1: which words are a TLP's, and their part of the LCRC -------
-  localparam int CNT_W = 6;  // words of a TLP: 2^CNT_W are too many
+  // A TLP of any length: the Data Link Layer checks the LCRC and the Sequence
+  // Number only, and Acks a good one (Base 2.1, 3.5.3.1; required). One too
+  // long for its header or for Max_Payload_Size is Malformed, the Transaction
+  // Layer's to find and drop (2.2.2, 2.3; tlp_rx). A TLP without END ends at
+  // the next STP or SDP: a Bad TLP
+  logic open;  // a TLP is under way
+  logic tlp1;  // the word is a TLP's
+  logic end1;  // ... its last
+  logic cut1;  // a TLP was under way, and ends without END
 
-  logic             open;  // a TLP is under way
-  logic             tlp1;  // the word is a TLP's
-  logic             end1;  // ... its last
-  logic             cut1;  // a TLP was under way, and ends without END
-  logic [CNT_W-1:0] cnt;
-
-  assign tlp1 = link_active & (w1.stp | (open & ~w1.sdp & ~(&cnt)));
+  assign tlp1 = link_active & (w1.stp | (open & ~w1.sdp));
   assign end1 = tlp1 & (w1.end_7 | w1.end_11);
-  assign cut1 = open & link_active & (w1.stp | w1.sdp | (&cnt));
+  assign cut1 = open & link_active & (w1.stp | w1.sdp);
 
   // The LCRC is taken over whole words, always, so it needs one XOR tree: the
   // bytes it does not cover, STP and END, count as 0. Then a good TLP leaves a
@@ -132,7 +134,6 @@ module dll_rx
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       open    <= 1'b0;
-      cnt     <= '0;
       tlp2    <= 1'b0;
       stp2    <= 1'b0;
       end2    <= 1'b0;
@@ -145,7 +146,6 @@ module dll_rx
     end
     else begin
       open    <= tlp1 & ~end1;
-      cnt     <= w1.stp ? '0 : cnt + 1'b1;
       tlp2    <= tlp1;
       stp2    <= w1.stp;
       end2    <= end1;

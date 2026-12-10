@@ -300,10 +300,10 @@ module tb_tl_top
         end
     endfunction
 
-    pipe_data_t  rx_words [0:63];
+    pipe_data_t  rx_words [0:519];  // up to the largest TLP: 4-DW header, 1024 DWs
     integer              rx_len;
 
-    reg           [31:0] tlp_dw [0:127];
+    reg           [31:0] tlp_dw [0:1031];
     integer              tlp_ndw;
 
     task pack_tlp;
@@ -1321,7 +1321,37 @@ module tb_tl_top
         check("256-byte MWr, last DW", app_mem[10'h13F], 32'h649F_3F3F);
         cfg_read(10'h016, rd_val);
         check("DevSta after the 256-byte MWr", rd_val[19:16], 4'b0000);
+        // longer than any TLP we take, as the DLL now hands on any with a good
+        // LCRC (3.5.3.1): a MWr of Length 2 with 600 bytes on the wire, and one
+        // of 1024 DWs (4 KB, past our credits too): Malformed or Receiver
+        // Overflow, Fatal, dropped (2.2.2, 2.3, 2.6.1.2); then one that fits
+        // still gets through
+        base_app  = app_wr;
+        tlp_dw[0] = dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd2);
+        tlp_dw[1] = dw_req(RC_ID, 8'h00, 4'b1111, 4'b1111);
+        tlp_dw[2] = dw_addr(BAR0 + 32'h40);
+        for (n = 3; n < 153; n = n + 1) tlp_dw[n] = 32'h600B_0000 + n;
+        tlp_ndw   = 153;
+        rx_send;
+        expect_no_tx(100);  // Fatal Error Reporting Enable is off now: no message
+        cfg_read(10'h016, rd_val);
+        check("DevSta Fatal after a 600-byte MWr of Length 2", rd_val[19:16], 4'b0100);
         cfg_write(10'h016, 4'b0101, 32'h0004_0000);
+        tlp_dw[0] = dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd0);  // 1024 DWs
+        for (n = 3; n < 1027; n = n + 1) tlp_dw[n] = 32'h4096_0000 + n;
+        tlp_ndw   = 1027;
+        rx_no_count = 1'b1;  // past the credits: Receiver Overflow, not counted
+        rx_send;
+        rx_no_count = 1'b0;
+        expect_no_tx(100);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Fatal after a 4 KB MWr", rd_val[19:16], 4'b0100);
+        cfg_write(10'h016, 4'b0101, 32'h0004_0000);
+        check("the long MWrs not delivered", app_wr, base_app);
+        check("... nor written", (app_mem[10'h010] == 32'h600B_0003 || app_mem[10'h010] == 32'h4096_0003) ? 1 : 0, 0);
+        mem_wr(BAR0 + 32'h40, 1, 32'h0600_0B0B);
+        wait_app(base_app + 1, 500);
+        check("a MWr after them delivered", app_wr, base_app + 1);
 
         $display("=== Step 9: messages ===");
         msg(8'h19, 3'b011, 1'b0, 32'h0);

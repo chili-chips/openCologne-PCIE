@@ -7,7 +7,7 @@
 //--------------------------------------------------------------------------
 // Description:
 //   tb_dll_rx: dll_rx and rx_framer with a random stream of packets, as the MAC
-//   hands them over: TLPs of 2 to 68 DWs and DLLPs, at any byte, back to back or
+//   hands them over: TLPs of 2 to 68 DWs (and a few up to 1029, Acked whole) and DLLPs, at any byte, back to back or
 //   with gaps. What goes wrong on a line goes wrong here:
 //     - a bad LCRC; a nullified TLP (EDB, inverted LCRC), EDB with any other
 //     - a Receiver Error in a word, which may hold the end of one packet and the
@@ -421,6 +421,15 @@ module tb_dll_rx;
     send_tlp(GOOD, 68);
     repeat (60) send_tlp(GOOD, 3);
     settle("back to back");
+
+    // longer than any TLP we take, up to the largest of the spec (4-DW header,
+    // 1024 DWs, digest): with a good LCRC Acked and handed on whole, the TL
+    // finds it Malformed (3.5.3.1, 2.2.2); a bad LCRC: Nak, as any
+    send_tlp(GOOD, 130);
+    send_tlp(GOOD, 1029);
+    send_tlp(BAD_LCRC, 300);
+    send_tlp(GOOD, 3);
+    settle("long TLPs");
 
     for (int i = 0; i < n_pkts; i++) begin
       one();

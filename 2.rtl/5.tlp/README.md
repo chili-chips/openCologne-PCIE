@@ -350,7 +350,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 | 5    | Memory writes and reads through the SOC, 1 and 4 DWs, 64-bit address                    |
 | 6    | Unsupported requests with completion: BAR miss, other function, Type 1, I/O, MRdLk (CplLk), AtomicOp, Byte Count and Lower Address |
 | 7    | Posted Unsupported Request, Device Status, ERR_NONFATAL                                 |
-| 8    | Malformed TLPs, ERR_FATAL                                                                |
+| 8    | Malformed TLPs, ERR_FATAL; a MWr of Length 2 with 600 bytes on the wire, and one of 4 KB: Fatal, dropped, the next delivered |
 | 9    | PME_Turn_Off and PME_TO_Ack, Set_Slot_Power_Limit, discarded and unsupported messages   |
 | 10   | Poisoned configuration write                                                             |
 | 11   | UpdateFC values for all credits released so far                                          |
