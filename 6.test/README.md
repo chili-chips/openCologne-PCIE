@@ -9,7 +9,7 @@ Tests of our EndPoint on a board, from the Linux host it is plugged into (a Rasp
 
 ## ep-link-test
 
-A long run against the EP's BAR0, the firmware's 4 KB PIO memory ([3.sw](../3.sw/README.md)), or with `-b 2` against BAR2 ([Burst PIO](#burst-pio-bar2)), in two phases:
+A long run against the EP's BAR0, its 4 KB PIO memory, or with `-b 2` against BAR2 ([Burst PIO](#burst-pio-bar2)), in two phases. Who answers BAR0 depends on the build: by default (`PLUS_EDUBOS5 = 0` in [`top_pkg`](../2.rtl/top_pkg.sv)) a `hw_pio`, block RAM in hardware, as BAR2; with `PLUS_EDUBOS5 = 1` the firmware on the CPU ([3.sw](../3.sw/README.md)).
 
 | Phase | Default | What it does |
 |---|---|---|
@@ -36,7 +36,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 | Option | Default | Meaning |
 |---|---|---|
 | `-d BDF` | the first `1397:CC00` | the EP; another ID needs it |
-| `-b BAR` | 0 | 0: the firmware's PIO (BAR0); 2: Burst PIO in hardware (BAR2, its first 4 KB) |
+| `-b BAR` | 0 | 0: BAR0's PIO (hardware, or the firmware with `PLUS_EDUBOS5 = 1`); 2: Burst PIO in hardware (BAR2, its first 4 KB) |
 | `-i S`, `-t S` | 600, 600 | idle and traffic phase, seconds |
 | `-n N` | 20000 | posted writes in a burst |
 | `-m N`, `-g US` | 500, 20 | reads after a burst, and the gap between them |
@@ -108,8 +108,8 @@ BAR2 is 64 KB of block RAM that the EP answers in hardware, with no CPU in the p
 
 | Host | What its CPU sends to BAR2 | What the test shows |
 |---|---|---|
-| openPCIE's Artix-7 RC | 32-DW MemWr and MemRd, built by its firmware | the bursts themselves, both ways, against BAR0's firmware |
-| Linux (Raspberry Pi CM5, PC) | 1-DW loads and stores (2-DW for a 64-bit one) through `resource2`, uncached; BAR2 is prefetchable when it is only RAM (`BAR2_PF`), so `resource2_wc` also gives write-combined stores, 64 B a MemWr | the hardware path: correct data, and how much faster a read comes back than from the firmware |
+| openPCIE's Artix-7 RC | 32-DW MemWr and MemRd, built by its firmware | the bursts themselves, both ways, against BAR0 |
+| Linux (Raspberry Pi CM5, PC) | 1-DW loads and stores (2-DW for a 64-bit one) through `resource2`, uncached; BAR2 is prefetchable when it is only RAM (`BAR2_PF`), so `resource2_wc` also gives write-combined stores, 64 B a MemWr | the hardware path: correct data; with `PLUS_EDUBOS5 = 1`, how much faster a read comes back than from the firmware |
 
 ### With openPCIE's RC
 
@@ -123,11 +123,11 @@ openPCIE's RC firmware already sends bursts: `pcie_burst_test()` writes 32 DW in
 ### With a Linux host
 
 ```sh
-sudo ./ep-link-test -b 0 -i 60 -t 60    # the firmware's PIO
+sudo ./ep-link-test -b 0 -i 60 -t 60    # BAR0's PIO
 sudo ./ep-link-test -b 2 -i 60 -t 60    # Burst PIO in hardware: same test
 ```
 
-Compare the two report lines. The write rate stays near the 1-DW line limit (41.7 MB/s) in both: the host sends 1-DW writes either way. The read latency is where BAR2 shows: the firmware answers a read in software, BAR2 in a few clocks. Burst writes from Linux: map `resource2_wc` (64-byte write-combined MemWr; 182 MB/s on a Raspberry Pi CM5). Burst reads need the DMA.
+Compare the two report lines. The write rate stays near the 1-DW line limit (41.7 MB/s) in both: the host sends 1-DW writes either way. The read latency shows the difference only in a build with the CPU (`PLUS_EDUBOS5 = 1`): there the firmware answers a BAR0 read in software, BAR2 in a few clocks. In the default build both BARs are a `hw_pio`, so their latencies should match. Burst writes from Linux: map `resource2_wc` (64-byte write-combined MemWr; 182 MB/s on a Raspberry Pi CM5). Burst reads need the DMA.
 
 ### In simulation
 

@@ -26,15 +26,17 @@
 //   a phase reports what they grew by. -c only prints them, as they are, and
 //   ends: what happened since power-up or the last clear, also after the link
 //   was down.
-//   BAR0 is the firmware's PIO memory (4 KB, ../../../3.sw/EP/main.c): any DWORD.
-//   With -b 2 the same test runs in BAR2, the Burst PIO block RAM, answered in
-//   hardware (../../../2.rtl/5.tlp/hw_pio.sv): its first 4 KB.
+//   BAR0 holds 4 KB of PIO memory, any DWORD: by default (top_pkg
+//   PLUS_EDUBOS5 0) a hw_pio, block RAM answered in hardware
+//   (../../../2.rtl/5.tlp/hw_pio.sv); with PLUS_EDUBOS5 1 the firmware's,
+//   answered by the CPU (../../../3.sw/EP/main.c). With -b 2 the same test
+//   runs in BAR2, the Burst PIO block RAM, a hw_pio too: its first 4 KB.
 //
 //   Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
 //   Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
 //                              [-n BURST] [-m READS] [-g READ_GAP_US] [-c]
 //     -d  the EP (default: the first device 1397:CC00)
-//     -b  0 (default, firmware PIO) or 2 (Burst PIO in hardware)
+//     -b  0 (default: BAR0's PIO, hardware or firmware) or 2 (Burst PIO)
 //     -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
 //     -n  writes in a burst (default 20000) -m reads after a burst (default 500)
 //     -g  gap between those reads, us (default 20)
@@ -57,7 +59,7 @@
 #include <unistd.h>
 
 static const uint16_t EP_VENDOR = 0x1397, EP_DEVICE = 0xCC00;   // 2.rtl/top_pkg.sv
-static const size_t   WIN_SIZE = 4096;   // BAR0: the firmware's PIO window (BAR0, 64 KB, aliases it); BAR2: its first 4 KB
+static const size_t   WIN_SIZE = 4096;   // BAR0: its 4 KB PIO memory; BAR2: its first 4 KB
 
 // the PCI devices in sysfs; EP_LINK_TEST_SYSFS points it at a mock tree
 // (test-ep-link-test.sh)
@@ -352,7 +354,7 @@ int main(int argc, char **argv)
         }
     }
     if (bar_n != 0 && bar_n != 2) {
-        fprintf(stderr, "-b: BAR0 (firmware PIO) or BAR2 (Burst PIO), not %d\n", bar_n);
+        fprintf(stderr, "-b: BAR0 (PIO) or BAR2 (Burst PIO), not %d\n", bar_n);
         return 2;
     }
     if (!ep_bdf[0] && find_ep()) {
@@ -383,7 +385,7 @@ int main(int argc, char **argv)
     int fd = open(p, O_RDWR | O_SYNC);
     volatile uint32_t *bar = fd < 0 ? MAP_FAILED : mmap(0, WIN_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (bar == MAP_FAILED) {
-        fprintf(stderr, "BAR%d (%s): ", bar_n, bar_n ? "built with PLUS_BAR2_BURSTPIO?" : "the firmware's");
+        fprintf(stderr, "BAR%d (%s): ", bar_n, bar_n ? "built with PLUS_BAR2_BURSTPIO?" : "the PIO");
         perror("");
         return 2;
     }

@@ -6,7 +6,7 @@ The EP firmware: what runs on eduBOS5, and how it answers the host.
 
 ### EndPoint firmware
 
-The EP firmware runs bare-metal on the eduBOS5 core of our GateMate SOC. It is the twin of the openPCIE RC firmware, with the roles swapped: there, the CPU sends requests and waits for Completions; here, it waits for the host's requests and sends the Completions.
+The EP firmware runs bare-metal on the eduBOS5 core of our GateMate SOC. **Only in a build with the CPU** (`PLUS_EDUBOS5 = 1` in [`top_pkg`](../2.rtl/top_pkg.sv)); the default build has none: there a `hw_pio` and `msi_doorbell` do in hardware what this firmware does for BAR0. It is the twin of the openPCIE RC firmware, with the roles swapped: there, the CPU sends requests and waits for Completions; here, it waits for the host's requests and sends the Completions.
 
 | File | What it does |
 |---|---|
