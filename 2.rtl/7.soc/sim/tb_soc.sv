@@ -179,9 +179,11 @@ module tb_soc
 
   beat_t       exp_q[$];  // +cpl_check: the TX beats expected
   logic [31:0] cpl_mem[CPL_MEM_DW];
+  int          cpl_in = 0;  // +cpl_check: the TLPs sent to the SOC
 
   // a TLP's DWORDs as beats, DW 2k low, into rx_q or exp_q
   function automatic void push_tlp(input logic [31:0] dw[$], input bit to_exp);
+    if (!to_exp) cpl_in++;
     for (int k = 0; k < dw.size(); k += 2) begin
       beat_t b = '{data: {(k + 1 < dw.size()) ? dw[k+1] : 32'h0, dw[k]},
                    keep: (k + 1 < dw.size()) ? 8'hFF : 8'h0F,
@@ -428,7 +430,7 @@ module tb_soc
         errors++;
         $display("tb_soc: ERROR the EP did not report PASS (a MemRd answered)");
       end
-      $display("tb_soc: Cpl check, 6 TLPs in, %0d beats out, %0d error(s): TEST %s",
+      $display("tb_soc: Cpl check, %0d TLPs in, %0d beats out, %0d error(s): TEST %s", cpl_in,
                exp_q.size(), errors, errors == 0 ? "PASSED" : "FAILED");
     end
     $finish;
