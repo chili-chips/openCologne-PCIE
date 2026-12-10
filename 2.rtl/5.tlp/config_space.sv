@@ -259,8 +259,8 @@ module config_space
 
   // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR
   // and a poisoned TLP whose data goes on (Detected Parity Error) are
-  // Advisory Non-Fatal (6.2.3.2.4, Role-Based Error Reporting): no Device
-  // Status bit, no Message. A poisoned MWr dropped is Non-Fatal, and so is a
+  // Advisory Non-Fatal (6.2.3.2.4, Role-Based Error Reporting): no Message;
+  // of Device Status only UR Detected, for the UR (below). A poisoned MWr dropped is Non-Fatal, and so is a
   // Completion Timeout (6.2.3.2.4.4: the DMA does not try again). An
   // Unexpected Completion is Advisory (6.2.3.2.4.5), a UR or CA Completion
   // the DMA's driver's to see (6.2.3.2.5): Status bits only. A Correctable
@@ -320,6 +320,16 @@ module config_space
       if (err.ur) begin
         dev.status.nonfatal_detected <= 1'b1;
         dev.status.ur_detected       <= 1'b1;
+      end
+      // a non-posted UR, required: UR Detected, "the Function received an
+      // Unsupported Request ... regardless of whether error reporting is
+      // enabled" (Base 2.1, 7.8.5 bit 3; 6.2.6: "the appropriate status bit(s)
+      // must be set upon detection"). Advisory Non-Fatal (6.2.3.2.4.1) without
+      // AER: no Non-Fatal or Correctable Error Detected, no Message (6.2.3.2.4:
+      // "An agent without AER sends no Error Message"; Figure 6-2 sets
+      // Correctable Error Detected on the AER path only)
+      if (err.ur_np) begin
+        dev.status.ur_detected <= 1'b1;
       end
       if (err.poison_mwr || cpl_err.timeout) begin
         dev.status.nonfatal_detected <= 1'b1;

@@ -1185,8 +1185,13 @@ module tb_tl_top
         $display("=== Step 4: memory read while Memory Space is disabled ===");
         mem_rd(BAR0 + 32'h10, 1, 8'h04, 4'b1111, 4'b0000);
         expect_cpl(8'h04, 3'b001, 1'b0, 32'h0, 12'd4, 7'h10, 16'h0300);
+        // a non-posted UR: UR Detected (Base 2.1, 7.8.5, 6.2.6), but no Non-Fatal
+        // Error Detected and no Message: Advisory Non-Fatal, no AER (6.2.3.2.4.1)
         cfg_read(10'h016, rd_val);
-        check("DevSta after advisory UR", rd_val[19:16], 4'b0000);
+        check("DevSta after advisory UR", rd_val[19:16], 4'b1000);
+        cfg_write(10'h016, 4'b0100, 32'h0008_0000);
+        cfg_read(10'h016, rd_val);
+        check("DevSta UR Detected cleared", rd_val[19:16], 4'b0000);
 
         $display("=== Step 5: memory writes and reads through the application ===");
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
@@ -1254,7 +1259,8 @@ module tb_tl_top
         rx_send;
         expect_cpl(8'h0D, 3'b001, 1'b0, 32'h0, 12'd4, 7'd0, 16'h0300);
         cfg_read(10'h016, rd_val);
-        check("DevSta after advisory URs", rd_val[19:16], 4'b0000);
+        check("DevSta after advisory URs", rd_val[19:16], 4'b1000);
+        cfg_write(10'h016, 4'b0100, 32'h0008_0000);
 
         $display("=== Step 7: posted unsupported requests and ERR_NONFATAL ===");
         base_app = app_wr;

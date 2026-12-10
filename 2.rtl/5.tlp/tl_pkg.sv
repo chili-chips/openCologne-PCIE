@@ -582,7 +582,8 @@ package tl_pkg;
   } tl_sspl_t;
 
   typedef struct packed {
-    logic ur;          // [4]
+    logic ur_np;       // [5]   a non-posted UR, answered with a UR Completion: Advisory
+    logic ur;          // [4]   a posted UR, dropped
     logic poison_mwr;  // [3]   a poisoned MWr to BAR0 dropped: Non-Fatal Poisoned TLP Received
     logic malformed;   // [2]
     logic overflow;    // [1]

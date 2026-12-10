@@ -275,7 +275,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the byte enables of the configuration write (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built, and are used as Completer ID and Requester ID.
 
 ## Error handling
-The function has no Advanced Error Reporting, so errors are handled as in Figure 6-2 of the specification for a function without AER.
+The function has no Advanced Error Reporting, so errors are handled as in Figure 6-2 of the specification for a function without AER. One choice where the specification disagrees with itself: Figure 6-2 ends an Advisory Non-Fatal error without AER before any Device Status bit, while 7.8.5 (bit 3, "the Function received an Unsupported Request ... regardless of whether error reporting is enabled") and 6.2.6 ("the appropriate status bit(s) must be set upon detection of the error") ask for UR Detected. We set UR Detected for a non-posted UR too, and nothing else: no Correctable or Non-Fatal Error Detected, no Message (6.2.3.2.4: an agent without AER sends none).
 
 | Error                                    | Severity            | Device Status            | Message, if enabled |
 |:---------------------------------------- |:------------------- |:------------------------ |:------------------- |
@@ -283,7 +283,7 @@ The function has no Advanced Error Reporting, so errors are handled as in Figure
 | Receiver Overflow                        | Fatal               | Fatal Error Detected     | ERR_FATAL           |
 | Data Link Protocol Error (the DLL)       | Fatal               | Fatal Error Detected     | ERR_FATAL           |
 | Unsupported Request, posted              | Non-Fatal           | Non-Fatal, UR Detected   | ERR_NONFATAL        |
-| Unsupported Request, completion sent     | Advisory Non-Fatal  | not logged               | none                |
+| Unsupported Request, completion sent     | Advisory Non-Fatal  | UR Detected (7.8.5, 6.2.6) | none              |
 | Poisoned MWr to BAR0, discarded          | Non-Fatal           | Non-Fatal; Status: Detected Parity Error | ERR_NONFATAL |
 | Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Status: Detected Parity Error | none |
 | Completion Timeout (the DMA)             | Non-Fatal           | Non-Fatal                | ERR_NONFATAL        |

@@ -306,6 +306,7 @@ module tl_top
       .cpl           (cpl),
       .rel           (dp_rel),
       .ev_ur         (err.ur),
+      .ev_ur_np      (err.ur_np),
       .ev_poison_mwr (err.poison_mwr),
       .ev_poisoned   (err.poisoned)
   );
