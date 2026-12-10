@@ -372,6 +372,8 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 
 [`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`) checks `link_counters` against a model, every clock: random events and clears, the stop at 255, 8b/10b errors counted only in L0.
 
+[`sim/tb_msi_doorbell.sv`](sim/tb_msi_doorbell.sv) (`bash run-db.sh`) checks which 1-DW MemWrs ring `msi_doorbell`: only one to BAR0 0xF80-0xFFF with First DW BE 1111, MSI Enable and Bus Master Enable on (3-DW and 4-DW headers); each rings once, its DW goes to BAR0_MSI_MARKER, one MSI follows, and every write goes on to the hw_pio below.
+
 ## Viewing the TL in WaveCrux
 
 The top-level run, `make EP=rtl DUMP=1 run` in [5.sim](../../5.sim/README.md#viewing-the-ep-in-wavecrux), puts the WaveCrux Pro PCIe TLP decoder on both sides of the TL, each instance taking both directions and pairing every completion with its request:

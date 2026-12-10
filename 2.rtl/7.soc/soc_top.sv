@@ -542,8 +542,10 @@ module soc_top
   end
 
 `ifndef SYNTHESIS
-  // The firmware's contract: at most Max_Payload_Size (128 bytes, 32 DWORDs)
-  // of payload, and the batch within tx_payload. The hardware checks neither:
+  // The firmware's contract: at most 128 bytes (32 DWORDs) of payload, the
+  // smallest Max_Payload_Size the host may set (we support up to
+  // PCIE_MPS_BYTES; the firmware does not read the size in use), and the
+  // batch within tx_payload. The hardware checks neither:
   // a longer TLP goes out as its header says (the host sees a Malformed TLP),
   // and past the last entry the index wraps. Clocked checks, not an assert
   // property, which Icarus does not support (iverilog#120)
@@ -554,7 +556,7 @@ module soc_top
         f_dw0
     ) > 11'd32)))
     else begin
-      $error("SOC_TX_CHECK: payload of %0d DWORDs, over MPS (32)", tlp_length_dw(f_dw0));
+      $error("SOC_TX_CHECK: payload of %0d DWORDs, over 32 (128 bytes, the smallest MPS)", tlp_length_dw(f_dw0));
     end
     assert (!(resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))))
     else begin
