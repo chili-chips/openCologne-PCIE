@@ -152,46 +152,16 @@ uint32_t be_mask(uint32_t first_be) {
     return mask;
 }
 
-// Byte Count and Lower Address of a 1-DW read, from its First DW Byte
-// Enables (Base Specification 2.1, tables 2-21 and 2-22): the count runs from
-// the first to the last enabled byte, the low address bits point at the first
-// enabled byte. No byte enabled still counts as 1 byte, at offset 0.
-static uint32_t cpl_byte_count(uint32_t be) {
-    if (be == 0) {
-        return 1;
-    }
-    int first = 0, last = 3;
-    while (!(be & (1u << first))) first++;
-    while (!(be & (1u << last)))  last--;
-    return (uint32_t)(last - first + 1);
-}
-
-static uint32_t cpl_lower_addr(const tlp_t *req) {
-    uint32_t be    = REQ_FIRST_BE(req->dw1);
-    uint32_t addr  = req_addr(req);
-    uint32_t first = 0;
-
-    if (be != 0) {
-        while (!(be & (1u << first))) first++;
-    }
-    return (addr & 0x7C) | first;
-}
-
-// Builds and sends the Completion of a non-posted request. TC and Attr are
-// copied from the request; Requester ID and Tag route it back to the host's
-// request; the Completer ID says who answers. Byte Count and Lower Address:
-// a Memory Read's, from its byte enables, also with an error status (as if
-// Successful, Base 2.1 2.3.1.1); for every other request, I/O and
-// Configuration, Byte Count 4 and Lower Address 0 (2.2.9). The Memory Read
-// case covers a 1-DW read only (Byte Count from its First DW BE); the EP sends
-// its read Completions with tx_cpld, and this only for UR today
+// Builds and sends the Completion of a non-posted request other than a
+// Memory Read (main.c answers those with tx_cpld): an I/O request, which the
+// TL passes on only in tb_soc, where the SOC runs without it. TC and Attr
+// are copied from the request; Requester ID and Tag route it back to the
+// host's request; the Completer ID says who answers. Byte Count 4 and Lower
+// Address 0, as for every request but a Memory Read (Base 2.1, 2.2.9)
 void send_completion(const tlp_t *req, uint32_t status, int with_data, uint32_t data) {
-    int      mem = (TLP_TYPE(req->dw0) == TYPE_MEM);  // non-posted: a Memory Read
     uint32_t dw0 = (with_data ? (TLP_CPLD | 1) : TLP_CPL) | TLP_TC_ATTR(req->dw0);
-    uint32_t dw1 = (completer_id() << 16) | ((status & 0x7) << 13) |
-                   (mem ? cpl_byte_count(REQ_FIRST_BE(req->dw1)) : 4);
-    uint32_t dw2 = (REQ_REQUESTER_ID(req->dw1) << 16) | (REQ_TAG(req->dw1) << 8) |
-                   (mem ? cpl_lower_addr(req) : 0);
+    uint32_t dw1 = (completer_id() << 16) | ((status & 0x7) << 13) | 4;
+    uint32_t dw2 = (REQ_REQUESTER_ID(req->dw1) << 16) | (REQ_TAG(req->dw1) << 8);
 
     send_tlp(dw0, dw1, dw2, &data, with_data ? 1 : 0);
 }
@@ -207,13 +177,6 @@ void tx_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
                    (lower_addr & 0x7F);
 
     tx_add(dw0, dw1, dw2, data, n);
-}
-
-// One Completion with Data, sent at once (with a batch not sent yet)
-void send_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
-               const uint32_t *data, uint32_t n) {
-    tx_cpld(req, byte_count, lower_addr, data, n);
-    tx_go();
 }
 
 // One Memory Write of one DWORD to the host's memory, below 4 GB (3-DW

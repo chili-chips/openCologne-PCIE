@@ -104,8 +104,6 @@ void     wait_for_request(tlp_t *req);
 void     release_request(void);
 uint32_t completer_id(void);
 void     send_completion(const tlp_t *req, uint32_t status, int with_data, uint32_t data);
-void     send_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
-                   const uint32_t *data, uint32_t n);
 // A batch: any number of tx_add() / tx_cpld(), then tx_go() sends them with
 // one tx.send. A full batch goes out by itself; tx_begin() drops one not
 // sent yet. send_tlp() and send_completion() write entry 0: not inside a batch
