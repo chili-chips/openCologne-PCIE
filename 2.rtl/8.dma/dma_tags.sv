@@ -21,8 +21,10 @@
 //     it is there. Host byte A+k is in out_dat[8k+7:8k].
 //   - A request whose Completion is not Successful (or poisoned) ends with
 //     one beat, out_err and out_last set. So does one not completed in time
-//     (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at 31.25 MHz. Data
-//     that came for it before may have gone out already.
+//     (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at 31.25 MHz, from
+//     when the TL sent its MRd (sent, sent_tag), not from its issue: a read
+//     the TL holds (e.g. for Bus Master Enable) is not outstanding, and does
+//     not time out. Data that came for it before may have gone out already.
 //   - A Completion must fit an outstanding request: our Requester ID, the
 //     tag, and for data the Byte Count, Lower Address and Length of the
 //     part due next. If not, it is an Unexpected Completion (2.3.2),
@@ -57,6 +59,8 @@ module dma_tags
     input  logic               rst_n,
     input  pcie_id_t           id,         // our Requester ID
     input  logic               to_en,      // the Completion Timeout runs
+    input  logic               sent,       // a MemRd went to the link (the TL) ...
+    input  logic      [7:0]    sent_tag,   // ... with this Tag
 
     // read requests, from the Reader
     input  logic               req_vld,
@@ -100,6 +104,8 @@ module dma_tags
   logic [4:0] la[TAGS];  // Lower Address [6:2] of its next DW
   logic [GW-1:0] gen[TAGS];  // the tag's upper bits
   logic [1:0] age[TAGS];  // ticks since it went out, up to 3
+  logic [TAGS-1:0] out;  // its MRd is on the link: its timer runs
+  logic [TAGS-1:0] sent_hit;  // ... from this clock: the Tag is the request's
 
   tag_t free_tag;
   logic any_free;
@@ -289,7 +295,10 @@ module dma_tags
 
   always_comb begin
     for (int t = 0; t < TAGS; t++) begin
-      expire[t] = (c_st == C_H01) & live[t] & ~done[t] & (age[t] == 2'd3);
+      expire[t]   = (c_st == C_H01) & live[t] & ~done[t] & out[t] & (age[t] == 2'd3);
+      // another requester's MRd (the SOC's) never has the Tag of one of ours
+      // outstanding (2.2.6.2); a match on one not yet sent is ours
+      sent_hit[t] = sent & (sent_tag == 8'({gen[t], TW'(t)})) & live[t] & ~out[t];
     end
   end
 
@@ -311,6 +320,7 @@ module dma_tags
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       live       <= '0;
+      out        <= '0;
       done       <= '0;
       err        <= '0;
       q_wr       <= '0;
@@ -348,8 +358,12 @@ module dma_tags
       unexpected <= 1'b0;
 
       // the Completion Timeout
-      if (tick) begin
-        for (int t = 0; t < TAGS; t++) begin
+      for (int t = 0; t < TAGS; t++) begin
+        if (sent_hit[t]) begin
+          out[t] <= 1'b1;
+          age[t] <= '0;
+        end
+        else if (tick && out[t]) begin
           age[t] <= age[t] + 2'(age[t] != 2'd3);
         end
       end
@@ -367,6 +381,7 @@ module dma_tags
         left[free_tag] <= req_dw;
         la[free_tag]   <= req_addr[6:2];
         age[free_tag]  <= '0;
+        out[free_tag]  <= 1'b0;
         q_wr           <= q_wr + 1'b1;
       end
 

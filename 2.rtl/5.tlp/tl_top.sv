@@ -418,7 +418,9 @@ module tl_top
       .bus_master_enable (tl_cfg.bus_master_enable),
       .tx                (tx),
       .tx_half           (dll.tx_tlp.half),
-      .tx_ready          (dll.tx_tlp_ready)
+      .tx_ready          (dll.tx_tlp_ready),
+      .rd_sent           (cfg.rd_sent),
+      .rd_tag            (cfg.rd_tag)
   );
 
 endmodule : tl_top

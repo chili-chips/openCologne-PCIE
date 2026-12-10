@@ -174,6 +174,8 @@ module pcie_core
   assign cfg.command    = cfg_tl.command;
   assign cfg.dcommand   = cfg_tl.dcommand;
   assign cfg.cto_dis    = cfg_tl.cto_dis;
+  assign cfg.rd_sent    = cfg_tl.rd_sent;
+  assign cfg.rd_tag     = cfg_tl.rd_tag;
   assign cfg.int_rdy    = cfg_tl.int_rdy;
   logic  db_msi_req;  // msi_doorbell's
   assign cfg_tl.int_req = cfg.int_req | dma_msi_req | db_msi_req;
@@ -195,6 +197,8 @@ module pcie_core
         .msi_req      (dma_msi_req),
         .msi_rdy      (cfg_tl.int_rdy),
         .cto_dis      (cfg_tl.cto_dis),
+        .rd_sent      (cfg_tl.rd_sent),
+        .rd_tag       (cfg_tl.rd_tag),
         .cpl_err      (dma_cpl_err),
         .rd_pend      (dma_rd_pend),
         .rx_tl        (trn_rx),

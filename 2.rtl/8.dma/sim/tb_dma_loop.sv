@@ -131,10 +131,19 @@ module tb_dma_loop
       .t_dat(t_dat), .t_last(t_last), .t_err(t_err), .src_vld(s_vld), .src_rdy(s_rdy), .src_dat(s_dat)
   );
 
+  // the TL sends an MRd: here a clock after dma_tags hands it on (it times
+  // out from then)
+  logic       mrd_go = 1'b0;
+  logic [7:0] go_tag = '0;
+  always @(posedge clk) begin
+    mrd_go <= mrd_vld & mrd_rdy;
+    go_tag <= mrd_tag;
+  end
+
   dma_tags #(
       .TO_W(TO_W)
   ) u_tags (
-      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
+      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .sent(mrd_go), .sent_tag(go_tag), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
       .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy), .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .cpl(cpl),
       .out_vld(t_vld), .out_rdy(t_rdy), .out_dat(t_dat), .out_last(t_last), .out_err(t_err),
       .pend(/*LINT:OK*/), .cpl_err(cpl_err), .unexpected(unexpected)

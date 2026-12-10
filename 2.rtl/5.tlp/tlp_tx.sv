@@ -15,22 +15,25 @@ module tlp_tx
   import tl_pkg::*;
   import dll_pkg::*;
 (
-    input  logic     clk,
-    input  logic     rst_n,              // the credits: they come in DL_Init, before DL_Up
-    input  logic     dl_up,              // the rest
-    input  logic     dl_inactive,
-    input  fc_dllp_t rx_dllp,
+    input  logic           clk,
+    input  logic           rst_n,              // the credits: they come in DL_Init, before DL_Up
+    input  logic           dl_up,              // the rest
+    input  logic           dl_inactive,
+    input  fc_dllp_t       rx_dllp,
 
-    input  tl_src_t  int_src,            // cpl_gen
-    output logic     int_ready,
-    input  logic     app_valid,          // the user's, from the TX queue
-    input  tl_txq_t  app_head,           // ... its head word
-    output logic     app_tx_ready,
-    input  logic     bus_master_enable,
+    input  tl_src_t        int_src,            // cpl_gen
+    output logic           int_ready,
+    input  logic           app_valid,          // the user's, from the TX queue
+    input  tl_txq_t        app_head,           // ... its head word
+    output logic           app_tx_ready,
+    input  logic           bus_master_enable,
 
-    output tl_beat_t tx,                 // to the DLL
-    output logic     tx_half,
-    input  logic     tx_ready            // the retry buffer has room; low inside a TLP
+    output tl_beat_t       tx,                 // to the DLL
+    output logic           tx_half,
+    input  logic           tx_ready,           // the retry buffer has room; low inside a TLP
+
+    output logic           rd_sent,            // a MemRd of the user's went to the DLL ...
+    output logic     [7:0] rd_tag              // ... with this Tag: its Completion Timeout starts
 );
 
   typedef enum logic {
@@ -198,6 +201,28 @@ module tlp_tx
     else begin
       tx      <= '0;
       tx_half <= 1'b0;
+    end
+  end
+
+  // A user's MemRd is transmitted: the Requester's Completion Timeout timer
+  // starts now (Base 2.8, "when the Request is transmitted"; required), not
+  // while the TLP waits here, e.g. for Bus Master Enable. Its first word:
+  // DW0 and DW1, whose Tag is the MRd's (2.2.6.2)
+  logic [7:0] app_tag;  // hdr_dw01_t: DW1 in [63:32], its Tag in [15:8]
+  assign      app_tag = app_head.data[47:40];
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      rd_sent <= 1'b0;
+      rd_tag  <= '0;
+    end
+    else begin
+      rd_sent <= src_take
+              & (sel == SRC_APP)
+              & app_head.first
+              & app_head.req
+              & (app_head.fc_class == FC_NP);
+      rd_tag <= app_tag;
     end
   end
 
