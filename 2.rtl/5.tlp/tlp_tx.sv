@@ -108,13 +108,14 @@ module tlp_tx
   // both sources hold it
   src_e cand;
   logic app_go, int_go;  // a TLP's first word is there, and may go
+  logic dropping;  // the user's TLP at the head is dropped (below)
   logic c_ok;
   logic v_q, ok_q;  // last clock's verdict on cand, and it is about cand
   logic flip;  // try the other source next
 
   // D2a: a Completion must not pass a Posted Request (2.4.1). Ours: none passes
   // the user's posted one at the head, sent or not
-  assign app_go = app_valid & app_head.first & (~app_head.req | bus_master_enable);
+  assign app_go = app_valid & app_head.first & (~app_head.req | bus_master_enable) & ~dropping;
   assign int_go   = int_src.valid
                   & int_src.first
                   & ~((int_src.fc_class == FC_CPL) & app_go & (app_head.fc_class == FC_P));
@@ -163,12 +164,46 @@ module tlp_tx
   logic half;  // the last word has one DW
   logic src_valid, src_last, src_take;
 
-  assign start        = ~sending & tx_ready & v_q & ok_q;
-  assign src_valid    = (sel == SRC_APP) ? app_valid     : int_src.valid;
-  assign src_last     = (sel == SRC_APP) ? app_head.last : int_src.last;
-  assign src_take     = sending & src_valid;
-  assign int_ready    = src_take & (sel == SRC_INT);
-  assign app_tx_ready = src_take & (sel == SRC_APP);
+  // A user's Posted Request (MemWr) at the head while Bus Master Enable is 0
+  // is dropped, word by word, not sent: with it clear the Function must not
+  // issue Memory Requests (Base 2.1, 7.5.1.1; required). Dropping, not
+  // holding, is our choice: held, it would hold every Completion behind it
+  // (2.4.1, D2a: none passes it), and msi_doorbell's marker with them, so
+  // BAR0 reads went unanswered until the host set Bus Master Enable again.
+  // A Non-Posted one (the DMA's MRd) waits: it is not outstanding until sent
+  // (2.8, dma_tags)
+  logic drop_go;  // its first word is at the head: dropping from the next clock
+  logic drop_take;
+  assign drop_go   = ~dropping
+                   & app_valid
+                   & app_head.first
+                   & app_head.req
+                   & (app_head.fc_class == FC_P)
+                   & ~bus_master_enable
+                   & ~(sending & (sel == SRC_APP))
+                   & ~(start & (cand == SRC_APP));
+  // the words are taken from the next clock on, by a flop: the head (RAM, no
+  // reset) does not decide its own pop
+  assign drop_take = dropping & app_valid;
+
+  assign start = ~sending & tx_ready & v_q & ok_q;
+  assign src_valid = (sel == SRC_APP) ? app_valid : int_src.valid;
+  assign src_last = (sel == SRC_APP) ? app_head.last : int_src.last;
+  assign src_take = sending & src_valid;
+  assign int_ready = src_take & (sel == SRC_INT);
+  assign app_tx_ready = (src_take & (sel == SRC_APP)) | drop_take;
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      dropping <= 1'b0;
+    end
+    else if (drop_take && app_head.last) begin
+      dropping <= 1'b0;
+    end
+    else if (drop_go) begin
+      dropping <= 1'b1;
+    end
+  end
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin

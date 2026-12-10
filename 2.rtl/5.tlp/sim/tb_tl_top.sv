@@ -1455,30 +1455,28 @@ module tb_tl_top
         check("D0: Bus Master Enable in effect again", cfg_bus_master_enable, 1'b1);
 
         $display("=== Step 18: application request needs Bus Master Enable ===");
+        // Without it a Posted Request of the SOC is not sent (7.5.1.1): it is
+        // dropped at the head of the TX buffer, not held (S5: held, it held
+        // the Completions behind it). 30 MWrs of 128 bytes (18 beats): none
+        // goes out, the buffer drains, trn_bridge never holds the SOC back
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
-        // 32-DW MWrs (18 beats) until the TX buffer is full: trn_bridge starts one
-        // with 38 of its 511 beats free (a largest TLP, 34, and 4), so 27 go in,
-        // and it holds the 28th. 25 stay free
         for (m = 0; m < 30; m = m + 1) begin
             atx_mwr32(32'h8000_0000 + 128 * m, 32'h0000_0042 + m, 32'h4200_0000);
         end
-        expect_no_tx(800);
-        check("TX buffer full: free_words", trn_tx.free_words, 9'd25);
-        check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
-        check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
-        rx_dllp(DLLP_UPDATEFC, FC_P, 8'd72, 12'd768);  // posted credits for the 30 MWrs
+        expect_no_tx(1500);
+        check("MWrs without Bus Master Enable: all taken from the SOC", atx_rd, atx_wr);
+        check("... and dropped: free_words", trn_tx.free_words, 9'd511);
+        check("... trn_compat tbuf_av", trn_tbuf_av, 6'd15);
         cfg_wr(8'd3, 3'd0, 10'h001, 4'b0011, 32'h0000_0006, 8'h15);
         seen_mwr = 0;
         seen_cpl = 0;
-        for (n = 0; n < 31; n = n + 1) begin
-            tx_wait(2000, got);
-            if (got && t0[7:0] == 8'h40 && t1[63:32] == 32'h0000_0042 + seen_mwr) seen_mwr = seen_mwr + 1;
+        for (n = 0; n < 2; n = n + 1) begin
+            tx_wait(500, got);
+            if (got && t0[7:0] == 8'h40) seen_mwr = seen_mwr + 1;
             if (got && t0[7:0] == 8'h0A && t1[23:16] == 8'h15) seen_cpl = seen_cpl + 1;
         end
-        check("application MWrs sent in order after BME", seen_mwr, 30);
+        check("no dropped MWr sent once Bus Master Enable is set", seen_mwr, 0);
         check("completion of the Command write", seen_cpl, 1);
-        check("TX buffer empty again: free_words", trn_tx.free_words, 9'd511);
-        check("TX buffer empty again: trn_compat tbuf_av", trn_tbuf_av, 6'd15);
 
         $display("=== Step 19: random traffic with application back-pressure ===");
         for (n = 0; n < 1024; n = n + 1) shadow[n] = app_mem[n];
@@ -1817,6 +1815,38 @@ module tb_tl_top
         end
         check("every Completion let through whole and in order", q_bad, 0);
         $display("    %0d of 48 Completions through, %0d dropped", q_kept, 48 - q_kept);
+
+        $display("=== Step 25: Bus Master Enable cleared, the SOC's MWrs held for credits ===");
+        // 30 MWrs of 128 bytes (18 beats) wait for data credits (8 each, 4
+        // given): trn_bridge starts one with 38 of its 511 beats free (a
+        // largest TLP, 34, and 4), so 27 go in, and it holds the 28th; 25 stay
+        // free. Bus Master Enable is cleared: they must not go (7.5.1.1), nor
+        // hold the Completion of a BAR0 read behind them (2.4.1): dropped, all
+        // 30. Set again: they stay gone (S5: msi_doorbell's marker held this
+        // way left BAR0 unanswered)
+        wait_cycles(50);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd4);
+        for (m = 0; m < 30; m = m + 1) begin
+            atx_mwr32(32'h8000_0300 + 128 * m, 32'h5A5A_0025 + m, 32'h5C00_0000);
+        end
+        expect_no_tx(800);
+        check("TX buffer full: free_words", trn_tx.free_words, 9'd25);
+        check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
+        check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        wait_cycles(1500);
+        check("Bus Master Enable off: all 30 taken from the SOC", atx_rd, atx_wr);
+        check("... and dropped: free_words", trn_tx.free_words, 9'd511);
+        check("Bus Master Enable off", cfg_bus_master_enable, 1'b0);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd200);
+        mem_rd(BAR0 + 32'h10, 1, 8'h25, 4'b1111, 4'b0000);
+        tx_wait(2000, got);
+        check("Bus Master Enable off: the BAR0 read answered", got, 1'b1);
+        check("... with a CplD, not a held MWr", {t0[7:0], t1[23:16]}, {8'h4A, 8'h25});
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        expect_no_tx(300);
 
         wait_cycles(20);
         $display("=== SUMMARY: %0d errors ===", errors);

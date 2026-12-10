@@ -16,7 +16,10 @@
 //       BAR0 0xF80-0xFFF, with MSI Enable and Bus Master Enable on, writes that
 //       DW to the host's memory at BAR0_MSI_MARKER, then raises one MSI (6.1.4).
 //       The TL sends the MSI after the marker (2.4.1). Meanwhile no request is
-//       taken, as the firmware handles one at a time. The MemWr itself goes on
+//       taken, as the firmware handles one at a time. Bus Master Enable or MSI
+//       Enable cleared meanwhile: the TL drops the MSI request (cpl_gen), and
+//       with Bus Master Enable the marker too if it waits (tlp_tx); so the
+//       doorbell is idle again, and BAR0 answered. The MemWr itself goes on
 //       to the PIO memory, as with the firmware.
 //     - pass: the first MemRd to BAR0, the firmware's PASS (an LED).
 //==========================================================================
