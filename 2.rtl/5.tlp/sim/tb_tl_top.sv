@@ -1177,6 +1177,12 @@ module tb_tl_top
         check("trn_compat cfg_dcommand MRRS, MPS", {compat_dcommand[14:12], compat_dcommand[7:5]}, 6'b011_001);
         cfg_write(10'h016, 4'b0011, 32'h0000_2810);
         check("trn_compat cfg_dcommand back", compat_dcommand, 16'h2810);
+        // MPS 512, more than we support: the register keeps it, the core uses ours (U2)
+        cfg_write(10'h016, 4'b0011, 32'h0000_2850);
+        cfg_read(10'h016, rd_val);
+        check("DevCtl MPS 512 written", rd_val[7:5], 3'b010);
+        check("MPS 512: the core's is MPS Supported (U2)", compat_dcommand[7:5], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
+        cfg_write(10'h016, 4'b0011, 32'h0000_2810);
         cfg_read(10'h017, rd_val);
         check("LinkCap speed/width", rd_val[9:0], 10'h011);
         check("LinkCap ASPM", rd_val[11:10], 2'b00);
@@ -1430,15 +1436,21 @@ module tb_tl_top
         check("poisoned completion: trn_rerrfwd 0, not supported", app_fwd[(base_app + 1) % 64], 1'b0);
         wait_cycles(5);
 
-        $display("=== Step 17: D3hot disables memory space ===");
+        $display("=== Step 17: D3hot disables memory space and bus mastering ===");
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        check("D0: Bus Master Enable in effect", cfg_bus_master_enable, 1'b1);
         cfg_write(10'h011, 4'b0001, 32'h0000_0003);
         check("cfg_power_state", cfg_power_state, 2'b11);
+        check("D3hot: no Bus Master Enable in effect (U1)", cfg_bus_master_enable, 1'b0);
+        cfg_read(10'h001, rd_val);
+        check("D3hot: the Command register keeps Bus Master Enable", rd_val[2], 1'b1);
         mem_rd(BAR0 + 32'h10, 1, 8'h14, 4'b1111, 4'b0000);
         expect_cpl(8'h14, 3'b001, 1'b0, 32'h0, 12'd4, 7'h10, 16'h0300);
         cfg_write(10'h011, 4'b0001, 32'h0000_0002);
         check("D2 write ignored", cfg_power_state, 2'b11);
         cfg_write(10'h011, 4'b0001, 32'h0000_0000);
         check("back in D0", cfg_power_state, 2'b00);
+        check("D0: Bus Master Enable in effect again", cfg_bus_master_enable, 1'b1);
 
         $display("=== Step 18: application request needs Bus Master Enable ===");
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);

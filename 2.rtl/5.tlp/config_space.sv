@@ -114,6 +114,7 @@ module config_space
   logic         [ 1:0] sspl_scale;
 
   dev_cap_t            dev_cap;
+  dev_ctl_t            dev_ctl_use;  // Device Control as the core uses it
   lnk_cap_t            lnk_cap;
   lnk_sta_t            lnk_sta;
 
@@ -144,13 +145,26 @@ module config_space
   assign cfg.bus_number        = bus_number;
   assign cfg.device_number     = device_number;
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
-  assign cfg.bus_master_enable = cmd.command.bus_master;
+  // Our choice: no Request in D3hot (MSI, the DMA, the SOC's). Base 2.1
+  // 5.3.1.2 and 5.3.1.3 forbid one in D1 and D2, but for PME; 5.3.1.4.1
+  // does not say it of D3hot, the deeper state. The Command register keeps
+  // the bit: it takes effect again in D0
+  assign cfg.bus_master_enable = cmd.command.bus_master & (pm.csr.power_state == PM_D0);
   assign cfg.bar0_base         = bar0;
   assign cfg.bar1_base         = bar1 & BAR1_WMASK;  // 0, a constant, without PLUS_BAR1_PIO
   assign cfg.bar2_ubase        = bar3 & BAR3_WMASK;  // 0, a constant, without BAR2_PF
   assign cfg.bar2_base         = bar2;
   assign cfg.command           = cmd.command;
-  assign cfg.dev_control       = dev.control;
+  // Max_Payload_Size: software must not set more than Max_Payload_Size
+  // Supported (Base 2.1, 7.8.4: its permissible values); our choice when it
+  // does: the register keeps the value, the core uses MPS Supported
+  always_comb begin
+    dev_ctl_use = dev.control;
+    if (dev.control.max_payload > dev_cap.max_payload) begin
+      dev_ctl_use.max_payload = dev_cap.max_payload;
+    end
+  end
+  assign cfg.dev_control = dev_ctl_use;
 
   assign msi.enable            = msi_ctl[16];
   assign msi.uaddr             = msi_uaddr;
