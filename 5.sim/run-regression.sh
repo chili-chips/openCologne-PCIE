@@ -52,10 +52,12 @@ fails=0
 #   mutants passes since 2026-12-03 (openPCIE_BFM issue 87, dl-ack-lat, not hit)
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
+    [cpu-case-fw]="needs the release-fixes-sw firmware"  # the doorbell's Byte Enables, the Unexpected Completion
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
+    [cpu-case-fw]="a whole DW rings"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -319,6 +321,14 @@ rtl_runs cpu cpu- "$CPU_DIR" "$@"
 # BAR2 there is 64-bit and prefetchable (top_pkg BAR2_PF): the host places it
 # above 4 GB, so the tester's requests to it have 4-DW headers
 cpu cpu-rtl-bar-hi EP=rtl BAR_HI=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+# The tester's testcases for the review's fixes (openPCIE_BFM CASE=, one build
+# each): UR Detected, reserved DLLP types, the doorbell's Byte Enables, MSI and
+# Bus Master Enable cleared with an MSI waiting, Malformed TLPs, credits; MPS
+# written above Supported (full); with the CPU's firmware: an Unexpected
+# Completion, the doorbell, MSI off
+run rtl-case-def   EP=rtl A7RC_CASE=ur,dllp-rsvd,msi-be,msi-off,malformed,credits "$@"
+run rtl-case-mps   EP=rtl PROFILE=full A7RC_CASE=mps-over "$@"
+cpu cpu-case-fw    EP=rtl A7RC_CASE=cpl-unexp,msi-be,msi-off "$@"
 # Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
 # RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
 # reads and writes each BAR
@@ -339,6 +349,12 @@ bench perf-a64 .                   "run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1
 CTO_DIR=$(bash top-copy.sh regress-cto PLUS_EDUBOS5=0 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=1) || exit 1
 job cto rtl-cto do_cto rtl-cto EP=rtl LITEPCIE=1 CPL_TO=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
     USRSIMFLAGS=-GRUN_SIM_US=80000 OBJ_TAG=cto "$@"
+# ... the tester's LitePCIe testcases there: register reads, short descriptors,
+# the Writer stopped mid-transfer; requests in D3hot (full)
+job cto rtl-case-lp do_cto rtl-case-lp EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=csr-rd,lp-short,lp-stop "$@"
+job cto rtl-case-d3 do_cto rtl-case-d3 EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto PROFILE=full A7RC_CASE=d3-dma "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # The EP model through line noise and PERST# (the BFM's own endpoint: the
