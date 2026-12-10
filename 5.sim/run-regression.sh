@@ -52,12 +52,10 @@ fails=0
 #   mutants passes since 2026-12-03 (openPCIE_BFM issue 87, dl-ack-lat, not hit)
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
-    [cpu-case-fw]="needs the release-fixes-sw firmware"  # the doorbell's Byte Enables, the Unexpected Completion
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
-    [cpu-case-fw]="a whole DW rings"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
