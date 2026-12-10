@@ -389,6 +389,11 @@ bench dma-loop64  ../2.rtl/8.dma/sim "run-loop.sh --addr64"  'TEST PASSED'  # ..
 bench dma-table64 ../2.rtl/8.dma/sim "run-table.sh --addr64" 'TEST PASSED'
 bench dma-tx64    ../2.rtl/8.dma/sim "run-tx.sh --addr64"    'TEST PASSED'  # ... 3-DW and 4-DW headers
 bench dma-csr64   ../2.rtl/8.dma/sim "run-csr.sh --addr64"   'TEST PASSED'
+# ... with the FIFOs in the fabric (PLUS_CC_FIFO_HM 0), in a copy; the key of
+# the bench above: they share its build directory, so one after the other
+FAB_DIR=$(bash top-copy.sh regress-fab PLUS_CC_FIFO_HM=0 PLUS_DMA=1) || exit 1
+job ../2.rtl/8.dma/sim/run-loop.sh  dma-loop-fab  do_bench dma-loop-fab  "$FAB_DIR/2.rtl/8.dma/sim" "run-loop.sh"  'TEST PASSED'
+job ../2.rtl/8.dma/sim/run-table.sh dma-table-fab do_bench dma-table-fab "$FAB_DIR/2.rtl/8.dma/sim" "run-table.sh" 'TEST PASSED'
 bench soc-tx  ../2.rtl/7.soc/sim   "run-soc.sh tx"     'TEST PASSED'  # TX batch
 bench soc-rx  ../2.rtl/7.soc/sim   "run-soc.sh rx"     'TEST PASSED'  # RX ring, burst loopback
 bench soc-cpl ../2.rtl/7.soc/sim   "run-soc.sh cpl"    'TEST PASSED'  # EP: split CplDs, UR

@@ -44,7 +44,9 @@ package top_pkg;
 
   // FIFOs in GateMate's own block RAM FIFO controller (CC_FIFO_40K, DS1001
   // 2.4.9): its pointers and flags, no fabric logic for them. 0: the FIFO
-  // logic in the fabric, around a plain block RAM. Not yet tried on hardware
+  // logic in the fabric, around a plain block RAM. 1 is the default, but not
+  // yet tried on hardware (with PLUS_DMA only); 0 is lint clean and runs the
+  // DMA benches too (run-regression.sh: dma-*-fab)
   localparam bit PLUS_CC_FIFO_HM = 1'b1;
 
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0, the Singular
