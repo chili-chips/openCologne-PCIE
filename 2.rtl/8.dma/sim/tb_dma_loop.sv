@@ -23,6 +23,9 @@
 //   nothing had been. Or the driver stops while the lost one is out: the
 //   Reader is idle only once it has timed out. A lost read's Completions come
 //   late, in the next phase.
+//   Phases 1 and 7 (of every 6: p % 6 == 1): the driver's writer_enable 0
+//   lands in the clock dma_tx picks the Writer's MemWr. Any TLP begun on TX
+//   must end within TX_STALL_MAX clocks, and the next phase must run.
 //   With PLUS_DMA_ADDR64 (top_pkg; run-loop.sh --addr64) the buffers lie
 //   below 4 GB, above it (as on a Raspberry Pi CM5, RAM from 0x10_0000_0000),
 //   or across it: buffers of 4 to 8 KB, one starting a page below 4 GB on the
@@ -313,6 +316,34 @@ module tb_dma_loop
     end
   end
 
+  // ---- The Writer stopped at the MemWr's pick ------------------------------------
+  // aim_cut: the driver's writer_enable 0 lands in the clock dma_tx takes the
+  // Writer's MemWr command (B1). The MemWr must then either not start, or end
+  // whole: a TLP begun on TX ends within TX_STALL_MAX clocks, else TX hangs
+  localparam int TX_STALL_MAX = 5000;
+  bit aim_cut = 0;
+  int n_cut = 0;
+  int tx_stall = 0;
+
+  always @(negedge clk) begin
+    if (aim_cut && wrc_vld && wrc_rdy) begin
+      wr.enable = 1'b0;
+      aim_cut   = 0;
+      n_cut++;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (tl_mid && !(tx_tl.vld && tx_tl.rdy)) begin
+      tx_stall++;
+      if (tx_stall == TX_STALL_MAX) begin
+        $error("a TLP begun on TX has not ended in %0d clocks: TX hangs", TX_STALL_MAX);
+        errors++;
+      end
+    end
+    else tx_stall = 0;
+  end
+
   // ---- Counting ----------------------------------------------------------------
 
   int n_rret = 0, n_wret = 0, n_rirq = 0, n_wirq = 0;
@@ -354,8 +385,10 @@ module tb_dma_loop
     automatic string what = "";
     automatic bit bad = (p % 3) == 2;  // a read fails
     automatic bit early = bad && (urnd() % 3) == 0;  // lost, and the driver does not wait for the timeout
-    automatic bit loop = !bad && (urnd() % 2);
-    automatic int rret0, unexp0, to0, ur0, mrd0, exp_unexp;
+    // the Writer stopped in the clock its MemWr is picked (B1), in Loop mode
+    automatic bit cut = ((p % 3) == 1) && ((p / 3) % 2 == 0);
+    automatic bit loop = cut || (!bad && (urnd() % 2));
+    automatic int rret0, unexp0, to0, ur0, mrd0, exp_unexp, cut0;
     automatic int wret0, wirq0, rirq0, exp_irq;
     automatic int zone = PLUS_DMA_ADDR64 ? (p + p / 3) % 3 : 0;  // below 4 GB, above, across
     if (size > 4096) size = 4096;
@@ -427,9 +460,20 @@ module tb_dma_loop
     wr.enable = 1'b1;
     @(posedge clk);
     rr.enable = 1'b1;
-    // run: every buffer once (Prog), or the ring two times round (Loop)
+    // run: every buffer once (Prog), or the ring two times round (Loop); cut:
+    // a buffer written, then the Writer's enable dropped at a MemWr's pick
+    cut0 = n_cut;
     fork
-      wait (bad ? (early ? fail_buf >= 0 : n_to + n_ur != to0 + ur0) : n_wret - wret0 >= (loop ? 2 * nbuf : nbuf));
+      begin
+        if (cut) begin
+          wait (n_wret - wret0 >= 1);
+          aim_cut = 1;
+          wait (n_cut != cut0);
+        end
+        else begin
+          wait (bad ? (early ? fail_buf >= 0 : n_to + n_ur != to0 + ur0) : n_wret - wret0 >= (loop ? 2 * nbuf : nbuf));
+        end
+      end
       begin
         repeat (2000000) @(posedge clk);
         $error("phase %0d: timeout, %0d of %0d buffers written", p, n_wret - wret0, loop ? 2 * nbuf : nbuf);
@@ -437,6 +481,7 @@ module tb_dma_loop
       end
     join_any
     disable fork;
+    aim_cut = 0;
     if (bad) begin
       if (!early) begin
         // the Reader ends what is out, and sends no more
@@ -479,7 +524,7 @@ module tb_dma_loop
              r_ls[15:0], w_ls[15:0], r_level, w_level, nbuf);
       errors++;
     end
-    if (loop && (r_level != LW'(nbuf) || w_level != LW'(nbuf))) begin
+    if (loop && !cut && (r_level != LW'(nbuf) || w_level != LW'(nbuf))) begin
       $error("phase %0d: Loop mode levels %0d / %0d, expected %0d", p, r_level, w_level, nbuf);
       errors++;
     end
@@ -504,7 +549,11 @@ module tb_dma_loop
       $error("phase %0d: not idle after the stop (Reader %0d, Writer %0d)", p, r_idle, w_idle);
       errors++;
     end
-    // every RX buffer equal to its TX buffer
+    // every RX buffer equal to its TX buffer (cut: stopped mid-ring, none)
+    if (cut) begin
+      nbuf = 0;
+      what = ", the Writer stopped at a MemWr's pick";
+    end
     for (int b = 0; b < nbuf; b++) begin
       for (int k = 0; k < size / 4; k++) begin
         automatic logic [31:0] t = mem[(tx_base>>2)+64'(b*stride/4+k)];
@@ -532,7 +581,12 @@ module tb_dma_loop
     for (int p = 0; p < n_phases; p++) phase(p);
     $display("tb_dma_loop: seed %0d, %0d MRd, %0d MemWr; %0d Reader and %0d Writer retirements, %0d and %0d IRQs",
              seed, n_mrd, n_mwr, n_rret, n_wret, n_rirq, n_wirq);
-    $display("tb_dma_loop: %0d reads timed out, %0d refused, %0d answered late", n_to, n_ur, n_late);
+    $display("tb_dma_loop: %0d reads timed out, %0d refused, %0d answered late; %0d Writer stops at a MemWr's pick",
+             n_to, n_ur, n_late, n_cut);
+    if (n_phases >= 2 && n_cut == 0) begin
+      $error("no Writer stop at a MemWr's pick (B1) was aimed");
+      errors++;
+    end
     $display("tb_dma_loop: %0d-bit addresses, %0d TLPs with a 4-DW header, %0d buffers across 4 GB", DMA_ADDR_W,
              n_4dw, n_cross);
     if (PLUS_DMA_ADDR64 && n_phases >= 3 && (n_4dw == 0 || n_cross == 0)) begin
