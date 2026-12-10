@@ -459,7 +459,7 @@ See [7.litex/README.md](7.litex/README.md)
 - 🟠 Design, debug and manufacture two flavors of EP cards
 > Given the high-speed nature of our design, we plan for two iterations:
 >- ✅ M.2  **RevA**
->- 🟠 "Slot" RevA
+>- ✅ "Slot" RevA: ULX5-PCIe-2x
 
 >- 🟠 M.2  **RevB**
 >- ⬜ "Slot" RevB
