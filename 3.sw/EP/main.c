@@ -17,17 +17,18 @@
 //     - any other non-posted request: a Completion with Unsupported Request
 //     - a Completion: dropped (the EP sends no reads, so none is expected)
 //   The PIO window is an array in the SOC RAM, PIO_WORDS DWORDs (4 KB);
-//   BAR0 (64 KB) aliases it: an access past its end wraps around to its start.
+//   the part of BAR0 that reaches the firmware aliases it: an access past
+//   its end wraps around to its start. That is all of BAR0 (64 KB), or its
+//   first 32 KB with PLUS_DMA, whose registers take 0x8000-0xFFFF.
 //   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr, all 4 bytes
 //   enabled, to one of the 32 DWORDs from BAR0 offset MSI_DOORBELL, with MSI
-//   on, writes that DWORD to
-//   the host's memory at MSI_MARKER, then sends one MSI, which the TL sends
-//   after the marker.
+//   on, writes that DWORD to the host's memory at MSI_MARKER, then sends one
+//   MSI, which the TL sends after the marker.
 //==========================================================================
 
 #include "pcie.h"
 
-#define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 (64 KB, top_pkg BAR0_SIZE_BITS) aliases it
+#define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 aliases it (above)
 #define PIO_INDEX(a) (((a) >> 2) & (PIO_WORDS - 1))
 #define RCB_BYTES    128          // an Endpoint's Read Completion Boundary (2.3.1.1)
 
