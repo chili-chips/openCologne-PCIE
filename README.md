@@ -12,11 +12,11 @@
 [![Firmware](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/firmware.yml)
 [![8b10b-Formal:Pass](https://badgen.net/badge/8b10b%20Formal/Pass/green)](https://github.com/chili-chips/openSERDES_BFM/tree/main/1.gatemate/2.formal)
 [![DLL+PHY-Sim:Pass](https://badgen.net/badge/DLL%2BPHY%20Sim/Pass/green)](2.rtl/4.dll/sim)
-[![TopSim:WIP](https://badgen.net/badge/TopSim/WIP/orange)](5.sim)
-[![PCIE:TODO](https://badgen.net/badge/PCIE/TODO/red)](#project-status)
+[![TopSim:Pass](https://badgen.net/badge/TopSim/Pass/green)](5.sim)
+[![PCIE:Gen1x1](https://badgen.net/badge/PCIE/Gen1%20x1%20on%20board/orange)](#project-status)
 [![BurstPIO:YES](https://badgen.net/badge/BurstPIO/YES/green)](2.rtl/README.md#burst-pio-bar2-in-hardware)
 [![DMA:YES](https://badgen.net/badge/DMA/YES/green)](2.rtl/8.dma/README.md)
-[![LiteX:TODO](https://badgen.net/badge/LiteX/TODO/red)](7.litex/README.md)
+[![LiteX:WIP](https://badgen.net/badge/LiteX/WIP/orange)](https://github.com/chili-chips/openCologne-PCIE/pull/60)
 
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextpnr-himbaechel](https://github.com/YosysHQ/nextpnr) and [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn) tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
 
@@ -476,6 +476,7 @@ See [7.litex/README.md](7.litex/README.md)
 - 🟠 Develop opensource PCIE EP Demo/Example for PIO access
 > - 🟠 Software driver and TestApp: host tests in [6.test](6.test/README.md)
 > - 🟠 Debug and bringup: on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); openPCIE's RC and a PC to come
+> - ✅ Line errors on the CM5: our TX went to electrical idle before the EIOS was out; fixed in `0919ae0`, 4 of 5 loads clean on `main`, no data corruption ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 
 - 🟠 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2 in hardware, up to 256 bytes a TLP
 > - ✅ Simulation: block bench and co-simulation
@@ -496,7 +497,7 @@ See [7.litex/README.md](7.litex/README.md)
 - 🟠 Implement it all in GateMate, pushing through PNR and timing closure
 > - 🟠 Work with nextpnr/ProjectPeppercorn developers to identify and resolve issues
 
-- ⬜ Port to LiteX
+- 🟠 Port to LiteX: the LitePCIe PHY wrapper for GateMate, in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60))
 
 - ⬜ Present project challenges and achievements at (minimum) two trade fairs or conferences (see [Community Outreach](#community-outreach))
 
