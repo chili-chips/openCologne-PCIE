@@ -11,7 +11,8 @@
 #   Run FROM THIS FOLDER, on Linux or WSL:
 #     make                      EP firmware
 #
-#   Flow:  start.S + pcie.c + main.c --gcc--> firmware.elf
+#   Flow:  check-consts.sh: pcie.h's shared constants against the RTL
+#          start.S + pcie.c + main.c --gcc--> firmware.elf
 #                          --objcopy--> firmware.bin
 #                          --python--> firmware.hex
 #
@@ -80,7 +81,7 @@ SRCS = $(COMMON_DIR)/start.S $(COMMON_DIR)/pcie.c $(SW_DIR)/main.c
 # FORCE on firmware.elf closes both, with no bookkeeping to go wrong.
 FORCE:
 
-DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/sections.lds $(CSR_DEPS) FORCE
+DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/sections.lds $(CSR_DEPS) check-consts.sh FORCE
 
 # =============================================================================
 # TARGETS
@@ -114,6 +115,7 @@ $(OUT)/firmware.elf: $(DEPS)
 	@echo  Compile and link into firmware.elf
 	@echo ================================================================
 	@mkdir -p $(OUT)
+	@bash check-consts.sh
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS)
 	@echo OK: $@
 

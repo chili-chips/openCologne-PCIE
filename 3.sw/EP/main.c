@@ -32,12 +32,7 @@
 #define PIO_INDEX(a) (((a) >> 2) & (PIO_WORDS - 1))
 #define RCB_BYTES    128          // an Endpoint's Read Completion Boundary (2.3.1.1)
 
-#define MSI_DOORBELL 0x0F80       // BAR0 offset, 32 DWORDs (EP_MSI_DOORBELL, EP_MSI_SLOTS)
-#define MSI_MARKER   0x00200000   // the host's memory (EP_MSI_MARKER)
-
-// Result markers written to PCIE_RESULT
-#define RESULT_RUNNING 0x00000001 // waiting for the host
-#define RESULT_PASS    0x0000FACE // the host has read from us: the PIO path works end to end
+// MSI_DOORBELL, MSI_MARKER, RESULT_RUNNING, RESULT_PASS: pcie.h
 
 static uint32_t pio_mem[PIO_WORDS];
 

@@ -92,6 +92,19 @@
 #define CPL_STAT_SC        0  // Successful Completion
 #define CPL_STAT_UR        1  // Unsupported Request
 
+// -------------------------------------------------------------------------
+// Values the hardware and the host model know too: 4.build/sw_build
+// check-consts.sh stops the firmware build when they differ from
+// top_pkg.sv (BAR0_DOORBELL, BAR0_MSI_MARKER), soc_top.sv (FW_RESULT_PASS)
+// or openPCIE_BFM's ep_msi.h (EP_MSI_DOORBELL, EP_MSI_MARKER)
+// -------------------------------------------------------------------------
+#define MSI_DOORBELL       0x0F80      // BAR0 offset of the doorbell, 32 DWORDs
+#define MSI_MARKER         0x00200000  // the host's memory the doorbell's DWORD goes to
+
+// Result markers written to PCIE_RESULT
+#define RESULT_RUNNING     0x00000001  // the EP: waiting for the host
+#define RESULT_PASS        0x0000FACE  // PASS: the fw_pass LED (the EP: the host has read from us)
+
 // One TLP as the Rx window captured it; the DWORDs after data stay in
 // rx_payload until release_request()
 typedef struct {
