@@ -287,18 +287,24 @@ module tb_soc
     // on, goes to the host's memory at 0x0020_0000, then one MSI. The first
     // MSI is taken; the second never is, the host clears MSI Enable instead
     // (msi_take, msi_on above). The firmware must then withdraw it, and
-    // answer the MemRd behind it
-    doorbell(32'hF80, 32'hD00B_0001);
-    doorbell(32'hF84, 32'hD00B_0002);
+    // answer the MemRd behind it. Writes that are not a whole DWORD (a
+    // zero-length write, byte enables 0000; bytes 0-1 only) ring nothing
+    doorbell(32'hFC0, 32'hD00B_0000, 4'h0);
+    doorbell(32'hFC4, 32'hD00B_0003, 4'h3);
+    doorbell(32'hF80, 32'hD00B_0001, 4'hF);
+    doorbell(32'hF84, 32'hD00B_0002, 4'hF);
     cpl_read(8'h08, 1'b0, 32'h10, 1, 4'hF, 4'h0);
   endfunction
 
-  function automatic void doorbell(input logic [31:0] addr, input logic [31:0] data);
+  function automatic void doorbell(input logic [31:0] addr, input logic [31:0] data,
+                                   input logic [3:0] be);
     logic [31:0] dw[$];
-    dw = '{32'h4000_0001, {CPL_REQ_ID, 8'h00, 8'h0F}, addr, data};
+    dw = '{32'h4000_0001, {CPL_REQ_ID, 8'h00, 4'h0, be}, addr, data};
     push_tlp(dw, 1'b0);
-    dw = '{32'h4000_0001, 32'h0000_000F, 32'h0020_0000, data};  // the marker MWr
-    push_tlp(dw, 1'b1);
+    if (be == 4'hF) begin
+      dw = '{32'h4000_0001, 32'h0000_000F, 32'h0020_0000, data};  // the marker MWr
+      push_tlp(dw, 1'b1);
+    end
   endfunction
 
   // A Completion to the EP, Completer ID 0100h, Requester ID 0 (ours), Tag 55h

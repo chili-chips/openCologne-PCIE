@@ -18,8 +18,9 @@
 //     - a Completion: dropped (the EP sends no reads, so none is expected)
 //   The PIO window is an array in the SOC RAM, PIO_WORDS DWORDs (4 KB);
 //   BAR0 (64 KB) aliases it: an access past its end wraps around to its start.
-//   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr to one of the 32
-//   DWORDs from BAR0 offset MSI_DOORBELL, with MSI on, writes that DWORD to
+//   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr, all 4 bytes
+//   enabled, to one of the 32 DWORDs from BAR0 offset MSI_DOORBELL, with MSI
+//   on, writes that DWORD to
 //   the host's memory at MSI_MARKER, then sends one MSI, which the TL sends
 //   after the marker.
 //==========================================================================
@@ -105,10 +106,12 @@ static void mem_write(const tlp_t *req) {
 }
 
 // The MSI doorbell: the DWORD written goes to the host's memory, then the MSI.
-// Only with MSI Enable and Bus Master Enable on: without BME the TL would
-// hold the marker, and the Completions queued behind it
+// Only a whole DWORD rings it (First DW BE 1111): a zero-length write or a
+// partial one has no DWORD to pass on. Only with MSI Enable and Bus Master
+// Enable on: without BME the TL would hold the marker, and the Completions
+// queued behind it
 static void msi_doorbell(const tlp_t *req) {
-    if (tlp_length(req) != 1 || (req_addr(req) & 0xFF80) != MSI_DOORBELL ||
+    if (tlp_length(req) != 1 || REQ_FIRST_BE(req->dw1) != 0xF || (req_addr(req) & 0xFF80) != MSI_DOORBELL ||
         (PCIE_IRQ & (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) != (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) {
         return;
     }
