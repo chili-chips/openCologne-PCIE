@@ -26,13 +26,15 @@ Soft code is BSD-3-Clause. PCB hardware is CC-BY-SA-4.0 ([REUSE.toml](REUSE.toml
 
 ## GenAI
 
-GenAI may be used read-only, as [NLnet's GenAI policy v2.0](https://nlnet.nl/foundation/policies/generativeAI/2.0/) asks of the projects it funds, us included:
+For contributions, GenAI may be used read-only, following [NLnet's GenAI policy v2.0](https://nlnet.nl/foundation/policies/generativeAI/2.0/):
 
 - **Allowed:** reviews, a second pair of eyes for QA, suggestions. You write the code, design, docs and fixes yourself.
 - **Not allowed:** code, design or docs produced by GenAI.
 - You understand and take responsibility for every line, and can explain it.
 - No third-party copyrighted content gets in.
 - Say in the Pull Request which tool and model (with version) you used, and for what. Best also in the commit message, as a `GenAI:` line.
+
+**Maintainers.** The maintainers may have changes written by an AI agent, under their supervision. Each such commit has a `GenAI:` line naming the tool and model. A maintainer reviews it before it is merged, and takes responsibility for it.
 
 -----------
 #### End of Document
