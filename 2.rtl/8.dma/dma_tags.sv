@@ -450,6 +450,18 @@ module dma_tags
   end
 
 `ifndef SYNTHESIS
+  // the parameters: a tag is {gen, buffer} in 5 bits (2.2.6.2: no Extended
+  // Tag), so 2 to 16 buffers with a gen bit at least; tags in turn and rows
+  // by address bits, so powers of 2 (nit 11)
+  initial begin : a_params
+    if (TAGS < 2 || TAGS > 16 || (TAGS & (TAGS - 1)) != 0) begin
+      $fatal(1, "dma_tags: TAGS (DMA_TAGS) %0d: a power of 2, 2 .. 16", TAGS);
+    end
+    if (MAX_DW < 2 || (MAX_DW & (MAX_DW - 1)) != 0) begin
+      $fatal(1, "dma_tags: MAX_DW (DMA_MAX_DW) %0d: a power of 2", MAX_DW);
+    end
+  end
+
   // the tag in turn is free: tags retire in request order
   always @(posedge clk or negedge rst_n) begin : a_tag_free
     assert (!(rst_n && issue && live[free_tag]))
