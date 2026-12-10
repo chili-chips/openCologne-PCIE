@@ -5,19 +5,22 @@ Tests of our EndPoint on a board, from the Linux host it is plugged into (a Rasp
 | File | What it does |
 |---|---|
 | [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) |
+| [`1.sw/host/test-ep-link-test.sh`](1.sw/host/test-ep-link-test.sh) | `ep-link-test` against a mock sysfs tree, no board needed: each fault (a dead EP, a retrain, an uncorrectable error, ...) must fail it |
 
 ## ep-link-test
 
-A long run against the EP's BAR0, the firmware's 4 KB PIO memory ([3.sw](../3.sw/README.md)), or with `-b 2` against BAR2 ([Burst PIO](#burst-pio-bar2)), in two phases:
+A long run against the EP's BAR0, its 4 KB PIO memory, or with `-b 2` against BAR2 ([Burst PIO](#burst-pio-bar2)), in two phases. Who answers BAR0 depends on the build: by default (`PLUS_EDUBOS5 = 0` in [`top_pkg`](../2.rtl/top_pkg.sv)) a `hw_pio`, block RAM in hardware, as BAR2; with `PLUS_EDUBOS5 = 1` the firmware on the CPU ([3.sw](../3.sw/README.md)).
 
 | Phase | Default | What it does |
 |---|---|---|
-| Idle | 600 s | one 1-DW read of BAR0 a second: the link stays up with no traffic |
+| Idle | 600 s | a known value written once, then one 1-DW read of it a second, checked: the link stays up with no traffic |
 | Traffic | 600 s | every 5 s: a burst of 20,000 posted 1-DW writes to BAR0, timed (MB/s) and read back; then a write of a known value and 500 single reads of it, 20 µs apart, each timed (latency) and checked |
 
-Every second, in both phases, it reads the root port's AER status (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and clears it (RW1C), and the root port's Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors.
+Every second, in both phases, it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors. When Linux's AER driver owns the root port (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing: the driver reads and clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C).
 
-It ends with one report line per phase: the seconds with each AER flag set, retrains and link-down seconds; for traffic, the burst rate (min / mean / max), the read latency (min / mean / max) and the mismatches. It exits 0 when the link held and every read came back right.
+It ends with one report line per phase: AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, the reads checked and the mismatches (a read that comes back all ones, no answer, is one); for traffic, the burst rate (min / mean / max) and the read latency (min / mean / max). It exits 0 (`PASS`) when the link held (no drop, no retrain), the root port saw no uncorrectable error, and at least one read was checked and all came back right; else 1, with the reasons.
+
+No board at hand: `bash 1.sw/host/test-ep-link-test.sh` runs the tool against a mock sysfs tree, one fault at a time.
 
 ### Build and run
 
@@ -33,7 +36,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 | Option | Default | Meaning |
 |---|---|---|
 | `-d BDF` | the first `1397:CC00` | the EP; another ID needs it |
-| `-b BAR` | 0 | 0: the firmware's PIO (BAR0); 2: Burst PIO in hardware (BAR2, its first 4 KB) |
+| `-b BAR` | 0 | 0: BAR0's PIO (hardware, or the firmware with `PLUS_EDUBOS5 = 1`); 2: Burst PIO in hardware (BAR2, its first 4 KB) |
 | `-i S`, `-t S` | 600, 600 | idle and traffic phase, seconds |
 | `-n N` | 20000 | posted writes in a burst |
 | `-m N`, `-g US` | 500, 20 | reads after a burst, and the gap between them |
@@ -53,7 +56,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 sudo ./ep-link-test -c
 ```
 
-It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, and reports them beside the root port's AER.
+It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, never clears them (a clear would lose the events between the read and the write), and reports what they grew by beside the root port's AER; `+` marks a counter that reached 255.
 
 What it looks like, here with the values of our serial co-simulation, where the host injects one fault of each kind and retrains the link (not from a board):
 
@@ -105,8 +108,8 @@ BAR2 is 64 KB of block RAM that the EP answers in hardware, with no CPU in the p
 
 | Host | What its CPU sends to BAR2 | What the test shows |
 |---|---|---|
-| openPCIE's Artix-7 RC | 32-DW MemWr and MemRd, built by its firmware | the bursts themselves, both ways, against BAR0's firmware |
-| Linux (Raspberry Pi CM5, PC) | 1-DW loads and stores (2-DW for a 64-bit one) through `resource2`, uncached; BAR2 is prefetchable when it is only RAM (`BAR2_PF`), so `resource2_wc` also gives write-combined stores, 64 B a MemWr | the hardware path: correct data, and how much faster a read comes back than from the firmware |
+| openPCIE's Artix-7 RC | 32-DW MemWr and MemRd, built by its firmware | the bursts themselves, both ways, against BAR0 |
+| Linux (Raspberry Pi CM5, PC) | 1-DW loads and stores (2-DW for a 64-bit one) through `resource2`, uncached; BAR2 is prefetchable when it is only RAM (`BAR2_PF`), so `resource2_wc` also gives write-combined stores, 64 B a MemWr | the hardware path: correct data; with `PLUS_EDUBOS5 = 1`, how much faster a read comes back than from the firmware |
 
 ### With openPCIE's RC
 
@@ -114,17 +117,17 @@ openPCIE's RC firmware already sends bursts: `pcie_burst_test()` writes 32 DW in
 
 1. Build our bitstream with `PLUS_BAR2_BURSTPIO = 1` in [`top_pkg`](../2.rtl/top_pkg.sv): BAR2 is off by default.
 2. Build openPCIE's firmware with bursts: `make PIO_BURST=1` in its `4.build/sw_build`, and load it on the Artix-7 board.
-3. Plug our card in and power up. BAR0 lands at `0x8000_0000`, BAR2 at `0x8001_0000`.
+3. Plug our card in and power up. BAR0 lands at `0x8000_0000`. BAR2 is 64-bit and prefetchable when it is only RAM (`BAR2_PF` in [`top_pkg`](../2.rtl/top_pkg.sv)): where it lands is up to the RC's enumeration; with `BAR2_PREFETCH = 0` it is a 32-bit BAR, at `0x8001_0000`.
 4. Read the result on the RC board: the PASS LED (`0x0000_FACE`) means every burst came back as written, in both BARs; `0xBAD0_0004` means a burst, or the throughput test, did not.
 
 ### With a Linux host
 
 ```sh
-sudo ./ep-link-test -b 0 -i 60 -t 60    # the firmware's PIO
+sudo ./ep-link-test -b 0 -i 60 -t 60    # BAR0's PIO
 sudo ./ep-link-test -b 2 -i 60 -t 60    # Burst PIO in hardware: same test
 ```
 
-Compare the two report lines. The write rate stays near the 1-DW line limit (41.7 MB/s) in both: the host sends 1-DW writes either way. The read latency is where BAR2 shows: the firmware answers a read in software, BAR2 in a few clocks. Burst writes from Linux: map `resource2_wc` (64-byte write-combined MemWr; 182 MB/s on a Raspberry Pi CM5). Burst reads need the DMA.
+Compare the two report lines. The write rate stays near the 1-DW line limit (41.7 MB/s) in both: the host sends 1-DW writes either way. The read latency shows the difference only in a build with the CPU (`PLUS_EDUBOS5 = 1`): there the firmware answers a BAR0 read in software, BAR2 in a few clocks. In the default build both BARs are a `hw_pio`, so their latencies should match. Burst writes from Linux: map `resource2_wc` (64-byte write-combined MemWr; 182 MB/s on a Raspberry Pi CM5). Burst reads need the DMA.
 
 ### In simulation
 
@@ -133,7 +136,7 @@ Compare the two report lines. The write rate stays near the 1-DW line limit (41.
 
 ## DMA (LitePCIe)
 
-**Planned: not yet run on a board.** The DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
+**Run on a board:** a Raspberry Pi CM5 host, 32-bit DMA addresses with a 32-bit DMA window (`dtoverlay=pcie-32bit-dma-pi5`), 0 errors ([README](../README.md)). `PLUS_DMA_ADDR64` without that overlay: not yet. The DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
 
 1. Build our bitstream with `PLUS_DMA = 1` in [`top_pkg`](../2.rtl/top_pkg.sv). On a host with RAM above 4 GB (e.g. a Raspberry Pi CM5) also `PLUS_DMA_ADDR64 = 1`: 64-bit DMA addresses ([8.dma](../2.rtl/8.dma/README.md#64-bit-addresses)).
 2. Build LitePCIe's `software/kernel` and `software/user` with our [`csr.h`](1.sw/litepcie/csr.h) and [`soc.h`](1.sw/litepcie/soc.h) copied in. With `PLUS_DMA_ADDR64 = 1`, set `DMA_ADDR_WIDTH` to 64 in `soc.h`. With 32, the driver asks Linux for buffers below 4 GB, and on such a host it fails with "Failed to allocate dma buffers" unless an overlay gives it 32-bit DMA memory.

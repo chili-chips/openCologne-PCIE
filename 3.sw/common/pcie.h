@@ -58,7 +58,11 @@
 // DW0, all TLPs
 #define TLP_FMT(dw0)       (((dw0) >> 29) & 0x3)   // [0]: 4-DW header, [1]: with data
 #define TLP_TYPE(dw0)      (((dw0) >> 24) & 0x1F)
-#define TLP_TC_ATTR(dw0)   ((dw0) & 0x00703000)    // TC [22:20], Attr [13:12]
+// TC [22:20] and Attr [13:12] (Relaxed Ordering, No Snoop), copied from a
+// request into its Completions (Base 2.1, 2.2.9). Not Attr[2] (IDO, bit 18):
+// a Completer may set it only with IDO Completion Enable, which our Device
+// Control 2 keeps 0, and need not copy it (2.2.6.4)
+#define TLP_TC_ATTR(dw0)   ((dw0) & 0x00703000)
 #define TLP_LENGTH(dw0)    ((dw0) & 0x3FF)         // in DW, 0 = 1024
 
 #define FMT_3DW_NODATA     0x0
@@ -69,6 +73,8 @@
 #define TYPE_MEM           0x00  // MemRd / MemWr, by Fmt
 #define TYPE_MSG_MASK      0x18  // Type[4:3] = 10: Message (posted)
 #define TYPE_MSG           0x10
+#define TYPE_CPL_MASK      0x1E  // Type 0101x: a Completion (Cpl, CplD; CplLk, CplDLk)
+#define TYPE_CPL           0x0A
 
 // Request DW1
 #define REQ_REQUESTER_ID(dw1) (((dw1) >> 16) & 0xFFFF)
@@ -86,6 +92,19 @@
 #define CPL_STAT_SC        0  // Successful Completion
 #define CPL_STAT_UR        1  // Unsupported Request
 
+// -------------------------------------------------------------------------
+// Values the hardware and the host model know too: 4.build/sw_build
+// check-consts.sh stops the firmware build when they differ from
+// top_pkg.sv (BAR0_DOORBELL, BAR0_MSI_MARKER), soc_top.sv (FW_RESULT_PASS)
+// or openPCIE_BFM's ep_msi.h (EP_MSI_DOORBELL, EP_MSI_MARKER)
+// -------------------------------------------------------------------------
+#define MSI_DOORBELL       0x0F80      // BAR0 offset of the doorbell, 32 DWORDs
+#define MSI_MARKER         0x00200000  // the host's memory the doorbell's DWORD goes to
+
+// Result markers written to PCIE_RESULT
+#define RESULT_RUNNING     0x00000001  // the EP: waiting for the host
+#define RESULT_PASS        0x0000FACE  // PASS: the fw_pass LED (the EP: the host has read from us)
+
 // One TLP as the Rx window captured it; the DWORDs after data stay in
 // rx_payload until release_request()
 typedef struct {
@@ -102,8 +121,6 @@ void     wait_for_request(tlp_t *req);
 void     release_request(void);
 uint32_t completer_id(void);
 void     send_completion(const tlp_t *req, uint32_t status, int with_data, uint32_t data);
-void     send_cpld(const tlp_t *req, uint32_t byte_count, uint32_t lower_addr,
-                   const uint32_t *data, uint32_t n);
 // A batch: any number of tx_add() / tx_cpld(), then tx_go() sends them with
 // one tx.send. A full batch goes out by itself; tx_begin() drops one not
 // sent yet. send_tlp() and send_completion() write entry 0: not inside a batch

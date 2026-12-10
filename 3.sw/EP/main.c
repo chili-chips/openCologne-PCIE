@@ -15,26 +15,24 @@
 //     - MemRd: the stored DWORDs go back in Completions with Data, split at
 //       the Read Completion Boundary
 //     - any other non-posted request: a Completion with Unsupported Request
+//     - a Completion: dropped (the EP sends no reads, so none is expected)
 //   The PIO window is an array in the SOC RAM, PIO_WORDS DWORDs (4 KB);
-//   BAR0 (64 KB) aliases it: an access past its end wraps around to its start.
-//   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr to one of the 32
-//   DWORDs from BAR0 offset MSI_DOORBELL, with MSI on, writes that DWORD to
-//   the host's memory at MSI_MARKER, then sends one MSI, which the TL sends
-//   after the marker.
+//   the part of BAR0 that reaches the firmware aliases it: an access past
+//   its end wraps around to its start. That is all of BAR0 (64 KB), or its
+//   first 32 KB with PLUS_DMA, whose registers take 0x8000-0xFFFF.
+//   The MSI doorbell (openPCIE_BFM's ep_msi.h): a 1-DW MemWr, all 4 bytes
+//   enabled, to one of the 32 DWORDs from BAR0 offset MSI_DOORBELL, with MSI
+//   on, writes that DWORD to the host's memory at MSI_MARKER, then sends one
+//   MSI, which the TL sends after the marker.
 //==========================================================================
 
 #include "pcie.h"
 
-#define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 (64 KB, top_pkg BAR0_SIZE_BITS) aliases it
+#define PIO_WORDS    1024         // 4 KB of the 8 KB RAM; BAR0 aliases it (above)
 #define PIO_INDEX(a) (((a) >> 2) & (PIO_WORDS - 1))
 #define RCB_BYTES    128          // an Endpoint's Read Completion Boundary (2.3.1.1)
 
-#define MSI_DOORBELL 0x0F80       // BAR0 offset, 32 DWORDs (EP_MSI_DOORBELL, EP_MSI_SLOTS)
-#define MSI_MARKER   0x00200000   // the host's memory (EP_MSI_MARKER)
-
-// Result markers written to PCIE_RESULT
-#define RESULT_RUNNING 0x00000001 // waiting for the host
-#define RESULT_PASS    0x0000FACE // the host has read from us: the PIO path works end to end
+// MSI_DOORBELL, MSI_MARKER, RESULT_RUNNING, RESULT_PASS: pcie.h
 
 static uint32_t pio_mem[PIO_WORDS];
 
@@ -104,10 +102,12 @@ static void mem_write(const tlp_t *req) {
 }
 
 // The MSI doorbell: the DWORD written goes to the host's memory, then the MSI.
-// Only with MSI Enable and Bus Master Enable on: without BME the TL would
-// hold the marker, and the Completions queued behind it
+// Only a whole DWORD rings it (First DW BE 1111): a zero-length write or a
+// partial one has no DWORD to pass on. Only with MSI Enable and Bus Master
+// Enable on: without BME the TL would hold the marker, and the Completions
+// queued behind it
 static void msi_doorbell(const tlp_t *req) {
-    if (tlp_length(req) != 1 || (req_addr(req) & 0xFF80) != MSI_DOORBELL ||
+    if (tlp_length(req) != 1 || REQ_FIRST_BE(req->dw1) != 0xF || (req_addr(req) & 0xFF80) != MSI_DOORBELL ||
         (PCIE_IRQ & (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) != (IRQ_MSI_EN_MASK | IRQ_BME_MASK)) {
         return;
     }
@@ -149,6 +149,7 @@ static void mem_read(const tlp_t *req) {
 }
 
 int main() {
+    int passed = 0;  // RESULT_PASS written: once is enough
 
     PCIE_RESULT = RESULT_RUNNING;
 
@@ -173,8 +174,15 @@ int main() {
 
         } else if (type == TYPE_MEM && (fmt == FMT_3DW_NODATA || fmt == FMT_4DW_NODATA)) {
             mem_read(&req);
-            PCIE_RESULT = RESULT_PASS;
+            if (!passed) {
+                PCIE_RESULT = RESULT_PASS;
+                passed      = 1;
+            }
 
+        } else if ((type & TYPE_CPL_MASK) == TYPE_CPL) {
+            // A Completion: the EP has no read of its own outstanding, so it
+            // is an Unexpected Completion, dropped (Base 2.1, 2.3.2). Never
+            // answered: a Completion is not a request
         } else if (!is_posted(&req)) {
             send_completion(&req, CPL_STAT_UR, 0, 0);
         }

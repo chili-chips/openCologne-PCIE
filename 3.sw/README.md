@@ -6,12 +6,12 @@ The EP firmware: what runs on eduBOS5, and how it answers the host.
 
 ### EndPoint firmware
 
-The EP firmware runs bare-metal on the eduBOS5 core of our GateMate SOC. It is the twin of the openPCIE RC firmware, with the roles swapped: there, the CPU sends requests and waits for Completions; here, it waits for the host's requests and sends the Completions.
+The EP firmware runs bare-metal on the eduBOS5 core of our GateMate SOC. **Only in a build with the CPU** (`PLUS_EDUBOS5 = 1` in [`top_pkg`](../2.rtl/top_pkg.sv)); the default build has none: there a `hw_pio` and `msi_doorbell` do in hardware what this firmware does for BAR0. It is the twin of the openPCIE RC firmware, with the roles swapped: there, the CPU sends requests and waits for Completions; here, it waits for the host's requests and sends the Completions.
 
 | File | What it does |
 |---|---|
-| [`EP/main.c`](EP/main.c) | the PIO target, 4 KB, aliased over BAR0 (64 KB): stores every DWORD of a MemWr, 3-DW or 4-DW header; answers a MemRd with CplDs, split at the 128-byte Read Completion Boundary; any other non-posted request with Unsupported Request; the MSI doorbell for the host's tester (openPCIE_BFM `ep_msi.h`): a 1-DW MemWr to BAR0 0F80h-0FFCh, with MSI on, writes that DWORD to the host's memory (`send_mwr32()`), then sends an MSI (`msi_send()`) |
-| [`common/pcie.c`](common/pcie.c), [`pcie.h`](common/pcie.h) | the request layer: wait for the TLP at the Rx ring's head, decode its header, build and send its Completions (at most Max_Payload_Size, 32 DW, of data each), free the head. Tx goes in batches: `tx_add()` / `tx_cpld()` per TLP, then `tx_go()`; a full batch goes out by itself. `send_tlp()` sends one TLP on its own, as in openPCIE |
+| [`EP/main.c`](EP/main.c) | the PIO target, 4 KB, aliased over BAR0 (64 KB; with `PLUS_DMA` over its first 32 KB, the DMA registers take the rest): stores every DWORD of a MemWr, 3-DW or 4-DW header; answers a MemRd with CplDs, split at the 128-byte Read Completion Boundary; any other non-posted request with Unsupported Request; drops a Completion (the EP sends no reads, so it is unexpected); the MSI doorbell for the host's tester (openPCIE_BFM `ep_msi.h`): a 1-DW MemWr to BAR0 0F80h-0FFCh, all 4 bytes enabled, with MSI on, writes that DWORD to the host's memory (`send_mwr32()`), then sends an MSI (`msi_send()`) |
+| [`common/pcie.c`](common/pcie.c), [`pcie.h`](common/pcie.h) | the request layer: wait for the TLP at the Rx ring's head, decode its header, build and send its Completions (at most 32 DW of data each: split at the 128-byte Read Completion Boundary, below Max_Payload_Size), free the head. Tx goes in batches: `tx_add()` / `tx_cpld()` per TLP, then `tx_go()`; a full batch goes out by itself. `send_tlp()` sends one TLP on its own, as in openPCIE |
 | [`common/start.S`](common/start.S), [`sections.lds`](common/sections.lds) | set the stack, jump to `main()`; code and data in the 8 KB RAM at 0x0000_0000 |
 | [`tests/soc_tx/main.c`](tests/soc_tx/main.c) | a test, not the EP: sends 3-DW and 4-DW MWr and MRd, for `tb_soc`'s Tx check ([`run-soc.sh tx`](../2.rtl/7.soc/sim/run-soc.sh)) |
 | [`tests/soc_rx/main.c`](tests/soc_rx/main.c) | a test, not the EP: sends every TLP of `tb_soc`'s RX burst back in TX batches (`tx_add()`) ([`run-soc.sh rx`](../2.rtl/7.soc/sim/run-soc.sh)); `run-soc.sh cpl` tests `EP/main.c` itself: split CplDs and UR |
@@ -55,13 +55,13 @@ We plan on creating not one, but three "Getting Started" examples, for the three
 3) **Hard Embedded / Hosted**: RaspberryPi
 
 ## 1) Artix-7 FPGA as the RootPort for our EndPoint
-`TODO`
+Planned. The steps with openPCIE's RC firmware: [6.test, With openPCIE's RC](../6.test/README.md#with-openpcies-rc).
 
 ## 2) Linux PC as the RootPort for our EndPoint
-`TODO`
+Planned. The host tools are the same as on the Raspberry Pi: [6.test](../6.test/README.md).
 
 ## 3) RaspberryPi as the RootPort for our EndPoint
-`TODO`
+Done on a Raspberry Pi CM5: PIO and DMA (LitePCIe's driver and `dma_test`), results in the [README](../README.md). The tools and steps: [6.test](../6.test/README.md).
 
 --------------------
 #### End of Document
