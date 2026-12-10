@@ -20,7 +20,7 @@ _start:
     sw   zero, 0(t0)
     addi t0, t0, 4
     j    1b
-2:  li   sp, 0x2000
+2:  la   sp, __stack_top  // sections.lds: the top of the RAM
     call main
 loop:
     j loop
