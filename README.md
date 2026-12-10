@@ -6,7 +6,7 @@
 [![eduBOS5:YES](https://badgen.net/badge/eduBOS5/YES/green)](https://github.com/chili-chips/eduBOS5)
 [![pcievhost:YES](https://badgen.net/badge/pcievhost/YES/green)](https://github.com/chili-chips/openPCIE_BFM)
 [![WaveCrux:YES](https://badgen.net/badge/WaveCrux/YES/green)](2.rtl/4.dll/README.md#viewing-the-dll-in-wavecrux)
-[![JanusHDL:WIP](https://badgen.net/badge/JanusHDL/WIP/orange)](https://que.no/janushdl/)
+[![JanusHDL:YES](https://badgen.net/badge/JanusHDL/YES/green)](https://que.no/janushdl/)
 [![Lint](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/run-lint?label=Lint)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/lint.yml)
 [![Verible](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/verible?label=Verible)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/verible.yml)
 [![Firmware](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/firmware.yml)
@@ -617,7 +617,7 @@ A sampler of relevant posts:
 | Icarus Verilog | iverilog#1703 | `?:` between values of one enum needs a cast ([#18](https://github.com/chili-chips/openCologne-PCIE/issues/18)) | open, as [iverilog#1048](https://github.com/steveicarus/iverilog/issues/1048) |
 | Icarus Verilog | iverilog#1699 | an imported package constant in a `?:` port connection reads as z | closed (fixed, [iverilog#1702](https://github.com/steveicarus/iverilog/pull/1702)) |
 | WaveCrux | [wavecrux#100](https://github.com/Ferrite-Engineering/wavecrux/issues/100), [#101](https://github.com/Ferrite-Engineering/wavecrux/issues/101), [#102](https://github.com/Ferrite-Engineering/wavecrux/issues/102), [#103](https://github.com/Ferrite-Engineering/wavecrux/issues/103), [#89](https://github.com/Ferrite-Engineering/wavecrux/issues/89) (comment), ours [#22](https://github.com/chili-chips/openCologne-PCIE/issues/22) | decoder row colors; type to filter the signal pickers; session decoder bindings, WCP item names and tabs; raw 8b/10b symbol lane; WCP load of a session | upstream: #102 closed (fixed in 1.2.0 and for 2.0; the rest is [#118](https://github.com/Ferrite-Engineering/wavecrux/issues/118) and [#119](https://github.com/Ferrite-Engineering/wavecrux/issues/119)), the others open; our tracker #22 closed |
-| JanusHDL | [#59](https://github.com/chili-chips/openCologne-PCIE/issues/59) | 0.33.0: `--strict` rejects an enum field of a packed struct array element (`tlp_rx_dispatch`; `EP=rtl` stops at elaboration) | open |
+| JanusHDL | [#59](https://github.com/chili-chips/openCologne-PCIE/issues/59) | 0.33.0: `--strict` rejects an enum field of a packed struct array element (`tlp_rx_dispatch`; `EP=rtl` stops at elaboration) | closed (fixed in 0.34.0) |
 | JanusHDL | [#57](https://github.com/chili-chips/openCologne-PCIE/issues/57) | 0.30.0: an integral output port drives an enum without an error (XSIM rejects it) | closed (fixed in 0.33.0) |
 | JanusHDL | [#1](https://github.com/chili-chips/openCologne-PCIE/issues/1) | 0.17.0: what simulates and what does not | closed |
 | JanusHDL | [#2](https://github.com/chili-chips/openCologne-PCIE/issues/2) | performance against Verilator and Icarus | open |
