@@ -150,6 +150,7 @@ static void mem_read(const tlp_t *req) {
 }
 
 int main() {
+    int passed = 0;  // RESULT_PASS written: once is enough
 
     PCIE_RESULT = RESULT_RUNNING;
 
@@ -174,7 +175,10 @@ int main() {
 
         } else if (type == TYPE_MEM && (fmt == FMT_3DW_NODATA || fmt == FMT_4DW_NODATA)) {
             mem_read(&req);
-            PCIE_RESULT = RESULT_PASS;
+            if (!passed) {
+                PCIE_RESULT = RESULT_PASS;
+                passed      = 1;
+            }
 
         } else if ((type & TYPE_CPL_MASK) == TYPE_CPL) {
             // A Completion: the EP has no read of its own outstanding, so it
