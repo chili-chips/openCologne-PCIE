@@ -11,7 +11,7 @@
 //   globals would start at their last values (pcie.c's tx_pos, tx_tlps).
 //==========================================================================
 
-.section .vectors
+.section .vectors, "ax"
 .global _start
 _start:
     la   t0, __bss_start
