@@ -55,13 +55,13 @@ We plan on creating not one, but three "Getting Started" examples, for the three
 3) **Hard Embedded / Hosted**: RaspberryPi
 
 ## 1) Artix-7 FPGA as the RootPort for our EndPoint
-`TODO`
+Planned. The steps with openPCIE's RC firmware: [6.test, With openPCIE's RC](../6.test/README.md#with-openpcies-rc).
 
 ## 2) Linux PC as the RootPort for our EndPoint
-`TODO`
+Planned. The host tools are the same as on the Raspberry Pi: [6.test](../6.test/README.md).
 
 ## 3) RaspberryPi as the RootPort for our EndPoint
-`TODO`
+Done on a Raspberry Pi CM5: PIO and DMA (LitePCIe's driver and `dma_test`), results in the [README](../README.md). The tools and steps: [6.test](../6.test/README.md).
 
 --------------------
 #### End of Document

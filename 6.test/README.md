@@ -117,7 +117,7 @@ openPCIE's RC firmware already sends bursts: `pcie_burst_test()` writes 32 DW in
 
 1. Build our bitstream with `PLUS_BAR2_BURSTPIO = 1` in [`top_pkg`](../2.rtl/top_pkg.sv): BAR2 is off by default.
 2. Build openPCIE's firmware with bursts: `make PIO_BURST=1` in its `4.build/sw_build`, and load it on the Artix-7 board.
-3. Plug our card in and power up. BAR0 lands at `0x8000_0000`, BAR2 at `0x8001_0000`.
+3. Plug our card in and power up. BAR0 lands at `0x8000_0000`. BAR2 is 64-bit and prefetchable when it is only RAM (`BAR2_PF` in [`top_pkg`](../2.rtl/top_pkg.sv)): where it lands is up to the RC's enumeration; with `BAR2_PREFETCH = 0` it is a 32-bit BAR, at `0x8001_0000`.
 4. Read the result on the RC board: the PASS LED (`0x0000_FACE`) means every burst came back as written, in both BARs; `0xBAD0_0004` means a burst, or the throughput test, did not.
 
 ### With a Linux host
@@ -136,7 +136,7 @@ Compare the two report lines. The write rate stays near the 1-DW line limit (41.
 
 ## DMA (LitePCIe)
 
-**Planned: not yet run on a board.** The DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
+**Run on a board:** a Raspberry Pi CM5 host, 32-bit DMA addresses with a 32-bit DMA window (`dtoverlay=pcie-32bit-dma-pi5`), 0 errors ([README](../README.md)). `PLUS_DMA_ADDR64` without that overlay: not yet. The DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
 
 1. Build our bitstream with `PLUS_DMA = 1` in [`top_pkg`](../2.rtl/top_pkg.sv). On a host with RAM above 4 GB (e.g. a Raspberry Pi CM5) also `PLUS_DMA_ADDR64 = 1`: 64-bit DMA addresses ([8.dma](../2.rtl/8.dma/README.md#64-bit-addresses)).
 2. Build LitePCIe's `software/kernel` and `software/user` with our [`csr.h`](1.sw/litepcie/csr.h) and [`soc.h`](1.sw/litepcie/soc.h) copied in. With `PLUS_DMA_ADDR64 = 1`, set `DMA_ADDR_WIDTH` to 64 in `soc.h`. With 32, the driver asks Linux for buffers below 4 GB, and on such a host it fails with "Failed to allocate dma buffers" unless an overlay gives it 32-bit DMA memory.
