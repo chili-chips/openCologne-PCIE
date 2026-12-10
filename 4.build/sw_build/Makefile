@@ -11,7 +11,8 @@
 #   Run FROM THIS FOLDER, on Linux or WSL:
 #     make                      EP firmware
 #
-#   Flow:  start.S + pcie.c + main.c --gcc--> firmware.elf
+#   Flow:  check-consts.sh: pcie.h's shared constants against the RTL
+#          start.S + pcie.c + main.c --gcc--> firmware.elf
 #                          --objcopy--> firmware.bin
 #                          --python--> firmware.hex
 #
@@ -58,10 +59,12 @@ RM_OUT  = rm -f $(OUT)/firmware.elf $(OUT)/firmware.bin $(OUT)/firmware.hex .bui
 # rv32i only -- eduBOS5 is an RV32I core, no M/C extensions.
 # -ffreestanding -nostdlib: no libc, no crt0; start.S provides the entry point.
 ARCH    = -march=rv32i -mabi=ilp32
-# -Os -flto: 1,248 bytes of code, against 3,228 at the default -O0 (2026-11-26);
+# -Os -flto: 1,724 bytes of code, against 5,112 at the default -O0 (2026-12-09);
 # OPT= overrides it, e.g. make OPT=-O0 for a debug build.
 OPT    ?= -Os -flto
-CFLAGS  = $(ARCH) $(OPT) -ffreestanding -nostdlib -I$(COMMON_DIR) $(CSR_CFLAGS)
+# -Wall -Wextra: the firmware builds without a warning; keep it so
+WARN    = -Wall -Wextra
+CFLAGS  = $(ARCH) $(OPT) $(WARN) -ffreestanding -nostdlib -I$(COMMON_DIR) $(CSR_CFLAGS)
 LDFLAGS = -Wl,-Bstatic,-T,$(COMMON_DIR)/sections.lds,--strip-debug
 
 # start.S must come first -- it holds the reset vector.
@@ -80,7 +83,7 @@ SRCS = $(COMMON_DIR)/start.S $(COMMON_DIR)/pcie.c $(SW_DIR)/main.c
 # FORCE on firmware.elf closes both, with no bookkeeping to go wrong.
 FORCE:
 
-DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/sections.lds $(CSR_DEPS) FORCE
+DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/sections.lds $(CSR_DEPS) check-consts.sh FORCE
 
 # =============================================================================
 # TARGETS
@@ -114,6 +117,7 @@ $(OUT)/firmware.elf: $(DEPS)
 	@echo  Compile and link into firmware.elf
 	@echo ================================================================
 	@mkdir -p $(OUT)
+	@bash check-consts.sh
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS)
 	@echo OK: $@
 

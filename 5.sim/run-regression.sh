@@ -319,6 +319,14 @@ rtl_runs cpu cpu- "$CPU_DIR" "$@"
 # BAR2 there is 64-bit and prefetchable (top_pkg BAR2_PF): the host places it
 # above 4 GB, so the tester's requests to it have 4-DW headers
 cpu cpu-rtl-bar-hi EP=rtl BAR_HI=1 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=tester "$@"
+# The tester's testcases for the review's fixes (openPCIE_BFM CASE=, one build
+# each): UR Detected, reserved DLLP types, the doorbell's Byte Enables, MSI and
+# Bus Master Enable cleared with an MSI waiting, Malformed TLPs, credits; MPS
+# written above Supported (full); with the CPU's firmware: an Unexpected
+# Completion, the doorbell, MSI off
+run rtl-case-def   EP=rtl A7RC_CASE=ur,dllp-rsvd,msi-be,msi-off,malformed,credits "$@"
+run rtl-case-mps   EP=rtl PROFILE=full A7RC_CASE=mps-over "$@"
+cpu cpu-case-fw    EP=rtl A7RC_CASE=cpl-unexp,msi-be,msi-off "$@"
 # Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
 # RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
 # reads and writes each BAR
@@ -339,6 +347,12 @@ bench perf-a64 .                   "run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1
 CTO_DIR=$(bash top-copy.sh regress-cto PLUS_EDUBOS5=0 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=1) || exit 1
 job cto rtl-cto do_cto rtl-cto EP=rtl LITEPCIE=1 CPL_TO=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
     USRSIMFLAGS=-GRUN_SIM_US=80000 OBJ_TAG=cto "$@"
+# ... the tester's LitePCIe testcases there: register reads, short descriptors,
+# the Writer stopped mid-transfer; requests in D3hot (full)
+job cto rtl-case-lp do_cto rtl-case-lp EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=csr-rd,lp-short,lp-stop "$@"
+job cto rtl-case-d3 do_cto rtl-case-d3 EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto PROFILE=full A7RC_CASE=d3-dma "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # The EP model through line noise and PERST# (the BFM's own endpoint: the
@@ -380,6 +394,7 @@ bench tlp-rx  ../2.rtl/5.tlp/sim   "run-tlp-rx.sh"     'TEST PASSED'  # the TL's
 bench tlp-tx  ../2.rtl/5.tlp/sim   "run-tlp-tx.sh"     'TEST PASSED'  # the TL's transmit side, random TLPs and credits
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: RAM, RAM + soc_if, soc_if
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
+bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
 bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads
 bench dma-table ../2.rtl/8.dma/sim "run-table.sh"      'TEST PASSED'  # ... descriptor tables
@@ -389,6 +404,11 @@ bench dma-loop64  ../2.rtl/8.dma/sim "run-loop.sh --addr64"  'TEST PASSED'  # ..
 bench dma-table64 ../2.rtl/8.dma/sim "run-table.sh --addr64" 'TEST PASSED'
 bench dma-tx64    ../2.rtl/8.dma/sim "run-tx.sh --addr64"    'TEST PASSED'  # ... 3-DW and 4-DW headers
 bench dma-csr64   ../2.rtl/8.dma/sim "run-csr.sh --addr64"   'TEST PASSED'
+# ... with the FIFOs in the fabric (PLUS_CC_FIFO_HM 0), in a copy; the key of
+# the bench above: they share its build directory, so one after the other
+FAB_DIR=$(bash top-copy.sh regress-fab PLUS_CC_FIFO_HM=0 PLUS_DMA=1) || exit 1
+job ../2.rtl/8.dma/sim/run-loop.sh  dma-loop-fab  do_bench dma-loop-fab  "$FAB_DIR/2.rtl/8.dma/sim" "run-loop.sh"  'TEST PASSED'
+job ../2.rtl/8.dma/sim/run-table.sh dma-table-fab do_bench dma-table-fab "$FAB_DIR/2.rtl/8.dma/sim" "run-table.sh" 'TEST PASSED'
 bench soc-tx  ../2.rtl/7.soc/sim   "run-soc.sh tx"     'TEST PASSED'  # TX batch
 bench soc-rx  ../2.rtl/7.soc/sim   "run-soc.sh rx"     'TEST PASSED'  # RX ring, burst loopback
 bench soc-cpl ../2.rtl/7.soc/sim   "run-soc.sh cpl"    'TEST PASSED'  # EP: split CplDs, UR

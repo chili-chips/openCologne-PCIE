@@ -47,7 +47,7 @@ What keeps it small:
 | `mac.skp_due`     | out | An SKP ordered set waits for a word with no packet in it. With TLPs back to back there is none, so the DLL leaves one word free after the TLP going out (4.2.7.1, [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). |
 
 ### Downstream — PIPE / PHY
-`pipe_if.mac pipe`: `pclk`, `tx`/`rx` (`pipe_sym_t`: `data[63:0]`, `kcode[7:0]`), the command signals (`reset_n`, driven by `pcie_core`, `power_down[1:0]`, `tx_elec_idle`, `tx_detect_rx`, `tx_compliance[7:0]`, `rx_polarity`) and the status signals (`phy_status`, `rx_elec_idle`, `rx_valid`, `rx_status[2:0]`). Descriptions, 32-/64-bit datapath handling and `RxStatus` encoding: [PIPE](../2.pipe/README.md).
+`pipe_if.mac pipe`: `pclk`, `tx`/`rx` (`pipe_sym_t`: `data[63:0]`, `kcode[7:0]`), the command signals (`reset_n`, driven by `pcie_core`, `power_down[1:0]`, `tx_elec_idle`, `tx_detect_rx`, `rx_polarity`) and the status signals (`phy_status`, `rx_elec_idle`, `rx_valid`, `rx_status[2:0]`). Descriptions, 32-/64-bit datapath handling and `RxStatus` encoding: [PIPE](../2.pipe/README.md).
 
 ## LTSSM
 The heart of the MAC control plane. Top-level states for endpoint bring-up:

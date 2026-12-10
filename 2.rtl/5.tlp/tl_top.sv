@@ -64,6 +64,9 @@ module tl_top
   logic               q_start;
   logic        [ 1:0] q_we;
   logic        [ 1:0] q_commit;
+  logic        [ 1:0] q_drop;  // a TLP that did not fit, dropped whole
+  logic               p_kept;  // ... not dropped: the ordering counts take only these
+  logic               np_kept;
   logic               p_commit;
   logic        [ 1:0] q_pop;
   logic        [ 1:0] q_valid;
@@ -245,6 +248,7 @@ module tl_top
       .wdata  (q_word),
       .commit (q_commit[0]),
       .full   (  /*LINT:OK*/),
+      .drop   (q_drop[0]),
       .pop    (q_pop[0]),
       .valid  (q_valid[0]),
       .head   (q_head[0]),
@@ -262,6 +266,7 @@ module tl_top
       .wdata  (q_word),
       .commit (q_commit[1]),
       .full   (  /*LINT:OK*/),
+      .drop   (q_drop[1]),
       .pop    (q_pop[1]),
       .valid  (q_valid[1]),
       .head   (q_head[1]),
@@ -280,11 +285,58 @@ module tl_top
       .wdata  (app_word),
       .commit (app_commit),
       .full   (  /*LINT:OK*/),
+      .drop   (  /*LINT:OK*/),
       .pop    (app_tx_ready),
       .valid  (app_valid),
       .head   (app_head),
       .empty  (app_empty)
   );
+
+  // ---- The receive queues' room (Base 2.1, 2.6.1) ------------------------------
+  // Required: the posted and non-posted TLPs the credits we advertise allow
+  // must fit; a TLP takes ceil((4 + Length) / 2) words at most, so INIT_xH
+  // TLPs with INIT_xD data credits (4 DWs each) take (5 xH + 4 xD) / 2.
+  // Completions have infinite credits (2.6.1): a Requester must have room
+  // for the Completions of its reads. The P queue holds them; the DMA's,
+  // DMA_TAGS reads of DMA_MAX_DW in CplDs ended at the RCB (64 bytes or
+  // more), MAX_DW / 16 + 1 of 3 header DWs and a pad each. What is left is
+  // the budget of the other requesters on TRN (the SOC, the user): reads of
+  // at most RD_BUDGET_WORDS words of Completions outstanding (5.tlp/README.md).
+  // A TLP that does not fit is dropped whole, never cut (tlp_queue's drop):
+  // a Completion so lost is the Requester's Completion Timeout
+  assign p_kept  = p_commit & ~q_drop[0];
+  assign np_kept = q_commit[1] & ~q_drop[1];
+
+`ifndef SYNTHESIS
+  localparam int P_WORDS         = (5 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
+  localparam int NP_WORDS        = (5 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
+  localparam int DMA_CPLD_WORDS  = (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2;      // one read's
+  localparam int DMA_CPL_WORDS   = PLUS_DMA ? DMA_TAGS * DMA_CPLD_WORDS : 0;
+  localparam int RD_BUDGET_WORDS = (1 << TL_P_ADDR_W) - 1 - P_WORDS - DMA_CPL_WORDS;
+
+  initial begin : a_room
+    if (RD_BUDGET_WORDS < 0 || NP_WORDS > (1 << TL_NP_ADDR_W) - 1) begin
+      $fatal(1, "tl_top: the receive queues are too small: P %0d of %0d words, NP %0d of %0d",
+             P_WORDS + DMA_CPL_WORDS, (1 << TL_P_ADDR_W) - 1, NP_WORDS, (1 << TL_NP_ADDR_W) - 1);
+    end
+  end
+
+  // a TLP dropped for want of room: never a posted or non-posted one (the
+  // credits fit, above); a Completion only past the requesters' budget
+  always @(posedge clk or negedge rst_n) begin : a_q_drop
+    // (the queues reset while DL_Up is low: no drop then)
+    if (rst_n && (q_drop != '0)) begin
+      if (q_drop[1] || !q_word.is_cpl) begin
+        $error("tl_top: a %s TLP dropped, the queue full: its credits did not fit",
+               q_drop[1] ? "non-posted" : "posted");
+      end
+      else begin
+        $warning("tl_top: a Completion dropped, the P queue full: %s (RD_BUDGET_WORDS %0d)",
+                 "reads outstanding past the budget", RD_BUDGET_WORDS);
+      end
+    end
+  end
+`endif
 
   tlp_rx_dispatch u_rx_dispatch (
       .clk           (clk),
@@ -292,8 +344,8 @@ module tl_top
       .q_head        (q_head),
       .q_valid       (q_valid),
       .q_pop         (q_pop),
-      .p_commit      (p_commit),
-      .np_commit     (q_commit[1]),
+      .p_commit      (p_kept),
+      .np_commit     (np_kept),
       .app_rx        (app_rx),
       .app_rx_ready  (trn_rx.rdy),
       .cfg_acc       (cfg_acc),
@@ -306,6 +358,7 @@ module tl_top
       .cpl           (cpl),
       .rel           (dp_rel),
       .ev_ur         (err.ur),
+      .ev_ur_np      (err.ur_np),
       .ev_poison_mwr (err.poison_mwr),
       .ev_poisoned   (err.poisoned)
   );
@@ -365,7 +418,9 @@ module tl_top
       .bus_master_enable (tl_cfg.bus_master_enable),
       .tx                (tx),
       .tx_half           (dll.tx_tlp.half),
-      .tx_ready          (dll.tx_tlp_ready)
+      .tx_ready          (dll.tx_tlp_ready),
+      .rd_sent           (cfg.rd_sent),
+      .rd_tag            (cfg.rd_tag)
   );
 
 endmodule : tl_top

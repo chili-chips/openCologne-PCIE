@@ -308,6 +308,7 @@ extern "C" void VUserMain1(int node)
     // Initialise PCIe VHost, with input callback function and no user pointer.
     pcie->initialisePcie(VUserInput_1, NULL);
     ep_pcie = pcie;
+    SetPktMonitor(EpMsiMon, NULL, node);  // the doorbell's MSIs, for the tester's checks (ep_msi.h)
 #if defined(SIM_FAULT_CRS) || defined(SIM_FAULT_NOCPL)
     fault_pcie = pcie;
 #endif

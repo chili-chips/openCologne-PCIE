@@ -36,25 +36,27 @@ module dma_top
   import tl_pkg::*;
   import trn_pkg::*;
 (
-    input  logic       clk,
-    input  logic       rst_n,
+    input  logic             clk,
+    input  logic             rst_n,
 
-    input  pcie_id_t   id,            // cfg.id: Requester and Completer ID
-    input  logic       link_up,
-    input  logic       msi_en,        // cfg.msi_en
-    input  logic       bme,           // cfg.bme
-    input  pcie_size_e max_payload,   // cfg.dcommand: Max_Payload_Size
-    input  pcie_size_e max_read_req,  // and Max_Read_Request_Size
-    output logic       msi_req,       // to cfg.int_req, held until msi_rdy
-    input  logic       msi_rdy,       // cfg.int_rdy
-    input  logic       cto_dis,       // Completion Timeout Disable (Device Control 2)
-    output cpl_err_t   cpl_err,       // failed reads, to the Status registers
-    output logic       rd_pend,       // reads outstanding: Transactions Pending
+    input  pcie_id_t         id,            // cfg.id: Requester and Completer ID
+    input  logic             link_up,
+    input  logic             msi_en,        // cfg.msi_en
+    input  logic             bme,           // cfg.bme
+    input  pcie_size_e       max_payload,   // cfg.dcommand: Max_Payload_Size
+    input  pcie_size_e       max_read_req,  // and Max_Read_Request_Size
+    output logic             msi_req,       // to cfg.int_req, held until msi_rdy
+    input  logic             msi_rdy,       // cfg.int_rdy
+    input  logic             cto_dis,       // Completion Timeout Disable (Device Control 2)
+    input  logic             rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
+    input  logic       [7:0] rd_tag,        // ... with this Tag
+    output cpl_err_t         cpl_err,       // failed reads, to the Status registers
+    output logic             rd_pend,       // reads outstanding: Transactions Pending
 
-    trn_rx_if.dst      rx_tl,         // from the TL
-    trn_rx_if.src      rx_dn,         // requests on: hw_pio / trn_bridge
-    trn_tx_if.src      tx_tl,         // to the TL
-    trn_tx_if.dst      tx_dn          // from hw_pio / trn_bridge
+    trn_rx_if.dst            rx_tl,         // from the TL
+    trn_rx_if.src            rx_dn,         // requests on: hw_pio / trn_bridge
+    trn_tx_if.src            tx_tl,         // to the TL
+    trn_tx_if.dst            tx_dn          // from hw_pio / trn_bridge
 );
 
   // its settings: top_pkg DMA_*, passed to its blocks here
@@ -259,8 +261,11 @@ module dma_top
       .src_dat      (s_dat)
   );
 
-  logic  to_en;  // the Completion Timeout runs
-  assign to_en = bme & ~cto_dis;
+  // The Completion Timeout runs unless disabled, also while Bus Master Enable
+  // is 0: it is for requests outstanding (2.8). A read the TL still holds is
+  // not: its timer starts when it is sent (rd_sent, dma_tags)
+  logic  to_en;
+  assign to_en = ~cto_dis;
 
   dma_tags #(
       .TAGS   (DMA_TAGS),
@@ -271,6 +276,8 @@ module dma_top
       .rst_n      (rst_n),
       .id         (id),
       .to_en      (to_en),
+      .sent       (rd_sent),
+      .sent_tag   (rd_tag),
       .req_vld    (q_vld),
       .req_rdy    (q_rdy),
       .req_addr   (q_addr),

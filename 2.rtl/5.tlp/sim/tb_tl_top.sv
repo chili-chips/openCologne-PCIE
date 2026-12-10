@@ -300,10 +300,10 @@ module tb_tl_top
         end
     endfunction
 
-    pipe_data_t  rx_words [0:63];
+    pipe_data_t  rx_words [0:519];  // up to the largest TLP: 4-DW header, 1024 DWs
     integer              rx_len;
 
-    reg           [31:0] tlp_dw [0:127];
+    reg           [31:0] tlp_dw [0:1031];
     integer              tlp_ndw;
 
     task pack_tlp;
@@ -1030,6 +1030,9 @@ module tb_tl_top
     integer rd_cnt;
     integer cpl_ok;
     reg     stress;
+    integer q_kept;  // Step 24
+    integer q_bad;
+    integer q_last;
 
     // after the declarations it reads (IEEE 1800-2023 6.5)
     always @(posedge clk) begin
@@ -1174,6 +1177,12 @@ module tb_tl_top
         check("trn_compat cfg_dcommand MRRS, MPS", {compat_dcommand[14:12], compat_dcommand[7:5]}, 6'b011_001);
         cfg_write(10'h016, 4'b0011, 32'h0000_2810);
         check("trn_compat cfg_dcommand back", compat_dcommand, 16'h2810);
+        // MPS 512, more than we support: the register keeps it, the core uses ours (U2)
+        cfg_write(10'h016, 4'b0011, 32'h0000_2850);
+        cfg_read(10'h016, rd_val);
+        check("DevCtl MPS 512 written", rd_val[7:5], 3'b010);
+        check("MPS 512: the core's is MPS Supported (U2)", compat_dcommand[7:5], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
+        cfg_write(10'h016, 4'b0011, 32'h0000_2810);
         cfg_read(10'h017, rd_val);
         check("LinkCap speed/width", rd_val[9:0], 10'h011);
         check("LinkCap ASPM", rd_val[11:10], 2'b00);
@@ -1185,8 +1194,13 @@ module tb_tl_top
         $display("=== Step 4: memory read while Memory Space is disabled ===");
         mem_rd(BAR0 + 32'h10, 1, 8'h04, 4'b1111, 4'b0000);
         expect_cpl(8'h04, 3'b001, 1'b0, 32'h0, 12'd4, 7'h10, 16'h0300);
+        // a non-posted UR: UR Detected (Base 2.1, 7.8.5, 6.2.6), but no Non-Fatal
+        // Error Detected and no Message: Advisory Non-Fatal, no AER (6.2.3.2.4.1)
         cfg_read(10'h016, rd_val);
-        check("DevSta after advisory UR", rd_val[19:16], 4'b0000);
+        check("DevSta after advisory UR", rd_val[19:16], 4'b1000);
+        cfg_write(10'h016, 4'b0100, 32'h0008_0000);
+        cfg_read(10'h016, rd_val);
+        check("DevSta UR Detected cleared", rd_val[19:16], 4'b0000);
 
         $display("=== Step 5: memory writes and reads through the application ===");
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
@@ -1254,7 +1268,8 @@ module tb_tl_top
         rx_send;
         expect_cpl(8'h0D, 3'b001, 1'b0, 32'h0, 12'd4, 7'd0, 16'h0300);
         cfg_read(10'h016, rd_val);
-        check("DevSta after advisory URs", rd_val[19:16], 4'b0000);
+        check("DevSta after advisory URs", rd_val[19:16], 4'b1000);
+        cfg_write(10'h016, 4'b0100, 32'h0008_0000);
 
         $display("=== Step 7: posted unsupported requests and ERR_NONFATAL ===");
         base_app = app_wr;
@@ -1306,7 +1321,37 @@ module tb_tl_top
         check("256-byte MWr, last DW", app_mem[10'h13F], 32'h649F_3F3F);
         cfg_read(10'h016, rd_val);
         check("DevSta after the 256-byte MWr", rd_val[19:16], 4'b0000);
+        // longer than any TLP we take, as the DLL now hands on any with a good
+        // LCRC (3.5.3.1): a MWr of Length 2 with 600 bytes on the wire, and one
+        // of 1024 DWs (4 KB, past our credits too): Malformed or Receiver
+        // Overflow, Fatal, dropped (2.2.2, 2.3, 2.6.1.2); then one that fits
+        // still gets through
+        base_app  = app_wr;
+        tlp_dw[0] = dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd2);
+        tlp_dw[1] = dw_req(RC_ID, 8'h00, 4'b1111, 4'b1111);
+        tlp_dw[2] = dw_addr(BAR0 + 32'h40);
+        for (n = 3; n < 153; n = n + 1) tlp_dw[n] = 32'h600B_0000 + n;
+        tlp_ndw   = 153;
+        rx_send;
+        expect_no_tx(100);  // Fatal Error Reporting Enable is off now: no message
+        cfg_read(10'h016, rd_val);
+        check("DevSta Fatal after a 600-byte MWr of Length 2", rd_val[19:16], 4'b0100);
         cfg_write(10'h016, 4'b0101, 32'h0004_0000);
+        tlp_dw[0] = dw0(3'b010, 5'b00000, 3'd0, 1'b0, 1'b0, 2'b00, 10'd0);  // 1024 DWs
+        for (n = 3; n < 1027; n = n + 1) tlp_dw[n] = 32'h4096_0000 + n;
+        tlp_ndw   = 1027;
+        rx_no_count = 1'b1;  // past the credits: Receiver Overflow, not counted
+        rx_send;
+        rx_no_count = 1'b0;
+        expect_no_tx(100);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Fatal after a 4 KB MWr", rd_val[19:16], 4'b0100);
+        cfg_write(10'h016, 4'b0101, 32'h0004_0000);
+        check("the long MWrs not delivered", app_wr, base_app);
+        check("... nor written", (app_mem[10'h010] == 32'h600B_0003 || app_mem[10'h010] == 32'h4096_0003) ? 1 : 0, 0);
+        mem_wr(BAR0 + 32'h40, 1, 32'h0600_0B0B);
+        wait_app(base_app + 1, 500);
+        check("a MWr after them delivered", app_wr, base_app + 1);
 
         $display("=== Step 9: messages ===");
         msg(8'h19, 3'b011, 1'b0, 32'h0);
@@ -1421,41 +1466,47 @@ module tb_tl_top
         check("poisoned completion: trn_rerrfwd 0, not supported", app_fwd[(base_app + 1) % 64], 1'b0);
         wait_cycles(5);
 
-        $display("=== Step 17: D3hot disables memory space ===");
+        $display("=== Step 17: D3hot disables memory space and bus mastering ===");
+        cfg_write(10'h001, 4'b0011, 32'h0000_0007);
+        cfg_read(10'h001, rd_val);
+        check("I/O Space Enable hardwired 0 (nit 5)", rd_val[2:0], 3'b110);
+        check("D0: Bus Master Enable in effect", cfg_bus_master_enable, 1'b1);
         cfg_write(10'h011, 4'b0001, 32'h0000_0003);
         check("cfg_power_state", cfg_power_state, 2'b11);
+        check("D3hot: no Bus Master Enable in effect (U1)", cfg_bus_master_enable, 1'b0);
+        cfg_read(10'h001, rd_val);
+        check("D3hot: the Command register keeps Bus Master Enable", rd_val[2], 1'b1);
         mem_rd(BAR0 + 32'h10, 1, 8'h14, 4'b1111, 4'b0000);
         expect_cpl(8'h14, 3'b001, 1'b0, 32'h0, 12'd4, 7'h10, 16'h0300);
         cfg_write(10'h011, 4'b0001, 32'h0000_0002);
         check("D2 write ignored", cfg_power_state, 2'b11);
         cfg_write(10'h011, 4'b0001, 32'h0000_0000);
         check("back in D0", cfg_power_state, 2'b00);
+        check("D0: Bus Master Enable in effect again", cfg_bus_master_enable, 1'b1);
 
         $display("=== Step 18: application request needs Bus Master Enable ===");
+        // Without it a Posted Request of the SOC is not sent (7.5.1.1): it is
+        // dropped at the head of the TX buffer, not held (S5: held, it held
+        // the Completions behind it). 30 MWrs of 128 bytes (18 beats): none
+        // goes out, the buffer drains, trn_bridge never holds the SOC back
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
-        // 32-DW MWrs (18 beats) until the TX buffer is full: trn_bridge starts one
-        // with 38 of its 511 beats free (a largest TLP, 34, and 4), so 27 go in,
-        // and it holds the 28th. 25 stay free
         for (m = 0; m < 30; m = m + 1) begin
             atx_mwr32(32'h8000_0000 + 128 * m, 32'h0000_0042 + m, 32'h4200_0000);
         end
-        expect_no_tx(800);
-        check("TX buffer full: free_words", trn_tx.free_words, 9'd25);
-        check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
-        check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
-        rx_dllp(DLLP_UPDATEFC, FC_P, 8'd72, 12'd768);  // posted credits for the 30 MWrs
+        expect_no_tx(1500);
+        check("MWrs without Bus Master Enable: all taken from the SOC", atx_rd, atx_wr);
+        check("... and dropped: free_words", trn_tx.free_words, 9'd511);
+        check("... trn_compat tbuf_av", trn_tbuf_av, 6'd15);
         cfg_wr(8'd3, 3'd0, 10'h001, 4'b0011, 32'h0000_0006, 8'h15);
         seen_mwr = 0;
         seen_cpl = 0;
-        for (n = 0; n < 31; n = n + 1) begin
-            tx_wait(2000, got);
-            if (got && t0[7:0] == 8'h40 && t1[63:32] == 32'h0000_0042 + seen_mwr) seen_mwr = seen_mwr + 1;
+        for (n = 0; n < 2; n = n + 1) begin
+            tx_wait(500, got);
+            if (got && t0[7:0] == 8'h40) seen_mwr = seen_mwr + 1;
             if (got && t0[7:0] == 8'h0A && t1[23:16] == 8'h15) seen_cpl = seen_cpl + 1;
         end
-        check("application MWrs sent in order after BME", seen_mwr, 30);
+        check("no dropped MWr sent once Bus Master Enable is set", seen_mwr, 0);
         check("completion of the Command write", seen_cpl, 1);
-        check("TX buffer empty again: free_words", trn_tx.free_words, 9'd511);
-        check("TX buffer empty again: trn_compat tbuf_av", trn_tbuf_av, 6'd15);
 
         $display("=== Step 19: random traffic with application back-pressure ===");
         for (n = 0; n < 1024; n = n + 1) shadow[n] = app_mem[n];
@@ -1681,11 +1732,12 @@ module tb_tl_top
         // and 4 more, too few for the SOC's 32-DW MWr at the end (8)
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd7);
-        // no MSI while MSI Enable is clear: the request waits
+        // no MSI while MSI Enable is clear: the request is dropped, int_rdy and
+        // no MSI (S5: a request held would hold its user, msi_doorbell holds RX)
         msi_req = 1'b1;
         expect_no_tx(200);
-        check("no int_rdy while MSI is off", msi_rdys, 0);
-        msi_req = 1'b0;
+        check("MSI off: the request dropped, int_rdy", msi_rdys, 1);
+        check("MSI off: the request dropped", msi_req, 1'b0);
         cfg_write(10'h025, 4'b1111, 32'hFEE0_1000);   // Message Address
         cfg_write(10'h027, 4'b0011, 32'hFFFF_4321);   // Message Data: [15:0] only
         cfg_read(10'h027, rd_val);
@@ -1706,7 +1758,7 @@ module tb_tl_top
         check("MSI 3DW: address", t1[31:0], dw_addr(32'hFEE0_1000));
         check("MSI 3DW: data", t1[63:32], 32'h0000_4321);
         check("MSI 3DW: 2 words, whole", {t_len[3:0], t_half}, {4'd2, 1'b0});
-        check("one int_rdy", msi_rdys, 1);
+        check("one int_rdy", msi_rdys, 2);
         // 4DW MWr with an upper address
         cfg_write(10'h026, 4'b1111, 32'h0000_0001);
         msi_req = 1'b1;
@@ -1717,28 +1769,28 @@ module tb_tl_top
         check("MSI 4DW: data", t2[31:0], 32'h0000_4321);
         check("MSI 4DW: 3 words, the last half", {t_len[3:0], t_half}, {4'd3, 1'b1});
         cfg_write(10'h026, 4'b1111, 32'h0000_0000);
-        // Bus Master Enable clear: none (MSI is a write)
+        // Bus Master Enable clear: none (MSI is a write); the request dropped
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
         msi_req = 1'b1;
         expect_no_tx(200);
-        check("no int_rdy without Bus Master Enable", msi_rdys, 2);
+        check("Bus Master Enable off: the request dropped, int_rdy", msi_rdys, 4);
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
-        tx_wait(2000, got);
-        check("MSI after Bus Master Enable", t0[7:0], 8'h40);
+        expect_no_tx(200);
+        check("no MSI after Bus Master Enable again", msi_rdys, 4);
         // not before the SOC's MWr handed over before it (2.4.1): the MWr
         // waits for data credits (8, 4 left) that the MSI alone would have
         atx_mwr32(32'h8000_0100, 32'h5A5A_0023, 32'h5A00_0000);
         wait_cycles(100);
         msi_req = 1'b1;
         expect_no_tx(300);
-        check("MSI waits behind the SOC's MWr", msi_rdys, 3);
+        check("MSI waits behind the SOC's MWr", msi_rdys, 4);
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd64);
         tx_wait(2000, got);
         check("SOC MWr first", t1[63:32], 32'h5A5A_0023);
         tx_wait(2000, got);
         check("then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
-        check("int_rdy per MSI", msi_rdys, 4);
+        check("int_rdy per MSI", msi_rdys, 5);
         // the same with the request right behind the MWr's last beat, 0 to 9 clocks
         // later: the MWr is in the queue, not at its output yet
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
@@ -1756,6 +1808,75 @@ module tb_tl_top
             check("MSI right behind the SOC's MWr: then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
         end
         cfg_write(10'h024, 4'b0100, 32'h0000_0000);    // MSI off
+
+        $display("=== Step 24: a full P queue drops a Completion whole ===");
+        // The SOC takes nothing: Completions, which have infinite credits,
+        // fill the P queue (511 words, 18 a 32-DW CplD), and the last do not
+        // fit. Each one let through must be whole and its own (S4: a lost
+        // word used to merge two TLPs)
+        stress = 1'b0;
+        app_rx_ready <= 1'b0;
+        base_app = app_wr;
+        for (m = 0; m < 48; m = m + 1) begin
+            tlp_dw[0] = dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32);
+            tlp_dw[1] = {8'h80, 8'h00, RC_ID[7:0], RC_ID[15:8]};
+            tlp_dw[2] = {8'h00, m[7:0], 8'h00, 8'h03};
+            for (n = 0; n < 32; n = n + 1) tlp_dw[3+n] = 32'hC000_0000 | (m << 8) | n;
+            tlp_ndw = 35;
+            rx_send;
+        end
+        wait_cycles(50);
+        app_rx_ready <= 1'b1;
+        wait_cycles(2000);
+        q_kept = app_wr - base_app;
+        check("Completions dropped when the P queue is full", (q_kept > 0 && q_kept < 48) ? 1 : 0, 1);
+        q_bad  = 0;
+        q_last = -1;
+        for (m = 0; m < q_kept && m < 48; m = m + 1) begin
+            a_slot = (base_app + m) % 64;
+            a_dw0  = word_dw(a_slot, 2);
+            n      = a_dw0[23:16];  // the tag
+            if (app_len[a_slot] != 18 || word_dw(a_slot, 0) != dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)
+                || n <= q_last) q_bad = q_bad + 1;
+            for (ai = 0; ai < 32; ai = ai + 1) begin
+                if (word_dw(a_slot, 3 + ai) != (32'hC000_0000 | (n << 8) | ai)) q_bad = q_bad + 1;
+            end
+            q_last = n;
+        end
+        check("every Completion let through whole and in order", q_bad, 0);
+        $display("    %0d of 48 Completions through, %0d dropped", q_kept, 48 - q_kept);
+
+        $display("=== Step 25: Bus Master Enable cleared, the SOC's MWrs held for credits ===");
+        // 30 MWrs of 128 bytes (18 beats) wait for data credits (8 each, 4
+        // given): trn_bridge starts one with 38 of its 511 beats free (a
+        // largest TLP, 34, and 4), so 27 go in, and it holds the 28th; 25 stay
+        // free. Bus Master Enable is cleared: they must not go (7.5.1.1), nor
+        // hold the Completion of a BAR0 read behind them (2.4.1): dropped, all
+        // 30. Set again: they stay gone (S5: msi_doorbell's marker held this
+        // way left BAR0 unanswered)
+        wait_cycles(50);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd4);
+        for (m = 0; m < 30; m = m + 1) begin
+            atx_mwr32(32'h8000_0300 + 128 * m, 32'h5A5A_0025 + m, 32'h5C00_0000);
+        end
+        expect_no_tx(800);
+        check("TX buffer full: free_words", trn_tx.free_words, 9'd25);
+        check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
+        check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        wait_cycles(1500);
+        check("Bus Master Enable off: all 30 taken from the SOC", atx_rd, atx_wr);
+        check("... and dropped: free_words", trn_tx.free_words, 9'd511);
+        check("Bus Master Enable off", cfg_bus_master_enable, 1'b0);
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd200);
+        mem_rd(BAR0 + 32'h10, 1, 8'h25, 4'b1111, 4'b0000);
+        tx_wait(2000, got);
+        check("Bus Master Enable off: the BAR0 read answered", got, 1'b1);
+        check("... with a CplD, not a held MWr", {t0[7:0], t1[23:16]}, {8'h4A, 8'h25});
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        expect_no_tx(300);
 
         wait_cycles(20);
         $display("=== SUMMARY: %0d errors ===", errors);

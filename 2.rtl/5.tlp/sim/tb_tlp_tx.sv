@@ -15,7 +15,8 @@
 //     - the credit gate (2.6.1.1): no TLP without the host's credits, and our count
 //       of the credits used is exact
 //     - a Completion of ours does not pass the user's posted TLP (2.4.1, D2a); a
-//       request of the user waits for Bus Master Enable (7.5.1.1)
+//       request of the user is not sent without Bus Master Enable (7.5.1.1): a
+//       Non-Posted one waits for it, a Posted one at the head is dropped
 //     - neither source waits for ever, nor is passed more than twice in a row
 //==========================================================================
 
@@ -76,7 +77,7 @@ module tb_tlp_tx
   tlp_t app_q[$], int_q[$];  // at each source, the head first
   tlp_t exp_app[$], exp_int[$];  // ... not out on tx yet
   int app_pos = 0, int_pos = 0;  // the head's next word
-  int no = 0, n_app = 0, n_int = 0, made = 0;
+  int no = 0, n_app = 0, n_int = 0, made = 0, n_drop = 0;
   bit making = 1'b0;  // the sources make TLPs
   int n_cls[3] = '{default: 0};
 
@@ -144,7 +145,8 @@ module tb_tlp_tx
   endfunction
 
   function automatic bit app_p_head();
-    return app_tx.valid && app_tx.first && app_info.fc_class == FC_P && (!app_info.req || bme);
+    // not one being dropped: it never goes, nothing passes it
+    return app_tx.valid && app_tx.first && app_info.fc_class == FC_P && (!app_info.req || bme) && !u_dut.dropping;
   endfunction
 
   always @(posedge clk) begin : world
@@ -207,6 +209,16 @@ module tb_tlp_tx
       else if (tx_half) fail("half without a word");
 
       // ---- the sources: a word taken, the next one shown ----
+      // a Posted Request of the user at the head, without Bus Master Enable:
+      // dropped whole, never on tx
+      if (u_dut.drop_go && app_pos == 0 && app_q.size() != 0) begin
+        if (!(app_q[0].req && app_q[0].cls == FC_P && !bme)) fail($sformatf("TLP %0d dropped: not a Posted Request without Bus Master Enable", app_q[0].no));
+        else if (exp_app.size() == 0 || exp_app[0].no != app_q[0].no) fail($sformatf("TLP %0d dropped out of order", app_q[0].no));
+        else begin
+          void'(exp_app.pop_front());
+          n_drop++;
+        end
+      end
       if (app_tx_ready) begin
         if (!app_tx.valid) fail("app word taken that is not there");
         else if (++app_pos == app_q[0].w.size()) begin
@@ -366,6 +378,8 @@ module tb_tlp_tx
     end
     $display("tb_tlp_tx: seed %0d, %0d TLPs: %0d of the user, %0d of cpl_gen; %0d P, %0d NP, %0d Cpl; %0d DLLPs to ignore",
              seed, n_app + n_int, n_app, n_int, n_cls[FC_P], n_cls[FC_NP], n_cls[FC_CPL], n_dllp_junk);
+    $display("tb_tlp_tx: %0d Posted Requests of the user dropped without Bus Master Enable", n_drop);
+    if (n_drop == 0) fail("no Posted Request dropped: Bus Master Enable never off with one at the head");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

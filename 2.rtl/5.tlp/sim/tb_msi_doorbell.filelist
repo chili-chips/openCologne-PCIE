@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The MSI doorbell bench (run-db.sh): msi_doorbell sits in pcie_core, so
+// the whole EP list, then the bench.
+
+-F ../../pcie_top.filelist
+tb_msi_doorbell.sv

@@ -43,7 +43,7 @@ module tb_tlp_rx
   fc_rel_t rel_rx, rel;
   // a malformed TLP's credits, freed in tlp_rx
   assign rel_rx = '{valid: u_rx.bad_rel, fc_class: u_rx.bad_rel_np ? FC_NP : FC_P, data: u_rx.bad_rel_data};
-  logic err_malformed, err_overflow, ev_ur, ev_poison_mwr, ev_poisoned;
+  logic err_malformed, err_overflow, ev_ur, ev_ur_np, ev_poison_mwr, ev_poisoned;
   tl_app_rx_t app;
   logic app_ready = 1'b0, cpl_ready = 1'b0, cpl_hold, cpl_req;
   tl_cfg_acc_t acc;
@@ -69,7 +69,7 @@ module tb_tlp_rx
   tlp_rx_dispatch u_dp (
       .clk(clk), .rst_n(rst_n), .q_head(q_head), .q_valid(q_valid), .q_pop(q_pop), .p_commit(p_commit), .np_commit(q_commit[1]), .app_rx(app), .app_rx_ready(app_ready),
       .cfg_acc(acc), .cfg_rdata(cfg_rdata), .id(id), .sspl(sspl), .cpl_ready(cpl_ready), .cpl_hold(cpl_hold),
-      .cpl_req(cpl_req), .cpl(cpl), .rel(rel), .ev_ur(ev_ur), .ev_poison_mwr(ev_poison_mwr), .ev_poisoned(ev_poisoned)
+      .cpl_req(cpl_req), .cpl(cpl), .rel(rel), .ev_ur(ev_ur), .ev_ur_np(ev_ur_np), .ev_poison_mwr(ev_poison_mwr), .ev_poisoned(ev_poisoned)
   );
 
   int errors = 0;
@@ -163,6 +163,7 @@ module tb_tlp_rx
       if (cpl_req !== (curd.what inside {W_CFGRD, W_CFGWR, W_UR_CPL, W_PME})) fail($sformatf("%s %0d: a Completion %b", curd.name, curd.no, cpl_req));
       if (acc.write !== (curd.what == W_CFGWR)) fail($sformatf("%s %0d: a Configuration Write %b", curd.name, curd.no, acc.write));
       if (ev_ur !== (curd.what == W_UR)) fail($sformatf("%s %0d: Unsupported Request %b", curd.name, curd.no, ev_ur));
+      if (ev_ur_np !== (curd.what == W_UR_CPL)) fail($sformatf("%s %0d: non-posted Unsupported Request %b", curd.name, curd.no, ev_ur_np));
       if (ev_poisoned !== curd.poisoned || ev_poison_mwr !== curd.poison_mwr) fail($sformatf("%s %0d: poisoned %b %b", curd.name, curd.no, ev_poisoned, ev_poison_mwr));
       // our number, with its word: from a CfgWr0 to function 0 (2.2.6.2)
       if (id_got[13] !== (curd.name == "CfgWr" && curd.dw[0][28:24] == 5'd4 && curd.dw[2][18:16] == 0)) fail($sformatf("%s %0d: our ID taken %b", curd.name, curd.no, id_got[13]));
@@ -185,7 +186,7 @@ module tb_tlp_rx
         end
       end
     end
-    else if (cpl_req || acc.write || ev_ur || ev_poison_mwr || sspl.capture) fail("something for nothing");
+    else if (cpl_req || acc.write || ev_ur || ev_ur_np || ev_poison_mwr || sspl.capture) fail("something for nothing");
     if (id.capture) id_got = {1'b1, id.bus, id.device};
     // the credits come back
     if (rel.valid || rel_rx.valid) begin

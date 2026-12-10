@@ -103,6 +103,7 @@ module tb_dma_table;
   int    n_ret = 0;
   int    n_push = 0;
   int    n_lost = 0;
+  int    n_short = 0;  // descriptors of 0 to 7 bytes, dropped
   int    n_cross = 0;  // descriptors across 4 GB
 
   always @(posedge clk) begin
@@ -173,6 +174,9 @@ module tb_dma_table;
         if (we_stb && !loop_prog_n) begin
           if (size_before == DEPTH) begin  // a full table: lost, as in LitePCIe
             n_lost++;
+          end
+          else if (value_hi[23:0] < 24'd8) begin  // under one 64-bit word: dropped (S6)
+            n_short++;
           end
           else begin
             automatic desc_t d;
@@ -248,7 +252,9 @@ module tb_dma_table;
     if (run_early) eng_en <= 1'b1;
     if ((urnd() % 8) == 0) n = DEPTH + 3;  // past a full table
     for (int i = 0; i < n; i++) begin
-      csr_push(rnd_addr(), 8 * (1 + urnd() % 1024), urnd() % 2, urnd() % 2);
+      // now and then one of 0 to 7 bytes: the table must drop it, never make a
+      // piece of 0 words (Length 0 is 1024 DW, 2.2.2)
+      csr_push(rnd_addr(), ((urnd() % 16) == 0) ? urnd() % 8 : 8 * (1 + urnd() % 1024), urnd() % 2, urnd() % 2);
     end
     loop_prog_n <= loop;
     @(posedge clk);
@@ -266,7 +272,12 @@ module tb_dma_table;
     repeat (n_phases) phase();
     $display("tb_dma_table: seed %0d, %0d phases, %0d descriptors pushed (%0d lost to a full table), %0d pieces, %0d retired",
              seed, n_phases, n_push, n_lost, n_req, n_ret);
-    $display("tb_dma_table: %0d-bit addresses, %0d descriptors across 4 GB", DMA_ADDR_W, n_cross);
+    $display("tb_dma_table: %0d-bit addresses, %0d descriptors across 4 GB, %0d of 0 to 7 bytes dropped", DMA_ADDR_W,
+             n_cross, n_short);
+    if (n_phases >= 10 && n_short == 0) begin
+      $error("no descriptor of 0 to 7 bytes was pushed");
+      errors++;
+    end
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

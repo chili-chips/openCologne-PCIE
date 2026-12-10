@@ -12,11 +12,14 @@
 //   BAR0, and sends its MWr into that hw_pio's TX in trn_bridge's place
 //   (pcie_core). With the CPU (ON 0) it is a wire.
 //
-//     - The MSI doorbell (openPCIE_BFM ep_msi.h, our choice): a 1-DW MemWr to
+//     - The MSI doorbell (openPCIE_BFM ep_msi.h, our choice): a 1-DW MemWr, First DW BE 1111, to
 //       BAR0 0xF80-0xFFF, with MSI Enable and Bus Master Enable on, writes that
 //       DW to the host's memory at BAR0_MSI_MARKER, then raises one MSI (6.1.4).
 //       The TL sends the MSI after the marker (2.4.1). Meanwhile no request is
-//       taken, as the firmware handles one at a time. The MemWr itself goes on
+//       taken, as the firmware handles one at a time. Bus Master Enable or MSI
+//       Enable cleared meanwhile: the TL drops the MSI request (cpl_gen), and
+//       with Bus Master Enable the marker too if it waits (tlp_tx); so the
+//       doorbell is idle again, and BAR0 answered. The MemWr itself goes on
 //       to the PIO memory, as with the firmware.
 //     - pass: the first MemRd to BAR0, the firmware's PASS (an LED).
 //==========================================================================
@@ -113,7 +116,8 @@ module msi_doorbell
           pos <= pos + 2'd1;
         end
         if (pos == 2'd0) begin
-          wr_1dw <= fmt[1] & (len == tlp_len_t'(1));
+          // a whole DW: First DW BE (DW1 [3:0]) 1111, as the firmware takes it
+          wr_1dw <= fmt[1] & (len == tlp_len_t'(1)) & (beat[35:32] == 4'hF);
           four   <= fmt[0];
           if (!fmt[1]) begin
             pass <= 1'b1;  // a MemRd

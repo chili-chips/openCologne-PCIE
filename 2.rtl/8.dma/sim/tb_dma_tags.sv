@@ -18,10 +18,14 @@
 //       CplD may cross it: all the data, or an error, but no wrong data.
 //   Some Completions fit no request: an unused tag, or the next part of a
 //   real one with a wrong Requester ID, Byte Count, Lower Address, Length,
-//   tag or no data. They must change nothing. At the end: no timeout while
-//   to_en is 0, and one once it is 1. Random back-pressure on the MRd and
-//   on the data out. Every beat out is checked against host memory, in
-//   request order.
+//   tag or no data. They must change nothing. An MRd taken waits in a TX
+//   queue, as in the TL, before it is sent (sent, sent_tag), and is held
+//   there while Bus Master Enable (bme, the TL's) is 0. At the end: no
+//   timeout while to_en is 0, and one once it is 1; a read sent, then Bus
+//   Master Enable cleared: it times out (U5, Base 2.8); reads held in the
+//   TX queue while it is 0: no timeout, until sent. Random back-pressure on
+//   the MRd and on the data out. Every beat out is checked against host
+//   memory, in request order.
 //==========================================================================
 
 module tb_dma_tags
@@ -63,6 +67,9 @@ module tb_dma_tags
   logic          out_last;
   logic          out_err;
   logic          to_en = 1'b1;
+  logic          bme = 1'b1;  // the TL sends the MRds held in its TX queue
+  logic          sent = 1'b0;
+  logic   [ 7:0] sent_tag = '0;
   logic          pend;
   cpl_err_t      cpl_err;
   logic          unexpected;
@@ -78,6 +85,8 @@ module tb_dma_tags
       .rst_n     (rst_n),
       .id        (REQ_ID),
       .to_en     (to_en),
+      .sent      (sent),
+      .sent_tag  (sent_tag),
       .req_vld   (req_vld),
       .req_rdy   (req_rdy),
       .req_addr  (req_addr),
@@ -118,7 +127,8 @@ module tb_dma_tags
     logic [31:0] addr;
     int          dw;
     how_e        how;  // how the host answers it
-    int          at;   // the clock it went out
+    int          at;   // the clock it went out, -1 until sent
+    int          tag;
   } req_t;
 
   req_t exp_q[$];  // in request order, for the checker
@@ -136,6 +146,7 @@ module tb_dma_tags
   } job_t;
 
   job_t jobs[$];
+  job_t held[$];  // MRds in the TL's TX queue, not yet sent
   int   now = 0;
   int   issued = 0;
   int   errors = 0;
@@ -156,11 +167,29 @@ module tb_dma_tags
   // the request side: random requests, random MRd back-pressure
   always @(posedge clk) begin
     if (rst_n) begin
+      // the TX queue: the oldest MRd goes to the link, while Bus Master Enable
+      sent <= 1'b0;
+      if (bme && held.size() != 0 && (urnd() % 3) == 0) begin
+        automatic job_t j = held.pop_front();
+        j.go_at = now + TO_MIN - 100 + urnd() % (TO_MAX - TO_MIN + 100);
+        foreach (exp_q[i]) begin
+          if (exp_q[i].tag == j.tag && exp_q[i].at < 0) exp_q[i].at = now;
+        end
+        jobs.push_back(j);
+        sent     <= 1'b1;
+        sent_tag <= 8'(j.tag);
+      end
       mrd_rdy <= (urnd() % 4) != 0;
       if (mrd_vld && mrd_rdy) begin
         automatic req_t r;
         automatic job_t j;
         automatic int   d = urnd() % 160;
+        foreach (held[i]) begin
+          if (held[i].tag == int'(mrd_tag)) begin
+            $error("tag %0d given out while held", mrd_tag);
+            errors++;
+          end
+        end
         foreach (jobs[i]) begin
           if (jobs[i].tag == int'(mrd_tag)) begin
             $error("tag %0d given out while busy, or before its late Completion", mrd_tag);
@@ -173,7 +202,8 @@ module tb_dma_tags
         end
         r.addr = 32'(mrd_addr);
         r.dw   = mrd_dw;
-        r.at   = now;
+        r.at   = -1;
+        r.tag  = int'(mrd_tag);
         r.how  = (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
         exp_q.push_back(r);
         n_how[r.how]++;
@@ -184,9 +214,9 @@ module tb_dma_tags
         j.stop  = (urnd() % 2) ? 0 : urnd() % int'(mrd_dw);
         j.rcb   = 64 << (urnd() % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
         j.how   = r.how;
-        j.go_at = now + TO_MIN - 100 + urnd() % (TO_MAX - TO_MIN + 100);
+        j.go_at = 0;  // set when sent
         j.late  = 0;
-        jobs.push_back(j);
+        held.push_back(j);
         issued++;
       end
       if (!req_vld || req_rdy) begin
@@ -455,7 +485,7 @@ module tb_dma_tags
     join_any
     disable fork;
     // the Completion Timeout off: a lost request waits on; on again, it ends
-    while (jobs.size() != 0) @(posedge clk);  // the late ones are out
+    while (jobs.size() != 0 || held.size() != 0) @(posedge clk);  // the late ones are out
     to_en    = 1'b0;
     all_lost = 1;
     n_reqs   = n_reqs + 1;
@@ -468,6 +498,36 @@ module tb_dma_tags
     repeat (TO_MAX + 200) @(posedge clk);
     if (checked != n_reqs || pend) begin
       $error("no Completion Timeout once enabled again, or a request still pending (%0d)", pend);
+      errors++;
+    end
+    while (jobs.size() != 0) @(posedge clk);
+    // (a) a read sent, then Bus Master Enable cleared, its Completion lost: it
+    // times out all the same, and Transactions Pending clears (U5, Base 2.8)
+    n_reqs = n_reqs + 1;
+    while (held.size() == 0 && jobs.size() == 0) @(posedge clk);  // taken
+    while (held.size() != 0) @(posedge clk);  // sent
+    bme = 1'b0;
+    repeat (TO_MAX + 200) @(posedge clk);
+    if (checked != n_reqs || pend) begin
+      $error("(a) a read sent, then Bus Master Enable 0: no Completion Timeout (%0d of %0d checked, pending %0d)",
+             checked, n_reqs, pend);
+      errors++;
+    end
+    while (jobs.size() != 0) @(posedge clk);
+    // (b) reads held in the TX queue while Bus Master Enable is 0: not
+    // outstanding, no timeout; sent once it is 1 again, then they time out
+    n_reqs = n_reqs + 2;
+    repeat (3 * TO_MAX) @(posedge clk);
+    if (checked == n_reqs || held.size() != 2 || !pend) begin
+      $error("(b) reads held, not sent: %0d checked of %0d, %0d held, pending %0d: a Completion Timeout",
+             checked, n_reqs, held.size(), pend);
+      errors++;
+    end
+    bme = 1'b1;
+    repeat (TO_MAX + 400) @(posedge clk);
+    if (checked != n_reqs || pend) begin
+      $error("(b) the reads sent at last: no Completion Timeout (%0d of %0d checked, pending %0d)", checked,
+             n_reqs, pend);
       errors++;
     end
     while (jobs.size() != 0) @(posedge clk);

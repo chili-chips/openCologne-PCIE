@@ -63,7 +63,16 @@ module dll_rx
   // ---- DLLPs -------------------------------------------------------------------
   dllp_wire_t dllp;
   logic  dllp_good;
-  assign dllp      = w1.bytes[63:0];
+  logic  dllp_ours;
+  logic  dllp_pm;  // a PM DLLP: its low bits are its kind
+  assign dllp = w1.bytes[63:0];
+  // the Type byte is one we support (Table 3-1): VC0's InitFC and UpdateFC,
+  // Ack and Nak with their low bits 0, a PM DLLP (0010_0xxx), the vendor's.
+  // Required: any other, reserved or of another VC, is "discarded without
+  // further action", not an error (3.5.2.2)
+  assign dllp_pm   = (dllp.dtype.packet_type       == DLLP_OTHER)
+                   & (dllp.dtype.update_type.other == DLLP_PM);
+  assign dllp_ours = ~dllp.dtype.rsvd0 & ((dllp.dtype.vc == 3'd0) | dllp_pm);
   assign dllp_good = (dllp_crc({dllp.body, dllp.dtype}) == dllp.crc) & ~w1.err;
 
   always_ff @(posedge clk or posedge reset) begin
@@ -74,7 +83,7 @@ module dll_rx
     end
     else begin
       tlp_seen      <= w1.stp;
-      rx_dllp.valid <= w1.sdp & dllp_good;
+      rx_dllp.valid <= w1.sdp & dllp_good & dllp_ours;
       bad_dllp      <= w1.sdp & ~dllp_good & ~w1.err;  // a Receiver Error is logged as one
       if (w1.sdp) begin  // an Ack or Nak has its number in DataFC's place
         rx_dllp.packet_type <= dllp.dtype.packet_type;
@@ -86,17 +95,19 @@ module dll_rx
   end
 
   // ---- TLPs, step 1: which words are a TLP's, and their part of the LCRC -------
-  localparam int CNT_W = 6;  // words of a TLP: 2^CNT_W are too many
+  // A TLP of any length: the Data Link Layer checks the LCRC and the Sequence
+  // Number only, and Acks a good one (Base 2.1, 3.5.3.1; required). One too
+  // long for its header or for Max_Payload_Size is Malformed, the Transaction
+  // Layer's to find and drop (2.2.2, 2.3; tlp_rx). A TLP without END ends at
+  // the next STP or SDP: a Bad TLP
+  logic open;  // a TLP is under way
+  logic tlp1;  // the word is a TLP's
+  logic end1;  // ... its last
+  logic cut1;  // a TLP was under way, and ends without END
 
-  logic             open;  // a TLP is under way
-  logic             tlp1;  // the word is a TLP's
-  logic             end1;  // ... its last
-  logic             cut1;  // a TLP was under way, and ends without END
-  logic [CNT_W-1:0] cnt;
-
-  assign tlp1 = link_active & (w1.stp | (open & ~w1.sdp & ~(&cnt)));
+  assign tlp1 = link_active & (w1.stp | (open & ~w1.sdp));
   assign end1 = tlp1 & (w1.end_7 | w1.end_11);
-  assign cut1 = open & link_active & (w1.stp | w1.sdp | (&cnt));
+  assign cut1 = open & link_active & (w1.stp | w1.sdp);
 
   // The LCRC is taken over whole words, always, so it needs one XOR tree: the
   // bytes it does not cover, STP and END, count as 0. Then a good TLP leaves a
@@ -123,7 +134,6 @@ module dll_rx
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       open    <= 1'b0;
-      cnt     <= '0;
       tlp2    <= 1'b0;
       stp2    <= 1'b0;
       end2    <= 1'b0;
@@ -136,7 +146,6 @@ module dll_rx
     end
     else begin
       open    <= tlp1 & ~end1;
-      cnt     <= w1.stp ? '0 : cnt + 1'b1;
       tlp2    <= tlp1;
       stp2    <= w1.stp;
       end2    <= end1;

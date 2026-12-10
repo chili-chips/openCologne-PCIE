@@ -114,7 +114,9 @@ module dma_writer
   logic c_gone;  // the table was reset under it: it neither advances the table nor retires
 
   assign f_clr = ~enable & (st == W_IDLE);
-  assign wr_vld = (st == W_CMD);
+  // withdrawn with enable: dma_tx takes wr_vld in the clock it comes, and a
+  // MemWr it took while the Writer left W_CMD would wait for its data for ever
+  assign wr_vld = (st == W_CMD) & enable;
   assign wr_addr = c_addr;
   assign wr_dw = CW'({c_words, 1'b0});
   assign wd_vld = (st == W_DATA) & f_out_vld;

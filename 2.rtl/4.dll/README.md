@@ -160,7 +160,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). The TL has i
 - Every ACK and NAK carries the number of the last TLP accepted.
 - One NAK until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)): the TLPs behind a bad one are out of sequence and dropped with no NAK of their own. A corrupt TLP is reported each time, one out of sequence only with its NAK.
 - An ACK is sent as soon as it is due; there is no `AckNak_LATENCY_TIMER` yet. ACKs that wait behind a TLP merge into one.
-- TLPs may come back to back, with no gap ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)). A TLP of 64 words without END is dropped. The EP never nullifies a TLP it sends.
+- TLPs may come back to back, with no gap ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)). A TLP of any length with a good LCRC is Acked and handed on (3.5.3.1); one longer than its header or Max_Payload_Size is the TL's to drop as Malformed (2.2.2). A TLP without END ends at the next STP or SDP: a Bad TLP, Nak. The EP never nullifies a TLP it sends.
 
 ## DLLP Handler
 
@@ -201,15 +201,6 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). The TL has i
 | A Receiver Error is reported only in a TLP or DLLP, not for an 8b/10b error between packets | 4.2.4.6 | |
 | No PM DLLPs: D3hot does not take the link to L1 | 3.4, 5.3.2.1 | |
 
-<!--## Prerequisites
-The simulation can be run using the pcieVHost model … *TODO*
-
-## Run Testbench
-`make -f makefile.ica run`
-
-## Testbench description
-The testbench drives the DLL from both sides. On the **upstream** side it plays the Transaction Layer: it injects TLP payload (`tl_tx_*`) and requests DLLP transmissions (`tl_tx_dllp_valid`) to exercise framing, sequence-number assignment, LCRC generation and the transmission-priority logic. On the **downstream** side it models the PHY, feeding framed TLPs/DLLPs on `phy_rx_data`/`phy_rx_data_k` and driving `phy_linkup` so the DLL Init FSM walks through `DL_Inactive → DL_Init → DL_Active`, including flow-control initialization. Fault injection on the received stream (bad CRC/LCRC, out-of-sequence and duplicate sequence numbers) is used to check the ACK/NAK scheduling, the retry buffer and the replay/latency timers.-->
-
 ## Sources and testbench
 The DLL sources are in this folder. Cologne Chip's block testbench, `sim/tb_dll_logic.sv` in [gatemate-pipe](https://github.com/colognechip/gatemate-pipe), loops the DLL's `phy_tx_data` back into `phy_rx_data`:
 
@@ -246,7 +237,7 @@ Then, once per machine, add the unzipped `wcx-pcie` release under **Settings -> 
 
 <img alt="WaveCrux view of the whole DLL testbench run" src="./0.doc/wavecrux-dll-overview.png" width=900 />
 
-**Flow-control initialization.** One DLLP per clock, each framed by SDP on lane 0 and END on lane 7 (`TxDataK` = `81`). The DLL advertises its receive credits for Posted, Non-Posted and Completion traffic: `InitFC1-P H=32 D=1008`, `InitFC1-NP H=32 D=1`, `InitFC1-Cpl H=0 D=0` (0 means infinite). The PIPE decoder counts the 6 symbols between SDP and END:
+**Flow-control initialization.** One DLLP per clock, each framed by SDP on lane 0 and END on lane 7 (`TxDataK` = `81`). The DLL advertises its receive credits for Posted, Non-Posted and Completion traffic. The picture shows the fixed credits of its time, `InitFC1-P H=32 D=1008`, `InitFC1-NP H=32 D=1`, `InitFC1-Cpl H=0 D=0` (0 means infinite); today they are `dll_pkg`'s `INIT_*`: P `H=8 D=64`, NP `H=8 D=8`, Cpl infinite. The PIPE decoder counts the 6 symbols between SDP and END:
 
 <img alt="WaveCrux view: InitFC1 DLLPs" src="./0.doc/wavecrux-dll-fc-init.png" width=900 />
 

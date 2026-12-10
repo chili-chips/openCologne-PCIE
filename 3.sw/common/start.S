@@ -11,7 +11,7 @@
 //   globals would start at their last values (pcie.c's tx_pos, tx_tlps).
 //==========================================================================
 
-.section .vectors
+.section .vectors, "ax"
 .global _start
 _start:
     la   t0, __bss_start
@@ -20,7 +20,7 @@ _start:
     sw   zero, 0(t0)
     addi t0, t0, 4
     j    1b
-2:  li   sp, 0x2000
+2:  la   sp, __stack_top  // sections.lds: the top of the RAM
     call main
 loop:
     j loop

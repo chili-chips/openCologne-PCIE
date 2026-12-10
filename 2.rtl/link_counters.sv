@@ -7,7 +7,8 @@
 //--------------------------------------------------------------------------
 // Description:
 //   link_counters: what goes wrong on the link, counted. One 8-bit counter an
-//   event, which stops at 255. Reset only by mac_rst_n (PERST#): a link that
+//   event, which stops at 255. Reset only by mac_rst_n (PERST#, and until
+//   phy_rdy: the SerDes out of reset, pcie_top): a link that
 //   drops takes the DLL, TL and SOC with it, not these, so the host can read
 //   afterwards what happened. It reads and clears them in configuration space,
 //   the Vendor-Specific Capability at A0h (config_space):
