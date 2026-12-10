@@ -10,8 +10,9 @@
 //   can be read once it is committed, whole. Its reader sees the next word at
 //   the RAM's output, with no register behind it.
 //
-//   GUARD_FULL 1: a word that would not fit is lost (full), the queue stays
-//   whole. 0: for a writer that never writes into a full queue (it counts the
+//   GUARD_FULL 1: a word that would not fit is lost (full), and with it its
+//   TLP: its commit is refused (drop), the words written go, and the queue
+//   stays whole. 0: for a writer that never writes into a full queue (it counts the
 //   room itself, as the TL's TX side does): the write enable then comes
 //   straight from we, without the pointer compare, which was a critical path.
 //   Simulation checks that such a writer never meets full.
@@ -30,6 +31,7 @@ module tlp_queue #(
     input  logic [W-1:0] wdata,   // from flops: the RAM sits far from any logic
     input  logic         commit,  // all up to and with this clock's word may be read
     output logic         full,    // ... the word would not fit, and is lost
+    output logic         drop,    // ... the commit of a TLP that lost a word: refused
 
     input  logic         pop,    // only while valid
     output logic         valid,  // head is a word of a committed TLP, and so are all up to its last
@@ -45,6 +47,8 @@ module tlp_queue #(
   logic [ADDR_W-1:0] commit_ptr;
   logic [ADDR_W-1:0] rd_ptr, rd_next;
   logic write;
+  logic lost;  // the TLP being written lost a word (GUARD_FULL)
+  logic lost_now;  // ... with this clock's word
 
   assign wr_addr = start ? commit_ptr : wr_ptr;
   assign full    = (wr_addr + 1'b1 == rd_ptr);
@@ -52,6 +56,8 @@ module tlp_queue #(
   assign wr_next = write      ? wr_addr + 1'b1 : wr_addr;
   assign empty   = (rd_ptr == wr_ptr);
   assign rd_next = pop ? rd_ptr + 1'b1 : rd_ptr;
+  assign lost_now = GUARD_FULL & ((lost & ~(we & start)) | (we & full));
+  assign drop    = commit & lost_now;
 
   // GateMate block RAM has no read-first mode: a read that meets a write of the
   // same word reads X here, as it does in the RAM (4.build/README.md, "Block RAM
@@ -69,14 +75,19 @@ module tlp_queue #(
       commit_ptr <= '0;
       rd_ptr     <= '0;
       valid      <= 1'b0;
+      lost       <= 1'b0;
     end
     else begin
-      if (we) begin
+      if (drop) begin  // the TLP goes whole: its words are written over
+        wr_ptr <= commit_ptr;
+      end
+      else if (we) begin
         wr_ptr <= wr_next;
       end
-      if (commit) begin
+      if (commit && !drop) begin
         commit_ptr <= we ? wr_next : wr_ptr;
       end
+      lost <= lost_now & ~commit;
       rd_ptr <= rd_next;
       valid  <= (rd_next != commit_ptr);
     end

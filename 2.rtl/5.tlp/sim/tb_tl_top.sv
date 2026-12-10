@@ -1030,6 +1030,9 @@ module tb_tl_top
     integer rd_cnt;
     integer cpl_ok;
     reg     stress;
+    integer q_kept;  // Step 24
+    integer q_bad;
+    integer q_last;
 
     // after the declarations it reads (IEEE 1800-2023 6.5)
     always @(posedge clk) begin
@@ -1763,6 +1766,43 @@ module tb_tl_top
             check("MSI right behind the SOC's MWr: then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
         end
         cfg_write(10'h024, 4'b0100, 32'h0000_0000);    // MSI off
+
+        $display("=== Step 24: a full P queue drops a Completion whole ===");
+        // The SOC takes nothing: Completions, which have infinite credits,
+        // fill the P queue (511 words, 18 a 32-DW CplD), and the last do not
+        // fit. Each one let through must be whole and its own (S4: a lost
+        // word used to merge two TLPs)
+        stress = 1'b0;
+        app_rx_ready <= 1'b0;
+        base_app = app_wr;
+        for (m = 0; m < 48; m = m + 1) begin
+            tlp_dw[0] = dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32);
+            tlp_dw[1] = {8'h80, 8'h00, RC_ID[7:0], RC_ID[15:8]};
+            tlp_dw[2] = {8'h00, m[7:0], 8'h00, 8'h03};
+            for (n = 0; n < 32; n = n + 1) tlp_dw[3+n] = 32'hC000_0000 | (m << 8) | n;
+            tlp_ndw = 35;
+            rx_send;
+        end
+        wait_cycles(50);
+        app_rx_ready <= 1'b1;
+        wait_cycles(2000);
+        q_kept = app_wr - base_app;
+        check("Completions dropped when the P queue is full", (q_kept > 0 && q_kept < 48) ? 1 : 0, 1);
+        q_bad  = 0;
+        q_last = -1;
+        for (m = 0; m < q_kept && m < 48; m = m + 1) begin
+            a_slot = (base_app + m) % 64;
+            a_dw0  = word_dw(a_slot, 2);
+            n      = a_dw0[23:16];  // the tag
+            if (app_len[a_slot] != 18 || word_dw(a_slot, 0) != dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)
+                || n <= q_last) q_bad = q_bad + 1;
+            for (ai = 0; ai < 32; ai = ai + 1) begin
+                if (word_dw(a_slot, 3 + ai) != (32'hC000_0000 | (n << 8) | ai)) q_bad = q_bad + 1;
+            end
+            q_last = n;
+        end
+        check("every Completion let through whole and in order", q_bad, 0);
+        $display("    %0d of 48 Completions through, %0d dropped", q_kept, 48 - q_kept);
 
         wait_cycles(20);
         $display("=== SUMMARY: %0d errors ===", errors);

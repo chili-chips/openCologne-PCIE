@@ -76,7 +76,7 @@ InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 3
   - `rdy` is high in DL_Active, except between TLPs while a largest TLP would not fit. As on `PCIE_2_1` (UG477, Destination Throttling of the Transmit Datapath), a TLP the TL has begun to take is taken whole, so a source waiting for `rdy` instead of watching `free_words` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
   - SOC memory and I/O requests wait in the buffer until Bus Master Enable is set.
-- The SOC must answer every memory read with a completion, Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions are advertised with infinite credits, so always taken from the link; a SOC that issues requests must keep accepting their completions.
+- The SOC must answer every memory read with a completion, Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions are advertised with infinite credits, so always taken from the link; a SOC that issues requests must keep accepting their completions. The P queue holds them next to the posted credits we advertise and the DMA's reads (`tl_top`, RD_BUDGET_WORDS: 363 words without the DMA); a requester on TRN keeps its Completions outstanding within that, as a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole, never cut or merged with the next (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; a simulation warns (`a_q_drop`). A posted or non-posted TLP never fits short: `tl_top` checks the queue sizes against the credits at elaboration.
 - **cfg**: `id` (`pcie_id_t`): bus and device are captured from Type 0 configuration writes, the function is 0.
 
 #### TRN mapping
@@ -366,6 +366,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 | 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
 | 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR#; the DMA's failed reads in Status, Device Status and ERR_NONFATAL, Transactions Pending, Completion Timeout Disable |
 | 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear, the request dropped (`cfg_interrupt_rdy`) and none after they are set again; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
+| 24   | The SOC takes nothing while 48 CplDs of 32 DWs arrive: the P queue fills, the CplDs that do not fit are dropped whole, and each one let through is whole and its own (`tlp_queue` GUARD_FULL) |
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
 
