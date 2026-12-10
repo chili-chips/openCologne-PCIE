@@ -12,7 +12,9 @@
 //   MemRd to that window come here (the TL marks them); a MemRd gets its CplD
 //   back on tx (to dma_tx). 32-bit registers, as the driver reads and
 //   writes them: Byte Enables are not honoured (LiteX), a request of more
-//   than one DW reads or writes the registers that follow.
+//   than one DW reads or writes the registers that follow. A read is
+//   answered in CplDs split at 128-byte boundaries, their Byte Count and
+//   Lower Address from its Byte Enables (Base 2.1, 2.2.9).
 //
 //     BAR0    bank         registers (offset in the bank)
 //     0x8000  ctrl         reset 0x00 (no effect), scratch 0x04, bus_errors 0x08
@@ -198,9 +200,9 @@ module dma_csr
   dw0_t            q_dw0;
   dw1_req_t        q_dw1;
   logic     [14:0] q_off;  // the next register
-  logic     [10:0] q_left;  // DWs still to write, or to put into the CplD
+  logic     [10:0] q_left;  // DWs still to write, or to read into CplDs
+  logic     [ 5:0] q_cn;  // DWs still to put into this CplD
   logic            q_hi;  // Q_WR: the beat's second DW is next
-  logic     [ 6:0] q_la;  // the CplD's Lower Address
   logic            wr_en;
   logic     [14:0] wr_off;
   logic     [31:0] wr_val;
@@ -208,14 +210,21 @@ module dma_csr
 
   assign beat = trn_dw_swap(rx.dat);
 
-  // the CplD: its header, then the registers from q_off on, one a clock,
-  // straight from the register mux into the half of the output beat it
+  // the CplDs: each its header, then the registers from q_off on, one a
+  // clock, straight from the register mux into the half of the output beat it
   // belongs in. The beats go out from those flip-flops (timing: the register
-  // mux, the TL's Tx side and their routing do not share a clock)
+  // mux, the TL's Tx side and their routing do not share a clock).
+  // A read is split into CplDs at every 128-byte boundary (Base 2.1, 2.3.1.1,
+  // required: a CplD at most Max_Payload_Size, 2.2.2, and all but the last
+  // end at the Read Completion Boundary, 64 or 128 bytes; our choice: 128,
+  // which meets both RCBs and both our Max_Payload_Sizes)
   dw0_t            c_dw0;
   dw1_cpl_t        c_dw1;
   dw2_cpl_t        c_dw2;
-  logic     [ 1:0] c_lo;
+  logic     [ 1:0] c_lo;  // the first enabled byte
+  logic     [ 1:0] c_hi_off;  // the disabled bytes above the last enabled one
+  logic            c_first;  // the read's first CplD
+  logic     [ 5:0] c_n;  // the DWs of the next CplD: to the 128-byte boundary, at most
   logic     [31:0] rd;  // the register at q_off, as on the wire
   logic     [63:0] o_dat;  // first DW in [31:0]
   logic            o_sof;
@@ -224,23 +233,28 @@ module dma_csr
   logic            o_go;  // the output register is free, or is read now
 
   always_comb begin
-    // the first enabled byte; Byte Count: whole DWs after the first (as the driver reads)
-    c_lo               = q_dw1.first_be[0] ? 2'd0 : q_dw1.first_be[1] ? 2'd1 :
-                         q_dw1.first_be[2] ? 2'd2 : q_dw1.first_be[3] ? 2'd3 : 2'd0;
+    // Byte Count (Base 2.1, 2.2.9, Table 2-21; 2.3.1.1): the bytes left of
+    // the read with this CplD, from its first enabled byte (the first CplD)
+    // to the last enabled one. A 1-DW read takes both ends from First DW BE;
+    // First DW BE 0000 (a zero-length read) counts 1. As hw_pio's m_bc
+    c_lo     = (q_dw1.first_be == 4'b0000) ? 2'd0 : be_first_on(q_dw1.first_be[2:0]);
+    c_hi_off = be_last_on((tlp_length_dw(q_dw0) == 11'd1) ? q_dw1.first_be[3:1] : q_dw1.last_be[3:1]);
+    c_first  = (q_left == tlp_length_dw(q_dw0));
+    c_n      = (q_left < 11'(6'd32 - {1'b0, q_off[6:2]})) ? 6'(q_left) : 6'd32 - {1'b0, q_off[6:2]};
     c_dw0 = '0;
     c_dw0.fmt = TLP_FMT_3DW_DATA;
     c_dw0.tlp_type = TLP_TYPE_CPL;
     c_dw0.tc = q_dw0.tc;
     c_dw0.attr = q_dw0.attr;
-    c_dw0.length = tlp_len_t'(q_left);
+    c_dw0.length = tlp_len_t'(c_n);
     c_dw1 = '0;
     c_dw1.completer_id = completer_id;
     c_dw1.cpl_status = CPL_SC;
-    c_dw1.byte_count = 12'({q_left, 2'b00}) - 12'(c_lo);
+    c_dw1.byte_count = 12'({q_left, 2'b00} - 13'(c_first ? c_lo : 2'd0) - 13'(c_hi_off));
     c_dw2 = '0;
     c_dw2.requester_id = q_dw1.requester_id;
     c_dw2.tag = q_dw1.tag;
-    c_dw2.lower_addr = q_la;
+    c_dw2.lower_addr = {q_off[6:2], c_first ? c_lo : 2'd0};
   end
 
   assign rd     = dw_byte_swap(rd_reg(q_off));
@@ -262,7 +276,7 @@ module dma_csr
     if (rx.vld) begin
       unique case (st)
         Q_H2: begin
-          wr_en  = tlp_has_data(q_dw0);
+          wr_en  = tlp_has_data(q_dw0) & ~q_dw0.fmt[0];  // not a 4-DW header's DW2
           wr_off = beat[14:0];  // DW2: the address
           wr_val = dw_byte_swap(beat[63:32]);
         end
@@ -282,8 +296,8 @@ module dma_csr
       q_dw1  <= '0;
       q_off  <= '0;
       q_left <= '0;
+      q_cn   <= '0;
       q_hi   <= 1'b0;
-      q_la   <= '0;
       o_dat  <= '0;
       o_sof  <= 1'b0;
       o_eof  <= 1'b0;
@@ -304,8 +318,9 @@ module dma_csr
         Q_H2: begin
           if (take) begin
             q_off <= beat[14:0] + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
-            q_la  <= {beat[6:2], c_lo};
-            if (q_dw0.fmt[0]) begin  // a 4-DW header: not for a 32-bit BAR
+            // a 4-DW header: never here, tlp_rx sends only 3-DW requests to
+            // dma_csr (a_3dw below); taken off whole, no CplD
+            if (q_dw0.fmt[0]) begin
               st <= rx.eof ? Q_H01 : Q_DROP;
             end
             else if (tlp_has_data(q_dw0)) begin  // MemWr: its first DW is written now
@@ -331,22 +346,31 @@ module dma_csr
             end
           end
         end
-        Q_C0: begin  // the output register is free: rx.rdy waited for it
-          o_dat <= {c_dw1, c_dw0};
-          o_sof <= 1'b1;
-          o_eof <= 1'b0;
-          o_vld <= 1'b1;
-          st    <= Q_C1;
+        Q_C0: begin  // a CplD's header, once the output register is free
+          if (o_go) begin
+            o_dat <= {c_dw1, c_dw0};
+            o_sof <= 1'b1;
+            o_eof <= 1'b0;
+            o_vld <= 1'b1;
+            q_cn  <= c_n;
+            st    <= Q_C1;
+          end
         end
         Q_C1: begin  // DW2 and the first register
           if (o_go) begin
             o_dat  <= {rd, c_dw2};
             o_sof  <= 1'b0;
-            o_eof  <= (q_left == 11'd1);
+            o_eof  <= (q_cn == 6'd1);
             o_vld  <= 1'b1;
             q_left <= q_left - 11'd1;
+            q_cn   <= q_cn - 6'd1;
             q_off  <= q_off + 15'd4;
-            st     <= (q_left == 11'd1) ? Q_H01 : Q_CLO;
+            if (q_cn == 6'd1) begin  // the CplD's end: the read's, or the next CplD
+              st <= (q_left == 11'd1) ? Q_H01 : Q_C0;
+            end
+            else begin
+              st <= Q_CLO;
+            end
           end
         end
         Q_CLO: begin  // a beat's first register, once the beat before is taken
@@ -356,13 +380,19 @@ module dma_csr
             st          <= Q_CHI;
           end
         end
-        Q_CHI: begin  // its second one, 0 past the Length; o_vld is 0 here
-          o_dat[63:32] <= (q_left == 11'd1) ? 32'h0 : rd;
-          o_eof        <= (q_left <= 11'd2);
+        Q_CHI: begin  // its second one, 0 past the CplD's Length; o_vld is 0 here
+          o_dat[63:32] <= (q_cn == 6'd1) ? 32'h0 : rd;
+          o_eof        <= (q_cn <= 6'd2);
           o_vld        <= 1'b1;
-          q_left       <= q_left - 11'd2;
-          q_off        <= q_off + 15'd4;
-          st           <= (q_left <= 11'd2) ? Q_H01 : Q_CLO;
+          q_left       <= q_left - ((q_cn == 6'd1) ? 11'd1 : 11'd2);
+          q_cn         <= q_cn - 6'd2;
+          q_off        <= q_off + ((q_cn == 6'd1) ? 15'd0 : 15'd4);
+          if (q_cn <= 6'd2) begin  // the CplD's end
+            st <= (q_left == 11'(q_cn)) ? Q_H01 : Q_C0;
+          end
+          else begin
+            st <= Q_CLO;
+          end
         end
         Q_DROP: begin
           if (take && rx.eof) begin
@@ -506,6 +536,16 @@ module dma_csr
   end
 
   assign msi_req = (msi_pend != '0);
+
+`ifndef SYNTHESIS
+  // tlp_rx sends only 3-DW requests here: a 4-DW one would get no CplD
+  always @(posedge clk or negedge rst_n) begin : a_3dw
+    if (rst_n && (st == Q_H2) && take) begin
+      assert (!q_dw0.fmt[0])
+      else $error("dma_csr: a request with a 4-DW header, it gets no Completion");
+    end
+  end
+`endif
 
 endmodule : dma_csr
 

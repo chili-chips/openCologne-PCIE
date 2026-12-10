@@ -9,7 +9,9 @@
 //   tb_dma_csr: dma_csr driven by MemWr and MemRd TLPs, as the driver's
 //   readl/writel send them, plus multi-DW ones. Every CplD's header is
 //   checked (Completer ID, status, Byte Count, Lower Address, Requester ID,
-//   tag, TC, length); the identifier, scratch, pcie_phy, the DMA bank (the
+//   tag, TC, length; at most Max_Payload_Size and split at an RCB, Byte
+//   Count and Lower Address by Base 2.1, 2.2.9 also for partial Byte Enables
+//   and reads of up to 1024 DWs); the identifier, scratch, pcie_phy, the DMA bank (the
 //   strobes and values the tables see, the status the engines give), and
 //   LitePCIeMSI (vector, enable, clear, one MSI held until taken). Random
 //   back-pressure on the CplDs. table_we: with PLUS_DMA_ADDR64 (top_pkg;
@@ -130,53 +132,100 @@ module tb_dma_csr
     mem_wr(off, q);
   endtask
 
-  // readl: n DWs from offset off; the CplD is checked and its values returned
-  task automatic mem_rd(input logic [15:0] off, input int n, output logic [31:0] v[$]);
+  // the bytes a read asks for, its Byte Count (Base 2.1, 2.2.9, Table 2-21; 2.3.1.1)
+  function automatic int read_bytes(input int n, input logic [3:0] fbe, input logic [3:0] lbe);
+    automatic int lo = 0, hi = 3;
+    if (n == 1) begin
+      if (fbe == 4'b0000) return 1;  // a zero-length read
+      while (!fbe[lo]) lo++;
+      while (!fbe[hi]) hi--;
+      return hi - lo + 1;
+    end
+    while (!fbe[lo]) lo++;
+    while (!lbe[hi]) hi--;
+    return 4 * n - lo - (3 - hi);
+  endfunction
+
+  // readl: n DWs from offset off, with its Byte Enables; the CplDs are checked
+  // and the values returned. Each CplD (Base 2.1, 2.2.9, 2.3.1.1): at most
+  // Max_Payload_Size (dut: 256 bytes), all but the last end at an RCB (64
+  // bytes); Byte Count the bytes left with this one; Lower Address its first
+  // enabled byte
+  int n_split = 0;  // reads answered in more than one CplD
+  task automatic mem_rd_be(input logic [15:0] off, input int n, input logic [3:0] fbe, input logic [3:0] lbe,
+                           output logic [31:0] v[$]);
     automatic logic [31:0] d[$];
-    automatic logic [31:0] c[$];
     automatic dw0_t        h0 = '0;
     automatic dw1_req_t    h1 = '0;
     automatic logic [ 7:0] tag = 8'(urnd());
     automatic logic [ 2:0] tc = 3'(urnd());
-    automatic dw0_t        g0;
-    automatic dw1_cpl_t    g1;
-    automatic dw2_cpl_t    g2;
+    automatic int          lo = 0;
+    automatic int          left = read_bytes(n, fbe, lbe);  // Byte Count of the next CplD
+    automatic int          dw = 0;  // DWs answered so far
+    automatic int          n_cpl = 0;
+    if (fbe != 4'b0000) while (!fbe[lo]) lo++;
     h0.tlp_type     = TLP_TYPE_MEM;
     h0.tc           = tc;
     h0.length       = tlp_len_t'(n);
     h1.requester_id = RC_ID;
     h1.tag          = tag;
-    h1.first_be     = 4'hF;
-    h1.last_be      = (n > 1) ? 4'hF : 4'h0;
+    h1.first_be     = fbe;
+    h1.last_be      = lbe;
     d.push_back(h0);
     d.push_back(h1);
     d.push_back(BAR0 | 32'(off));
     send(d);
-    // the CplD
-    forever begin
-      @(posedge clk);
-      if (tx.vld && tx.rdy) begin
-        if ((c.size() == 0) != tx.sof) begin
-          $error("CplD: sof %0d at DW %0d", tx.sof, c.size());
-          errors++;
-        end
-        c.push_back(tx.dat[63:32]);
-        c.push_back(tx.dat[31:0]);
-        if (tx.eof) break;
-      end
-    end
-    g0 = dw0_t'(c[0]);
-    g1 = dw1_cpl_t'(c[1]);
-    g2 = dw2_cpl_t'(c[2]);
-    if (g0.fmt != TLP_FMT_3DW_DATA || g0.tlp_type != TLP_TYPE_CPL || int'(g0.length) != n || g0.tc != tc
-        || g1.completer_id != CPL_ID || g1.cpl_status != CPL_SC || int'(g1.byte_count) != 4 * n
-        || g2.requester_id != RC_ID || g2.tag != tag || g2.lower_addr != off[6:0]
-        || c.size() != 2 * ((3 + n + 1) / 2)) begin
-      $error("CplD for %0d DWs at 0x%04h: DW0 %h DW1 %h DW2 %h, %0d DWs", n, off, c[0], c[1], c[2], c.size());
-      errors++;
-    end
     v.delete();
-    for (int k = 0; k < n; k++) v.push_back(dw_byte_swap(c[3+k]));
+    while (dw < n) begin
+      automatic logic [31:0] c[$];
+      automatic dw0_t        g0;
+      automatic dw1_cpl_t    g1;
+      automatic dw2_cpl_t    g2;
+      automatic int          a = int'(off) + 4 * dw;  // the CplD's first DW
+      automatic int          m;
+      automatic int          end_a;
+      automatic logic [ 6:0] la = 7'(a) | ((dw == 0) ? 7'(lo) : 7'd0);
+      forever begin
+        @(posedge clk);
+        if (tx.vld && tx.rdy) begin
+          if ((c.size() == 0) != tx.sof) begin
+            $error("CplD: sof %0d at DW %0d", tx.sof, c.size());
+            errors++;
+          end
+          c.push_back(tx.dat[63:32]);
+          c.push_back(tx.dat[31:0]);
+          if (tx.eof) break;
+        end
+      end
+      g0 = dw0_t'(c[0]);
+      g1 = dw1_cpl_t'(c[1]);
+      g2 = dw2_cpl_t'(c[2]);
+      m = int'(tlp_length_dw(g0));
+      end_a = a + 4 * m;
+      if (g0.fmt != TLP_FMT_3DW_DATA || g0.tlp_type != TLP_TYPE_CPL || g0.tc != tc
+          || g1.completer_id != CPL_ID || g1.cpl_status != CPL_SC || int'(g1.byte_count) != (left & 12'hFFF)
+          || g2.requester_id != RC_ID || g2.tag != tag || g2.lower_addr != la
+          || c.size() != 2 * ((3 + m + 1) / 2)) begin
+        $error("CplD %0d for %0d DWs at 0x%04h, BE %b/%b: DW0 %h DW1 %h DW2 %h, %0d DWs; Byte Count %0d, Lower Address 0x%02h expected",
+               n_cpl, n, off, fbe, lbe, c[0], c[1], c[2], c.size(), left, la);
+        errors++;
+      end
+      if (4 * m > 256 || m > n - dw || (dw + m < n && (end_a % 64) != 0)) begin
+        $error("CplD %0d for %0d DWs at 0x%04h: %0d DWs from 0x%04h, over Max_Payload_Size or not ended at an RCB",
+               n_cpl, n, off, m, a);
+        errors++;
+        m = n - dw;  // no more CplDs to wait for
+      end
+      for (int k = 0; k < m && 3 + k < c.size(); k++) v.push_back(dw_byte_swap(c[3+k]));
+      left -= 4 * m - ((dw == 0) ? lo : 0);
+      dw += m;
+      n_cpl++;
+    end
+    if (n_cpl > 1) n_split++;
+  endtask
+
+  task automatic mem_rd(input logic [15:0] off, input int n, output logic [31:0] v[$]);
+    mem_rd_be(off, n, 4'hF, (n > 1) ? 4'hF : 4'h0, v);
   endtask
 
   initial begin
@@ -327,18 +376,41 @@ module tb_dma_csr
     mem_rd(16'h8008, 1, v);
     check("bus_errors cleared", v[0], 32'h0);
 
-    // a 4-DW header: dropped, no CplD; then a read still works
+    // reads over Max_Payload_Size or across an RCB: split CplDs (S1), the
+    // identifier in them; 1024 DWs (Length 0) from 0xB000, its second half the
+    // identifier window
     begin
-      automatic logic [31:0] d[$];
-      d.push_back(32'h2000_0001);  // MRd, 4-DW header
-      d.push_back({RC_ID, 8'h00, 8'h0F});
-      d.push_back(32'h0);
-      d.push_back(BAR0 | 32'h8004);
-      send(d);
+      automatic int offs[4] = '{16'hB800, 16'hB874, 16'hB804, 16'hB000};
+      automatic int lens[4] = '{64, 40, 128, 1024};
+      for (int t = 0; t < 4; t++) begin
+        mem_rd(16'(offs[t]), lens[t], v);
+        for (int i = 0; i < lens[t] && i < v.size(); i++) begin
+          automatic int w = (offs[t] - int'(16'hB800)) / 4 + i;  // identifier word
+          check($sformatf("%0d-DW read at 0x%04h, DW %0d", lens[t], offs[t], i), v[i],
+                (w >= 0 && w < ID.len()) ? 32'(ID[w]) : 32'h0);
+        end
+      end
+      if (n_split < 2) begin  // 128 and 1024 DWs must split, over 256 bytes
+        $error("%0d reads answered in split CplDs, expected 2 or more", n_split);
+        errors++;
+      end
     end
-    repeat (20) @(posedge clk);
+
+    // partial Byte Enables: Byte Count and Lower Address (S2, Table 2-21)
+    mem_rd_be(16'h8004, 1, 4'b0010, 4'b0000, v);
+    check("scratch, BE 0010", v[0], 32'hCAFE_F00D);
+    mem_rd_be(16'h8004, 1, 4'b0000, 4'b0000, v);  // a zero-length read
+    mem_rd_be(16'h8004, 1, 4'b1100, 4'b0000, v);
+    mem_rd_be(16'h8004, 1, 4'b1001, 4'b0000, v);
+    mem_rd_be(16'h9000, 3, 4'b1110, 4'b0011, v);
+    check("msix_enable, 3 DWs, BE 1110/0011", v[2], 32'h0);
+    mem_rd_be(16'h9008, 2, 4'b1000, 4'b0001, v);
+    mem_rd_be(16'hB87C, 2, 4'b0100, 4'b0010, v);  // across 128 bytes: one CplD or two
+
+    // no 4-DW header comes here: tlp_rx sends only 3-DW requests to dma_csr
+    // (its SVA a_3dw)
     mem_rd(16'h8004, 1, v);
-    check("scratch after a 4-DW header", v[0], 32'hCAFE_F00D);
+    check("scratch at the end", v[0], 32'hCAFE_F00D);
 
     $display("tb_dma_csr: %0d error(s)", errors);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
