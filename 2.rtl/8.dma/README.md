@@ -1,11 +1,11 @@
 # DMA: LitePCIe's DMA on openCologne-PCIE
 
 ## Description
-A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-2) to SystemVerilog, one channel, with LitePCIe's register map kept as is. Its Linux driver (`litepcie.ko`) and `litepcie_util dma_test` are meant to work with our EP unchanged: so far checked against a model of what they do, not yet with the real driver ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
+A hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (BSD-2) to SystemVerilog, one channel, with LitePCIe's register map kept as is. Its Linux driver (`litepcie.ko`) and `litepcie_util dma_test` are meant to work with our EP unchanged: checked against a model of what they do, and with the real driver on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs, once Bus Master Enable is set. The host's CPU only fills in descriptors and takes an MSI when a block is done. Burst PIO ([BAR2](../README.md#burst-pio-bar2-in-hardware)) still needs the host's CPU for every byte.
 
-**Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it, end to end, and passes ([Simulation](#simulation)). The real driver has not run on it yet. Not yet on hardware.
+**Status: built, block-tested, off by default** (`PLUS_DMA = 0` in [`top_pkg`](../top_pkg.sv)). With `PLUS_DMA = 1` the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it, end to end, and passes ([Simulation](#simulation)). Run on a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`, 32-bit DMA window: no data corruption over 15 loads (2026-12-09, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 ## Architecture
 [`dma_top`](dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks, in [`pcie_core`](../pcie_core.sv):
@@ -86,10 +86,10 @@ Any write clears it; 0 means all is well. LitePCIe's driver does not read it.
 | `PLUS_DMA` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the DMA in `pcie_core`; needs `BAR0_SIZE_BITS` 16 or more |
 | `PLUS_DMA_ADDR64` | [`top_pkg`](../top_pkg.sv) | `1'b0` | [64-bit addresses](#64-bit-addresses), for hosts with RAM above 4 GB; 0: 32-bit |
 | `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`; 0: in the fabric |
-| `TAGS` | `dma_top` | 4 | reads outstanding |
-| `MAX_DW` | `dma_top` | 128 | largest MRd: MRRS clamped to 512 bytes |
-| `MPS_MAX` | `dma_top` | `PCIE_MPS_BYTES` (256) | largest MemWr, bytes |
-| `TO_W` | `dma_top` | 18 | Completion Timeout: 2 to 3 times 2^`TO_W` PCLK, 17 to 25 ms |
+| `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 4 | reads outstanding: a power of 2, 2 to 16 (`dma_tags` checks) |
+| `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
+| `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size |
+| `DMA_TO_W` | [`top_pkg`](../top_pkg.sv) | 18 | Completion Timeout: 2 to 3 times 2^`DMA_TO_W` PCLK, 17 to 25 ms |
 
 Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 32`), 64-bit with `PLUS_DMA_ADDR64` ([below](#64-bit-addresses)).
 
@@ -107,14 +107,14 @@ Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 
 **MSI.** Our MSI Capability is 64-bit capable (an Endpoint must be, 7.7), and the MSI gets a 4-DW header when Message Upper Address is not 0 ([`cpl_gen`](../5.tlp/cpl_gen.sv)). The MSI address is the host's interrupt doorbell, not RAM; some hosts put it above 4 GB, and Linux then refuses a function with 32-bit MSI only. Ours works either way: nothing to change. The 64-bit co-simulation puts the MSI at `0xF_FFFF_FFFC`.
 
-**What it costs** (2026-12-08). Size and PCLK: the full build (CPU, BAR2, DMA), [`run-synth.sh`, `run-pnr.sh`](../../4.build/README.md#utilization), seed 1. MB/s: [`run-perf.sh`](../../5.sim/run-perf.sh), without the CPU, `dma_test` with 8 KB buffers; with 64 bits they lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
+**What it costs** (2026-12-08). Size and PCLK: the full build (CPU, BAR2, DMA), [`run-synth.sh`, `run-pnr.sh`](../../4.build/README.md#utilization), seed 1, as in the [README table](../../README.md#every-build-speed-and-size). MB/s: [`run-perf.sh`](../../5.sim/run-perf.sh), without the CPU, `dma_test` with 8 KB buffers; with 64 bits they lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
 
 | | 32-bit | 64-bit | |
 |---|---|---|---|
-| `CPE_LT` | 19,155 | 19,790 | +635 (+3.3%) |
-| `CPE_FF` | 5,328 | 5,521 | +193: address [63:32] in the registers, the table's cut, the Writer and `dma_tx` |
+| `CPE_LT` | 19,207 | 20,016 | +809 (+4.2%) |
+| `CPE_FF` | 5,360 | 5,553 | +193: address [63:32] in the registers, the table's cut, the Writer and `dma_tx` |
 | `RAM_HALF` | 52 | 56 | +4: a descriptor is 84 bits, so each table takes two `CC_FIFO_40K` |
-| PCLK, MHz | 34.88 | 36.46 | one seed each: within the seed noise |
+| PCLK, MHz | 36.40 | 32.96 | the README table (2026-12-08); one seed each: within the seed noise |
 | DMA, MPS 128, host → EP / EP → host | 139.4 / 138.0 | 139.4 / 138.0 | none |
 | DMA, MPS 256 | 173.5 / 170.0 | 173.5 / 170.1 | none |
 
@@ -141,7 +141,7 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 | | **DMA** | 256 bytes | **173** | **170** |
 
 ### How it was measured
-Co-simulation of our RTL against the RC model. Linux CPU, Hardware and DMA: [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-06 (the Linux CPU rows from its run at 256 bytes; at 128 they differ by 2% at most). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Nothing here is measured on a board yet.
+Co-simulation of our RTL against the RC model. Linux CPU, Hardware and DMA: [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-06 (the Linux CPU rows from its run at 256 bytes; at 128 they differ by 2% at most). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Simulated; board results: [README](../../README.md#access-performance-for-our-core).
 
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
 - **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit.
@@ -185,7 +185,7 @@ What this means for Linux software:
 - **Turn it off** (`BAR2_PREFETCH` 0) to get the old 32-bit, non-prefetchable BAR2. It is always off with soc_if (`BAR2_SOC_IF` 1): the user's registers may have read side effects.
 
 ## Synthesis cost of the DMA
-Size and speed of every build, with and without the DMA: [README](../../README.md#every-build-speed-and-size). The DMA costs 3,835 to 4,113 `CPE_LT`, 974 or 975 `CPE_FF` and 8 `RAM_HALF` (2026-12-07, one seed).
+Size and speed of every build, with and without the DMA: [README](../../README.md#every-build-speed-and-size). The DMA costs 3,965 to 4,124 `CPE_LT`, 974 or 975 `CPE_FF` and 8 `RAM_HALF` (2026-12-08, the README table).
 
 On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA; then `dma_tags` without its output buffer: 18,838 and 5,281; then the splitter in `dma_table`: 18,638 and 5,262. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
 
@@ -207,12 +207,12 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 | Part | Status |
 |---|---|
 | Timing with the DMA in: [met](../../4.build/README.md#utilization), 37.92 MHz mean of 12 seeds, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
-| `PLUS_DMA = 1` by default, after a run on the board | to do |
+| `PLUS_DMA = 1` by default: it has run on the board ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the default stays 0 until decided | to do |
 | `CC_FIFO_40K` on the board (`PLUS_CC_FIFO_HM`); then drop `dma_fifo`'s fabric form | to do |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |
 | Max_Payload_Size 256 bytes, both ways | ✅ done |
 | Completion Timeout, every Completion checked, a stop at a failed read ([above](#when-a-read-fails), [#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | ✅ done |
-| Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | to do |
+| Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | ✅ done, Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 | [64-bit addresses](#64-bit-addresses) for hosts with RAM above 4 GB (`PLUS_DMA_ADDR64`), in simulation | ✅ done |
 | The same on a Raspberry Pi CM5, with `DMA_ADDR_WIDTH 64` and no 32-bit DMA overlay | to do |
 

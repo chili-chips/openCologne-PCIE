@@ -21,13 +21,15 @@
 #           bash run-soc.sh cpl   the EP firmware (3.sw/EP), built here: MemRds
 #                                 split into CplDs at the RCB, and a UR
 #
-#   SOC_BUILD (default ~/.cache/opencologne-pcie/soc) is the build directory.
+#   SOC_BUILD (default ~/.cache/opencologne-pcie/soc-<hash of the checkout>) is
+#   the build directory.
 #==========================================================================
 
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$HERE/../.." && pwd)
-B=${SOC_BUILD:-$HOME/.cache/opencologne-pcie/soc}
+# one per checkout: two checkouts never share (and break) a build
+B=${SOC_BUILD:-$HOME/.cache/opencologne-pcie/soc-$(printf '%s' "$R" | md5sum | cut -c1-8)}
 mkdir -p "$B"
 # the sources: tb_soc.filelist, rendered (4.build/hw_build/filelist.sh)
 bash "$R/../4.build/hw_build/filelist.sh" "$HERE/tb_soc.filelist" > "$B/sources.f"

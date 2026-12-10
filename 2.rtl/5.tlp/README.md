@@ -59,7 +59,7 @@ Next to the TL:
 ### Data Link Layer (dll_if)
 - **DL_Up** is `dl_state` in DL_Init FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset: DL_Down resets the TL, as required for an upstream port. The TX credit limits are the exception: `tlp_tx` takes them from InitFC1 and InitFC2 in DL_Init, and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (DL_Up, 3.2.1); a credit it releases there goes out as an UpdateFC at once, between the InitFC2s. A partner still in FC_INIT1 ignores it, and the next UpdateFC carries the cumulative count.
 - **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, and sends it in consecutive words. The DLL drops `tx_tlp_ready` from the clock after a TLP's first word to the clock after its last, and raises it again while its retry buffer has room for another. The last word of a TLP with an odd number of DWs is marked with `dll.tx_tlp.half`: the DLL then sends only its lower 4 bytes. On receive, `dll.rx_tlp.half` marks it the same way (END in byte 11 of the word), so the TL checks Length to the DW.
-- **DLLPs**: the TL requests UpdateFC DLLPs (`tx_packet_type` is always UpdateFC) and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
+- **DLLPs**: the TL hands the DLL the credits given so far (`credits`, with `credits_new` when they move), which the DLL sends in UpdateFC DLLPs, and takes the credits of the InitFC1, InitFC2 and UpdateFC DLLPs the DLL receives.
 
 InitFC credits: the DLL used to send InitFC1 and InitFC2 with fixed credits (P 32/1008, NP 32/1, Cpl infinite). It now builds them from the `INIT_*` localparams in `dll_pkg`, which the TL reads too: both layers advertise and count the same credits.
 

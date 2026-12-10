@@ -1,6 +1,6 @@
 # PHY
 
-Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), Cologne Chip's soft PIPE adaptation layer ([2.pipe](../2.pipe/README.md)) over one GateMate SerDes.
+Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), our PIPE (`pipe_top`, rewritten in December 2026; [2.pipe](../2.pipe/README.md)) over one GateMate SerDes.
 
 | Here | What |
 |---|---|

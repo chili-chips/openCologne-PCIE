@@ -73,8 +73,8 @@ Every TLP the two DLLs send has its LCRC checked on the way out against a CRC-32
 
 The MAC implements the upstream port. The Root Complex is a second instance of it, set to the downstream port role with `force`:
 
-* in Configuration it transmits link number 0, and from Config.Linkwidth.Accept on lane number 0 (`expected_link`, `expected_lane`)
-* in Config.Linkwidth.Accept and Config.Lanenum.Accept it accepts both TS1 and TS2 (`ts1_pattern_en`, `ts2_pattern_en`)
+* in Configuration it transmits link number 0, and from Config.Linkwidth.Accept on lane number 0
+* in Config.Linkwidth.Accept and Config.Lanenum.Accept it accepts both TS1 and TS2
 
 ### Settings
 

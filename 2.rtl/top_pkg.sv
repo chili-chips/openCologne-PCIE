@@ -17,7 +17,7 @@ package top_pkg;
   // ---- Features -------------------------------------------------------------------
   // The default build is the smallest: PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO and
   // PLUS_DMA all 0. The full build sets all three. Size and speed of each of
-  // the 8: README.md, Access Performance for our core
+  // the 12 (with PLUS_DMA_ADDR64): README.md, Access Performance for our core
 
   // BAR2: Burst PIO in hardware (hw_pio on BAR2): MemWr and MemRd served from
   // block RAM, with no CPU. 0 (default): BAR2 not implemented (reads 0, not writable)
