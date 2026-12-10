@@ -16,7 +16,7 @@ In addition, sub-directories contain the following models
 * [`cosim`](cosim/README.md) : notes on the _VProc_ and _mem_model_ co-simulation VIP, as this test bench uses them.
 * [`rv32`](rv32/README.md) : Contains the _rv32_ RISC-V RV32GCC_Zbb instruction set simulator C++ model
 
-The PCIE models (the pcieVHost wrappers, the PIPE adapters, the Artix-7 RC host) are [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM#layout)'s, in the submodule [`../vip/openPCIE_BFM`](../vip/README.md).
+The PCIE models (the pcieVHost wrappers, the PIPE adapters, the Artix-7 RC host) are [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM#file-structure)'s, in the submodule [`../vip/openPCIE_BFM`](../vip/README.md).
 
 ## soc_cpu.VPROC
 

@@ -723,12 +723,12 @@ objdir:
 	@echo $(OBJDIR)
 
 help:
-	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: JanusHDL not tried since 0.25.0)"
+	@echo "make [SIM=verilator|icarus|janushdl] [EP=model|rtl] [IFACE=pipe|serial|phy]   build the models and the simulation (EP=rtl: JanusHDL 0.33.0 stops at elaboration, #59)"
 	@echo "make IFACE=phy run                 the EP model behind our PHY (phy_top, PIPE logic, SerDes BFM), the host on the serial line"
 	@echo "make A7RC=1 run                    literal host: only what the lab RC sends (default: the tester, also back to back)"
 	@echo "make EP=rtl SCRAMBLE=0 run         the RC sets Disable Scrambling at the PIPE; our EP must stop scrambling (#10)"
 	@echo "make EP=rtl BAR_HI=1 run           a 64-bit BAR2 (top_pkg BAR2_PF) placed above 4 GB: 4-DW requests to it"
-	@echo "make DMA=1 run                     the tester also runs its EP DMA stage (off by default: our EP has no DMA, #14)"
+	@echo "make DMA=1 run                     the tester also runs its EP DMA stage, on the EP model (our EP's DMA: LITEPCIE=1)"
 	@echo "make EP=rtl LITEPCIE=1 run         the tester's LitePCIe stage: a model of the driver and dma_test on our DMA (top_pkg PLUS_DMA = 1)"
 	@echo "make SEED=N run                    the tester's random stimulus with seed N (default 1), no rebuild"
 	@echo "make SOAK=N run                    the tester's read soak: N 1-DW reads at the highest rate (default 0, off), no rebuild"
