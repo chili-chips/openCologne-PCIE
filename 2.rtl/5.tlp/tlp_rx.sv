@@ -221,6 +221,9 @@ module tlp_rx
   fc_cred_t recv_new, left;
   logic known, malformed, overflow, counted, good;
 
+  // a TLP of an undefined Type is Malformed, and it is not known which buffer
+  // it would free: discarded "without updating Receiver Flow Control
+  // information" (Base 2.1, 2.3; required), so neither counted nor released
   assign known = (ctx.kind != K_UNKNOWN);
   assign recv_new.hdr = recv[is_np].hdr + 8'd1;
   assign recv_new.data = recv[is_np].data + ctx.credits;
