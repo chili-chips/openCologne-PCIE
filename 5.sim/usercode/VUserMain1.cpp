@@ -213,11 +213,11 @@ static void ConfigureType0PcieCfg (pcieModelClass *pcie, const int node)
     pcie_caps.pcie_caps_struct.pcie_cap_reg   = 0x0002;       // version 2, PCI Express Endpoint (was 0)
     pcie_caps.pcie_caps_struct.next_cap_ptr   = next_cap_ptr;
     pcie_caps.pcie_caps_struct.device_caps    = 0x00008001;   // max payload = 256 bytes; Role-Based Error Reporting (7.8.3)
-    pcie_caps.pcie_caps_struct.device_control = 0x2810;       pcie_caps_mask.pcie_caps_struct.device_control = 0x0000;
+    pcie_caps.pcie_caps_struct.device_control = 0x2810;       pcie_caps_mask.pcie_caps_struct.device_control = 0x8300;
     pcie_caps.pcie_caps_struct.link_caps      = 0x0003fc11;   // Gen1 x1, as the EP RTL (was Gen2)
-    pcie_caps.pcie_caps_struct.link_control   = 0x0000;       pcie_caps_mask.pcie_caps_struct.link_control   = 0xf004;
+    pcie_caps.pcie_caps_struct.link_control   = 0x0000;       pcie_caps_mask.pcie_caps_struct.link_control   = 0xfd34;
     pcie_caps.pcie_caps_struct.link_status    = 0x0011;       // Gen1 x1, the trained link (was 0x0091, x9)
-    pcie_caps.pcie_caps_struct.link_control2  = 0x0002;       pcie_caps_mask.pcie_caps_struct.link_control2  = 0xe06f;
+    pcie_caps.pcie_caps_struct.link_control2  = 0x0001;       pcie_caps_mask.pcie_caps_struct.link_control2  = 0xe060;
     pcie_caps.pcie_caps_struct.device_caps2   = 0x00000010;   // Completion Timeout Disable Supported: it issues requests (7.8.15, ep_dma.h)
     pcie_caps.pcie_caps_struct.device_control2 = 0x0000;      pcie_caps_mask.pcie_caps_struct.device_control2 = 0xffef;   // ... its Disable bit RW
 
