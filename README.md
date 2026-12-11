@@ -20,43 +20,69 @@
 
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextpnr-himbaechel](https://github.com/YosysHQ/nextpnr) and [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn) tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
 
+> [!IMPORTANT]
+> **To our knowledge, the only open-source soft PCIE EndPoint stack for GateMate built from scratch, from SerDes to SOC.**
+
 <div align="center">
   <img alt="openCologne-PCIE logo" width="30%" src="0.doc/artwork/openCologne-PCIE.hex.png">
 </div>
 
-- **Clearly layered and portable:**
-  - SerDes PHY is the only Hard Macro (HM)
-    - project RTL stack can move to other FPGA families and [OpenROAD](https://github.com/The-OpenROAD-Project) ASICs
-  - Transaction layer interface compatible with Artix7 PCIE_2_1 HM
-  - **`To our knowledge, the only open-source soft PCIE EP stack for GateMate built from scratch, from SerDes to SOC`**
-    
-- **End-to-End simulated:**
-  - comes with unique opensource **Verification IP (VIP)**
-  - four simulators: _Verilator, Icarus, JanusHDL, XSIM_ (our EP behind the Artix-7 PCIE_2_1 hard macro, in openPCIE)
-  - best-in-class waveform viewers and protocol decoders: _WaveCrux_ suite
-    
-- **Hardware PCBs:**
-  - two PCIE cards for GateMate: M.2 and "Slot"
-  - capable of hosting (BOM variant) all three GateMate die packaging options (A1, A2, A4)
-  - Plug-and-Play with 3rd-party carriers, including our opensource [PCIE Backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb/openpci2-backplane).
+#### 🧱 Clearly layered and portable
+- The SerDes PHY is the only Hard Macro (HM): the rest of the RTL stack can move to other FPGA families and [OpenROAD](https://github.com/The-OpenROAD-Project) ASICs.
+- The Transaction Layer's user interface is compatible with the Artix-7 `PCIE_2_1` HM.
 
-- **LiteX integration:**
-  - planned through [LitePCIE](https://github.com/enjoy-digital/litepcie), contributing to an end-to-end, community-maintained _openCompute_ PCIE ecosystem.
+#### 🔬 End-to-end simulated
+- Comes with unique open-source **Verification IP (VIP)**.
+- Four simulators: _Verilator, Icarus, JanusHDL, XSIM_ (XSIM: our EP behind the Artix-7 `PCIE_2_1` HM, in openPCIE).
+- Best-in-class waveform viewers and protocol decoders: the _WaveCrux_ suite.
 
-- **Lab-tested for interoperability:**
-  - with a Raspberry Pi CM5 host: PIO and DMA, 15 loads, then 44 more, without data corruption, also through line errors ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), [the board campaign](6.test/README.md#board-campaign-2026-12-10))
-  - planned: the AMD/Xilinx Artix7 Root Complex, with and without a PCIE Gen2.1 Switch in the path (ASM1184e); a Linux PC
-    
-| Go to | For |
+#### 🔌 Hardware PCBs
+- Two PCIE cards for GateMate: M.2 and "Slot".
+- Each can host (BOM variant) all three GateMate dies (A1, A2, A4).
+- Plug-and-Play with 3rd-party carriers, including our open-source [PCIE Backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb/openpci2-backplane).
+
+#### 🧪 Lab-tested for interoperability
+- With a Raspberry Pi CM5 host: PIO and DMA, 15 loads, then 44 more, without data corruption, also through line errors ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), [the board campaign](6.test/README.md#board-campaign-2026-12-10)).
+- Next: a Linux PC; then the AMD/Xilinx Artix-7 Root Complex, Direct and behind a PCIE Gen2.1 Switch (ASM1184e).
+
+#### 🧩 LiteX integration
+- Through [LitePCIe](https://github.com/enjoy-digital/litepcie): the PHY wrapper for GateMate is in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)), toward an end-to-end, community-maintained _openCompute_ PCIE ecosystem.
+
+#### 🎁 Beyond the original scope
+- Burst PIO, LitePCIe-compatible DMA, MSI, performance and robust error handling: [Bonus Features](#bonus-features).
+
+### Design Blueprint: Minimal, yet functional PCIE EP core
+
+<div align="center">
+  <img alt="PCIe EndPoint top-level stack" width="35%" src="0.doc/2.rtl/pcie-ep-top-stack.png">
+</div>
+
+PCIE is complex, and most real-life users need little of it. We build a barebones EP that still interoperates with real PCIE HW/SW systems.
+
+| Area | Scope |
 |---|---|
-| [1.pcb](1.pcb/README.md) | EP card and test setup |
-| [2.rtl](2.rtl/README.md) | RTL: PHY, PIPE, MAC, DLL, TL, TRN, SOC, DMA |
-| [3.sw](3.sw/README.md) | EP firmware |
-| [4.build](4.build/README.md) | Build flow |
-| [5.sim](5.sim/README.md) | Test bench and VIP |
-| [6.test](6.test/README.md) | Lab test from the host |
-| [7.litex](7.litex/README.md) | LiteX integration |
-| [CHANGELOG](CHANGELOG.md) | What changed, release by release (now: v0.2, release candidate) |
+| Application | **PIO** reads and writes, plus one MSI. **DMA** (LitePCIe's) is an option, off by default; it has run on a board (a Raspberry Pi CM5 host, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). The difference: [Access Types](#access-types). |
+| Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
+| Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
+| Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
+| Configuration Space | Bare minimum, mostly hard-coded. **BAR0** (PIO: in hardware by default, or the firmware with `PLUS_EDUBOS5`) and **BAR2** (Burst PIO in hardware), programmable from the Root Port. BAR0 32-bit; BAR2 64-bit prefetchable when it is only RAM (`BAR2_PF`, BAR3 its upper half), else 32-bit. One MSI vector. |
+| Power states | Least extent possible, mainly for the SerDes, the largest consumer. See [PHY](2.rtl/1.phy/README.md). |
+
+> The GateMate A1 die has one SerDes. A 2-lane link on the two-die A2 would need the protocol stack split across two dice, a major project of its own. The PCIE stack is expected to fill most of the A1, so the A2 and A4 serve as logic banks for the user app.
+
+### Project Structure
+
+<table align="center">
+  <tr><th>Go to</th><th>For</th></tr>
+  <tr><td><a href="1.pcb/README.md">1.pcb</a></td><td>EP card and test setup</td></tr>
+  <tr><td><a href="2.rtl/README.md">2.rtl</a></td><td>RTL: PHY, PIPE, MAC, DLL, TL, TRN, SOC, DMA</td></tr>
+  <tr><td><a href="3.sw/README.md">3.sw</a></td><td>EP firmware</td></tr>
+  <tr><td><a href="4.build/README.md">4.build</a></td><td>Build flow</td></tr>
+  <tr><td><a href="5.sim/README.md">5.sim</a></td><td>Test bench and VIP</td></tr>
+  <tr><td><a href="6.test/README.md">6.test</a></td><td>Lab test from the host</td></tr>
+  <tr><td><a href="7.litex/README.md">7.litex</a></td><td>LiteX integration</td></tr>
+  <tr><td><a href="CHANGELOG.md">CHANGELOG</a></td><td>What changed, release by release (now: v0.2, release candidate)</td></tr>
+</table>
 
 ### Quick Start
 
@@ -75,25 +101,6 @@ bash run-synth.sh && bash run-pnr.sh   # the bitstream, ~/.cache/opencologne-pci
 
 On the board: [Load the bitstream](4.build/README.md#load-the-bitstream).
 
-<div align="center">
-  <img alt="PCIe EndPoint top-level stack" width="35%" src="0.doc/2.rtl/pcie-ep-top-stack.png">
-</div>
-
-### Design Blueprint: Minimal, yet functional PCIE EP core
-
-PCIE is complex, and most real-life users need little of it. We build a barebones EP that still interoperates with real PCIE HW/SW systems.
-
-| Area | Scope |
-|---|---|
-| Application | **PIO** reads and writes, plus one MSI. **DMA** (LitePCIe's) is an option, off by default; it has run on a board (a Raspberry Pi CM5 host, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). The difference: [Access Types](#access-types). |
-| Speed | **`Gen1`**. Gen2 (5 Gbps) is future work: the GateMate SerDes has trouble running at 5 Gbps ([1.pcb](1.pcb/README.md)), and Gen2 needs the rate change in Recovery.Speed, as every link trains at Gen1 first. |
-| Width | **`x1 (single-lane)`** only. Link width training is reduced to waking the link from its down state. |
-| Functions | **`One Physical Function (PF0)`**. No _Virtual Functions_ (VF), _Traffic Classes_ (TC) or _Virtual Channels_ (VC). |
-| Configuration Space | Bare minimum, mostly hard-coded. **BAR0** (PIO: in hardware by default, or the firmware with `PLUS_EDUBOS5`) and **BAR2** (Burst PIO in hardware), programmable from the Root Port. BAR0 32-bit; BAR2 64-bit prefetchable when it is only RAM (`BAR2_PF`, BAR3 its upper half), else 32-bit. One MSI vector. |
-| Power states | Least extent possible, mainly for the SerDes, the largest consumer. See [PHY](2.rtl/1.phy/README.md). |
-
-> The GateMate A1 die has one SerDes. A 2-lane link on the two-die A2 would need the protocol stack split across two dice, a major project of its own. The PCIE stack is expected to fill most of the A1, so the A2 and A4 serve as logic banks for the user app.
-
 ### References:
 
 - **[PCIE Primer](http://www.anita-simulators.org.uk/wyvernsemi/articles/pci_express.pdf) by Simon Southwell**
@@ -108,7 +115,7 @@ PCIE is complex, and most real-life users need little of it. We build a barebone
   <a href="https://canva.link/vyykwt6k7odhs3t" target="_blank" rel="noopener"><img width="70%" alt="ULX5M-M2 promo video (click to watch with sound)" src="0.doc/1.pcb/Intergalaktik-ULX5M.png"></a>
 </div>
 
-The GateMate EP card is the [ULX5M-M2](1.pcb/README.md) by [Intergalaktik](https://intergalaktik.eu) and [Radiona](https://radiona.org), in M.2 form factor. Sources: [intergalaktik/ulx5m-m2](https://github.com/intergalaktik/ulx5m-m2). How we test it: [Test setup](#test-setup).
+The GateMate EP card is the [ULX5M-M2](1.pcb/README.md) by [Intergalaktik](https://intergalaktik.eu) and [Radiona](https://radiona.org), in M.2 form factor. Sources: [intergalaktik/ulx5m-m2](https://github.com/intergalaktik/ulx5m-m2). How we test it: [Hosts](#hosts).
 
 --------------------
 
@@ -155,18 +162,19 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. 🎁 **bonus**: beyo
 | TL | Memory Read and Write | ✅ | 3- and 4-DW headers; BAR0 32-bit; BAR2 64-bit prefetchable when it is only RAM |
 | TL | Configuration Type 0 | ✅ | in RTL, no firmware needed |
 | TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | Unsupported Request |
-| TL | Messages | 🟠 | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* |
+| TL | 🎁 Messages | 🟠 | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* |
 | TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
 | TL | 🎁 Max_Payload_Size, Max_Read_Request_Size | ✅ | MPS 128 or 256; MRRS up to 512 |
 | TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| TL | Requests only with Bus Master Enable | ✅ | the SOC's and the DMA's |
-| TL | Completion Timeout | 🟠 | the DMA's reads only |
+| TL | 🎁 Requests only with Bus Master Enable | ✅ | the SOC's and the DMA's |
+| TL | 🎁 Completion Timeout | 🟠 | the DMA's reads only |
 | TL | 🎁 User interface: TRN, Artix-7 compatible | ✅ | as Artix-7 `PCIE_2_1` (`trn_compat`) |
 | Config | 🎁 MSI | ✅ | one vector, 64-bit; no INTx, no MSI-X |
-| Config | Power Management | 🟠 | D0, D3hot |
+| Config | 🎁 Power Management | 🟠 | D0, D3hot |
 | Config | AER | ❌ | errors reported as ERR_* messages |
 | Config | 🎁 Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
-| Data | Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0), the default), or firmware (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
+| Data | Singular PIO: BAR0, firmware on eduBOS5 (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
+| Data | 🎁 Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | ✅ | the default build; 4 KB, aliased over the BAR |
 | Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | 🎁 [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; an option (`PLUS_DMA`), run on a board |
 | SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe PHY wrapper for GateMate | 🟠 | in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)) |
@@ -181,7 +189,12 @@ Beyond the project's original scope: a minimal EndPoint with PIO. Each is marked
 |---|---|---|
 | [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware) | BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU | ✅ simulation and Raspberry Pi CM5; openPCIE RC to come |
 | [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible | LitePCIe's Linux driver and `dma_test`, unchanged; 32- and 64-bit host addresses; 173/170 MB/s | ✅ simulation and Raspberry Pi CM5 |
+| Singular PIO in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes | ✅ |
 | MSI | one vector, 64-bit address: the DMA's interrupts | ✅ |
+| Messages | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* | 🟠 |
+| Requests only with Bus Master Enable | the SOC's and the DMA's requests wait for it | ✅ |
+| Completion Timeout | the DMA's reads | 🟠 |
+| Power Management | D0, D3hot | 🟠 |
 | [LiteX integration](7.litex/README.md) | the LitePCIe PHY wrapper for GateMate | 🟠 in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)) |
 | [Artix-7 compatibility](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source) | the TL's user interface is TRN, as the Artix-7 `PCIE_2_1` hard macro; `trn_compat` maps it back for logic written for it | ✅ |
 | Performance | Max_Payload_Size 256, Max_Read_Request_Size up to 512, a retry buffer of 14 TLPs (EP → host 3 times faster) | ✅ |
@@ -229,115 +242,13 @@ More: [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware), [DMA](2.rtl/8.dma
 
 --------------------
 
-# Access Performance for our core
-
-<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.25 with 4 bytes, 0.68 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 139 and 138; with 256 bytes: 173 and 170" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
-
-- **On Linux, DMA is almost 3 times faster towards the EP than 8-byte PIO, and 30 times faster towards the host**, and the CPU is free.
-- **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
-- **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
-- **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
-
-### Every build: speed and size
-
-Four options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
-
-| Option | What it adds | Default |
-|---|---|---|
-| `PLUS_EDUBOS5` | the CPU and its firmware answer BAR0; without it, `hw_pio` and `msi_doorbell` do, in hardware | 0 |
-| `PLUS_BAR2_BURSTPIO` | BAR2, Burst PIO in hardware | 0 |
-| `PLUS_DMA` | LitePCIe's DMA | 0 |
-| `PLUS_DMA_ADDR64` | 64-bit host addresses for the DMA, for hosts with RAM above 4 GB, such as a Raspberry Pi CM5 ([the cost](2.rtl/8.dma/README.md#64-bit-addresses)) | 0 |
-
-A `hw_pio` can also hand the rest of its BAR to the user's logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
-
-**Speed.** Each way into the core has one speed, whatever else the build has (within 1.5 %), so one row per way. MB/s of data, **write / read** (host → EP / EP → host), rounded to 3 digits.
-
-| Way in | Option | 4 B | 8 B | 64 B | 128 B | 256 B |
-|---|---|---|---|---|---|---|
-| **BAR0, in hardware** | **default** | **40.6 / 3.2** | **62 / 5.8** | **178 / 31** | **205 / 182** | **220 / 197** |
-| BAR0, eduBOS5 firmware | `PLUS_EDUBOS5` | 0.50 / 0.25 | 0.68 / 0.47 | 3.0 / 2.9 | – / 5.7 | – / 5.7 |
-| BAR2, Burst PIO | `PLUS_BAR2_BURSTPIO` | 41.2 / 3.2 | 62 / 5.8 | 178 / 31 | 205 / 182 | 220 / 197 |
-| DMA | `PLUS_DMA` | – | – | – | 139 / 138 | 173 / 170 |
-
-- **4, 8 and 64 B:** a Linux CPU access (64: write-combined; on BAR2 from user space, on BAR0 with a kernel driver).
-- **128 and 256 B:** full packets, from hardware in the host (bursts) or from the DMA.
-- **– :** no such access. The firmware answers bursts only for reads.
-- **Small differences:** BAR2 writes 4 B at 40.6 when the build has the CPU too; the DMA's EP → host rate at 256 B is 171 in some builds. `PLUS_DMA_ADDR64` does not change the DMA's rate: every request gets a 4-DW header, but the DMA does not fill the line.
-
-With the CPU, BAR0 is the firmware on eduBOS5: about 90 µs for a 512-byte read, so its bursts are reads only. eduBOS5 as the *host* (openPCIE's Root Complex, not measured here): 3.8/0.8 MB/s with 4 bytes, 13.5/6.1 with 128.
-
-**Size** on the CCGM1A1 (of 40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`), and PCLK, target 31.25 MHz. Build: the options added to the default (+CPU `PLUS_EDUBOS5`, +BAR2 `PLUS_BAR2_BURSTPIO`, +DMA `PLUS_DMA`, +DMA64 `PLUS_DMA_ADDR64`):
-
-| Build | `CPE_LT` | `CPE_FF` | `RAM_HALF` | PCLK, MHz | Yosys: cells, DFF, block RAM |
-|---|---|---|---|---|---|
-| **default** | **10,931 (27%)** | **3,231** | **10** | **37.22, pass** | **10,607, 3,231, 4 BRAM_40K + 2 BRAM_20K** |
-| +DMA | 14,933 (36%) | 4,205 | 18 | 39.99, pass | 14,277, 4,205, 4 + 4, 3 FIFO_40K |
-| +DMA +DMA64 | 15,623 (38%) | 4,398 | 22 | 34.97, pass | 14,771, 4,398, 4 + 4, 5 FIFO_40K |
-| +BAR2 | 13,267 (32%) | 3,618 | 36 | 38.18, pass | 12,034, 3,618, 4 + 28 |
-| +BAR2 +DMA | 17,391 (42%) | 4,592 | 44 | 31.58, pass | 15,825, 4,592, 4 + 30, 3 FIFO_40K |
-| +BAR2 +DMA +DMA64 | 18,273 (45%) | 4,785 | 48 | 37.96, pass | 16,461, 4,785, 4 + 30, 5 FIFO_40K |
-| +CPU | 12,738 (31%) | 3,998 | 18 | 35.47, pass | 12,253, 3,998, 8 + 2 |
-| +CPU +DMA | 16,703 (41%) | 4,973 | 26 | 33.20, pass | 15,970, 4,973, 8 + 4, 3 FIFO_40K |
-| +CPU +DMA +DMA64 | 17,658 (43%) | 5,166 | 30 | 37.20, pass | 16,633, 5,166, 8 + 4, 5 FIFO_40K |
-| +CPU +BAR2 | 15,141 (37%) | 4,385 | 44 | 37.50, pass | 13,804, 4,385, 8 + 28 |
-| +CPU +BAR2 +DMA | 19,207 (47%) | 5,360 | 52 | 36.40, pass | 17,513, 5,360, 8 + 30, 3 FIFO_40K |
-| +CPU +BAR2 +DMA +DMA64 | 20,016 (49%) | 5,553 | 56 | 32.96, pass | 18,113, 5,553, 8 + 30, 5 FIFO_40K |
-
-DMA64 costs 690 to 955 `CPE_LT`, 193 FF and 4 `RAM_HALF` (descriptors 84 bits wide: a second FIFO_40K per table).
-
-Speed measured 2026-12-07 (DMA64 rows 2026-12-08), size 2026-12-08. Speed: co-simulation of our RTL against openPCIE_BFM's Root Complex model, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size: [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. One seed: other seeds land a few MHz either way.
-
-**On a board** (Raspberry Pi CM5 host, Cortex-A76; build +BAR2 +DMA, on BAR2), the PIO write ceiling is the host's, not the core's: the CM5 issues about 4.9 million writes a second at any size, so 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62. DMA and 64-byte write-combined writes match the table within 3 %. Reads one at a time are about 40 % slower (the CM5 adds about 1 µs to each); a CPU reading an array keeps about 4 reads in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
-
-**Write-combined from user space.** On that board BAR2 was not prefetchable, so its 64-byte write-combined writes (182 MB/s, against 20 and 39 for 4 and 8 bytes) needed a kernel `ioremap_wc()` mapping. A BAR that is only RAM is now prefetchable (BAR2, 64-bit): Linux gives user space `resource2_wc`, no driver needed ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
-
-### What 1 MB takes
-
-Worked out from the rates above. Write-combined PIO on BAR2 works from user space ([how](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)); on the board it matched the table.
-
-| Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
-|---|---|---|---|---|---|
-| Linux | Firmware PIO (`PLUS_EDUBOS5`) | 8 | 1.5 s | 2.2 s | busy |
-| Linux | Burst PIO | 8 | 16 ms | 180 ms | busy |
-| Linux | Burst PIO, write-combined | 64 | 5.5 ms | 32 ms | busy |
-| eduBOS5 | PIO | 128 | 74 ms | 160 ms | busy |
-| Hardware | Burst PIO | 256 | 4.4 ms | 4.9 ms | free |
-| any | **DMA** | 128 / 256 | **6 ms** | **7 / 6 ms** | **free** |
-
-### One packet or many: when DMA pays off
-
-One transfer, from the host's first access until it knows the data has arrived, in µs:
-
-| Direction | Method | 8 B | 128 B | 1 KB | 4 KB | 64 KB |
-|---|---|---|---|---|---|---|
-| Host → EP | Linux, Burst PIO, 8 B | **1.5** | 3.4 | 18 | 67 | 1,060 |
-| | Linux, write-combined, 64 B | | **2.2** | **7.2** | **24** | **360** |
-| | eduBOS5, 128 B | | 9.5 | 76 | 300 | 4,900 |
-| | DMA | 4.1 | 5.8 | 11 | 30 | 400 |
-| EP → host | Linux, Burst PIO, 8 B | **1.4** | 23 | 180 | 720 | 11,500 |
-| | Linux, streaming loads, 64 B | | **4.1** | 33 | 130 | 2,100 |
-| | eduBOS5, 128 B | | 21 | 170 | 670 | 11,000 |
-| | DMA | 3.2 | 4.6 | **11** | **32** | **470** |
-
-DMA rows: three register writes for the descriptor, the data, the MSI and the handler's register read; not the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
-
-- **For a packet or less, use PIO.** DMA's set-up and interrupt take longer than the data.
-- **For many packets, use DMA.** It breaks even with 8-byte PIO at a few hundred bytes towards the EP, a few tens towards the host; with the host's software, at a few hundred bytes to a few KB.
-
-> Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Board results: [above](#access-performance-for-our-core).
-
-The exact numbers, how they were measured and what limits them: [8.dma](2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart).
-
---------------------
-
 # SW Architecture
 
 <div align="center">
  <img alt="EP firmware layers: application, PCIE driver, HAL, register map and startup, talking to the CSR block over the CPU memory bus, then through pcie_top, directly or behind the backplane switch, to the host Root Complex" src="0.doc/3.sw/sw-structure.drawio.png" width="100%">
 </div>
 
-The EP firmware runs bare-metal on the eduBOS5 RISC-V core of our GateMate SOC, in builds with `PLUS_EDUBOS5 = 1`. It answers the host's Memory requests (PIO); the soft TL answers the configuration requests. The default build has no CPU: it answers BAR0 in hardware (`hw_pio`). Hosts: see [Bringup](#bringup-debug-and-lab-validation); the openPCIE Artix-7 RC firmware enumerates our EP and runs the PIO write-read-validate test.
+The EP firmware runs bare-metal on the eduBOS5 RISC-V core of our GateMate SOC, in builds with `PLUS_EDUBOS5 = 1`. It answers the host's Memory requests (PIO); the soft TL answers the configuration requests. The default build has no CPU: it answers BAR0 in hardware (`hw_pio`). Hosts: see [Bringup](#bringup-debug-lab-validation-and-measurements); the openPCIE Artix-7 RC firmware enumerates our EP and runs the PIO write-read-validate test.
 
 ## HAL
 
@@ -404,28 +315,24 @@ See [4.build/README.md](4.build/README.md)
 
 --------------------
 
-# Bringup, Debug and Lab Validation
+# Bringup, Debug, Lab Validation and Measurements
 
-### Test setup
+### Hosts
 
 <div align="center">
   <a href="https://www.canva.com/design/DAHXSTcjxEc/odZj_VbgU20EEeZ1zuJlJA/watch?utm_content=DAHXSTcjxEc&utm_campaign=designshare&utm_medium=link2&utm_source=uniquelinks&utlId=h8306e0024f" target="_blank" rel="noopener"><img width="70%" alt="openPCIE backplane intro video (click to watch)" src="0.doc/artwork/openPCIE-backplane.png"></a>
 </div>
 
-The card plugs into the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), where the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 is the RC. Two topologies:
+Four hosts, in the order we test them:
 
-1. **Direct:** our EP on the RC link.
-2. **Behind Switch:** through the backplane's PCIE switch.
+1. **Raspberry Pi:** a Raspberry Pi CM5, with the ULX5-PCIe-1x card on the CM5's common REFCLK. Done: PIO and DMA ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), open for its line errors).
+2. **Linux PC:** enumeration, PIO and DMA. Next.
+3. **Artix-7, Direct:** the ULX5M-M2 card in an M.2 slot of the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 as the RC, our EP on its link: link up, enumeration, PIO write-read-validate. Planned.
+4. **Artix-7, Behind Switch:** the same, through the backplane's PCIE switch. Planned.
 
-> Why test both: the EP takes its bus and device number from the Type 0 configuration writes it receives, and must return it in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes the bus number passes Direct and fails Behind Switch.
+> Why test both Artix-7 topologies: the EP takes its bus and device number from the Type 0 configuration writes it receives, and must return it in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes the bus number passes Direct and fails Behind Switch.
 
-We also test with a PC and a Raspberry Pi as the host. So far the Raspberry Pi CM5 has run ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), on its common REFCLK; the openPCIE RC and the PC are next. Details: [1.pcb/README.md](1.pcb/README.md).
-
-### Hosts
-
-1) **openPCIE backplane:** the ULX5M-M2 card in an M.2 slot, the openPCIE Artix-7 as the RC: link up, enumeration, PIO write-read-validate, (a) Direct and (b) Behind Switch. Planned.
-2) **PC:** enumeration and PIO from a Linux PC as the host. Planned.
-3) **Raspberry Pi:** a Raspberry Pi CM5 as the host, with the ULX5-PCIe-1x card on the CM5's common REFCLK: done, PIO and DMA ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), open for its line errors).
+Details: [1.pcb/README.md](1.pcb/README.md).
 
 Loading the bitstream: [4.build](4.build/README.md#load-the-bitstream).
 
@@ -438,6 +345,101 @@ The lab test from the host, with what it measures and how: [6.test](6.test/READM
 </div>
 
 How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-10: [6.test](6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream).
+
+### Access Performance for our core
+
+<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.25 with 4 bytes, 0.68 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 139 and 138; with 256 bytes: 173 and 170" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
+
+- **On Linux, DMA is almost 3 times faster towards the EP than 8-byte PIO, and 30 times faster towards the host**, and the CPU is free.
+- **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
+- **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
+- **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
+
+#### Every build: speed and size
+
+Four options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has none of them**: the smallest build, and BAR0 already at hardware speed.
+
+| Option | What it adds | Default |
+|---|---|---|
+| `PLUS_EDUBOS5` | the CPU and its firmware answer BAR0; without it, `hw_pio` and `msi_doorbell` do, in hardware | 0 |
+| `PLUS_BAR2_BURSTPIO` | BAR2, Burst PIO in hardware | 0 |
+| `PLUS_DMA` | LitePCIe's DMA | 0 |
+| `PLUS_DMA_ADDR64` | 64-bit host addresses for the DMA, for hosts with RAM above 4 GB, such as a Raspberry Pi CM5 ([the cost](2.rtl/8.dma/README.md#64-bit-addresses)) | 0 |
+
+A `hw_pio` can also hand the rest of its BAR to the user's logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
+
+**Speed.** Each way into the core has one speed, whatever else the build has (within 1.5 %), so one row per way. MB/s of data, **write / read** (host → EP / EP → host), rounded to 3 digits.
+
+| Way in | Option | 4 B | 8 B | 64 B | 128 B | 256 B |
+|---|---|---|---|---|---|---|
+| **BAR0, in hardware** | **default** | **40.6 / 3.2** | **62 / 5.8** | **178 / 31** | **205 / 182** | **220 / 197** |
+| BAR0, eduBOS5 firmware | `PLUS_EDUBOS5` | 0.50 / 0.25 | 0.68 / 0.47 | 3.0 / 2.9 | – / 5.7 | – / 5.7 |
+| BAR2, Burst PIO | `PLUS_BAR2_BURSTPIO` | 41.2 / 3.2 | 62 / 5.8 | 178 / 31 | 205 / 182 | 220 / 197 |
+| DMA | `PLUS_DMA` | – | – | – | 139 / 138 | 173 / 170 |
+
+- **4, 8 and 64 B:** a Linux CPU access (64: write-combined; on BAR2 from user space, on BAR0 with a kernel driver).
+- **128 and 256 B:** full packets, from hardware in the host (bursts) or from the DMA.
+- **– :** no such access. The firmware answers bursts only for reads.
+- **Small differences:** BAR2 writes 4 B at 40.6 when the build has the CPU too; the DMA's EP → host rate at 256 B is 171 in some builds. `PLUS_DMA_ADDR64` does not change the DMA's rate: every request gets a 4-DW header, but the DMA does not fill the line.
+
+With the CPU, BAR0 is the firmware on eduBOS5: about 90 µs for a 512-byte read, so its bursts are reads only. eduBOS5 as the *host* (openPCIE's Root Complex, not measured here): 3.8/0.8 MB/s with 4 bytes, 13.5/6.1 with 128.
+
+**Size** on the CCGM1A1, of 40,960 `CPE_LT` and `CPE_FF` and 64 `RAM_HALF`. Each option adds about the same, whatever else the build has, so one row per option; the range is over the builds measured.
+
+| Build | `CPE_LT` | `CPE_FF` | `RAM_HALF` |
+|---|---|---|---|
+| **default** | **10,931 (27%)** | **3,231** | **10** |
+| +CPU (`PLUS_EDUBOS5`) | +1,743 to 2,035 | +768 | +8 |
+| +BAR2 (`PLUS_BAR2_BURSTPIO`) | +2,336 to 2,650 | +387 | +26 |
+| +DMA (`PLUS_DMA`) | +3,965 to 4,124 | +974 | +8 |
+| +DMA64 (`PLUS_DMA_ADDR64`, with +DMA) | +690 to 955 | +193 | +4 |
+| **all options** | **20,016 (49%)** | **5,553** | **56** |
+
+- **PCLK:** every build meets its 31.25 MHz target, at 31.6 to 40.0 MHz with seed 1; other seeds land a few MHz either way.
+- **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
+
+Speed measured 2026-12-07 (DMA64 rows 2026-12-08), size 2026-12-08. Speed: co-simulation of our RTL against openPCIE_BFM's Root Complex model, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size: [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. One seed: other seeds land a few MHz either way.
+
+**On a board** (Raspberry Pi CM5 host, Cortex-A76; build +BAR2 +DMA, on BAR2), the PIO write ceiling is the host's, not the core's: the CM5 issues about 4.9 million writes a second at any size, so 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62. DMA and 64-byte write-combined writes match the table within 3 %. Reads one at a time are about 40 % slower (the CM5 adds about 1 µs to each); a CPU reading an array keeps about 4 reads in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
+
+**Write-combined from user space.** On that board BAR2 was not prefetchable, so its 64-byte write-combined writes (182 MB/s, against 20 and 39 for 4 and 8 bytes) needed a kernel `ioremap_wc()` mapping. A BAR that is only RAM is now prefetchable (BAR2, 64-bit): Linux gives user space `resource2_wc`, no driver needed ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
+
+#### What 1 MB takes
+
+Worked out from the rates above. Write-combined PIO on BAR2 works from user space ([how](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)); on the board it matched the table.
+
+| Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
+|---|---|---|---|---|---|
+| Linux | Firmware PIO (`PLUS_EDUBOS5`) | 8 | 1.5 s | 2.2 s | busy |
+| Linux | Burst PIO | 8 | 16 ms | 180 ms | busy |
+| Linux | Burst PIO, write-combined | 64 | 5.5 ms | 32 ms | busy |
+| eduBOS5 | PIO | 128 | 74 ms | 160 ms | busy |
+| Hardware | Burst PIO | 256 | 4.4 ms | 4.9 ms | free |
+| any | **DMA** | 128 / 256 | **6 ms** | **7 / 6 ms** | **free** |
+
+#### One packet or many: when DMA pays off
+
+One transfer, from the host's first access until it knows the data has arrived, in µs:
+
+| Direction | Method | 8 B | 128 B | 1 KB | 4 KB | 64 KB |
+|---|---|---|---|---|---|---|
+| Host → EP | Linux, Burst PIO, 8 B | **1.5** | 3.4 | 18 | 67 | 1,060 |
+| | Linux, write-combined, 64 B | | **2.2** | **7.2** | **24** | **360** |
+| | eduBOS5, 128 B | | 9.5 | 76 | 300 | 4,900 |
+| | DMA | 4.1 | 5.8 | 11 | 30 | 400 |
+| EP → host | Linux, Burst PIO, 8 B | **1.4** | 23 | 180 | 720 | 11,500 |
+| | Linux, streaming loads, 64 B | | **4.1** | 33 | 130 | 2,100 |
+| | eduBOS5, 128 B | | 21 | 170 | 670 | 11,000 |
+| | DMA | 3.2 | 4.6 | **11** | **32** | **470** |
+
+DMA rows: three register writes for the descriptor, the data, the MSI and the handler's register read; not the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
+
+- **For a packet or less, use PIO.** DMA's set-up and interrupt take longer than the data.
+- **For many packets, use DMA.** It breaks even with 8-byte PIO at a few hundred bytes towards the EP, a few tens towards the host; with the host's software, at a few hundred bytes to a few KB.
+
+> Simulated: our RTL at Gen1 x1 against openPCIE_BFM's Root Complex model. Board results: [above](#access-performance-for-our-core).
+
+The exact numbers, how they were measured and what limits them: [8.dma](2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart).
 
 #### References:
 - [PCIE Utils](https://mj.ucw.cz/sw/pciutils)
@@ -471,7 +473,7 @@ See [7.litex/README.md](7.litex/README.md)
 
 # Project Status
 
-✅ done, 🟠 in progress, ⬜ to do. 🎁 **bonus**: beyond the original scope ([Bonus Features](#bonus-features)).
+✅ done, 🟠 in progress, ⬜ to do, 🔭 Phase 2 (a future project). 🎁 **bonus**: beyond the original scope ([Bonus Features](#bonus-features)).
 
 - ✅ Procure Test equipment, test fixtures, dev boards and accessories
 
@@ -486,12 +488,12 @@ See [7.litex/README.md](7.litex/README.md)
 >- ✅ M.2  **RevA**
 >- ✅ "Slot" RevA: ULX5-PCIe-2x
 
->- 🟠 M.2  **RevB**
->- ⬜ "Slot" RevB
+>- ✅ M.2  **RevB**
+>- 🟠 "Slot" RevB
 
-- 🟠 Develop opensource PHY with PIPE interface for GateMate SerDes
+- ✅ Develop opensource PHY with PIPE interface for GateMate SerDes
 >- ✅ x1, **Gen1**
->- ⬜ x1, Gen2: future work, the SerDes has trouble running at 5 Gbps
+>- 🔭 x1, Gen2: Phase 2, a future project; the SerDes has trouble running at 5 Gbps
 
 - ✅ Develop opensource RTL for PCIE EP **DLL function**, with PIPE interface
 - ✅ Develop opensource RTL for PCIE EP **TL function**
@@ -500,7 +502,10 @@ See [7.litex/README.md](7.litex/README.md)
 
 - 🟠 Develop opensource PCIE EP Demo/Example for PIO access
 > - 🟠 Software driver and TestApp: host tests in [6.test](6.test/README.md)
-> - 🟠 Debug and bringup: on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); openPCIE's RC and a PC to come
+> - 🟠 Debug and bringup:
+>   1. ✅ Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
+>   2. 🟠 Linux PC
+>   3. 🟠 openPCIE's RC: Direct, then behind the switch
 > - ✅ Line errors on the CM5: our TX went to electrical idle before the EIOS was out; fixed in `0919ae0`, 4 of 5 loads clean on `main`, no data corruption ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 
 - 🎁 🟠 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2 in hardware, up to 256 bytes a TLP
@@ -519,8 +524,8 @@ See [7.litex/README.md](7.litex/README.md)
 > - ✅ Board test with LitePCIe's driver: Raspberry Pi CM5, 32-bit DMA window ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 > - ✅ Board test of `PLUS_DMA_ADDR64` on a Raspberry Pi CM5 without the 32-bit DMA overlay: 4 of 4 loads, `dma_test` 0 errors, 176.2 MB/s; LitePCIe's driver needs a [one-line fix](2.rtl/8.dma/README.md#64-bit-addresses)
 
-- 🟠 Implement it all in GateMate, pushing through PNR and timing closure
-> - 🟠 Work with nextpnr/ProjectPeppercorn developers to identify and resolve issues
+- ✅ Implement it all in GateMate, pushing through PNR and timing closure
+> - ✅ Work with nextpnr/ProjectPeppercorn developers to identify and resolve issues
 
 - 🎁 ✅ Artix-7 compatibility: the TRN user interface and `trn_compat` ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source))
 
@@ -605,10 +610,15 @@ This project was funded through the NGI0 Commons Fund, a fund established by NLn
 
 A project the community does not know about is not finished work. We spread the word through posts, presentations and conferences.
 
+**Spotlight:** WaveCrux's first testimonial is ours. Martin Fink, Founder & CEO of Ferrite Engineering, [on LinkedIn, 2026-10-20](https://www.linkedin.com/posts/martin-robert-fink_fpga-pcie-opensource-share-7518323891514216448-T9rT): *"WaveCrux was great to work with. We asked for PCIe decoders, and within days we could read our simulation at the PIPE, Data Link and Transaction layers."* The decoders are open source, for everyone.
+
+<div align="center">
+  <a href="https://www.linkedin.com/posts/martin-robert-fink_fpga-pcie-opensource-share-7518323891514216448-T9rT"><img width="60%" alt="Martin Fink's LinkedIn post: WaveCrux's first testimonial, from the Chili.CHIPS team behind openPCIE and openCologne-PCIE" src="0.doc/artwork/wavecrux-testimonial.linkedin.png"></a>
+</div>
+
 A sampler of relevant posts:
 - [2026-11-19, LinkedIn (Space Tech Expo)](https://lnkd.in/p/gEWy4Gix)
 - [2026-11-04, LinkedIn (JanusHDL)](https://lnkd.in/p/geXDYbsq)
-- [2026-10-20, LinkedIn (Ferrite)](https://lnkd.in/p/g-yGBEU8)
 - [2026-10-17, LinkedIn (WaveCrux)](https://www.linkedin.com/posts/chili-chips_having-too-much-fun-cracking-ones-and-zeros-activity-7517129808020074496-Rmev?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2026-09-17, LinkedIn (Tiny Tapeout)](https://www.linkedin.com/feed/update/urn:li:activity:7505843991876370432?commentUrn=urn%3Ali%3Acomment%3A%28activity%3A7505843991876370432%2C7505869378253578240%29&replyUrn=urn%3Ali%3Acomment%3A%28activity%3A7505843991876370432%2C7505896426162274304%29&dashCommentUrn=urn%3Ali%3Afsd_comment%3A%287505869378253578240%2Curn%3Ali%3Aactivity%3A7505843991876370432%29&dashReplyUrn=urn%3Ali%3Afsd_comment%3A%287505896426162274304%2Curn%3Ali%3Aactivity%3A7505843991876370432%29)
 - [2026-06-23, LinkedIn (FPGA vendors)](https://www.linkedin.com/posts/andrew-e-wilson_its-fun-bringing-all-the-fpga-vendors-together-share-7475267075234607104-j50-)
@@ -678,7 +688,9 @@ Need help? Ask ===> [![issues](https://badgen.net/github/open-issues/chili-chips
 
 ### Future outlook
 
-Burst PIO in hardware (BAR2, `PLUS_BAR2_BURSTPIO`), MSI and [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (`PLUS_DMA`) are in. Next: our core in LiteX, as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)), and the board tests with openPCIE's RC and a PC. Gen2 comes later, once the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
+👍 Burst PIO in hardware (BAR2, `PLUS_BAR2_BURSTPIO`), MSI and [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (`PLUS_DMA`) are in.
+
+Next: our core in LiteX, as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), in review: [PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)), and the board tests with a Linux PC, then openPCIE's RC. Gen2 comes later, once the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
 
 Beyond that and ports to other FPGA families + ASICs, we are considering:
 
