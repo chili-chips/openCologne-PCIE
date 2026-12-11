@@ -33,6 +33,40 @@ module pipe_top
     output logic       rx_cdr_reset     // EQA, CDR, PCS, buffer
 );
 
+  // ---- From the SerDes ------------------------------------------------------------------
+  // BEWARE FIXME (#35, #58): CC_SERDES has no timing model in nextpnr, so a timing PASS
+  // says nothing about the paths from its ports into the fabric. Its RX outputs come
+  // from rising-edge RX_CLK_I flops (PCLK), so each one is taken first by a falling-edge
+  // flop here: half a clock after it changes, wherever the placer puts that flop, and
+  // the paths on from it are timed. The rising edge after takes the same word as
+  // before: no latency is added. The technique of the TX side (below). Only what changes
+  // in use; RxElecIdle is asynchronous and has its own synchronizer (ei_meta, ei_sync)
+  serdes_rx_t rx_q;
+  logic       rx_aligned_q;
+  logic       rx_buf_err_q;
+  logic       rx_detect_done_q;
+  logic       rx_present_q;
+  logic       tx_reset_done_q;
+
+  always_ff @(negedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      rx_q             <= '0;
+      rx_aligned_q     <= 1'b0;
+      rx_buf_err_q     <= 1'b0;
+      rx_detect_done_q <= 1'b0;
+      rx_present_q     <= 1'b0;
+      tx_reset_done_q  <= 1'b0;
+    end
+    else begin
+      rx_q             <= rx;
+      rx_aligned_q     <= rx_aligned;
+      rx_buf_err_q     <= rx_buf_err;
+      rx_detect_done_q <= rx_detect_done;
+      rx_present_q     <= rx_present;
+      tx_reset_done_q  <= tx_reset_done;
+    end
+  end
+
   // ---- Power states and receiver detection (PIPE 7.1, 8.2, 8.3.1, 8.7) ------------------
   typedef enum logic [2:0] {
     S_RESET    = 3'd0,  // until the SerDes TX is out of reset
@@ -53,7 +87,7 @@ module pipe_top
   logic             in_p0;
 
   assign in_p0 = (state == S_P0);
-  assign done  = rx_detect_done & ~done_q;
+  assign done  = rx_detect_done_q & ~done_q;
 
   always_ff @(posedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
@@ -64,13 +98,13 @@ module pipe_top
       cnt        <= '0;
     end
     else begin
-      done_q     <= rx_detect_done;
+      done_q     <= rx_detect_done_q;
       phy_status <= 1'b0;
       cnt        <= '0;
       unique case (state)
         S_RESET: begin
-          phy_status <= ~tx_reset_done;
-          if (tx_reset_done) begin
+          phy_status <= ~tx_reset_done_q;
+          if (tx_reset_done_q) begin
             state <= S_P1;
           end
         end
@@ -91,7 +125,7 @@ module pipe_top
             state      <= S_DETECTED;
             phy_status <= 1'b1;
             det_status <= RX_OK;
-            if (!done || rx_present) begin
+            if (!done || rx_present_q) begin
               det_status <= RX_DETECTED;
             end
           end
@@ -172,6 +206,7 @@ module pipe_top
   // RX_EI_EN_O from its reference clock (checkrtl, run-lint.sh). 2 PCLK flops (our
   // choice), for this block and the MAC; idle in reset
   logic ei_meta, ei_sync;
+  logic align_req;  // look for COM, on the rising edge; rx_align gives it to the SerDes
 
   always_ff @(posedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
@@ -192,7 +227,7 @@ module pipe_top
   logic        err_word;
   logic [ 9:0] align_cnt;  // clocks to look for COM
   logic [11:0] dog_cnt;  // clocks with a signal and no symbol lock
-  assign       err_word = (|rx.dec_err) | (|rx.disp_err);
+  assign       err_word = (|rx_q.dec_err) | (|rx_q.disp_err);
 
   always_ff @(posedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
@@ -220,7 +255,7 @@ module pipe_top
 
       win_cnt <= win_cnt + 1'b1;
       // errors with symbol lock: before it, they are no news
-      err_cnt <= ((win_cnt == '0) | ~in_p0 | ~rx_aligned) ? 3'd0
+      err_cnt <= ((win_cnt == '0) | ~in_p0 | ~rx_aligned_q) ? 3'd0
                                                          : err_cnt + {2'd0, err_word & ~&err_cnt};
       if (!in_p0) begin
         align_cnt <= '0;
@@ -232,7 +267,7 @@ module pipe_top
         align_cnt <= align_cnt - 1'b1;
       end
 
-      dog_cnt      <= (in_p0 & ~rx_aligned & ~ei_sync) ? dog_cnt + 1'b1 : 12'd0;
+      dog_cnt      <= (in_p0 & ~rx_aligned_q & ~ei_sync) ? dog_cnt + 1'b1 : 12'd0;
       rx_cdr_reset <= &dog_cnt[11:3];  // the last 8 clocks of each 4096
     end
   end
@@ -241,16 +276,16 @@ module pipe_top
     if (!pipe.reset_n) begin
       wait_cnt     <= '0;
       rx_buf_reset <= 1'b0;
-      rx_align     <= 1'b0;
+      align_req    <= 1'b0;
     end
     else begin
       // not in the noise of a line nobody drives
-      rx_align     <= in_p0 & (~rx_aligned | (align_cnt != '0));
+      align_req    <= in_p0 & (~rx_aligned_q | (align_cnt != '0));
       rx_buf_reset <= (wait_cnt[5:3] == 3'd6);  // 8 clocks
-      if (near_end && rx_buf_err) begin
+      if (near_end && rx_buf_err_q) begin
         wait_cnt <= 6'd55;
       end
-      else if (near_end && !rx_aligned) begin
+      else if (near_end && !rx_aligned_q) begin
         wait_cnt <= 6'd7;
       end
       else if (wait_cnt != '0) begin
@@ -259,13 +294,24 @@ module pipe_top
     end
   end
 
+  // RX_MCOMMA/PCOMMA_ALIGN_I: the SerDes samples them on RX_CLK_I (PCLK), and nextpnr does
+  // not time them (#35): from a falling-edge flop, as the TX inputs
+  always_ff @(negedge clk or negedge pipe.reset_n) begin
+    if (!pipe.reset_n) begin
+      rx_align <= 1'b0;
+    end
+    else begin
+      rx_align <= align_req;
+    end
+  end
+
   // ---- To the MAC -------------------------------------------------------------------------
   // Plain vectors: Icarus takes no variable part-select of a struct member
   pipe_data_t  rx_data;
   pipe_flags_t rx_dec_err;
   pipe_data_t  rx_out;
-  assign rx_data    = rx.data;
-  assign rx_dec_err = rx.dec_err;
+  assign rx_data    = rx_q.data;
+  assign rx_dec_err = rx_q.dec_err;
 
   always_comb begin
     for (int b = 0; b < DATA_BYTES; b++) begin  // a symbol that did not decode becomes EDB (8.15.1)
@@ -274,10 +320,10 @@ module pipe_top
     pipe.rx_status = det_status;
     if (in_p0) begin
       pipe.rx_status = RX_OK;
-      if (|rx.dec_err) begin
+      if (|rx_q.dec_err) begin
         pipe.rx_status = DECODE_ERR;
       end
-      else if (|rx.disp_err) begin
+      else if (|rx_q.disp_err) begin
         pipe.rx_status = DISP_ERR;
       end
     end
@@ -287,9 +333,9 @@ module pipe_top
   assign pipe.phy_status   = phy_status;
   assign pipe.rx_valid     = (wait_cnt == '0);
   assign pipe.rx_elec_idle = ei_sync;
-  assign pipe.rx_buf_err   = rx_buf_err;
+  assign pipe.rx_buf_err   = rx_buf_err_q;
   assign pipe.rx.data      = rx_out;
-  assign pipe.rx.kcode     = rx.kcode;
+  assign pipe.rx.kcode     = rx_q.kcode;
 
 endmodule : pipe_top
 

@@ -32,7 +32,7 @@ eduBOS5 is a copy from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5
 ```sh
 # checkrtl for the Yosys on PATH, as lint.yml builds it (CHECKRTL_SHA there)
 git clone -q --filter=blob:none --no-checkout https://github.com/chipsalliance/uhdm2rtlil.git checkrtl-src
-git -C checkrtl-src checkout -q 17fbba4a -- src/plugins/checkrtl
+git -C checkrtl-src checkout -q 805c2dcf -- src/plugins/checkrtl
 cd checkrtl-src/src/plugins/checkrtl && mkdir -p obj ~/checkrtl
 cmake -DSRC="$PWD/models" -DOUT="$PWD/obj/models_builtin.inc" -P models_embed.cmake
 cmake -DYOSYS="$(command -v yosys)" -DOUT="$PWD/obj/yosys_built_for.inc" -P version_guard.cmake
@@ -57,14 +57,14 @@ The versions this repo has been run with so far, the one list the other READMEs 
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
 | Yosys | 0.71+220 (main `0717fcba`, OSS CAD Suite 2026-12-09; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
-| checkrtl | chipsalliance/uhdm2rtlil `17fbba4a`, built for the OSS CAD Suite 2026-12-09 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
+| checkrtl | chipsalliance/uhdm2rtlil `805c2dcf`, built for the OSS CAD Suite 2026-12-09 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
 | Icarus Verilog | 14.0 (devel, master `837b0c0e5`, 2026-11-30) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`); a 14.0 devel build, not a release: 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
 | Verilator | 5.055 (devel, master `v5.054-519-gaf83d9f1`, 2026-12-04; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.34.0 | co-sim (`make SIM=janushdl run`): `EP=model` and `EP=rtl` run (`EP=rtl` since 0.34.0, [#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
 | nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-09 (`nextpnr-0.11.1-147-g4a262a28`). The timing numbers here: master `2b23279` (`-144`, 2026-12-01), built from source; the 3 commits between do not touch GateMate | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | meets 31.25 MHz on every seed tried, the DMA in |
 | gmpack | OSS CAD Suite 2026-12-09 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
 | OSS CAD Suite | 2026-12-09 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
-| openFPGALoader | 1.2.0 | loading the bitstream over JTAG ([below](#load-the-bitstream)) | the lab's command is to be confirmed |
+| openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
 | WaveCrux Pro | 1.2.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
 | Python | 3.14 | build scripts, `run-format.sh` | runs |
 
@@ -94,13 +94,13 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 
 ## Load the bitstream
 
-`run-pnr.sh` writes `~/.cache/opencologne-pcie/synth/top.bit` (`SYNTH_WORK`), for the ULX5M-M2's pins. The lab loads it over JTAG for every run ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). **The exact commands are to be confirmed**; what is known:
+`run-pnr.sh` writes `~/.cache/opencologne-pcie/synth/top.bit` (`SYNTH_WORK`), for the ULX5M-M2's pins. The lab loads it over JTAG for every run ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the lab's routine: [Bringup](../README.md#how-the-lab-loads-and-qualifies-a-bitstream).
 
 | Step | What we know | To be confirmed |
 |---|---|---|
-| Probe | a Raspberry Pi Pico on the card's JTAG pins, in the lab photos ([1.pcb](../1.pcb/README.md#ver2-wip-)) | the Pico's probe firmware, and the wiring |
-| Load | [openFPGALoader](https://github.com/trabucayre/openFPGALoader) 1.2.0, over JTAG, into the FPGA's configuration RAM (gone at power-off). Its GateMate board names (`gatemate_evb_jtag`, `gatemate_pgm_spi`) are Cologne Chip's EVB and programmer, not this card, so the cable is named with `-c` | the `-c` cable name, so the command; writing the card's flash |
-| Host | Raspberry Pi CM5: after a load, unbind and bind its PCIe controller (`brcm-pcie`) in sysfs, `/sys/bus/platform/drivers/brcm-pcie/`. The link retrains and the EP is enumerated again; no reboot | the controller's device name on the CM5 |
+| Probe | a Raspberry Pi Pico running DirtyJTAG, built onto the ULX5-PCIe-1x card; its USB goes to a lab Raspberry Pi, not to the CM5 ([1.pcb](../1.pcb/README.md#ver2-wip-)) | the card's jumper and mode-pin settings |
+| Load | [openFPGALoader](https://github.com/trabucayre/openFPGALoader) (the lab: 1.1.1), over JTAG, into the FPGA's configuration RAM (gone at power-off): `openFPGALoader -c dirtyJtag --freq 250000 top.bit`, with `--busdev-num` to pick one probe of several; the bitstream packed with `gmpack --reset`. Its GateMate board names (`gatemate_evb_jtag`, `gatemate_pgm_spi`) are Cologne Chip's EVB and programmer, not this card, so the cable is named with `-c` | writing the card's flash |
+| Host | Raspberry Pi CM5 (kernel 6.18.65+rpt-rpi-2712; `config.txt`: `dtparam=pciex1`, `dtparam=pciex1_gen=1`, and `dtoverlay=pcie-32bit-dma-pi5` for a 32-bit DMA build): after a load, unbind and bind its PCIe controller (`brcm-pcie`) in sysfs, `/sys/bus/platform/drivers/brcm-pcie/`, up to 3 times until the EP shows. The link retrains and the EP is enumerated again; no reboot | the controller's device name on the CM5 |
 | Check | `lspci -d 1397:cc00` lists the EP; LED0 is `link_up`, LED1 `fw_pass` (firmware PASS with the CPU; in the default build, `msi_doorbell` has taken a read), [`top.M2.ccf`](hw_build/top.M2.ccf) | the LED polarity (taken as active high) |
 | Card | `run-pnr.sh` has pins for the ULX5M-M2 (default) and the GateMate EVB | #58's loads ran on the ULX5-PCIe-1x slot card: its pins ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)) differ, PERST# at least |
 | Clock | confirmed: on the CM5 with the ULX5-PCIe-1x, REFCLK comes from the CM5 host, a common clock. The core needs one: it does no SKP clock correction ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)) | |

@@ -119,6 +119,7 @@ Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 | PCLK, MHz | 36.40 | 32.96 | the README table (2026-12-08); one seed each: within the seed noise |
 | DMA, MPS 128, host → EP / EP → host | 139.4 / 138.0 | 139.4 / 138.0 | none |
 | DMA, MPS 256 | 173.5 / 170.0 | 173.5 / 170.1 | none |
+| DMA on a board, MPS 256 (`dma_rate`, CM5, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) | 176.2 | 176.2 | none |
 
 On the line, a 4-DW header is 4 bytes more per MemWr and per MRd: the line limit drops 1.4% at MPS 256 (256 of 284 bytes instead of 280) and 2.6% at 128. The DMA does not reach that limit (170 of about 228 MB/s at 256), so its rates stay the same. Nor does the data need realigning: behind a 4-DW header it stays 8-byte aligned, as it comes from the FIFO.
 

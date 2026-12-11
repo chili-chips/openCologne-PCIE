@@ -215,6 +215,12 @@ export A7RC_NOISE = $(NOISE)
 # (openPCIE_BFM 3.sw/a7rc/README.md). Read at run time (A7RC_PROFILE)
 PROFILE       ?= lite
 export A7RC_PROFILE = $(PROFILE)
+# RC_HOST: the host behind the RC, a profile (openPCIE_BFM 3.sw/a7rc/README.md,
+# Host profiles): none (default, an ideal host) or rpi_cm5, a Raspberry Pi CM5:
+# its CPU timing, MPS 256 and Acks 1000 symbol times late; MPS and ACK given
+# here win. Read at run time (A7RC_HOST). Not HOST: tcsh exports that
+RC_HOST       ?=
+export A7RC_HOST := $(or $(RC_HOST),$(A7RC_HOST))
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit; past the EP's replay

@@ -16,7 +16,7 @@ A long run against the EP's BAR0, its 4 KB PIO memory, or with `-b 2` against BA
 | Idle | 600 s | a known value written once, then one 1-DW read of it a second, checked: the link stays up with no traffic |
 | Traffic | 600 s | every 5 s: a burst of 20,000 posted 1-DW writes to BAR0, timed (MB/s) and read back; then a write of a known value and 500 single reads of it, 20 µs apart, each timed (latency) and checked |
 
-Every second, in both phases, it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors. When Linux's AER driver owns the root port (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing: the driver reads and clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C).
+Every second, in both phases, it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors; of our own receiver's errors the host sees only `CorrErr+` in our Device Status (`lspci -vvv`), so read [the link counters](#link-counters) for them. When Linux's AER driver owns the root port (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing: the driver reads and clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C).
 
 It ends with one report line per phase: AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, the reads checked and the mismatches (a read that comes back all ones, no answer, is one); for traffic, the burst rate (min / mean / max) and the read latency (min / mean / max). It exits 0 (`PASS`) when the link held (no drop, no retrain), the root port saw no uncorrectable error, and at least one read was checked and all came back right; else 1, with the reasons.
 
@@ -47,6 +47,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 - **Write rate:** 1-DW writes at Gen1 x1 carry 4 bytes in 24 symbols, so the line limit is 41.7 MB/s. The RC model's tester measures the same in simulation (`5.sim`, `make BURST=2400`; the `===> Probe: posted burst` line). A rate far below the limit points at the EP's credits or its receive buffer ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)).
 - **Read latency:** the host's view, from the MRd to the CplD; the RC model prints its own (`===> Probe: read`).
 - **AER:** any replay timeout or rollover means the EP's TLPs needed a replay; any bad TLP or DLLP means the line or our framing (the EP's side: [its link counters](#link-counters)).
+- **A board, for reference** (Raspberry Pi CM5, [Board campaign](../README.md#board-campaign-2026-12-10)): the root port's AER stays clear; DMA 176.2 MB/s at MPS 256 (`litepcie_util dma_rate`); 64-byte write-combined writes to BAR2 182 MB/s.
 
 ## Link counters
 
@@ -92,6 +93,12 @@ RX buffer errors     0
 
 Each stops at 255. When the host drops the link by itself, the last symbols may be damaged, so a few code errors next to a link down are no sign of a bad signal.
 
+**From a board** (Raspberry Pi CM5, 44 loads, [Board campaign](../README.md#board-campaign-2026-12-10)): read every 0.2 s through 16 PIO and DMA steps, the error counters stayed at 0 on 18 of 20 loads of five bitstreams (the other 2 loads: 1 and 2 errors). One placement of the same RTL gave code errors on 7 of 8 loads, up to 902 in a load, while the data stayed whole (`dma_test` 0 errors): so judge a bitstream by its counters over several loads and at least two seeds ([how the lab qualifies one](../README.md#how-the-lab-loads-and-qualifies-a-bitstream)), not by its data alone.
+
+### Bit error rate
+
+From the counters: code and disparity errors over the bits received, the line's 2.5 Gb/s (10 bits a symbol) times the seconds of the run. With no errors, the bound at 95% confidence is 3.69 over the bits (0 errors, Poisson). The spec asks for 1e-12 (Base 4.3): that takes 3.69e12 bits, about **25 minutes** of link time with no error; a 10-minute traffic phase shows only 2.5e-12. Every symbol counts, SKP and idle too, so the line need not carry traffic all along: `ep-link-test -i 1500 -t 60`, and what its report says the counters grew by. On the board so far, a clean load shows below 1.5e-11 (about 2.46e11 bits), and the bad placement 1e-10 to 3.6e-9. A 25-minute run is still to do.
+
 Without the tool, as root: `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L CAP_VNDR+C.L` reads them, four to a word; a write of 0 clears:
 
 | Word | `[7:0]` | `[15:8]` | `[23:16]` | `[31:24]` |
@@ -136,12 +143,13 @@ Compare the two report lines. The write rate stays near the 1-DW line limit (41.
 
 ## DMA (LitePCIe)
 
-**Run on a board:** a Raspberry Pi CM5 host, 32-bit DMA addresses with a 32-bit DMA window (`dtoverlay=pcie-32bit-dma-pi5`), 0 errors ([README](../README.md)). `PLUS_DMA_ADDR64` without that overlay: not yet. The DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
+**Run on a board:** a Raspberry Pi CM5 host, 0 errors, 176.2 MB/s at MPS 256 ([Board campaign](../README.md#board-campaign-2026-12-10)): with 32-bit DMA addresses and a 32-bit DMA window (`dtoverlay=pcie-32bit-dma-pi5`), and with `PLUS_DMA_ADDR64` without that overlay (4 of 4 loads), once the driver has the fix in step 2. The DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
 
 1. Build our bitstream with `PLUS_DMA = 1` in [`top_pkg`](../2.rtl/top_pkg.sv). On a host with RAM above 4 GB (e.g. a Raspberry Pi CM5) also `PLUS_DMA_ADDR64 = 1`: 64-bit DMA addresses ([8.dma](../2.rtl/8.dma/README.md#64-bit-addresses)).
-2. Build LitePCIe's `software/kernel` and `software/user` with our [`csr.h`](1.sw/litepcie/csr.h) and [`soc.h`](1.sw/litepcie/soc.h) copied in. With `PLUS_DMA_ADDR64 = 1`, set `DMA_ADDR_WIDTH` to 64 in `soc.h`. With 32, the driver asks Linux for buffers below 4 GB, and on such a host it fails with "Failed to allocate dma buffers" unless an overlay gives it 32-bit DMA memory.
+2. Build LitePCIe's `software/kernel` and `software/user` with our [`csr.h`](1.sw/litepcie/csr.h) and [`soc.h`](1.sw/litepcie/soc.h) copied in. With `PLUS_DMA_ADDR64 = 1`, set `DMA_ADDR_WIDTH` to 64 in `soc.h`. With 32, the driver asks Linux for buffers below 4 GB, and on such a host it fails with "Failed to allocate dma buffers" unless an overlay gives it 32-bit DMA memory. With 64 it fails the same way until `software/kernel/main.c` calls `dma_set_mask_and_coherent()` instead of `dma_set_mask()`: one line, offered to LitePCIe as [litepcie#273](https://github.com/enjoy-digital/litepcie/pull/273) ([why](../2.rtl/8.dma/README.md#64-bit-addresses)).
 3. Load the driver and bind it to our IDs: `insmod litepcie.ko`, then `echo 1397 cc00 > /sys/bus/pci/drivers/litepcie/new_id`.
-4. Run `litepcie_util dma_test -t 10`. Pass: `ERRORS` stays 0.
+4. Run `litepcie_util dma_test -t 10`. Pass: `ERRORS` stays 0. Then `litepcie_util dma_rate`: on a CM5 at MPS 256, 176.2 MB/s.
+5. Read [the link counters](#link-counters) before and after: they show the line's errors that the DLL's replays hid from `dma_test`.
 
 In simulation, the same steps run in the co-simulation's LitePCIe stage ([8.dma, Simulation](../2.rtl/8.dma/README.md#simulation)).
 

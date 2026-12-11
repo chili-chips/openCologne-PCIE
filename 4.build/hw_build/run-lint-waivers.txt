@@ -125,11 +125,13 @@ iob ^2\.rtl/clk_rst_gen\.sv:[0-9]+: 'perst_n' input: no flop takes it directly
 iob ^2\.rtl/pcie_core\.sv:[0-9]+: 'link_up' output: driven by logic
 
 # ---- checkrtl (added 2026-12-08, with the phase) ----
-# checkrtl rule clkedge: by design, not a false positive. pipe_top drives the
-# SerDes TX inputs from falling-edge PCLK flops (#35): nextpnr does not time
-# the CC_SERDES ports, so they change half a clock before the SerDes samples
-# them, wherever the placer puts them
-checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.ei_q \[0\]' clkedge/both_edges:
+# checkrtl rule clkedge: by design, not a false positive. nextpnr has no timing
+# model of the CC_SERDES ports (#35, #58), so every PCLK port meets a falling-edge
+# flop: phy_top and pipe_top drive the SerDes inputs from them (TX, RX_POLARITY_I,
+# RX_*COMMA_ALIGN_I), so they change half a clock before the SerDes samples them,
+# and pipe_top takes the RX outputs into them, half a clock after they change;
+# wherever the placer puts them. checkrtl names the first of the smaller group
+checkrtl ^2\.rtl/1\.phy/phy_top\.sv:[0-9]+: 'u_phy_top\.rx_polarity' clkedge/both_edges:
 # checkrtl rule rstsync: rst_pipe_n, released on clk_aon, resets pipe_top's
 # PCLK flops with no synchronizer of PCLK. It is also the SerDes PLL reset
 # (PLL_RESET_I, phy_top), and PCLK is that PLL's clock, which runs only once
@@ -144,10 +146,14 @@ checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.det_status \[1
 # CC_SERDES (checkrtl_models/CC_SERDES.sv), no fabric flop runs on them, and
 # nextpnr does not time the CC_SERDES ports (#35): no clock for top.M2.sdc
 checkrtl ^(checkrtl_models/CC_SERDES\.sv|2\.rtl/1\.phy/2\.openSERDES_BFM/1\.gatemate/1\.model/ccfpga_serdes\.SYNTH\.sv):[0-9]+: 'u_phy_top\.u_serdes\.(u_serdes\.ser_clk|clk_core_rx_o)' sdc/unconstrained:
-# checkrtl rule cdcbus, kind recombined: inside CC_SERDES. The macro
-# synchronizes each RX control pin into the recovered clock on its own, then
-# its comma aligner combines the comma controls; quasi-static enables, and
-# nothing in the fabric can change it (checkrtl_models/CC_SERDES.sv, g_ctl_sync)
+# checkrtl rule cdcbus, kind recombined: inside CC_SERDES, on the RX side. The
+# macro synchronizes each RX control pin into the recovered clock on its own,
+# then its comma aligner combines RX_MCOMMA_ALIGN_I and RX_PCOMMA_ALIGN_I.
+# pipe_top drives both from one flop (rx_align) and changes it at run time,
+# so the two can resolve a word apart: for that word the aligner looks for
+# one comma polarity only, and at worst takes a comma a word later. Harmless;
+# nothing in the fabric can change it (checkrtl_models/CC_SERDES.sv,
+# g_ctl_sync; the openSERDES_BFM models the skew: +serdes_comma_sync_skew)
 checkrtl ^checkrtl_models/CC_SERDES\.sv:[0-9]+: 'u_phy_top\.u_serdes\.u_serdes\.rx_(aligned|realign)' cdcbus/recombined:
 # checkrtl rule xctrl, kind unreset_self (a false positive, as eduBOS5's
 # dmem_addr there): the retry buffer's read register, a block RAM output with

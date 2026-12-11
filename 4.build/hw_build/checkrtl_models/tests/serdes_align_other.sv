@@ -3,12 +3,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // RX_MCOMMA_ALIGN_I from a flop of a clock other than RX_CLK_I: CC_SERDES
-// samples the pin on RX_CLK_I, so the pin is a crossing (cdc/single_flop).
-// The plugin misses it today (uhdm2rtlil#1961: read_verilog -sv, a
-// synchronizer after the capturing flop); expected with the fix:
-// cdc/single_flop cdcbus/recombined
+// samples the pin on RX_CLK_I, so the pin is a crossing (cdc/single_flop;
+// found since uhdm2rtlil#1961, a synchronizer after the capturing flop)
 // without: none
-// with:    cdcbus/recombined
+// with:    cdc/single_flop cdcbus/recombined
 
 module t (
     input  logic clk,
