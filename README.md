@@ -21,7 +21,7 @@
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextpnr-himbaechel](https://github.com/YosysHQ/nextpnr) and [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn) tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
 
 > [!IMPORTANT]
-> **To our knowledge, the only open-source soft PCIE EndPoint stack for GateMate built from scratch, from SerDes to SOC.**
+> **To our knowledge, the only open-source soft PCIE EndPoint stack for GateMate that's built from scratch.**
 
 <div align="center">
   <img alt="openCologne-PCIE logo" width="30%" src="0.doc/artwork/openCologne-PCIE.hex.png">
