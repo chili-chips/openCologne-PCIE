@@ -94,7 +94,7 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 
 ## Load the bitstream
 
-`run-pnr.sh` writes `~/.cache/opencologne-pcie/synth/top.bit` (`SYNTH_WORK`), for the ULX5M-M2's pins. The lab loads it over JTAG for every run ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the lab's routine: [Bringup](../README.md#how-the-lab-loads-and-qualifies-a-bitstream).
+`run-pnr.sh` writes `~/.cache/opencologne-pcie/synth/top.bit` (`SYNTH_WORK`), for the ULX5M-M2's pins. The lab loads it over JTAG for every run ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the lab's routine: [6.test](../6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream).
 
 | Step | What we know | To be confirmed |
 |---|---|---|
