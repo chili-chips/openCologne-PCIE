@@ -511,9 +511,8 @@ package tl_pkg;
     R_MSI_UADDR = 10'h026,  // Message Upper Address
     R_MSI_DATA  = 10'h027,  // Message Data [15:0]
     R_VSC       = 10'h028,  // Vendor-Specific Capability, A0h: the link counters
-    R_CNT_PHY   = 10'h029,
-    R_CNT_RX    = 10'h02A,
-    R_CNT_TX    = 10'h02B
+    R_CNT_FIRST = 10'h029,  // ... a DW each, A4h to D0h, in link_cnt_t's order
+    R_CNT_LAST  = 10'h034
   } cfg_reg_e;
 
   // Max_Payload_Size, Max_Read_Request_Size (PCIe 2.1 7.8.3, 7.8.4); 6, 7 reserved
@@ -717,23 +716,23 @@ package tl_pkg;
     dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS
   } tl_cfg_t;
 
-  // The link counters (link_counters), as the host reads them: three DWs
+  // The link counters (link_counters), as the host reads them: a DW each
   typedef struct packed {
-    logic [7:0] rx_buf_err;       // [95:88] ACh
-    logic [7:0] replay_rollover;  // [87:80]
-    logic [7:0] replay_timeout;   // [79:72]
-    logic [7:0] nak_rcvd;         // [71:64]
-    logic [7:0] dup_tlp;          // [63:56] A8h
-    logic [7:0] nak_sent;         // [55:48]
-    logic [7:0] bad_dllp;         // [47:40]
-    logic [7:0] bad_tlp;          // [39:32]
-    logic [7:0] disp_err;         // [31:24] A4h
-    logic [7:0] code_err;         // [23:16]
-    logic [7:0] link_down;        // [15:8]
-    logic [7:0] l0_exit;          // [7:0]
+    logic [31:0] rx_buf_err;       // [383:352] D0h
+    logic [31:0] replay_rollover;  // [351:320] CCh
+    logic [31:0] replay_timeout;   // [319:288] C8h
+    logic [31:0] nak_rcvd;         // [287:256] C4h
+    logic [31:0] dup_tlp;          // [255:224] C0h
+    logic [31:0] nak_sent;         // [223:192] BCh
+    logic [31:0] bad_dllp;         // [191:160] B8h
+    logic [31:0] bad_tlp;          // [159:128] B4h
+    logic [31:0] disp_err;         // [127:96] B0h
+    logic [31:0] code_err;         // [95:64] ACh
+    logic [31:0] link_down;        // [63:32] A8h
+    logic [31:0] l0_exit;          // [31:0]  A4h
   } link_cnt_t;
 
-  localparam int LINK_CNT_N = $bits(link_cnt_t) / 8;
+  localparam int LINK_CNT_N = $bits(link_cnt_t) / 32;
 
   typedef struct packed {
     logic [7:0]  port_number;            // [31:24]

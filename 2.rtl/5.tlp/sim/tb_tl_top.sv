@@ -88,7 +88,12 @@ module tb_tl_top
     cfg_if cfg ();
     cpl_err_t cpl_err = '0;  // the DMA's, as dma_top drives them
     logic     rd_pend = 1'b0;
-    link_cnt_t link_cnt = {32'h1122_3344, 32'h5566_7788, 32'h99AA_BBCC};  // link_counters'
+    // link_counters': counter i holds cnt_val(i)
+    function automatic logic [31:0] cnt_val(input int i);
+        return 32'h0102_0304 * 32'(i + 1);
+    endfunction
+    link_cnt_t link_cnt;
+    initial for (int i = 0; i < LINK_CNT_N; i++) link_cnt[32*i+:32] = cnt_val(i);
     logic [LINK_CNT_N-1:0] link_cnt_clr;
     logic [LINK_CNT_N-1:0] clr_seen = '0;
     always @(posedge clk) clr_seen <= clr_seen | link_cnt_clr;
@@ -1152,19 +1157,23 @@ module tb_tl_top
         cfg_read(10'h024, rd_val);
         check("MSI cap id/next, 64-bit, 1 vector, off", rd_val, 32'h0080_A005);
         cfg_read(10'h028, rd_val);
-        check("Vendor-Specific cap: id, last, 16 bytes", rd_val, 32'h0110_0009);
-        cfg_read(10'h029, rd_val);
-        check("link counters, PHY", rd_val, 32'h99AA_BBCC);
-        cfg_read(10'h02A, rd_val);
-        check("link counters, DLL receive", rd_val, 32'h5566_7788);
-        cfg_read(10'h02B, rd_val);
-        check("link counters, DLL transmit", rd_val, 32'h1122_3344);
+        check("Vendor-Specific cap: rev 2, 52 bytes, last, id", rd_val, 32'h0234_0009);
+        // the link counters, a DW each at A4h to D0h (regnum 29h to 34h)
+        for (int i = 0; i < LINK_CNT_N; i++) begin
+            cfg_read(10'(10'h029 + i), rd_val);
+            check("link counters: a counter's DW", rd_val, cnt_val(i));
+        end
+        cfg_read(10'h035, rd_val);
+        check("link counters: none past D3h", rd_val, 32'h0);
         check("link counters: none cleared by a read", clr_seen, 12'h000);
         cfg_write(10'h029, 4'b0001, 32'h0);
-        cfg_write(10'h02B, 4'b1010, 32'hFFFF_FFFF);
-        check("link counters: the bytes written cleared", clr_seen, 12'hA01);
-        cfg_write(10'h02A, 4'b1111, 32'h0);
-        check("link counters: a whole DW", clr_seen, 12'hAF1);
+        cfg_write(10'h034, 4'b1010, 32'hFFFF_FFFF);
+        check("link counters: a write, any byte, clears its counter", clr_seen, 12'h801);
+        cfg_write(10'h035, 4'b1111, 32'h0);
+        cfg_write(10'h028, 4'b1111, 32'h0);
+        check("link counters: a write past them or to the header clears none", clr_seen, 12'h801);
+        cfg_write(10'h02C, 4'b1111, 32'h0);
+        check("link counters: a whole DW", clr_seen, 12'h809);
         cfg_read(10'h015, rd_val);
         check("DevCap MPS", rd_val[2:0], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
         check("DevCap RBER", rd_val[15], 1'b1);

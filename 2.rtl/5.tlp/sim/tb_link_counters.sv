@@ -7,10 +7,11 @@
 //--------------------------------------------------------------------------
 // Description:
 //   tb_link_counters: link_counters against a model, every counter, every
-//   clock. Random events, dense enough that counters reach 255 and must stop
-//   there; random clears, also in the clock of an event, which must not be
-//   lost; the LTSSM in and out of L0, the 8b/10b errors outside it not
-//   counted; the buffer error as a level that stays high, counted once.
+//   clock. The counters start near the top (CNT_INIT), so each must wrap
+//   from FFFF_FFFFh to 0 in the first half, which has no clear. Then random
+//   clears, also in the clock of an event, which must not be lost. Random
+//   events throughout; the LTSSM in and out of L0, the 8b/10b errors outside
+//   it not counted; the buffer error as a level that stays high, counted once.
 //==========================================================================
 
 module tb_link_counters
@@ -21,7 +22,9 @@ module tb_link_counters
   import rnd_pkg::*;
 ;
 
-  int          n_clk = 200000;
+  localparam logic [31:0] CNT_INIT = 32'hFFFF_FF80;  // 128 events to wrap
+
+  int n_clk = 240000;
 
   logic clk = 1'b0;
   logic rst_n = 1'b0;
@@ -36,17 +39,23 @@ module tb_link_counters
   logic [LINK_CNT_N-1:0] clr = '0;
   link_cnt_t cnt;
 
-  link_counters dut (
+  link_counters #(
+      .CNT_INIT(CNT_INIT)
+  ) dut (
       .clk(clk), .rst_n(rst_n), .ltssm_state(ltssm_state), .link_up(link_up), .rx_status(rx_status),
       .rx_buf_err(rx_buf_err), .bad_tlp(bad_tlp), .bad_dllp(bad_dllp), .replay_timeout(replay_timeout),
       .replay_rollover(replay_rollover), .dl_ev(dl_ev), .clr(clr), .cnt(cnt)
   );
 
-  // The model, and the inputs a clock or two ago
-  int m[12] = '{default: 0};
-  int top[12] = '{default: 0};  // the highest each reached
+  // The model; the inputs a clock ago; the events and clears of the last
+  // inputs, which the counters take a clock later (registered first)
+  bit [31:0] m[12] = '{default: CNT_INIT};
+  bit wrapped[12] = '{default: 0};
+  int clears = 0, clr_ev = 0;  // clears, and those in the clock of an event
   int errors = 0;
+  int clk_n = 0;
   bit l0_1 = 0, up_1 = 0, be_1 = 0, be_2 = 0;
+  bit e_p[12] = '{default: 0}, c_p[12] = '{default: 0};
   rx_status_e st_1 = RX_OK;
 
   function automatic bit rnd(input int n);
@@ -58,16 +67,29 @@ module tb_link_counters
       automatic bit e[12];
       automatic bit l0;
       automatic link_cnt_t x;
-      // what the last posedge made of the inputs set a clock ago
+      // what the last posedge made of the events and clears of two clocks ago
       x = cnt;
       for (int i = 0; i < 12; i++) begin
-        automatic int g = int'(8'(x >> (8 * i)));
+        automatic bit [31:0] g = 32'(x >> (32 * i));
         if (g != m[i]) begin
-          if (errors < 10) $error("counter %0d: %0d, expected %0d", i, g, m[i]);
+          if (errors < 10) $error("counter %0d: %08h, expected %08h", i, g, m[i]);
           errors++;
         end
       end
-      // new inputs, then what the next posedge makes of them
+      // ... and the next one of those a clock ago
+      for (int i = 0; i < 12; i++) begin
+        if (c_p[i]) begin
+          m[i] = 32'(e_p[i]);
+          clears++;
+          clr_ev += int'(e_p[i]);
+        end
+        else if (e_p[i]) begin
+          m[i] = m[i] + 32'd1;
+          if (m[i] == 0) wrapped[i] = 1;
+        end
+      end
+      // new inputs, and their events
+      clk_n++;
       if (rnd(12)) ltssm_state = rnd(3) ? DETECT_QUIET : rnd(2) ? RECOVERY_RCVRLOCK : L0;
       link_up         = (ltssm_state == L0) | (ltssm_state == RECOVERY_RCVRLOCK);
       rx_status       = rnd(8) ? DECODE_ERR : rnd(8) ? DISP_ERR : rnd(20) ? RX_DETECTED : RX_OK;
@@ -78,7 +100,9 @@ module tb_link_counters
       replay_rollover = rnd(10);
       dl_ev           = {rnd(10), rnd(10), rnd(10)};
       clr             = '0;
-      for (int i = 0; i < 12; i++) clr[i] = rnd(40000);
+      if (clk_n > n_clk / 2) begin  // the second half: clears
+        for (int i = 0; i < 12; i++) clr[i] = rnd(4000);
+      end
       l0    = (ltssm_state == L0);
       e[0]  = l0_1 && !l0;
       e[1]  = up_1 && !link_up;
@@ -93,9 +117,8 @@ module tb_link_counters
       e[10] = replay_rollover;
       e[11] = up_1 && be_1 && !be_2;
       for (int i = 0; i < 12; i++) begin
-        if (clr[i]) m[i] = int'(e[i]);
-        else if (e[i] && m[i] < 255) m[i]++;
-        if (m[i] > top[i]) top[i] = m[i];
+        e_p[i] = e[i];
+        c_p[i] = clr[i];
       end
       be_2 = be_1;
       be_1 = rx_buf_err;
@@ -110,11 +133,16 @@ module tb_link_counters
     rst_n = 1'b1;
     repeat (n_clk) @(posedge clk);
     for (int i = 0; i < 12; i++) begin
-      if (top[i] != 255) begin
-        $error("counter %0d only reached %0d", i, top[i]);
+      if (!wrapped[i]) begin
+        $error("counter %0d did not wrap", i);
         errors++;
       end
     end
+    if (clr_ev == 0) begin
+      $error("no clear in the clock of an event (%0d clears)", clears);
+      errors++;
+    end
+    $display("%0d clears, %0d of them with an event", clears, clr_ev);
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

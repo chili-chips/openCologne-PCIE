@@ -27,7 +27,7 @@ module config_space
     input  logic                         rd_pend,       // the DMA has reads outstanding
     output logic                         cto_dis,       // Completion Timeout Disable
     input  link_cnt_t                    link_cnt,      // the link counters
-    output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // a byte written: its counter to 0
+    output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // a DW written: its counter to 0
     output logic                         msg_cor,
     output logic                         msg_nonfatal,
     output logic                         msg_fatal,
@@ -58,8 +58,10 @@ module config_space
   localparam logic [7:0] CAP_PCIE = 8'h50;
   localparam logic [7:0] CAP_MSI = 8'h90;  // after the PCIe Capability (50h to 8Bh)
   localparam logic [7:0] CAP_VSC = 8'hA0;  // after MSI (90h to 9Fh)
-  localparam logic [7:0] VSC_LEN = 8'h10;  // its bytes
-  localparam logic [7:0] VSC_REV = 8'h01;  // ours: the layout of link_cnt_t
+  localparam logic [7:0] VSC_LEN = 8'h34;  // its bytes: the header, 12 counters
+  // ours: the layout of link_cnt_t. 1: 8-bit counters that stop at 255, A4h to
+  // AFh; 2: 32-bit counters that wrap, a DW each, A4h to D3h
+  localparam logic [7:0] VSC_REV = 8'h02;
   localparam logic [15:0] PM_CAPS = 16'h0003;
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
@@ -200,9 +202,13 @@ module config_space
     lnk_sta.speed      = SPEED_2G5;
   end
 
-  // the link counters: a DW each for the PHY, the DLL's receive and transmit side
-  logic [2:0][31:0] cnt_dw;
-  assign            cnt_dw = link_cnt;
+  // the link counters: a DW each, R_CNT_FIRST (A4h) to R_CNT_LAST (D0h)
+  logic [LINK_CNT_N-1:0][31:0] cnt_dw;
+  logic                        cnt_hit;  // the access is to one of them
+  logic [ 3:0]                 cnt_off;  // ... which: 0 to LINK_CNT_N-1
+  assign                       cnt_dw  = link_cnt;
+  assign                       cnt_hit = (acc.regnum >= R_CNT_FIRST) & (acc.regnum <= R_CNT_LAST);
+  assign                       cnt_off = 4'(acc.regnum - R_CNT_FIRST);
 
   always_comb begin
     dev_rd                      = dev;
@@ -236,10 +242,10 @@ module config_space
       R_MSI_UADDR: rdata = msi_uaddr;
       R_MSI_DATA:  rdata = msi_data;
       R_VSC:       rdata = {VSC_REV, VSC_LEN, 8'h00, CAP_ID_VSC};
-      R_CNT_PHY:   rdata = cnt_dw[0];
-      R_CNT_RX:    rdata = cnt_dw[1];
-      R_CNT_TX:    rdata = cnt_dw[2];
     endcase
+    if (cnt_hit) begin
+      rdata = cnt_dw[cnt_off];
+    end
     // BAR1, with a hw_pio there only (PLUS_BAR1_PIO): else no case item, as BAR3-5
     if (PLUS_BAR1_PIO && acc.regnum == R_BAR1) begin
       rdata = bar1;
@@ -251,27 +257,29 @@ module config_space
     end
   end
 
-  assign wr_cmd = acc.write & (acc.regnum == R_CMD);
-  assign wr_misc = acc.write & (acc.regnum == R_MISC);
-  assign wr_bar0 = acc.write & (acc.regnum == R_BAR0);
-  assign wr_bar1 = acc.write & (acc.regnum == R_BAR1);
-  assign wr_bar2 = acc.write & (acc.regnum == R_BAR2);
-  assign wr_bar3 = acc.write & (acc.regnum == R_BAR3);
-  assign wr_int = acc.write & (acc.regnum == R_INT);
-  assign wr_pm = acc.write & (acc.regnum == R_PM_CSR);
-  assign wr_dev = acc.write & (acc.regnum == R_DEV_CTL);
-  assign wr_lnk = acc.write & (acc.regnum == R_LNK_CTL);
-  assign wr_lnk2 = acc.write & (acc.regnum == R_LNK_CTL2);
-  assign wr_dev2 = acc.write & (acc.regnum == R_DEV_CTL2) & PLUS_DMA;
-  assign wr_msi_ctl = acc.write & (acc.regnum == R_MSI_CTL);
-  assign wr_msi_addr = acc.write & (acc.regnum == R_MSI_ADDR);
+  assign wr_cmd       = acc.write & (acc.regnum == R_CMD);
+  assign wr_misc      = acc.write & (acc.regnum == R_MISC);
+  assign wr_bar0      = acc.write & (acc.regnum == R_BAR0);
+  assign wr_bar1      = acc.write & (acc.regnum == R_BAR1);
+  assign wr_bar2      = acc.write & (acc.regnum == R_BAR2);
+  assign wr_bar3      = acc.write & (acc.regnum == R_BAR3);
+  assign wr_int       = acc.write & (acc.regnum == R_INT);
+  assign wr_pm        = acc.write & (acc.regnum == R_PM_CSR);
+  assign wr_dev       = acc.write & (acc.regnum == R_DEV_CTL);
+  assign wr_lnk       = acc.write & (acc.regnum == R_LNK_CTL);
+  assign wr_lnk2      = acc.write & (acc.regnum == R_LNK_CTL2);
+  assign wr_dev2      = acc.write & (acc.regnum == R_DEV_CTL2) & PLUS_DMA;
+  assign wr_msi_ctl   = acc.write & (acc.regnum == R_MSI_CTL);
+  assign wr_msi_addr  = acc.write & (acc.regnum == R_MSI_ADDR);
   assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
-  assign wr_msi_data = acc.write & (acc.regnum == R_MSI_DATA);
-  assign link_cnt_clr = {
-    {4{acc.write & (acc.regnum == R_CNT_TX)}} & acc.be,
-    {4{acc.write & (acc.regnum == R_CNT_RX)}} & acc.be,
-    {4{acc.write & (acc.regnum == R_CNT_PHY)}} & acc.be
-  };
+  assign wr_msi_data  = acc.write & (acc.regnum == R_MSI_DATA);
+  // a write to a counter's DW, any byte: that counter to 0. The host need not
+  // clear them: they wrap, and it takes differences
+  always_comb begin
+    for (int i = 0; i < LINK_CNT_N; i++) begin
+      link_cnt_clr[i] = acc.write & (|acc.be) & cnt_hit & (cnt_off == 4'(i));
+    end
+  end
   assign pm_next = cfg_write_merge(pm, acc.wdata, acc.be, PM_WMASK);
 
   // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR

@@ -251,7 +251,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 
 ## Configuration space
 
-<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability; drawn before BAR2, MSI, the Vendor-Specific Capability and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, other capabilities, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
+<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability, MSI capability at 90h, Vendor-Specific capability at A0h with twelve 32-bit link counters at A4h to D0h; drawn before BAR2 and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, 84h-8Ch, D4h-FFh, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
 
 | Register                 | Notes                                                                                   |
 |:------------------------ |:--------------------------------------------------------------------------------------- |
@@ -270,7 +270,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
 | MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking: MSI Enable and Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it. A request while MSI Enable or Bus Master Enable is clear is dropped: `int_rdy`, no MSI (a request held would stall its user: msi_doorbell takes no RX meanwhile) |
-| Vendor-Specific (A0h) | 16 bytes, revision 1: twelve 8-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)); a write of a byte clears its counter |
+| Vendor-Specific (A0h) | 52 bytes (A0h to D3h), revision 2: twelve 32-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)), a DW each from A4h, that wrap; a write to a counter's DW clears it. The last capability: Next 00h. Revision 1 (an older bitstream): 16 bytes, twelve 8-bit counters that stop at 255 |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the byte enables of the configuration write (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built, and are used as Completer ID and Requester ID.
 
@@ -371,7 +371,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 
 `trn_bridge` reaches the TL through `trn_compat`. Also checked, on TRN RX: `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, `rdy` never drops inside a TLP.
 
-[`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`) checks `link_counters` against a model, every clock: random events and clears, the stop at 255, 8b/10b errors counted only in L0.
+[`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`) checks `link_counters` against a model, every clock: the counters started near the top, each must wrap from FFFF_FFFFh to 0; random events and clears, also in the clock of an event (not lost), 8b/10b errors counted only in L0.
 
 [`sim/tb_msi_doorbell.sv`](sim/tb_msi_doorbell.sv) (`bash run-db.sh`) checks which 1-DW MemWrs ring `msi_doorbell`: only one to BAR0 0xF80-0xFFF with First DW BE 1111, MSI Enable and Bus Master Enable on (3-DW and 4-DW headers); each rings once, its DW goes to BAR0_MSI_MARKER, one MSI follows, and every write goes on to the hw_pio below.
 

@@ -6,22 +6,29 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   link_counters: what goes wrong on the link, counted. One 8-bit counter an
-//   event, which stops at 255. Reset only by mac_rst_n (PERST#, and until
-//   phy_rdy: the SerDes out of reset, pcie_top): a link that
-//   drops takes the DLL, TL and SOC with it, not these, so the host can read
-//   afterwards what happened. It reads and clears them in configuration space,
-//   the Vendor-Specific Capability at A0h (config_space):
+//   link_counters: what goes wrong on the link, counted. One 32-bit counter an
+//   event, which wraps: the host takes differences mod 2^32 and need not clear
+//   them (at an event every clock, 31.25 MHz, a counter wraps in 137 s). Reset
+//   only by mac_rst_n (PERST#, and until phy_rdy: the SerDes out of reset,
+//   pcie_top): a link that drops takes the DLL, TL and SOC with it, not these,
+//   so the host can read afterwards what happened. It reads them in
+//   configuration space, the Vendor-Specific Capability at A0h, revision 2
+//   (config_space), a DW each; a write to a counter's DW clears it:
 //
-//     bits      A4h: PHY, LTSSM           A8h: DLL, receive   ACh: DLL, transmit
-//     [7:0]     L0 left for Recovery      Bad TLPs            Naks received
-//     [15:8]    link downs                Bad DLLPs           Replay Timer timeouts
-//     [23:16]   words with a code error   Naks sent           REPLAY_NUM rollovers
-//     [31:24]   ... a disparity error     duplicate TLPs      RX buffer errors
+//     A4h  L0 left for Recovery          BCh  Naks sent
+//     A8h  link downs                    C0h  duplicate TLPs
+//     ACh  words with a code error       C4h  Naks received
+//     B0h  ... with a disparity error    C8h  Replay Timer timeouts
+//     B4h  Bad TLPs                      CCh  REPLAY_NUM rollovers
+//     B8h  Bad DLLPs                     D0h  RX buffer errors
 //
 //   A code error is an 8b/10b symbol in no column. Both 8b/10b errors count
 //   only in L0: while the link trains, errors are normal. A word is 8 symbols,
 //   so several errors in one count once.
+//
+//   The events and the clears are registered first, so a counter's 32-bit
+//   incrementer has a clock to itself. An event in the clock of a clear is not
+//   lost: the counter starts at 1.
 //==========================================================================
 
 module link_counters
@@ -29,7 +36,10 @@ module link_counters
   import mac_pkg::*;
   import dll_pkg::*;
   import tl_pkg::*;
-(
+#(
+    // the counters out of reset: 0; a bench starts them near the top, to wrap
+    parameter logic [31:0] CNT_INIT = '0
+) (
     input  logic                          clk,
     input  logic                          rst_n,            // mac_rst_n
 
@@ -91,19 +101,33 @@ module link_counters
     l0_q & ~l0
   };
 
-  logic [LINK_CNT_N-1:0][7:0] cnt_q;
+  logic [LINK_CNT_N-1:0] ev_q;
+  logic [LINK_CNT_N-1:0] clr_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      cnt_q <= '0;
+      ev_q  <= '0;
+      clr_q <= '0;
+    end
+    else begin
+      ev_q  <= ev;
+      clr_q <= clr;
+    end
+  end
+
+  logic [LINK_CNT_N-1:0][31:0] cnt_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      cnt_q <= {LINK_CNT_N{CNT_INIT}};
     end
     else begin
       for (int i = 0; i < LINK_CNT_N; i++) begin
-        if (clr[i]) begin
-          cnt_q[i] <= {7'd0, ev[i]};  // an event in the same clock is not lost
+        if (clr_q[i]) begin
+          cnt_q[i] <= {31'd0, ev_q[i]};  // an event in the same clock is not lost
         end
-        else if (ev[i] && (cnt_q[i] != '1)) begin
-          cnt_q[i] <= cnt_q[i] + 8'd1;
+        else if (ev_q[i]) begin
+          cnt_q[i] <= cnt_q[i] + 32'd1;  // wraps
         end
       end
     end
