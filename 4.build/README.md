@@ -92,6 +92,42 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 
 `run-pnr.sh` takes nextpnr and gmpack from `~/opt/nextpnr-gatemate` if they are there, else from PATH, and prints the version it runs. Elsewhere: `NEXTPNR=... GMPACK=... bash run-pnr.sh`.
 
+## Core voltage
+
+> [!CAUTION]
+> **Set the board's core voltage to match the build.** The GateMate has three performance modes, one per core supply (VDD). nextpnr times the design for the mode you give it, and `run-pnr.sh` gives it `SPEED_MODE` (default `speed`, 1.1 V). A board that runs its core lower than the build assumes runs slower than the timing report says, so a build that passes timing can still fail on the board. **Before you load a bitstream, measure the board's VDD and check that it matches `SPEED_MODE`.** This design is high-performance: build it for `speed` and run the board at 1.1 V.
+
+| `SPEED_MODE` | VDD, VDD_PLL | CC_PLL DCO | PCLK, default build | PCLK, full build |
+|---|---|---|---|---|
+| `lowpower` | 0.9 V ± 50 mV | 500-1000 MHz | 21.75 MHz ❌ | 20.42 MHz ❌ |
+| `economy` | 1.0 V ± 50 mV | 1000-2000 MHz | 28.61 MHz ❌ (seeds 2-5: 32.78-35.31 ✅) | 30.30 MHz ❌ |
+| `speed` (default) | 1.1 V ± 50 mV | 1250-2500 MHz | 37.88 MHz ✅ | 32.52 MHz ✅ |
+
+PCLK target 31.25 MHz, seed 1 unless noted, after routing, nextpnr 0.11.1-144 (`2b232794`), 2026-12-12. Full build: CPU, Burst PIO and DMA. Voltages and DCO ranges: DS1001, Nov 2026. nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
+
+```bash
+SPEED_MODE=economy bash run-pnr.sh     # lowpower | economy | speed
+```
+
+**What the mode changes.** Only the timing data: nextpnr's `--vopt fpga_mode` picks the delay tables. It writes no mode setting into the bitstream (checked in nextpnr's source; the global configuration and every SerDes and PLL setting were the same in all three). The bitstreams still differ, because placement and routing follow the timing. A `CC_PLL` carries its own `PERF_MD`, and nextpnr warns when it differs from the mode; this design has none.
+
+**The SerDes needs 1.0 V or more in every mode.** VDD_SER and VDD_SER_PLL range from 1.0 to 1.15 V (DS1001, Table 4.3); only VDD and VDD_PLL follow the mode. A board that feeds the SerDes from the core supply runs it under its minimum in `lowpower`, and at its edge in `economy`. The KiCad files of Goran Mahovlic's cards show that layout: VDD_SER_PLL comes from VDD_CORE through 1 Ω, with VDD_CORE set by J3 to 0.9 V on the ULX5M-M2 and 1.0 V on the ULX5-PCIe-1x (to be measured, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+
+### The SerDes PLL
+
+The SerDes has its own PLL, an all-digital one (ADPLL). Its heart is a **DCO, a digitally controlled oscillator**: where a classic PLL tunes a voltage-controlled oscillator (VCO) with an analog voltage, the ADPLL measures the phase error digitally, filters it in a digital loop filter, and sets the DCO's frequency with a digital word. The loop filter has two coefficients, integral (CI) and proportional (CP). The DCO's range depends on its supply; the SerDes PLL's is 1250-2500 MHz (DS1001, Table 4.3). At 2.5 GT/s with a 100 MHz reference it runs the 1.25 GHz bit-rate clock (DS1001, eq. 2.4), at the bottom of that range.
+
+**BISC**, the PLL's built-in self calibration, sets CP for the least jitter, within a floor (`PLL_BISC_CP_MIN`) and a ceiling (`PLL_BISC_CP_MAX`), from a start value (`PLL_BISC_CP_START`). DS1001 lists the three fields (Tables 2.20, 2.21) but does not describe them. `phy_top` runs BISC in mode B (`PLL_BISC_MODE` 5).
+
+What the lab found (Goran Mahovlic, ULX5-PCIe-1x card in a Raspberry Pi CM5, 2.5 GT/s; [phy README](../2.rtl/1.phy/README.md)):
+
+| `PLL_BISC_CP_MIN` | CP floor | Where BISC settled | Clean loads |
+|---|---|---|---|
+| 4 | 32 | on the floor on most loads; the EP then received errors | 5 of 27 |
+| 8 (default) | 64 | not reported yet | 25 of 25, BER < 1.4e-13 |
+
+The ULX5M-M2 was proven with 4; 8 is untested there. The floor is a board-dependent setting (`PHY_BISC_CP_MIN` in [`top_pkg`](../2.rtl/top_pkg.sv)). A SerDes PLL supply below its minimum (above) is one suspect for why BISC settles on the floor; an open question to Cologne Chip ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+
 ## Load the bitstream
 
 `run-pnr.sh` writes `~/.cache/opencologne-pcie/synth/top.bit` (`SYNTH_WORK`), for the ULX5M-M2's pins. The lab loads it over JTAG for every run ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the lab's routine: [6.test](../6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream).

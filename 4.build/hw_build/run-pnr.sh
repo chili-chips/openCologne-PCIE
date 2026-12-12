@@ -21,6 +21,9 @@
 #   nextpnr: ~/opt/nextpnr-gatemate if it is there (the version and how to build
 #   it: 4.build/README.md, "nextpnr"), else nextpnr-himbaechel and gmpack on PATH.
 #   NEXTPNR and GMPACK override both, SEED the placer seed (default 1).
+#   SPEED_MODE the core supply the timing assumes: speed (default, VDD 1.1 V),
+#   economy (1.0 V) or lowpower (0.9 V). It must match the board's VDD: see
+#   4.build/README.md, "Core voltage".
 #   PNR_OPTS the placer and router; it replaces the default "--placer static
 #   --router router2" (about 5 min a seed; Goran Mahovlic's flow).
 #   The work directory is SYNTH_WORK, as for run-synth.sh (default
@@ -42,6 +45,14 @@ SEED=${SEED:-1}
 PNR_OPTS=${PNR_OPTS:---placer static --router router2}
 W=${SYNTH_WORK:-$HOME/.cache/opencologne-pcie/synth}
 BOARD=${BOARD:-m2}
+SPEED_MODE=${SPEED_MODE:-speed}
+
+case "$SPEED_MODE" in
+  lowpower) MODE_N=1 ;;
+  economy)  MODE_N=2 ;;
+  speed)    MODE_N=3 ;;
+  *)        echo "run-pnr: SPEED_MODE must be lowpower, economy or speed (got \"$SPEED_MODE\")" >&2; exit 2 ;;
+esac
 
 case "$BOARD" in
   evb) CCF=top.EVB.ccf; SDC=top.EVB.sdc ;;
@@ -55,10 +66,10 @@ done
 [ -f "$W/top.json" ] || { echo "run-pnr: no $W/top.json, run run-synth.sh first" >&2; exit 2; }
 
 cd "$W"
-echo "run-pnr: BOARD=$BOARD, $CCF, $SDC, $("$NEXTPNR" --version 2>&1 | grep -o 'Version [^)]*')"
+echo "run-pnr: BOARD=$BOARD, SPEED_MODE=$SPEED_MODE, $CCF, $SDC, $("$NEXTPNR" --version 2>&1 | grep -o 'Version [^)]*')"
 # shellcheck disable=SC2086  # PNR_OPTS is several options
 "$NEXTPNR" --device CCGM1A1 --json top.json --vopt ccf="$HERE/$CCF" --sdc "$HERE/$SDC" \
-  --vopt out=top.txt $PNR_OPTS --seed "$SEED" --report report.json -l nextpnr.log >/dev/null 2>&1
+  --vopt out=top.txt --vopt fpga_mode=$MODE_N $PNR_OPTS --seed "$SEED" --report report.json -l nextpnr.log >/dev/null 2>&1
 rc=$?
 if [ $rc -ne 0 ]; then
   echo "run-pnr: nextpnr failed, see $W/nextpnr.log" >&2
