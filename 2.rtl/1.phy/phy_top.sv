@@ -19,12 +19,17 @@
 //   clk_ref and ser_* go unused there; in simulation they are the model's.
 //
 //   The analog settings are Goran Mahovlic's hardware-proven recipe, for
-//   2.5 GT/s from the 100 MHz REFCLK.
+//   2.5 GT/s from the 100 MHz REFCLK; the PLL calibration's floor is the
+//   board's (PLL_BISC_CP_MIN, top_pkg PHY_BISC_CP_MIN).
 //==========================================================================
 
 module phy_top
+  import top_pkg::*;
   import pipe_pkg::*;
-(
+#(
+    // the PLL calibration's charge-pump floor, in steps of 8: top_pkg's, the board's
+    parameter logic [4:0] PLL_BISC_CP_MIN = PHY_BISC_CP_MIN
+) (
     input  logic clk_ref,     // 100 MHz PCIE REFCLK, the model's reference
     input  logic rst_pipe_n,  // PIPE Reset#, released on clk_aon; also the SerDes and PLL reset
     input  logic ser_rxp,
@@ -119,7 +124,9 @@ module phy_top
       .PLL_CI               (5'h1),
       .PLL_CP               (10'h50),
       .PLL_BISC_MODE        (3'h5),
-      .PLL_BISC_CP_MIN      (5'h4),
+      // the floor: top_pkg's PHY_BISC_CP_MIN, and why 8. BEWARE FIXME: the start
+      // stays 4, below a floor of 8; whether CC_SERDES means it so is open
+      .PLL_BISC_CP_MIN      (PLL_BISC_CP_MIN),
       .PLL_BISC_CP_START    (5'h4),
       .PLL_BISC_TIMER_MAX   (4'hC),
       .PLL_BISC_CAL_SIGN    (1'b1),

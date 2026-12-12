@@ -154,9 +154,19 @@ package top_pkg;
   localparam int DMA_ADDR_W = 32 + 32 * PLUS_DMA_ADDR64;  // a host address, bits: 32 or 64
   typedef logic [DMA_ADDR_W-1:0] dma_addr_t;
 
+  // ---- PHY --------------------------------------------------------------------------
+
+  // The CC_SERDES PLL calibration (BISC): the floor of its charge pump, in steps
+  // of 8 (8: 64). 8 suits the ulx5-PCIe-1x card in a Raspberry Pi CM5, found by
+  // Goran Mahovlic: with 4 most loads settled on the floor (32) and the EP
+  // received errors, 5 of 27 loads clean; with 8, 25 of 25, BER < 1.4e-13.
+  // The ULX5M-M2 card was proven with 4; 8 is untested there. A GateMate to
+  // GateMate pair also did better with 4. phy_top's PLL_BISC_CP_MIN
+  localparam logic [4:0] PHY_BISC_CP_MIN       = 5'h8;
+
   // ---- MAC --------------------------------------------------------------------------
 
-  localparam int MAC_DETECT_TIMEOUT_US = 12000;  // Detect.Quiet: 12 ms (4.2.6.1.1)
+  localparam int         MAC_DETECT_TIMEOUT_US = 12000;  // Detect.Quiet: 12 ms (4.2.6.1.1)
 
 endpackage : top_pkg
 
