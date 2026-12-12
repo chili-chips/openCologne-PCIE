@@ -18,7 +18,7 @@ A long run against the EP's BAR0, its 4 KB PIO memory, or with `-b 2` against BA
 
 Every second, in both phases, it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status: a retrain or a link drop. Our EP has no AER, so the root port is where the host sees errors; of our own receiver's errors the host sees only `CorrErr+` in our Device Status (`lspci -vvv`), so read [the link counters](#link-counters) for them. When Linux's AER driver owns the root port (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing: the driver reads and clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C).
 
-It ends with one report line per phase: AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, the reads checked and the mismatches (a read that comes back all ones, no answer, is one); for traffic, the burst rate (min / mean / max) and the read latency (min / mean / max). It exits 0 (`PASS`) when the link held (no drop, no retrain), the root port saw no uncorrectable error, and at least one read was checked and all came back right; else 1, with the reasons.
+It ends with one report line per phase: AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, the reads checked and the mismatches (a read that comes back all ones, no answer, is one); for traffic, the burst rate (min / mean / max) and the read latency (min / mean / max). With [the link counters](#link-counters), also what they grew by, and a line for the EP's receiver: the bits it received and an upper bound of its bit error rate ([below](#bit-error-rate)). It exits 0 (`PASS`) when the link held (no drop, no retrain), the root port saw no uncorrectable error, none of the EP's twelve link counters grew (each counts trouble), and at least one read was checked and all came back right; else 1, with the reasons. An older bitstream has 8-bit counters (revision 1): they are printed, but neither judged nor used for a BER.
 
 No board at hand: `bash 1.sw/host/test-ep-link-test.sh` runs the tool against a mock sysfs tree, one fault at a time.
 
@@ -27,7 +27,7 @@ No board at hand: `bash 1.sw/host/test-ep-link-test.sh` runs the tool against a 
 On the host, as root:
 
 ```sh
-gcc -O2 -o ep-link-test 1.sw/host/ep-link-test.c
+gcc -O2 -o ep-link-test 1.sw/host/ep-link-test.c -lm
 echo 1 > /sys/bus/pci/rescan            # if the EP is not on the bus yet
 sudo ./ep-link-test                     # the first device 1397:CC00, 10 + 10 min
 sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
@@ -57,7 +57,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 sudo ./ep-link-test -c
 ```
 
-It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, never clears them (a clear would lose the events between the read and the write), and reports what they grew by beside the root port's AER; `+` marks a counter that reached 255.
+It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. The normal run reads them every second, never clears them (a clear would lose the events between the read and the write), and reports what they grew by beside the root port's AER. They are 32 bits and wrap, so the tool takes differences mod 2^32. An older bitstream has 8-bit counters that stop at 255 (capability revision 1): the tool prints them as before, `+` marking one that reached 255.
 
 What it looks like, here with the values of our serial co-simulation, where the host injects one fault of each kind and retrains the link (not from a board):
 
@@ -91,21 +91,30 @@ RX buffer errors     0
 | replay rollovers | four replays in a row with no answer: we retrained the link | the same, much worse |
 | RX buffer errors | the SerDes receive buffer ran over or empty | the two ends do not share REFCLK |
 
-Each stops at 255. When the host drops the link by itself, the last symbols may be damaged, so a few code errors next to a link down are no sign of a bad signal.
+Each is 32 bits and wraps: even at an event every clock, that takes 137 s, so a read a second misses none. When the host drops the link by itself, the last symbols may be damaged, so a few code errors next to a link down are no sign of a bad signal.
 
 **From a board** (Raspberry Pi CM5, 44 loads, [Board campaign](#board-campaign-2026-12-10)): read every 0.2 s through 16 PIO and DMA steps, the error counters stayed at 0 on 18 of 20 loads of five bitstreams (the other 2 loads: 1 and 2 errors). One placement of the same RTL gave code errors on 7 of 8 loads, up to 902 in a load, while the data stayed whole (`dma_test` 0 errors): so judge a bitstream by its counters over several loads and at least two seeds ([how the lab qualifies one](#how-the-lab-loads-and-qualifies-a-bitstream)), not by its data alone.
 
 ### Bit error rate
 
-From the counters: code and disparity errors over the bits received, the line's 2.5 Gb/s (10 bits a symbol) times the seconds of the run. With no errors, the bound at 95% confidence is 3.69 over the bits (0 errors, Poisson). The spec asks for 1e-12 (Base 4.3): that takes 3.69e12 bits, about **25 minutes** of link time with no error; a 10-minute traffic phase shows only 2.5e-12. Every symbol counts, SKP and idle too, so the line need not carry traffic all along: `ep-link-test -i 1500 -t 60`, and what its report says the counters grew by. On the board so far, a clean load shows below 1.5e-11 (about 2.46e11 bits), and the bad placement 1e-10 to 3.6e-9. A 25-minute run is still to do.
+`ep-link-test` prints it for each phase:
 
-Without the tool, as root: `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L CAP_VNDR+C.L` reads them, four to a word; a write of 0 clears:
+```
+         EP RX: 1.5e+12 bits in 600 s (2.5 GT/s x1, 10 bits a symbol), 0 code + disparity errors: BER < 2e-12 (95 %; a word counts once)
+```
 
-| Word | `[7:0]` | `[15:8]` | `[23:16]` | `[31:24]` |
-|---|---|---|---|---|
-| `+4` | L0 exits | link downs | code errors | disparity errors |
-| `+8` | Bad TLPs | Bad DLLPs | Naks sent | duplicate TLPs |
-| `+C` | Naks received | replay timeouts | replay rollovers | RX buffer errors |
+The bits are those on the line: the seconds the counters cover, times the link's rate and lanes from the root port's Link Status (2.5 Gb/s at Gen1 x1, 10 bits a symbol). The errors are the code and disparity errors. The bound is the Poisson upper bound at 95 % confidence: 3.0 over the bits with no error, 4.7 with one, 6.3 with two (chi-square, `chi2(0.95, 2k + 2) / 2`). A word with several bad symbols counts once, so the errors are a lower bound on the bit errors, and the BER bound holds for single-bit errors.
+
+The spec asks for 1e-12 (Base 4.3): that takes 3e12 bits, about **20 minutes** of link time with no error; a 10-minute phase shows only 2e-12. Every symbol counts, SKP and idle too, so the line need not carry traffic all along: `ep-link-test -i 1200 -t 60`. On the board so far (counted by hand, with 3.69 over the bits): a clean load below 1.5e-11 (about 2.46e11 bits), the bad placement 1e-10 to 3.6e-9; with the PLL calibration floor at 8 ([1.phy](../2.rtl/1.phy/README.md)), 25 clean loads on the ulx5-PCIe-1x in a CM5, below 1.4e-13.
+
+Without the tool, as root: `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L ...` reads them, one to a word; a write to a word clears its counter. `CAP_VNDR.L` is `02340009` (revision 2, 52 bytes; revision 1: `01100009`, the twelve counters a byte each in `+4` to `+C`):
+
+| Word | Counter | Word | Counter | Word | Counter |
+|---|---|---|---|---|---|
+| `+4` | L0 exits | `+14` | Bad TLPs | `+24` | Naks received |
+| `+8` | link downs | `+18` | Bad DLLPs | `+28` | replay timeouts |
+| `+C` | code errors | `+1C` | Naks sent | `+2C` | replay rollovers |
+| `+10` | disparity errors | `+20` | duplicate TLPs | `+30` | RX buffer errors |
 
 **If the link never comes up,** the host cannot read them: that takes a logic analyzer ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31)).
 
@@ -169,7 +178,7 @@ By @goran-mahovlic's lab ([#58](https://github.com/chili-chips/openCologne-PCIE/
 - **64-bit DMA addresses cost no throughput** on the board either: 176.2 MB/s with `PLUS_DMA_ADDR64` and without, as in simulation ([the cost](../2.rtl/8.dma/README.md#64-bit-addresses)).
 - **The errors come during traffic,** not only at link training: in one load at once after link-up, otherwise only once traffic ran.
 - **The host's receiver is near clean:** its AER error status clear in all 132 snapshots; sampled every 0.2 s during traffic, one sample in 44 loads showed a bit.
-- **The bit error rate is not yet shown to meet the spec.** A clean load proves below 1.5e-11 (95%, about 2.46e11 bits); the spec asks for 1e-12 (Base 4.3), which takes about 3e12 bits: one load with about 25 minutes of traffic. To do.
+- **The bit error rate is not yet shown to meet the spec.** A clean load proves below 1.5e-11 (95%, about 2.46e11 bits); the spec asks for 1e-12 (Base 4.3), which takes about 3e12 bits: one load with about 20 minutes of link time, `ep-link-test -i 1200 -t 60` (it prints the bound itself). To do.
 
 The errors come from one placement only (1 of 8 loads clean, against 18 of 20 for the other build and seeds), and only on our receiver, though nextpnr reported a timing PASS for every build.
 

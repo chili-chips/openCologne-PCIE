@@ -12,7 +12,7 @@ What changed for users, release by release. Issues: `#N` in this repo.
 - **MSI**: one vector, 64-bit.
 - **DMA**: LitePCIe's DMA, ported to SystemVerilog, its register map kept: its Linux driver and `dma_test` run unchanged ([8.dma](2.rtl/8.dma/README.md), #14). Completion Timeout (#45), Max_Payload_Size 256, optional 64-bit addresses (`PLUS_DMA_ADDR64`).
 - **No CPU by default**: `hw_pio` answers BAR0 in hardware, `msi_doorbell` sends the MSI. The CPU and its firmware are an option (`PLUS_EDUBOS5`). All options in `top_pkg` ([README](README.md#every-build-speed-and-size)).
-- **Link counters** in a Vendor-Specific capability: errors, retrains, replays (#27).
+- **Link counters** in a Vendor-Specific capability: errors, retrains, replays (#27); 32 bits that wrap (revision 2), and `ep-link-test` fails when one grows and prints a bound of the EP's receive BER (#66).
 - **Hot Reset and Disabled** from the host.
 - **DLL retry buffer** for several TLPs: EP to host 3 times faster (#42).
 

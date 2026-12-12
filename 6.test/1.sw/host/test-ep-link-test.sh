@@ -12,10 +12,13 @@
 #   hold the capabilities the tool looks for, BAR0 is a 4 KB file. Each case
 #   sets up one fault and checks the exit code (0 PASS, 1 FAIL): a dead EP
 #   (reads all ones), no read checked, an uncorrectable error, a retrain, a
-#   kernel AER counter that grows. It also checks what the tool must not do:
-#   write the root port's AER status while Linux's AER driver owns it (its
-#   aer_dev_* files), clear the EP's link counters, print nan with -m 0.
-#   Built with gcc -Wall -Wextra and ASan/UBSan.
+#   kernel AER counter that grows, an EP link counter that grows (also across
+#   its wrap from FFFF_FFFFh), and an older EP (link counters revision 1),
+#   which is not judged on them. It also checks the BER line, -c's 32-bit
+#   values and what the tool must not do: write the root port's AER status
+#   while Linux's AER driver owns it (its aer_dev_* files), clear the EP's
+#   link counters, print nan with -m 0. Built with gcc -Wall -Wextra and
+#   ASan/UBSan.
 #
 #   Usage: bash test-ep-link-test.sh [ep-link-test.c]   (Linux or WSL: gcc,
 #          python3; default: the one next to it)
@@ -28,7 +31,7 @@ T=$(mktemp -d)
 trap 'kill $(jobs -p) 2> /dev/null; rm -rf "$T"' EXIT
 BIN=$T/ep-link-test
 gcc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-omit-frame-pointer \
-    -o "$BIN" "$SRC" || exit 2
+    -o "$BIN" "$SRC" -lm || exit 2
 export ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1
 
 RP=0000:00:01.0
@@ -37,15 +40,16 @@ D=$T/devices/pci0000:00/$RP
 
 # the mock: a fresh tree for each case. Root port: PCIe capability at 40h
 # (Link Status 0011h: 2.5 GT/s, x1), AER at 100h; EP: the link counters'
-# Vendor-Specific Capability at 40h, its counters all 5
+# Vendor-Specific Capability at 40h, revision 2 (twelve 32-bit counters at
+# 44h to 70h), its counters all 5; "mock 1": revision 1 (twelve bytes at 44h)
 mock() {
     rm -rf "$T/devices" "$T/bus"
     mkdir -p "$D/$EP" "$T/bus"
     ln -s "$D" "$T/bus/$RP"
     ln -s "$D/$EP" "$T/bus/$EP"
-    python3 - "$D" "$EP" << 'PY'
+    python3 - "$D" "$EP" "${1:-2}" << 'PY'
 import struct, sys
-d, ep = sys.argv[1], sys.argv[2]
+d, ep, rev = sys.argv[1], sys.argv[2], int(sys.argv[3])
 rp = bytearray(4096)
 rp[0x34] = 0x40
 rp[0x40:0x42] = bytes([0x10, 0x00])
@@ -54,8 +58,12 @@ rp[0x100:0x104] = struct.pack('<I', 0x00010001)
 open(d + '/config', 'wb').write(rp)
 e = bytearray(4096)
 e[0x34] = 0x40
-e[0x40:0x44] = struct.pack('<I', 0x01100009)
-e[0x44:0x50] = bytes([5] * 12)
+if rev == 2:
+    e[0x40:0x44] = struct.pack('<I', 0x02340009)
+    e[0x44:0x74] = struct.pack('<12I', *[5] * 12)
+else:
+    e[0x40:0x44] = struct.pack('<I', 0x01100009)
+    e[0x44:0x50] = bytes([5] * 12)
 open(d + '/' + ep + '/config', 'wb').write(e)
 open(d + '/' + ep + '/resource0', 'wb').write(bytes(4096))
 PY
@@ -137,6 +145,33 @@ mock
 aer_files 0
 ( sleep 1.5; aer_files 1 ) &
 run "AER driver bound, a non-fatal error counted" 1 -i 3 -t 0
+
+mock
+run "healthy EP: a BER bound" 0 -i 2 -t 0
+must "  ...BER < 3/bits, no error" grep -q 'EP RX: .*(2.5 GT/s x1, 10 bits a symbol), 0 code + disparity errors: BER < [56][.0-9]*e-10' "$T/out"
+
+mock
+( sleep 1.5; poke "$D/$EP/config" 0x4C 7 ) &        # code errors 5 -> 7
+run "EP link counter grows" 1 -i 3 -t 0
+must "  ...reported" grep -q 'FAIL: the EP counted code errors' "$T/out"
+must "  ...in the BER" grep -q ' 2 code + disparity errors' "$T/out"
+
+mock
+poke "$D/$EP/config" 0x50 0xFFFFFFFE                 # disparity errors near the top
+( sleep 1.5; poke "$D/$EP/config" 0x50 0x00000003 ) &  # ... and past it: 5 more
+run "EP link counter wraps" 1 -i 3 -t 0
+must "  ...5 counted, mod 2^32" grep -q 'disparity errors 5,' "$T/out"
+
+mock 1
+( sleep 1.5; poke "$D/$EP/config" 0x44 0x05050506 ) &  # revision 1: L0 exits 5 -> 6
+run "older EP (revision 1): counters not judged" 0 -i 3 -t 0
+must "  ...a note" grep -q 'revision 1' "$T/out"
+must "  ...no BER" bash -c "! grep -q 'EP RX:' '$T/out'"
+
+mock
+poke "$D/$EP/config" 0x48 0xDEADBEEF
+run "-c: 32-bit values" 0 -c
+must "  ...printed whole" grep -q 'link downs *3735928559' "$T/out"
 
 mock
 t0=$(mtime "$D/$EP/config")

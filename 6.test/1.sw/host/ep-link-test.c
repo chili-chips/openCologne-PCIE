@@ -22,17 +22,24 @@
 //   itself; without it, the status registers, read and cleared (RW1C). The EP
 //   has no AER; its own view are the link counters in its Vendor-Specific
 //   Capability (../../../2.rtl/link_counters.sv), read every second, never
-//   cleared (a clear would lose the events between the read and the write):
-//   a phase reports what they grew by. -c only prints them, as they are, and
-//   ends: what happened since power-up or the last clear, also after the link
-//   was down.
+//   cleared: twelve 32-bit counters that wrap (revision 2), so a phase
+//   reports what they grew by, mod 2^32. All twelve count trouble, so any
+//   growth fails the run. From the code and disparity errors and the bits
+//   the EP received (the seconds counted x the link rate x the lanes, 10 bits
+//   a symbol on the line), a phase also prints an upper bound of the EP's
+//   receive bit error rate, at 95 % confidence (Poisson). A word with
+//   several errors counts once, so the errors are a lower bound on the bit
+//   errors. An older bitstream has revision 1 (8-bit counters that stop at
+//   255): printed as before, neither judged nor used for a BER. -c only
+//   prints them, as they are, and ends: what happened since power-up or the
+//   last clear, also after the link was down.
 //   BAR0 holds 4 KB of PIO memory, any DWORD: by default (top_pkg
 //   PLUS_EDUBOS5 0) a hw_pio, block RAM answered in hardware
 //   (../../../2.rtl/5.tlp/hw_pio.sv); with PLUS_EDUBOS5 1 the firmware's,
 //   answered by the CPU (../../../3.sw/EP/main.c). With -b 2 the same test
 //   runs in BAR2, the Burst PIO block RAM, a hw_pio too: its first 4 KB.
 //
-//   Build on the host: gcc -O2 -o ep-link-test ep-link-test.c
+//   Build on the host: gcc -O2 -o ep-link-test ep-link-test.c -lm
 //   Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
 //                              [-n BURST] [-m READS] [-g READ_GAP_US] [-c]
 //     -d  the EP (default: the first device 1397:CC00)
@@ -42,14 +49,16 @@
 //     -g  gap between those reads, us (default 20)
 //     -c  print the EP's link counters and end; nothing is cleared
 //   Exit 0 (PASS) when the link held (no drop, no retrain), the root port saw
-//   no uncorrectable error, and at least one read was checked and every one
-//   came back right; else 1, with the reasons.
+//   no uncorrectable error, the EP's link counters (revision 2) did not grow,
+//   and at least one read was checked and every one came back right; else 1,
+//   with the reasons.
 //==========================================================================
 
 #include <dirent.h>
 #include <fcntl.h>
 #include <libgen.h>
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +75,7 @@ static const size_t   WIN_SIZE = 4096;   // BAR0: its 4 KB PIO memory; BAR2: its
 static const char *sysfs = "/sys/bus/pci/devices";
 static char ep_bdf[NAME_MAX + 1], rp_bdf[NAME_MAX + 1];
 static int  rp_cfg = -1, ep_cfg = -1, ep_cnt;    // ep_cnt: the EP's link counters, 0 if it has none
+static int  ep_cnt_rev;                          // ... their revision: 1 (8 bits) or 2 (32 bits)
 static int  rp_pcie_cap, rp_aer_cap;
 
 static double now_s(void)
@@ -185,15 +195,18 @@ static int aer_driver(void)
            aer_count("aer_dev_nonfatal", "TOTAL_ERR_NONFATAL") >= 0;
 }
 
-// The EP's link counters: 12 of 8 bits that stop at 255, in three DWs
+// The EP's link counters, in the order of their DWs (revision 2) or bytes
+// (revision 1). Code and disparity errors: the receive bit errors
 static const char *const CNT[] = {
     "L0 exits", "link downs", "code errors", "disparity errors", "bad TLPs", "bad DLLPs", "Naks sent", "duplicate TLPs",
     "Naks received", "replay timeouts", "replay rollovers", "RX buffer errors",
 };
-enum { N_CNT = sizeof CNT / sizeof CNT[0] };
+enum { N_CNT = sizeof CNT / sizeof CNT[0], CNT_CODE = 2, CNT_DISP = 3 };
 
-// its Vendor-Specific Capability: ID 09h, 16 bytes, revision 1. Only read:
-// a clear (a write of 0) would lose the events between the read and the write
+// its Vendor-Specific Capability, ID 09h: revision 2, 52 bytes, a 32-bit
+// counter a DW, wrapping; or revision 1, 16 bytes, four 8-bit counters a DW,
+// stopping at 255. Only read: a clear (a write of 0) would lose the events
+// between the read and the write
 static void find_counters(void)
 {
     char p[PATH_MAX];
@@ -201,33 +214,69 @@ static void find_counters(void)
     if ((ep_cfg = open(p, O_RDONLY)) < 0) return;
     for (int c = cfg_rd(ep_cfg, 0x34, 1) & 0xFC, n = 0; c >= 0x40 && n < 48; n++) {
         uint32_t h = cfg_rd(ep_cfg, c, 4);
-        if ((h & 0xFFFF00FF) == 0x01100009) ep_cnt = c + 4;
+        if ((h & 0xFFFF00FF) == 0x02340009 || (h & 0xFFFF00FF) == 0x01100009) {
+            ep_cnt     = c + 4;
+            ep_cnt_rev = (int)(h >> 24);
+        }
         c = (h >> 8) & 0xFC;
     }
 }
 
 // Reads them into v[]. Returns -1 if the EP does not answer (all ones)
-static int read_counters(uint8_t v[N_CNT])
+static int read_counters(uint32_t v[N_CNT])
 {
-    uint32_t d[N_CNT / 4], ones = 0xFFFFFFFF;
-    for (int i = 0; i < N_CNT / 4; i++) ones &= d[i] = cfg_rd(ep_cfg, ep_cnt + 4 * i, 4);
+    int      dws = ep_cnt_rev == 2 ? N_CNT : N_CNT / 4;
+    uint32_t d[N_CNT], ones = 0xFFFFFFFF;
+    for (int i = 0; i < dws; i++) ones &= d[i] = cfg_rd(ep_cfg, ep_cnt + 4 * i, 4);
     if (ones == 0xFFFFFFFF) return -1;
-    for (int i = 0; i < N_CNT; i++) v[i] = (uint8_t)(d[i / 4] >> (8 * (i % 4)));
+    for (int i = 0; i < N_CNT; i++) v[i] = ep_cnt_rev == 2 ? d[i] : (uint8_t)(d[i / 4] >> (8 * (i % 4)));
     return 0;
 }
 
 struct phase {
-    int         cnt[N_CNT], cnt_sat[N_CNT];   // cnt_sat: the counter reached 255, cnt is a lower bound
-    const char *name;
-    int         secs, cor[N_COR], uncor, retrains, drops;
-    int         bursts, mismatches, ones, checked, reads;   // ones: reads that came back all ones
-    double      mbs_min, mbs_max, mbs_sum, lat_min, lat_max, lat_sum;
+    unsigned long long cnt[N_CNT];
+    int                cnt_sat[N_CNT];   // revision 1: the counter reached 255, cnt is a lower bound
+    double             cnt_s, bits;      // the time the counters' growth covers, the bits received in it
+    int                rate_guessed;     // no Link Status: 2.5 GT/s x1 assumed
+    uint16_t           ls;               // the Link Status of the last bits counted
+    const char        *name;
+    int                secs, cor[N_COR], uncor, retrains, drops;
+    int                bursts, mismatches, ones, checked, reads;   // ones: reads that came back all ones
+    double             mbs_min, mbs_max, mbs_sum, lat_min, lat_max, lat_sum;
 };
 
-// what the last tick saw: the EP's link counters, the AER driver's counters
-static uint8_t cnt_last[N_CNT];
-static int     cnt_valid;
-static long    aer_cor_last[N_COR], aer_uncor_last;
+// what the last tick saw: the EP's link counters, and when; the AER driver's counters
+static uint32_t cnt_last[N_CNT];
+static int      cnt_valid;
+static double   cnt_t_last;
+static long     aer_cor_last[N_COR], aer_uncor_last;
+
+// 95 % upper bound of the mean of a Poisson count k: the lambda whose
+// P(X <= k) is 0.05, i.e. chi-square(0.95, 2k + 2) / 2. Exact (bisection) up
+// to k = 100, Wilson-Hilferty above (within 0.1 % there)
+static double poisson_upper95(unsigned long long k)
+{
+    if (k > 100) {
+        double n = (double)k + 1, z = 1.6448536;
+        return n * pow(1 - 1 / (9 * n) + z * sqrt(1 / (9 * n)), 3);
+    }
+    double lo = (double)k, hi = (double)k + 10 * sqrt((double)k + 1) + 10;
+    for (int it = 0; it < 100; it++) {
+        double l = (lo + hi) / 2, p = 0;
+        for (unsigned long long i = 0; i <= k; i++) p += exp(-l + (double)i * log(l) - lgamma((double)i + 1));
+        if (p > 0.05) lo = l; else hi = l;
+    }
+    return (lo + hi) / 2;
+}
+
+// the line's bit rate of a Link Status: speed x width, 10 bits a symbol
+// (8b/10b, 2.5 and 5 GT/s); 0 with no link
+static double line_bps(uint16_t ls)
+{
+    static const double GTS[] = {0, 2.5e9, 5.0e9, 8.0e9, 16.0e9};
+    int                 s = ls & 0x0F, w = (ls >> 4) & 0x3F;
+    return (s < 1 || s > 4) ? 0 : GTS[s] * w;
+}
 
 // one read checked against its expected value; all ones is the answer of no
 // one (a UR or a Completion Timeout), counted apart too
@@ -241,6 +290,16 @@ static void check(struct phase *p, uint32_t got, uint32_t exp)
 static uint16_t link_status(void)
 {
     return rp_pcie_cap ? (uint16_t)cfg_rd(rp_cfg, rp_pcie_cap + 0x12, 2) : 0;
+}
+
+// a counter's growth since the last read. Revision 2: mod 2^32; a step of
+// 2^31 or more (over a minute of an event every clock) is a clear (PERST#, a
+// new bitstream, a setpci): then all it holds is new. Revision 1: a counter
+// that went down was cleared
+static uint32_t cnt_step(uint32_t v, uint32_t last)
+{
+    if (ep_cnt_rev == 2) return (uint32_t)(v - last) < 0x80000000u ? v - last : v;
+    return v >= last ? v - last : v;
 }
 
 // once a second: the root port's AER (the driver's counters, or the status
@@ -266,18 +325,26 @@ static void tick(struct phase *p, uint16_t *ls_last)
             perror("AER clear");
         }
     }
-    // a counter that went down was cleared (PERST#, a new bitstream, -c's
-    // setpci): then all it holds is new
-    uint8_t v[N_CNT];
+    // the EP's link counters: their growth, and the time and bits it covers
+    uint32_t v[N_CNT];
+    uint16_t ls = link_status();
     if (ep_cnt && !read_counters(v)) {
+        double t = now_s();
         for (int i = 0; i < N_CNT; i++) {
-            p->cnt[i] += (cnt_valid && v[i] >= cnt_last[i]) ? v[i] - cnt_last[i] : v[i];
-            p->cnt_sat[i] |= v[i] == 255;
+            p->cnt[i] += cnt_valid ? cnt_step(v[i], cnt_last[i]) : v[i];
+            p->cnt_sat[i] |= ep_cnt_rev == 1 && v[i] == 255;
             cnt_last[i] = v[i];
         }
-        cnt_valid = 1;
+        if (cnt_valid) {
+            double bps = rp_pcie_cap ? line_bps(ls) : 2.5e9;
+            p->rate_guessed |= !rp_pcie_cap;
+            if (bps > 0) p->ls = ls;
+            p->cnt_s += t - cnt_t_last;
+            p->bits += (t - cnt_t_last) * bps;
+        }
+        cnt_t_last = t;
+        cnt_valid  = 1;
     }
-    uint16_t ls = link_status();
     if ((ls & 0x0800) || (ls & 0x0F) != (*ls_last & 0x0F) || (ls & 0x03F0) != (*ls_last & 0x03F0)) p->retrains++;
     if (!(ls & 0x03F0)) p->drops++;   // width 0: no link
     *ls_last = ls;
@@ -321,8 +388,16 @@ static void report(const struct phase *p)
            aer_sysfs ? "AER driver's counts" : rp_aer_cap ? "seconds with it set" : "no AER", p->retrains, p->drops);
     if (ep_cnt) {
         printf("         the EP counted:");
-        for (int i = 0; i < N_CNT; i++) printf("%s %s %d%s", i ? "," : "", CNT[i], p->cnt[i], p->cnt_sat[i] ? "+" : "");
+        for (int i = 0; i < N_CNT; i++) printf("%s %s %llu%s", i ? "," : "", CNT[i], p->cnt[i], p->cnt_sat[i] ? "+" : "");
         printf("\n");
+    }
+    if (ep_cnt_rev == 2 && p->bits > 0) {
+        unsigned long long k = p->cnt[CNT_CODE] + p->cnt[CNT_DISP];
+        printf("         EP RX: %.3g bits in %.0f s (%.1f GT/s x%d%s, 10 bits a symbol), %llu code + disparity"
+               " errors: BER < %.2g (95 %%; a word counts once)\n",
+               p->bits, p->cnt_s, p->rate_guessed ? 2.5 : line_bps((uint16_t)((p->ls & 0x0F) | 0x10)) / 1e9,
+               p->rate_guessed ? 1 : (p->ls >> 4) & 0x3F, p->rate_guessed ? ", no Link Status: assumed" : "", k,
+               poisson_upper95(k) / p->bits);
     }
     if (p->bursts) {
         printf("         %d bursts: %.2f / %.2f / %.2f MB/s (min / mean / max)", p->bursts, p->mbs_min,
@@ -363,12 +438,16 @@ int main(int argc, char **argv)
     }
     find_counters();
     if (only_cnt) {
-        uint8_t v[N_CNT];
+        uint32_t v[N_CNT];
         if (!ep_cnt || read_counters(v)) {
             fprintf(stderr, "EP %s: no link counters (run as root; an older bitstream has none)\n", ep_bdf);
             return 2;
         }
-        for (int i = 0; i < N_CNT; i++) printf("%-18s %3d%s\n", CNT[i], v[i], v[i] == 255 ? " or more" : "");
+        if (ep_cnt_rev == 1) fprintf(stderr, "revision 1 (an older bitstream): 8 bits, they stop at 255\n");
+        for (int i = 0; i < N_CNT; i++) {
+            if (ep_cnt_rev == 2) printf("%-18s %10u\n", CNT[i], v[i]);
+            else printf("%-18s %3u%s\n", CNT[i], v[i], v[i] == 255 ? " or more" : "");
+        }
         return 0;
     }
     if (find_rp()) {
@@ -418,6 +497,15 @@ int main(int argc, char **argv)
     if (idle.retrains + traffic.retrains) fail = printf("FAIL: the link retrained\n");
     if (idle.uncor + traffic.uncor) fail = printf("FAIL: uncorrectable errors at the root port\n");
     if (idle.mismatches + traffic.mismatches) fail = printf("FAIL: reads came back wrong\n");
+    if (ep_cnt_rev == 2) {
+        for (int i = 0; i < N_CNT; i++) {
+            if (idle.cnt[i] + traffic.cnt[i]) {
+                fail = printf("FAIL: the EP counted %s\n", CNT[i]);
+            }
+        }
+    } else if (ep_cnt) {
+        printf("note: link counters revision 1 (an older bitstream: 8 bits, stop at 255): not judged, no BER\n");
+    }
     if (idle.checked + traffic.checked == 0) fail = printf("FAIL: no read was checked (-i 0 and -t 0?)\n");
     if (!fail) printf("PASS\n");
     return fail ? 1 : 0;
