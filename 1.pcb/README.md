@@ -14,7 +14,7 @@ This is work area for the PCB-related thoughts and explanations, including the s
 #### Ver1
 ✅ Error-free data transfer at 1.25Gbps
 
-🟠 Almost error-free (BER in the order of 10^-11) at 2.5Gbps, but with some additional power filtering. These filter adjustment are going into Ver2 board 
+✅ Within the PCIe spec (BER 1e-12) at 2.5Gbps: BER < 1.4e-13 on the slot card, < 1e-12 on the M.2 card ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). The extra power filtering still goes into the Ver2 board
 
 ❌ We did not manage to get higher than 2.5Gbps connections between v005 GS and M2 Ver1
  

@@ -43,6 +43,7 @@
 
 #### 🧪 Lab-tested for interoperability
 - With a Raspberry Pi CM5 host: PIO and DMA, 15 loads, then 44 more, without data corruption, also through line errors ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), [the board campaign](6.test/README.md#board-campaign-2026-12-10)).
+- Bit error rate within the spec (1e-12) on both cards: < 1.4e-13 on the slot card, < 1e-12 on the M.2 card ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), [6.test](6.test/README.md#bit-error-rate)).
 - Next: a Linux PC; then the AMD/Xilinx Artix-7 Root Complex, Direct and behind a PCIE Gen2.1 Switch (ASM1184e).
 
 #### 🧩 LiteX integration
