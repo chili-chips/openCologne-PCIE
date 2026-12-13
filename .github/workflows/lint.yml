@@ -119,6 +119,16 @@ jobs:
           VIEW: sim
         run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
 
+      # pcie_litex_top, the core for LiteX (7.litex), with -D PCIE_LITEX: a
+      # change in the core that breaks it fails here
+      - name: run-lint (LiteX view)
+        if: always()
+        env:
+          YOSYS_ARGS: -m slang
+          LINT_WORK: ${{ runner.temp }}/lint/litex
+          VIEW: litex
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang
+
       # The default build (top_pkg) has no CPU, no BAR2 and no DMA: both views
       # again on the full build, all three on
       - name: the full build
