@@ -81,7 +81,7 @@ class _CRG(LiteXModule):
 # BaseSoC
 
 class BaseSoC(SoCMini):
-    def __init__(self, rtl_dir, sys_clk_freq=40e6, toolchain="peppercorn",
+    def __init__(self, rtl_dir, sys_clk_freq=30e6, toolchain="peppercorn",
         pcie_ndmas           = 1,
         dma_buffering_depth  = 256,
         max_pending_requests = 4,
@@ -129,10 +129,11 @@ def main():
     parser.add_target_argument("--rtl-dir",
         default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "2.rtl"),
         help="openCologne-PCIE 2.rtl directory (default: ../2.rtl).")
-    parser.add_target_argument("--sys-clk-freq",         default=40e6, type=float, help="System clock frequency.")
+    parser.add_target_argument("--sys-clk-freq",         default=30e6, type=float, help="System clock frequency.")
     parser.add_target_argument("--pcie-ndmas",           default=1,    type=int,   help="Number of PCIe DMA channels.")
     parser.add_target_argument("--dma-buffering-depth",  default=256,  type=int,   help="DMA buffering depth (bytes).")
     parser.add_target_argument("--max-pending-requests", default=4,    type=int,   help="PCIe read requests in flight (completion buffers).")
+    parser.add_target_argument("--seed",                 default=1,    type=int,   help="nextpnr seed.")
     parser.add_target_argument("--driver",               action="store_true",      help="Generate the LitePCIe driver.")
     parser.set_defaults(toolchain="peppercorn")
     args = parser.parse_args()
@@ -153,7 +154,7 @@ def main():
         if not args.build:
             builder.compile_software = False
             builder.compile_gateware = False
-        builder.build(**parser.toolchain_argdict)
+        builder.build(**parser.toolchain_argdict, seed=args.seed)
 
     if args.driver:
         generate_litepcie_software(soc, os.path.join(builder.output_dir, "driver"))
