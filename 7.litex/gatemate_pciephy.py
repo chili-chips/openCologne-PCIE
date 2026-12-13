@@ -1,5 +1,19 @@
-# GateMatePCIEPHY: openCologne-PCIE (soft PCIe Gen1 x1 EndPoint on the GateMate
-# CC_SERDES) as a LitePCIe PHY.
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   GateMatePCIEPHY: openCologne-PCIE, the soft PCIe Gen1 x1 EP on the
+#   GateMate CC_SERDES, as a LitePCIe PHY. Modeled on LitePCIe's 64-bit
+#   S7PCIEPHY (litepcie/phy/s7pciephy.py, Florent Kermarrec, BSD-2-Clause):
+#   the core's user side is the 64-bit AXI-Stream and cfg sideband of the
+#   7-series PCIE_2_1, so the streams, byte order (endianness "big") and RX
+#   alignment are the same. Instantiates pcie_litex_top and adds its sources
+#   (2.rtl/pcie_litex_top.filelist) to the platform.
+#==========================================================================
 
 import os
 import subprocess
@@ -38,9 +52,10 @@ class GateMatePCIEPHY(LiteXModule):
                 ("``0b0``", "Link Down."),
                 ("``0b1``", "Link Up (DL_Active)."),
             ]),
-            CSRField("rate",  size=1, description="Link rate, always 0 (2.5 GT/s)."),
-            CSRField("width", size=2, description="Link width, always 0 (x1)."),
-            CSRField("ltssm", size=6, description="LTSSM state."),
+            # rate, width and ltssm are not driven: they read 0.
+            CSRField("rate",  size=1, description="Link rate. Not driven: reads 0 (the link is 2.5 GT/s)."),
+            CSRField("width", size=2, description="Link width. Not driven: reads 0 (the link is x1)."),
+            CSRField("ltssm", size=6, description="LTSSM state. Not driven: reads 0 (the core does not export it)."),
         ])
         self._msi_enable        = CSRStatus(description="MSI Enable Status. ``1``: MSI is enabled.")
         self._msix_enable       = CSRStatus(description="MSI-X Enable Status (not supported, 0).")
@@ -125,7 +140,8 @@ class GateMatePCIEPHY(LiteXModule):
             # cfg_id is {bus[15:8], device[7:3], function[2:0]}
             self.id.eq(self.add_resync(cfg_id)),
             convert_size(dcommand[12:15], self.max_request_size, max_size=512),
-            convert_size(dcommand[5:8],   self.max_payload_size, max_size=512),
+            # The core's buffers hold 256-byte payloads (top_pkg PCIE_MPS_BYTES).
+            convert_size(dcommand[5:8],   self.max_payload_size, max_size=256),
             self._bus_master_enable.status.eq(self.add_resync(cfg_bme)),
             self._msi_enable.status.eq(self.add_resync(cfg_msi_en)),
             self._link_status.fields.status.eq(self.add_resync(dll_up)),
@@ -216,3 +232,9 @@ class GateMatePCIEPHY(LiteXModule):
     def add_ltssm_tracer(self):
         pass
 
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 13, 2026
+# -----------------------------------------------------------------------------
