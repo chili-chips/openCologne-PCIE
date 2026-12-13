@@ -104,6 +104,7 @@ On the board: [Load the bitstream](4.build/README.md#load-the-bitstream).
 ### References:
 
 - **[PCIE Primer](http://www.anita-simulators.org.uk/wyvernsemi/articles/pci_express.pdf) by Simon Southwell**
+- **[eduBOS5](https://github.com/chili-chips/eduBOS5)**, our open-source RISC-V CPU (RV32IM): the optional SoC CPU (`PLUS_EDUBOS5`)
 
 --------------------
 
