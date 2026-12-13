@@ -53,6 +53,10 @@ design_rtl() {
   fi
 }
 
+litex_rtl() {
+  render_rtl "$1" "$1/pcie_litex_top.filelist" "$1/$SERDES_MODEL/synth.filelist"
+}
+
 compat_rtl() {
   render_rtl "$1" "$1/5.tlp/trn_compat.filelist"
 }

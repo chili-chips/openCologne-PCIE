@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   pcie_litex_top (LiteX, 7.litex) and everything under it, in compile
+//   order. Build with -D PCIE_LITEX.
+//==========================================================================
+
+-F pcie_top.filelist
+-F 1.phy/phy.filelist
+pcie_litex_top.sv
