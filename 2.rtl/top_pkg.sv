@@ -29,7 +29,7 @@ package top_pkg;
 
   // BAR1: a hw_pio there too (the 3-BAR configuration). 0 (default): BAR1 not
   // implemented
-  localparam bit PLUS_BAR1_PIO = 1'b0;
+  localparam bit PLUS_BAR1_PIO   = 1'b0;
 
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. Run on a
   // board (Raspberry Pi CM5, LitePCIe's driver, #58). 0 (default, by

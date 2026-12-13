@@ -134,9 +134,10 @@ jobs:
       - name: the full build
         if: always()
         run: |
+          # any spaces before the '=': Verible aligns the '=' of a group
           for o in PLUS_EDUBOS5 PLUS_BAR2_BURSTPIO PLUS_DMA; do
-            sed -i "s/localparam bit $o = 1'b0;/localparam bit $o = 1'b1;/" 2.rtl/top_pkg.sv
-            grep -q "localparam bit $o = 1'b1;" 2.rtl/top_pkg.sv
+            sed -i -E "s/(localparam bit $o +=) 1'b0;/\1 1'b1;/" 2.rtl/top_pkg.sv
+            grep -q -E "localparam bit $o += 1'b1;" 2.rtl/top_pkg.sv
           done
 
       - name: run-lint (chip view, the full build)
