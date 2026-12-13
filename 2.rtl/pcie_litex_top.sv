@@ -1,15 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
 // Description:
-//   pcie_litex_top: the EndPoint without the SOC, with flat ports, for LiteX.
+//   pcie_litex_top: the EP without the SOC, with flat ports, for LiteX
+//   (7.litex, GateMatePCIEPHY). Migen's Instance connects only plain ports,
+//   so the SV interfaces of pcie_core end here:
 //
-//   clk_brd, perst_n --> clk_rst_gen --> phy_top (CC_SERDES) <-pipe-> pcie_core
-//   s_axis_tx / m_axis_rx / cfg_* <--> LitePCIe
+//     clk_brd, perst_n --> clk_rst_gen --> phy_top (CC_SERDES) <-pipe-> pcie_core
+//     s_axis_tx / m_axis_rx / cfg_* <--> LitePCIe
 //
-//   Build with PCIE_LITEX defined: top_pkg then routes BAR0 and Completions
-//   to trn_bridge (PLUS_EDUBOS5=1, no soc_top), so every TLP reaches LitePCIe.
+//   Build with PCIE_LITEX defined: top_pkg then routes BAR0 and the
+//   Completions to trn_bridge (PLUS_EDUBOS5 1, no soc_top), so every TLP but
+//   BAR2's reaches LitePCIe.
 //
-//   Clocks: everything on the user side is in the pcie_clk domain (PCLK,
-//   31.25 MHz at Gen1). pcie_clk only runs once the SerDes PLL is up, hold
-//   the LiteX side in reset with pcie_rst_n (core_rst_n).
+//   Clocks: the user side is in the pcie_clk domain (PCLK, 31.25 MHz at
+//   Gen1). pcie_clk runs only once the SerDes PLL is up: hold the LiteX side
+//   in reset with pcie_rst_n.
+//
+//==========================================================================
+
 module pcie_litex_top
   import top_pkg::*;
   import tl_pkg::*;
@@ -151,3 +164,10 @@ module pcie_litex_top
   assign cfg_int_rdy  = cfg.int_rdy;
 
 endmodule : pcie_litex_top
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 13, 2026
+// -----------------------------------------------------------------------------

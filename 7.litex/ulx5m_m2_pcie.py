@@ -1,9 +1,19 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
-# LiteX SoC with openCologne-PCIE (GateMatePCIEPHY) on the ULX5M-M2 card (CCGM1A1).
-# No CPU: the host drives everything over PCIe (BAR0 = LiteX CSRs), as LitePCIe's own targets.
+# SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   LiteX SoC with GateMatePCIEPHY on the ULX5M-M2 card (CCGM1A1): LitePCIe
+#   endpoint, one DMA and MSI; BAR0 maps the LiteX CSRs, BAR2 is the core's
+#   Burst PIO. No CPU: the host drives it over PCIe. Pins from
+#   4.build/hw_build/top.M2.ccf.
 #
-# Build:   cd 7.litex && ./ulx5m_m2_pcie.py --build --driver
+#   usage:  cd 7.litex && python3 ulx5m_m2_pcie.py --build [--driver] [--load]
+#==========================================================================
 
 import os
 import sys
@@ -154,3 +164,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 13, 2026
+# -----------------------------------------------------------------------------
