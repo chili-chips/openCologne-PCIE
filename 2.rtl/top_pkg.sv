@@ -31,19 +31,10 @@ package top_pkg;
   // implemented
   localparam bit PLUS_BAR1_PIO = 1'b0;
 
-<<<<<<< HEAD
   // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. Run on a
   // board (Raspberry Pi CM5, LitePCIe's driver, #58). 0 (default, by
   // decision: the default build stays small): no DMA
-  localparam bit PLUS_DMA = 1'b0;
-=======
-  // DMA in hardware (LitePCIe DMA, #39): bus-master MemRd/MemWr. 0 (default): no DMA
-`ifdef PCIE_LITEX
-  localparam bit PLUS_DMA = 1'b0;  // LiteX: LitePCIe brings its own DMA
-`else
-  localparam bit PLUS_DMA = 1'b0;
-`endif
->>>>>>> a222895 (Update top_pkg.sv format)
+  localparam bit PLUS_DMA        = 1'b0;
 
   // DMA with 64-bit host addresses (PLUS_DMA), as LitePCIe's address_width 64:
   // a descriptor's address [63:32] comes with its table_we write, and the
