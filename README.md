@@ -222,30 +222,33 @@ There are two ways to move data over PCIE:
 
 Our core has two kinds of PIO, which differ in what answers inside the EP. That makes three access types:
 
-| Access type | Who moves the data | What answers in our EP | Good for |
-|---|---|---|---|
-| **PIO** (BAR0) | the host's CPU | hardware (`hw_pio`, the default), or firmware on our small RISC-V CPU (`PLUS_EDUBOS5 = 1`: Firmware PIO) | control, status, a few bytes |
-| **Burst PIO** (BAR2) | the host's CPU | hardware, a 64 KB block RAM | small blocks; large ones if the host can send full packets |
-| **DMA** | our EP | hardware | large blocks, with any host |
+<table>
+<tr><th><sub>Access type</sub></th><th><sub>Who moves the data</sub></th><th><sub>What answers in our EP</sub></th><th><sub>Good for</sub></th></tr>
+<tr><td><sub><b>PIO</b> (BAR0)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware (<code>hw_pio</code>, the default), or firmware on our small RISC-V CPU (<code>PLUS_EDUBOS5 = 1</code>: Firmware PIO)</sub></td><td><sub>control, status, a few bytes</sub></td></tr>
+<tr><td><sub><b>Burst PIO</b> (BAR2)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware, a 64 KB block RAM</sub></td><td><sub>small blocks; large ones if the host can send full packets</sub></td></tr>
+<tr><td><sub><b>DMA</b></sub></td><td><sub>our EP</sub></td><td><sub>hardware</sub></td><td><sub>large blocks, with any host</sub></td></tr>
+</table>
 
 **Full packets are what makes an access fast.** Each PCIE packet (TLP) carries up to 256 bytes of data here, or 128 if the host [says so](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes), plus 20 to 24 bytes of overhead whatever it carries. Who builds the packet decides how full it is:
 
-| Who sends the packets | Data per packet | Why |
-|---|---|---|
-| **Linux CPU**: a PC, a Raspberry Pi | 4 or 8 bytes | each load or store instruction becomes a packet of its own. Up to 64 bytes is possible from user space: BAR2 is prefetchable, so Linux maps it write-combined (`resource2_wc`) |
-| **Embedded CPU** whose own software builds them, such as the eduBOS5 in [openPCIE](https://github.com/chili-chips/openPCIE)'s Root Complex | up to 128 bytes | the software fills the packet, one 4-byte word at a time, then sends it |
-| **Hardware** in the host | up to 256 bytes | it sends full packets back to back |
-| **Our EP**, with DMA | up to 256 bytes | the same, and any host will do |
+<table>
+<tr><th><sub>Who sends the packets</sub></th><th><sub>Data per packet</sub></th><th><sub>Why</sub></th></tr>
+<tr><td><sub><b>Linux CPU</b>: a PC, a Raspberry Pi</sub></td><td><sub>4 or 8 bytes</sub></td><td><sub>each load or store instruction becomes a packet of its own. Up to 64 bytes is possible from user space: BAR2 is prefetchable, so Linux maps it write-combined (<code>resource2_wc</code>)</sub></td></tr>
+<tr><td><sub><b>Embedded CPU</b> whose own software builds them, such as the eduBOS5 in <a href="https://github.com/chili-chips/openPCIE">openPCIE</a>'s Root Complex</sub></td><td><sub>up to 128 bytes</sub></td><td><sub>the software fills the packet, one 4-byte word at a time, then sends it</sub></td></tr>
+<tr><td><sub><b>Hardware</b> in the host</sub></td><td><sub>up to 256 bytes</sub></td><td><sub>it sends full packets back to back</sub></td></tr>
+<tr><td><sub><b>Our EP</b>, with DMA</sub></td><td><sub>up to 256 bytes</sub></td><td><sub>the same, and any host will do</sub></td></tr>
+</table>
 
 So Burst PIO is almost a poor man's DMA. Our hardware takes full packets as fast as the line brings them, but the host has to send them.
 
 **Which one to use:**
 
-| Your host | Control, status, up to a packet | Many packets |
-|---|---|---|
-| Linux | PIO: BAR0, or Burst PIO for speed | **DMA** |
-| Embedded CPU, builds its own packets | PIO, with full packets where it can | **DMA** if its CPU should be free, else Burst PIO |
-| Hardware that sends full packets | PIO | **Burst PIO**: on par with DMA, and nothing to set up |
+<table>
+<tr><th><sub>Your host</sub></th><th><sub>Control, status, up to a packet</sub></th><th><sub>Many packets</sub></th></tr>
+<tr><td><sub>Linux</sub></td><td><sub>PIO: BAR0, or Burst PIO for speed</sub></td><td><sub><b>DMA</b></sub></td></tr>
+<tr><td><sub>Embedded CPU, builds its own packets</sub></td><td><sub>PIO, with full packets where it can</sub></td><td><sub><b>DMA</b> if its CPU should be free, else Burst PIO</sub></td></tr>
+<tr><td><sub>Hardware that sends full packets</sub></td><td><sub>PIO</sub></td><td><sub><b>Burst PIO</b>: on par with DMA, and nothing to set up</sub></td></tr>
+</table>
 
 > The DMA is off by default (`PLUS_DMA = 0`), to keep the default build small. It meets timing since 2026-12-02 ([with a recent nextpnr](4.build/README.md#tool-versions)), and has run on a board: a Raspberry Pi CM5 host, LitePCIe's driver and `dma_test` unchanged, 0 errors; on 2026-12-09, PIO and DMA traffic over 15 loads, no data corruption ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). A host with RAM above 4 GB needs `PLUS_DMA_ADDR64`, or a 32-bit DMA window (on the CM5, `dtoverlay=pcie-32bit-dma-pi5`, as in those runs). `PLUS_DMA_ADDR64` without the overlay has run on the CM5 too: 4 of 4 loads, `dma_test` 0 errors ([the driver fix](2.rtl/8.dma/README.md#64-bit-addresses)).
 
@@ -613,41 +616,42 @@ A sampler of relevant posts:
 - [2025-10-02, LinkedIn (announcement)](https://www.linkedin.com/feed/update/urn:li:activity:7379769413421559808)
 - [2025-08-25, LinkedIn (pcievhost)](https://www.linkedin.com/feed/update/urn:li:ugcPost:7362742908170473473?commentUrn=urn%3Ali%3Acomment%3A%28ugcPost%3A7362742908170473473%2C7363111076936232962%29&dashCommentUrn=urn%3Ali%3Afsd_comment%3A%287363111076936232962%2Curn%3Ali%3AugcPost%3A7362742908170473473%29)
 
-**Issues filed upstream** from this project, open and closed. Details of the open ones: their trackers in our [issues](https://github.com/chili-chips/openCologne-PCIE/issues).
+**Contributions upstream** from this project: issues, ideas, offers and test cases, open and closed. Thanks to the maintainers who attended to them. Details of the open ones: their trackers in our [issues](https://github.com/chili-chips/openCologne-PCIE/issues).
 
-| Tool / project | Issue | What | State |
-|---|---|---|---|
-| nextpnr | [nextpnr#1909](https://github.com/YosysHQ/nextpnr/issues/1909) | report utilization per hierarchy level | open |
-| nextpnr | [nextpnr#1942](https://github.com/YosysHQ/nextpnr/issues/1942) | router2 diverges: overuse falls, then rises ([#28](https://github.com/chili-chips/openCologne-PCIE/issues/28)) | fixed for us by [nextpnr#1943](https://github.com/YosysHQ/nextpnr/pull/1943), OSS CAD Suite 2026-11-26 |
-| nextpnr | [nextpnr#1732](https://github.com/YosysHQ/nextpnr/issues/1732) (comment) | router2 never clears one overused wire: two nets take it in turns | open |
-| prjpeppercorn-test-cases | [#12](https://github.com/YosysHQ/prjpeppercorn-test-cases/issues/12) | offer: this design as a test case for their regression and QA runs | open |
-| prjpeppercorn | [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42) | expose nextpnr's `timing_opt` pass on GateMate (`-o timing-opt`), as openXC7 does for Xilinx ([timing closure](4.build/README.md#timing-closure-difficulties)) | open |
-| nextpnr | [nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954) | a post-route critical-path pass for himbaechel, GateMate included | open |
-| nextpnr | [nextpnr#1968](https://github.com/YosysHQ/nextpnr/issues/1968) | placement-aware register and logic replication, to replace our hand-made copies ([#38](https://github.com/chili-chips/openCologne-PCIE/issues/38)) | open |
-| Yosys | [yosys#6587](https://github.com/YosysHQ/yosys/issues/6587) | register and logic replication by fanout, `max_fanout` ([#38](https://github.com/chili-chips/openCologne-PCIE/issues/38)) | open |
-| prjpeppercorn | [prjpeppercorn#43](https://github.com/YosysHQ/prjpeppercorn/issues/43) | no CC_SERDES port timing: nextpnr ignores the SerDes ports, a timing PASS does not cover them ([#35](https://github.com/chili-chips/openCologne-PCIE/issues/35), TX_NEG workaround); same gap in [nextpnr#1882](https://github.com/YosysHQ/nextpnr/issues/1882) | open: Cologne Chip will add the timings |
-| Yosys | [yosys#6500](https://github.com/YosysHQ/yosys/issues/6500) | `read_slang --best-effort-hierarchy`: a modport output the module never assigns (per-block build) | open |
-| Yosys | [yosys#6566](https://github.com/YosysHQ/yosys/issues/6566) | no warning when `memory_libmap` adds fabric logic to emulate read-first (72 DFF, 76 LUT for the eduBOS5 register file; [workaround](4.build/README.md#block-ram-without-read-first)) | open |
-| fpgacapZero | [fpgacapZero#89](https://github.com/lcapossio/fpgacapZero/issues/89) | GateMate support for its UART logic analyzer (GateMate has no user JTAG); we offer this design as the test vehicle ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31)) | open: a PR with `examples/gatemate_evb/` is welcome |
-| Verilator | [verilator#9144](https://github.com/verilator/verilator/issues/9144) (comment) | `=== 'z` on a tristate net driven to 0 ([#17](https://github.com/chili-chips/openCologne-PCIE/issues/17)) | open |
-| Verilator | [verilator#9347](https://github.com/verilator/verilator/issues/9347) | no lint for a variable used before its declaration (`tb_tl_top.sv`; [#25](https://github.com/chili-chips/openCologne-PCIE/issues/25)) | closed (fixed, `USEBEFOREDECL`, [verilator#9358](https://github.com/verilator/verilator/pull/9358)) |
-| Verilator | [verilator#9448](https://github.com/verilator/verilator/issues/9448) | UNUSEDSIGNAL's "In instance" note names the wrong one of two instances that differ by parameters (`tb_dll_phy`; [#40](https://github.com/chili-chips/openCologne-PCIE/issues/40)) | closed (fixed 2026-12-02; in our Verilator since 2026-12-04) |
-| Verilator | [verilator#9519](https://github.com/verilator/verilator/issues/9519) | no `ENUMVALUE` when an integral output port drives an enum (XSIM rejects it; `phy_vproc_rc.sv` now casts) | closed (fixed, [verilator#9536](https://github.com/verilator/verilator/pull/9536)) |
-| Icarus Verilog | [iverilog#1969](https://github.com/steveicarus/iverilog/issues/1969) | a member of a struct parameter is rejected, then ivl aborts (`net_scope.cc:516`) (`tlp_rx` now takes `INIT_HDR`/`INIT_DATA`) | open |
-| Icarus Verilog | [iverilog#1970](https://github.com/steveicarus/iverilog/issues/1970) | an interface port passed on to an instance: its members can no longer be read (`pcie_core`, `pcie_top`, `trn_top` read them into signals first) | open |
-| Icarus Verilog | [iverilog#1961](https://github.com/steveicarus/iverilog/issues/1961) | an integral output port drives an enum without an error (XSIM rejects it; `phy_vproc_rc.sv` now casts) | open |
-| Icarus Verilog | [iverilog#1957](https://github.com/steveicarus/iverilog/issues/1957) | an instance in a generate block takes no interface instance of its module (`hw_pio` in `pcie_core`; now instantiated always, our EP RTL runs on Icarus) | open |
-| Icarus Verilog | [iverilog#1820](https://github.com/steveicarus/iverilog/issues/1820) | `unique if` / `priority if`: syntax error (eduBOS5; the Makefile hands Icarus plain-`if` copies) | open |
-| Icarus Verilog | [iverilog#266](https://github.com/steveicarus/iverilog/issues/266) (comment) | unpacked structs (PeakRDL's `csr_pkg.sv`, which `4.build/MakefileCSR` now makes packed) | open |
-| Icarus Verilog | iverilog#1703 | `?:` between values of one enum needs a cast ([#18](https://github.com/chili-chips/openCologne-PCIE/issues/18)) | open, as [iverilog#1048](https://github.com/steveicarus/iverilog/issues/1048) |
-| Icarus Verilog | iverilog#1699 | an imported package constant in a `?:` port connection reads as z | closed (fixed, [iverilog#1702](https://github.com/steveicarus/iverilog/pull/1702)) |
-| WaveCrux | [wavecrux#100](https://github.com/Ferrite-Engineering/wavecrux/issues/100), [#101](https://github.com/Ferrite-Engineering/wavecrux/issues/101), [#102](https://github.com/Ferrite-Engineering/wavecrux/issues/102), [#103](https://github.com/Ferrite-Engineering/wavecrux/issues/103), [#89](https://github.com/Ferrite-Engineering/wavecrux/issues/89) (comment), ours [#22](https://github.com/chili-chips/openCologne-PCIE/issues/22) | decoder row colors; type to filter the signal pickers; session decoder bindings, WCP item names and tabs; raw 8b/10b symbol lane; WCP load of a session | upstream: #102 closed (fixed in 1.2.0 and for 2.0; the rest is [#118](https://github.com/Ferrite-Engineering/wavecrux/issues/118) and [#119](https://github.com/Ferrite-Engineering/wavecrux/issues/119)), the others open; our tracker #22 closed |
-| JanusHDL | [#59](https://github.com/chili-chips/openCologne-PCIE/issues/59) | 0.33.0: `--strict` rejects an enum field of a packed struct array element (`tlp_rx_dispatch`; `EP=rtl` stops at elaboration) | closed (fixed in 0.34.0) |
-| JanusHDL | [#57](https://github.com/chili-chips/openCologne-PCIE/issues/57) | 0.30.0: an integral output port drives an enum without an error (XSIM rejects it) | closed (fixed in 0.33.0) |
-| JanusHDL | [#1](https://github.com/chili-chips/openCologne-PCIE/issues/1) | 0.17.0: what simulates and what does not | closed |
-| JanusHDL | [#2](https://github.com/chili-chips/openCologne-PCIE/issues/2) | performance against Verilator and Icarus | open |
-| JanusHDL | [#30](https://github.com/chili-chips/openCologne-PCIE/issues/30) | 0.24.0: a constant function's local unpacked array has its dimensions swapped (our LCRC masks come out X) | closed (fixed in 0.25.0) |
-| JanusHDL | [#24](https://github.com/chili-chips/openCologne-PCIE/issues/24) | 0.22.0: a hierarchical name with a select and a member names nothing | closed (fixed in 0.24.0) |
+<table>
+<tr><th><sub>Tool</sub></th><th><sub>Contribution</sub></th><th><sub>What</sub></th><th><sub>State</sub></th></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1909">nextpnr#1909</a></sub></td><td><sub>report utilization per hierarchy level</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1942">nextpnr#1942</a></sub></td><td><sub>router2 diverges: overuse falls, then rises (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/28">#28</a>)</sub></td><td><sub>fixed for us by <a href="https://github.com/YosysHQ/nextpnr/pull/1943">nextpnr#1943</a>, OSS CAD Suite 2026-11-26</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1732">nextpnr#1732</a> (comment)</sub></td><td><sub>router2 never clears one overused wire: two nets take it in turns</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>prjpeppercorn-test-cases</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn-test-cases/issues/12">#12</a></sub></td><td><sub>offer: this design as a test case for their regression and QA runs</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/42">prjpeppercorn#42</a></sub></td><td><sub>expose nextpnr's <code>timing_opt</code> pass on GateMate (<code>-o timing-opt</code>), as openXC7 does for Xilinx (<a href="4.build/README.md#timing-closure-difficulties">timing closure</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1954">nextpnr#1954</a></sub></td><td><sub>a post-route critical-path pass for himbaechel, GateMate included</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1968">nextpnr#1968</a></sub></td><td><sub>placement-aware register and logic replication, to replace our hand-made copies (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6587">yosys#6587</a></sub></td><td><sub>register and logic replication by fanout, <code>max_fanout</code> (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/43">prjpeppercorn#43</a></sub></td><td><sub>no CC_SERDES port timing: nextpnr ignores the SerDes ports, a timing PASS does not cover them (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/35">#35</a>, TX_NEG workaround); same gap in <a href="https://github.com/YosysHQ/nextpnr/issues/1882">nextpnr#1882</a></sub></td><td><sub>open: Cologne Chip will add the timings</sub></td></tr>
+<tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6500">yosys#6500</a></sub></td><td><sub><code>read_slang --best-effort-hierarchy</code>: a modport output the module never assigns (per-block build)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6566">yosys#6566</a></sub></td><td><sub>no warning when <code>memory_libmap</code> adds fabric logic to emulate read-first (72 DFF, 76 LUT for the eduBOS5 register file; <a href="4.build/README.md#block-ram-without-read-first">workaround</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>fpgacapZero</sub></td><td><sub><a href="https://github.com/lcapossio/fpgacapZero/issues/89">fpgacapZero#89</a></sub></td><td><sub>GateMate support for its UART logic analyzer (GateMate has no user JTAG); we offer this design as the test vehicle (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/31">#31</a>)</sub></td><td><sub>open: a PR with <code>examples/gatemate_evb/</code> is welcome</sub></td></tr>
+<tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9144">verilator#9144</a> (comment)</sub></td><td><sub><code>=== 'z</code> on a tristate net driven to 0 (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/17">#17</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9347">verilator#9347</a></sub></td><td><sub>no lint for a variable used before its declaration (<code>tb_tl_top.sv</code>; <a href="https://github.com/chili-chips/openCologne-PCIE/issues/25">#25</a>)</sub></td><td><sub>closed (fixed, <code>USEBEFOREDECL</code>, <a href="https://github.com/verilator/verilator/pull/9358">verilator#9358</a>)</sub></td></tr>
+<tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9448">verilator#9448</a></sub></td><td><sub>UNUSEDSIGNAL's "In instance" note names the wrong one of two instances that differ by parameters (<code>tb_dll_phy</code>; <a href="https://github.com/chili-chips/openCologne-PCIE/issues/40">#40</a>)</sub></td><td><sub>closed (fixed 2026-12-02; in our Verilator since 2026-12-04)</sub></td></tr>
+<tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9519">verilator#9519</a></sub></td><td><sub>no <code>ENUMVALUE</code> when an integral output port drives an enum (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>closed (fixed, <a href="https://github.com/verilator/verilator/pull/9536">verilator#9536</a>)</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1969">iverilog#1969</a></sub></td><td><sub>a member of a struct parameter is rejected, then ivl aborts (<code>net_scope.cc:516</code>) (<code>tlp_rx</code> now takes <code>INIT_HDR</code>/<code>INIT_DATA</code>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1970">iverilog#1970</a></sub></td><td><sub>an interface port passed on to an instance: its members can no longer be read (<code>pcie_core</code>, <code>pcie_top</code>, <code>trn_top</code> read them into signals first)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1961">iverilog#1961</a></sub></td><td><sub>an integral output port drives an enum without an error (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1957">iverilog#1957</a></sub></td><td><sub>an instance in a generate block takes no interface instance of its module (<code>hw_pio</code> in <code>pcie_core</code>; now instantiated always, our EP RTL runs on Icarus)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1820">iverilog#1820</a></sub></td><td><sub><code>unique if</code> / <code>priority if</code>: syntax error (eduBOS5; the Makefile hands Icarus plain-<code>if</code> copies)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/266">iverilog#266</a> (comment)</sub></td><td><sub>unpacked structs (PeakRDL's <code>csr_pkg.sv</code>, which <code>4.build/MakefileCSR</code> now makes packed)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub>iverilog#1703</sub></td><td><sub><code>?:</code> between values of one enum needs a cast (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/18">#18</a>)</sub></td><td><sub>open, as <a href="https://github.com/steveicarus/iverilog/issues/1048">iverilog#1048</a></sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub>iverilog#1699</sub></td><td><sub>an imported package constant in a <code>?:</code> port connection reads as z</sub></td><td><sub>closed (fixed, <a href="https://github.com/steveicarus/iverilog/pull/1702">iverilog#1702</a>)</sub></td></tr>
+<tr><td><sub>WaveCrux</sub></td><td><sub><a href="https://github.com/Ferrite-Engineering/wavecrux/issues/100">wavecrux#100</a>, <a href="https://github.com/Ferrite-Engineering/wavecrux/issues/101">#101</a>, <a href="https://github.com/Ferrite-Engineering/wavecrux/issues/102">#102</a>, <a href="https://github.com/Ferrite-Engineering/wavecrux/issues/103">#103</a>, <a href="https://github.com/Ferrite-Engineering/wavecrux/issues/89">#89</a> (comment), ours <a href="https://github.com/chili-chips/openCologne-PCIE/issues/22">#22</a></sub></td><td><sub>decoder row colors; type to filter the signal pickers; session decoder bindings, WCP item names and tabs; raw 8b/10b symbol lane; WCP load of a session</sub></td><td><sub>upstream: #102 closed (fixed in 1.2.0 and for 2.0; the rest is <a href="https://github.com/Ferrite-Engineering/wavecrux/issues/118">#118</a> and <a href="https://github.com/Ferrite-Engineering/wavecrux/issues/119">#119</a>), the others open; our tracker #22 closed</sub></td></tr>
+<tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/59">#59</a></sub></td><td><sub>0.33.0: <code>--strict</code> rejects an enum field of a packed struct array element (<code>tlp_rx_dispatch</code>; <code>EP=rtl</code> stops at elaboration)</sub></td><td><sub>closed (fixed in 0.34.0)</sub></td></tr>
+<tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/57">#57</a></sub></td><td><sub>0.30.0: an integral output port drives an enum without an error (XSIM rejects it)</sub></td><td><sub>closed (fixed in 0.33.0)</sub></td></tr>
+<tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/1">#1</a></sub></td><td><sub>0.17.0: what simulates and what does not</sub></td><td><sub>closed</sub></td></tr>
+<tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/2">#2</a></sub></td><td><sub>performance against Verilator and Icarus</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/30">#30</a></sub></td><td><sub>0.24.0: a constant function's local unpacked array has its dimensions swapped (our LCRC masks come out X)</sub></td><td><sub>closed (fixed in 0.25.0)</sub></td></tr>
+<tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/24">#24</a></sub></td><td><sub>0.22.0: a hierarchical name with a select and a member names nothing</sub></td><td><sub>closed (fixed in 0.24.0)</sub></td></tr>
+</table>
 
 Numbers without a link were filed from an account that is no longer available. JanusHDL has no public tracker (closed source; it does not decrypt vendor IP such as AMD's `secureip`, so openPCIE runs it without the hard macro): its issues are in our repos, under the `JanusHDL` label ([here](https://github.com/chili-chips/openCologne-PCIE/issues?q=label%3AJanusHDL)).
 
