@@ -38,10 +38,20 @@ package pipe_pkg;
 
   // To the SerDes
   typedef struct packed {
-    pipe_sym_t sym;        // [73:2]
-    logic      elec_idle;  // [1]
-    logic      detect_rx;  // [0]    receiver detection
+    pipe_flags_t bad;        // [81:74] per symbol: send an invalid code (error injection, phy_top)
+    pipe_sym_t   sym;        // [73:2]
+    logic        elec_idle;  // [1]
+    logic        detect_rx;  // [0]    receiver detection
   } serdes_tx_t;
+
+  // Error injection (top_pkg PLUS_ERR_INJ): the code group a symbol marked bad
+  // goes out as, the SerDes's 8b/10b encoder bypassed for it (DS1001 Fig. 2.34:
+  // bit 9 DISPMODE, bit 8 DISPVAL, [7:0] TX_DATA). 1100001110 in line order (bit 0
+  // first), as pcieVHost's FAULT_TX_BAD_CODE: in neither column for any byte or K
+  // symbol, five ones (the running disparity stays), no comma with any symbol
+  // around it. Its [7:0] are D3.6, a neutral code: a SerDes that moves its
+  // running disparity over a bypassed byte as if it had coded it keeps it too
+  localparam logic [9:0] INJ_CODE10 = 10'h1C3;
 
   // PowerDown[1:0]; we use P0 and P1
   typedef enum logic [1:0] {

@@ -13,6 +13,7 @@
 //==========================================================================
 
 module pipe_top
+  import top_pkg::*;
   import pipe_pkg::*;
 (
     pipe_if.phy        pipe,
@@ -164,17 +165,34 @@ module pipe_top
   // TX buffer and serializer), so in P0 TxElecIdle waits: 5 clocks to idle, the last word
   // out whole; 4 clocks back, the first word given out whole. On the way to P1 too (an EIOS
   // just before Detect), then PhyStatus
-  logic [4:0] ei_q;  // TxElecIdle 1 to 5 clocks ago
+  logic        [4:0] ei_q;  // TxElecIdle 1 to 5 clocks ago
+
+  // Error injection (PLUS_ERR_INJ): a symbol the MAC marks bad goes as INJ_CODE10[7:0],
+  // phy_top bypasses the encoder for it; 0 without PLUS_ERR_INJ
+  // (plain vectors: Icarus takes no variable part-select of a struct member)
+  pipe_flags_t       bad;
+  pipe_data_t        bad_data;
+  always_comb begin
+    bad      = PLUS_ERR_INJ ? pipe.tx_bad : '0;
+    bad_data = pipe.tx.data;
+    for (int b = 0; b < DATA_BYTES; b++) begin
+      if (bad[b]) begin
+        bad_data[8*b+:8] = INJ_CODE10[7:0];
+      end
+    end
+  end
 
   always_ff @(negedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
       tx.sym       <= '0;
+      tx.bad       <= '0;
       tx.elec_idle <= 1'b1;
       tx.detect_rx <= 1'b0;
       ei_q         <= '1;
     end
     else begin
-      tx.sym       <= pipe.tx;
+      tx.sym       <= {bad_data, pipe.tx.kcode};
+      tx.bad       <= bad;
       ei_q         <= {ei_q[3:0], pipe.tx_elec_idle};
       // high outside P0: the MAC's part (8.3.1)
       tx.elec_idle <= (in_p0 | (state == S_TO_P1)) ? (ei_q[4] & ei_q[3]) : pipe.tx_elec_idle;

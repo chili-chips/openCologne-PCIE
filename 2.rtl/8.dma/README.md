@@ -109,7 +109,7 @@ Addresses are 8-byte aligned, 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 
 **MSI.** Our MSI Capability is 64-bit capable (an Endpoint must be, 7.7), and the MSI gets a 4-DW header when Message Upper Address is not 0 ([`cpl_gen`](../5.tlp/cpl_gen.sv)). The MSI address is the host's interrupt doorbell, not RAM; some hosts put it above 4 GB, and Linux then refuses a function with 32-bit MSI only. Ours works either way: nothing to change. The 64-bit co-simulation puts the MSI at `0xF_FFFF_FFFC`.
 
-**What it costs** (2026-12-08). Size and PCLK: the full build (CPU, BAR2, DMA), [`run-synth.sh`, `run-pnr.sh`](../../4.build/README.md#utilization), seed 1, as in the [README table](../../README.md#every-build-speed-and-size). MB/s: [`run-perf.sh`](../../5.sim/run-perf.sh), without the CPU, `dma_test` with 8 KB buffers; with 64 bits they lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
+**What it costs** (2026-12-08). Size and PCLK: the full build (CPU, BAR2, DMA), [`run-synth.sh`, `run-pnr.sh`](../../4.build/README.md#utilization), seed 1, as in the [README table](../../README.md#build-options-size-and-utilization). MB/s: [`run-perf.sh`](../../5.sim/run-perf.sh), without the CPU, `dma_test` with 8 KB buffers; with 64 bits they lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
 
 | | 32-bit | 64-bit | |
 |---|---|---|---|
@@ -136,9 +136,9 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 | | Burst PIO, write-combined | 64 bytes, possible | 178 | 31 |
 | **Embedded CPU** (eduBOS5, from openPCIE) | PIO | 4 bytes | 3.8 | 0.8 |
 | | PIO | 128 bytes | 13.5 | 6.1 |
-| **Hardware**, back to back | Firmware PIO | 128 bytes | 4.2 | 5.9 |
-| | Firmware PIO | 256 bytes | 5.5 | 5.9 |
-| | Burst PIO | 128 bytes | 204 | 182 |
+| **Hardware**, back to back | Firmware PIO | 128 bytes | – | 5.7 |
+| | Firmware PIO | 256 bytes | – | 5.7 |
+| | Burst PIO | 128 bytes | 205 | 182 |
 | | Burst PIO | 256 bytes | 220 | 197 |
 | **Our EP** | **DMA** | 128 bytes | **139** | **138** |
 | | **DMA** | 256 bytes | **173** | **170** |
@@ -146,12 +146,30 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 ### How it was measured
 Co-simulation of our RTL against the RC model. Linux CPU, Hardware and DMA: [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-06 (the Linux CPU rows from its run at 256 bytes; at 128 they differ by 2% at most). Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s of data, without the overhead. Simulated; board results: [README](../../README.md#access-performance-for-our-core).
 
+- **On a board** (Raspberry Pi CM5, MPS 256, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)): DMA 176 MB/s (`dma_rate`); EP → host, a frame generator in front of the DMA writer, 182 MB/s for 30 minutes. The simulation and `dma_rate` loop both ways at once; the frame generator sends one way only, hence its higher rate.
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
-- **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit.
+- **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit. Firmware PIO answers bursts only for reads (– : no such access).
 - **Embedded CPU:** not our measurement. openPCIE's [own](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests): eduBOS5 at 62.5 MHz as the Root Complex, Gen2, another endpoint. Its firmware fills each packet, which is what takes the time.
 - **DMA:** 8 KB buffers, as `dma_test`: Reader and Writer at once, in loopback, from their start to the MSI of the last buffer.
 
-- **One transfer, short or long** ([the table](../../README.md#one-packet-or-many-when-dma-pays-off)): from the host's first access until it knows the data has arrived. PIO writes end with a 4-byte read of the same BAR, which comes back behind them; PIO reads go one at a time. DMA: the engine is already on, with an empty table. The clock runs over the descriptor's three register writes, the data, the MSI, and the handler's read of the MSI vector. Towards the host, the data already waits in the EP. The 64 KB PIO figures and the eduBOS5 rows are worked out from the rates.
+- **One transfer, short or long** ([below](#one-transfer-short-or-long)): from the host's first access until it knows the data has arrived. PIO writes end with a 4-byte read of the same BAR, which comes back behind them; PIO reads go one at a time. DMA: the engine is already on, with an empty table. The clock runs over the descriptor's three register writes, the data, the MSI, and the handler's read of the MSI vector. Towards the host, the data already waits in the EP. The 64 KB PIO figures and the eduBOS5 rows are worked out from the rates.
+
+### One transfer, short or long
+
+From the host's first access until it knows the data has arrived, in µs ([the chart](../../README.md#one-packet-or-many-when-dma-pays-off)):
+
+| Direction | Method | 8 B | 128 B | 1 KB | 4 KB | 64 KB |
+|---|---|---|---|---|---|---|
+| Host → EP | Linux, Burst PIO, 8 B | **1.5** | 3.4 | 18 | 67 | 1,060 |
+| | Linux, write-combined, 64 B | | **2.2** | **7.2** | **24** | **360** |
+| | eduBOS5, 128 B | | 9.5 | 76 | 300 | 4,900 |
+| | DMA | 4.1 | 5.8 | 11 | 30 | 400 |
+| EP → host | Linux, Burst PIO, 8 B | **1.4** | 23 | 180 | 720 | 11,500 |
+| | Linux, streaming loads, 64 B | | **4.1** | 33 | 130 | 2,100 |
+| | eduBOS5, 128 B | | 21 | 170 | 670 | 11,000 |
+| | DMA | 3.2 | 4.6 | **11** | **32** | **470** |
+
+DMA rows: three register writes for the descriptor, the data, the MSI and the handler's register read; not the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
 
 ### What limits it
 - **EP → host: the line, since 2026-12-03** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the about 210 the line can carry with 128-byte packets, and 197 of about 228 with 256. Until then the DLL's [retry buffer](../4.dll/README.md#retry-buffer) held one TLP, and each waited for the Ack of the one before: 78 PCLKs for 128 bytes, against about 19 on the line, so 51 MB/s for Burst PIO and 42 for the DMA. The DMA's figures are with both directions at once, the Writer fed by the Reader: it keeps up with the Reader. At 128 bytes the Reader's reads and the Writer's MemWrs share the EP's side of the line, so both run at 139. The engines alone are not measured.
@@ -188,7 +206,7 @@ What this means for Linux software:
 - **Turn it off** (`BAR2_PREFETCH` 0) to get the old 32-bit, non-prefetchable BAR2. It is always off with soc_if (`BAR2_SOC_IF` 1): the user's registers may have read side effects.
 
 ## Synthesis cost of the DMA
-Size and speed of every build, with and without the DMA: [README](../../README.md#every-build-speed-and-size). The DMA costs 3,965 to 4,124 `CPE_LT`, 974 or 975 `CPE_FF` and 8 `RAM_HALF` (2026-12-08, the README table).
+Size and speed of every build, with and without the DMA: [README](../../README.md#build-options-size-and-utilization). The DMA costs 3,965 to 4,124 `CPE_LT`, 974 or 975 `CPE_FF` and 8 `RAM_HALF` (2026-12-08, the README table).
 
 On 2026-12-02 the DMA cost +4,910 `CPE_LT` and +1,315 `CPE_FF`, in a design of 23,599 without it. Since then: its FIFO and tables on `CC_FIFO_40K`, MSI registers of 2 bits, headers built from what `dma_tx` keeps, no unused stream flags. After that, the RX split on TL flags (`dma_rx_split` gone): 18,955 `CPE_LT` and 5,417 `CPE_FF` with the DMA; then `dma_tags` without its output buffer: 18,838 and 5,281; then the splitter in `dma_table`: 18,638 and 5,262. Timing over 12 seeds: [4.build](../../4.build/README.md#utilization).
 
@@ -217,7 +235,7 @@ LitePCIe splits its writes at the MPS the host sets, and its reads at Max_Read_R
 | Completion Timeout, every Completion checked, a stop at a failed read ([above](#when-a-read-fails), [#45](https://github.com/chili-chips/openCologne-PCIE/issues/45)) | ✅ done |
 | Board: the driver and `dma_test` on a Linux host ([6.test](../../6.test/README.md#dma-litepcie)) | ✅ done, Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 | [64-bit addresses](#64-bit-addresses) for hosts with RAM above 4 GB (`PLUS_DMA_ADDR64`), in simulation | ✅ done |
-| The same on a Raspberry Pi CM5, with `DMA_ADDR_WIDTH 64` and no 32-bit DMA overlay | to do |
+| The same on a Raspberry Pi CM5, with `DMA_ADDR_WIDTH 64` and no 32-bit DMA overlay: 4 of 4 loads, `dma_test` 0 errors | ✅ done |
 
 ## Simulation
 Each block bench is Verilator, from its script in [`sim/`](sim): `bash sim/run-<name>.sh [--seed N] [--dump]`. Each prints `TEST PASSED` or `TEST FAILED`; [`run-lint.sh`](../../4.build/hw_build/run-lint.sh) lints them all (bench phase), and [`run-regression.sh`](../../5.sim/run-regression.sh) runs them. `--addr64` (tx, table, loop, csr) runs one with [64-bit addresses](#64-bit-addresses): a copy of `top_pkg` with `PLUS_DMA_ADDR64 = 1` ([`addr64.sh`](sim/addr64.sh)); the regression runs both.

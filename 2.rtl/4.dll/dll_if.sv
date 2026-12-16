@@ -48,24 +48,34 @@ interface dll_if
   dl_ev_t          dl_ev;  // DLL -> link_counters: Naks and duplicates, a pulse each
 
   logic            mps_256;  // TL -> DLL: the host set Max_Payload_Size 256 (REPLAY_TIMER), not 128
+  logic            ext_synch;  // TL -> DLL -> MAC: Link Control's Extended Synch, for the LTSSM
+
+  // Error injection (top_pkg PLUS_ERR_INJ; else unused): TL -> DLL the host's
+  // control word, DLL -> TL a pulse for each TLP corrupted
+  err_inj_t        err_inj;
+  logic            inj_made;
 
   modport dll(
       input tx_tlp,
       input credits, credits_new,
-      input mps_256,
+      input mps_256, ext_synch,
+      input err_inj,
       output tx_tlp_ready, rx_tlp,
       output rx_dllp,
       output dl_state,
-      output dl_err, dl_ev
+      output dl_err, dl_ev,
+      output inj_made
   );
   modport tl(
       output tx_tlp,
       output credits, credits_new,
-      output mps_256,
+      output mps_256, ext_synch,
+      output err_inj,
       input tx_tlp_ready, rx_tlp,
       input rx_dllp,
       input dl_state,
-      input dl_err, dl_ev
+      input dl_err, dl_ev,
+      input inj_made
   );
 endinterface : dll_if
 

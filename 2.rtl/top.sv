@@ -35,6 +35,7 @@ module top (
   assign clkreq_n = 1'b0;
 
   logic phy_rdy;
+  logic clk_aon;
   logic rst_pipe_n;
 
   // The serial pins and the reference clock: CC_SERDES has none. The chip's
@@ -49,6 +50,7 @@ module top (
 
   phy_top u_phy_top (
       .clk_ref    (refclk),
+      .clk_reg    (clk_aon),
       .rst_pipe_n (rst_pipe_n),
       .ser_rxp    (ser_rxp),
       .ser_rxn    (ser_rxn),
@@ -63,6 +65,7 @@ module top (
       .perst_n    (perst_n),
       .pipe_mac   (pipe_mac),
       .phy_rdy    (phy_rdy),
+      .clk_aon    (clk_aon),
       .rst_pipe_n (rst_pipe_n),
       .dll_up     (link_up),
       .fw_pass    (fw_pass)

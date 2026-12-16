@@ -61,7 +61,7 @@ The heart of the MAC control plane. Top-level states for endpoint bring-up:
 | Recovery        | Retrain the link from L0: RcvrLock, RcvrCfg, Idle. |
 
 <div align="center">
-  <img alt="Our LTSSM: Detect, Polling, Configuration, L0, Recovery, with the PIPE power state of each" width="60%" src="./0.doc/MAC_LTSSM.drawio.png">
+  <img alt="Our LTSSM: Detect, Polling, Configuration, L0, Recovery, and Hot Reset and Disabled as the host directs them, with the PIPE power state of each" width="60%" src="./0.doc/MAC_LTSSM.drawio.png">
 </div>
 
 **Against the full LTSSM** (Base 2.1, 4.2.5), with the PIPE power state of each state:
@@ -103,7 +103,7 @@ Ordered sets generated/detected by the MAC: **TS1/TS2** (Polling, Configuration,
 ## Scrambling
 Data (D) symbols are scrambled with the standard PCIe LFSR, **G(x) = x¹⁶ + x⁵ + x⁴ + x³ + 1**, seeded FFFFh by COM and advanced once per symbol but SKP (Base 2.1, 4.2.3). Not scrambled: K symbols, and on TX the TS1/TS2 data symbols. RX descrambles with the identical LFSR.
 
-- **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit and no other Training Control bit: it has no Hot Reset, Disable Link or Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
+- **Disable Scrambling:** Training Control bit 3 turns both off. The MAC sets it from two consecutive TS2 with the bit, in Configuration.Complete (Base 2.1, 4.2.6.3.5; [#10](https://github.com/chili-chips/openCologne-PCIE/issues/10)); it stays set until Detect or a new Configuration (from Polling or Recovery). The EP's own TS carry that bit, and Hot Reset or Disable Link only in those states, back to the host; never Loopback. Test: `make EP=rtl SCRAMBLE=0 run` (the RC sets the bit) and SVA #10.
 - **RX, TS1/TS2:** they are looked for in the symbols as received, in every state, so the EP sees a TS1/TS2 in L0 too and follows the partner into Recovery ([#9](https://github.com/chili-chips/openCologne-PCIE/issues/9)).
 - **TX, out of L0:** a TLP or DLLP the DLL has begun goes out whole before the first TS1 ("the Transmitter may complete any TLP or DLLP in progress", Base 2.1, 4.2.6.5, L0 to Recovery; our choice). `mac_top` sends the DLL's words for 3 clocks after L0 (the DLL sees L0 a clock late, its words come a clock after) and on while they hold a packet. Before, a TLP the host's Recovery cut was lost until the host's Nak: the tester's `Retrain()` with BAR0 reads at hardware speed (`PLUS_EDUBOS5 = 0`) showed it as `DL.SEQ` (2026-12-07).
 
@@ -128,6 +128,8 @@ Recovery.RcvrLock waits up to 24 ms for eight training sets (TS1 or TS2) in a ro
 | none | Detect: the link goes down | must enumerate the EP again |
 
 Entering Configuration, the EP sends PAD for both numbers until the host gives them anew. [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv) (`bash run-ltssm.sh`) checks the choice; `make EP=rtl LOCK_TO=1` in [5.sim](../../5.sim/README.md) runs the whole 24 ms against the host model.
+
+**Extended Synch** (Link Control bit 7): when the host sets it, Recovery.RcvrLock also waits until the EP has sent 1024 TS1 (4.2.6.4.1), about 66 µs, so a protocol analyzer on the line can lock. Linux leaves it clear. Tests: `tb_ltssm` step 7, and `make EP=rtl PROFILE=full A7RC_CASE=ext-synch` in [5.sim](../../5.sim/README.md).
 
 ## A receiver gone deaf in L0
 The host may stop being heard while the link is up: the SerDes loses symbol lock, or the host goes away. The LTSSM then goes to Recovery, which trains the receiver anew ([#48](https://github.com/chili-chips/openCologne-PCIE/issues/48)). Both triggers are optional in Base 2.1, and only L0 may use them (4.2.4.6):

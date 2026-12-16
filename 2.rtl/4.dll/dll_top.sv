@@ -136,11 +136,12 @@ module dll_top
   );
 
   // ---- Transmit --------------------------------------------------------------------
-  logic      tlp_avail;
-  logic      tlp_sending;
-  logic      tlp_last;
-  logic      tlp_next;
-  pipe_sym_t tlp_sym;
+  logic        tlp_avail;
+  logic        tlp_sending;
+  logic        tlp_last;
+  logic        tlp_next;
+  pipe_sym_t   tlp_sym;
+  pipe_flags_t tlp_bad;
 
   retry_buffer u_retry (
       .clk      (phy_clk),
@@ -159,6 +160,10 @@ module dll_top
       .tlp_last    (tlp_last),
       .tlp_next    (tlp_next),
       .tlp_sym     (tlp_sym),
+      .tlp_bad     (tlp_bad),
+
+      .inj      (tl.err_inj),
+      .inj_made (tl.inj_made),
 
       .retrain (mac.retrain),
 
@@ -187,12 +192,16 @@ module dll_top
       .tlp_last    (tlp_last),
       .tlp_next    (tlp_next),
       .tlp_sym     (tlp_sym),
+      .tlp_bad     (tlp_bad),
 
       .tx       (mac.tx),
+      .tx_bad   (mac.tx_bad),
       .tx_free  (mac.tx_free),
       .fc_set   (fc_set),
       .nak_sent (tl.dl_ev.nak_sent)
   );
+
+  assign mac.ext_synch = tl.ext_synch;  // Link Control, passed on to the LTSSM
 
 endmodule : dll_top
 

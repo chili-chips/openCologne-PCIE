@@ -13,14 +13,18 @@
 //     module: ccfpga_serdes.SYNTH.sv for the chip (the CC_SERDES hard macro
 //     behind the BFM's ports), ccfpga_serdes.BFM.sv (our opensource BFM) or
 //     the vendor's model for simulation. Parameters set it up, as on the
-//     chip: SerDes and PLL on from reset, no regfile writes.
+//     chip: SerDes and PLL on from reset, no regfile writes from the
+//     fabric. The register file runs on the board clock (clk_reg), so its
+//     own engines, such as the eye measurement, have a clock when JTAG
+//     drives them (DS1001 3.4.7).
 //
 //   On the chip CC_SERDES has its own serial pins and reference clock, so
 //   clk_ref and ser_* go unused there; in simulation they are the model's.
 //
 //   The analog settings are Goran Mahovlic's hardware-proven recipe, for
 //   2.5 GT/s from the 100 MHz REFCLK; the PLL calibration's floor is the
-//   board's (PLL_BISC_CP_MIN, top_pkg PHY_BISC_CP_MIN).
+//   board's (PLL_BISC_CP_MIN, top_pkg PHY_BISC_CP_MIN), and its ceiling too:
+//   the charge pump is pinned. JTAG can change both at run time.
 //==========================================================================
 
 module phy_top
@@ -31,6 +35,7 @@ module phy_top
     parameter logic [4:0] PLL_BISC_CP_MIN = PHY_BISC_CP_MIN
 ) (
     input  logic clk_ref,     // 100 MHz PCIE REFCLK, the model's reference
+    input  logic clk_reg,     // the board clock: the SerDes register file's
     input  logic rst_pipe_n,  // PIPE Reset#, released on clk_aon; also the SerDes and PLL reset
     input  logic ser_rxp,
     input  logic ser_rxn,
@@ -72,6 +77,15 @@ module phy_top
 
   assign phy_rdy   = tx_reset_done;  // CC_SERDES TX_RESET_DONE_O
   assign pll_reset = ~rst_pipe_n;
+
+  // Error injection (PLUS_ERR_INJ): pipe_top gives a symbol marked bad as
+  // INJ_CODE10[7:0], and the SerDes sends it with its 8b/10b encoder bypassed:
+  // bits 9 and 8 of the code on DISPMODE and DISPVAL (DS1001 Fig. 2.34). Wires
+  // only, from pipe_top's falling-edge flops (#35); 0 without PLUS_ERR_INJ
+  pipe_flags_t dispmode;
+  pipe_flags_t dispval;
+  assign dispmode = tx.bad & {DATA_BYTES{INJ_CODE10[9]}};
+  assign dispval  = tx.bad & {DATA_BYTES{INJ_CODE10[8]}};
 
   // RX_POLARITY_I, from the MAC: the SerDes samples it on RX_CLK_I (PCLK), untimed (#35)
   always_ff @(negedge clk or negedge pipe.reset_n) begin
@@ -124,14 +138,16 @@ module phy_top
       .PLL_CI               (5'h1),
       .PLL_CP               (10'h50),
       .PLL_BISC_MODE        (3'h5),
-      // the floor: top_pkg's PHY_BISC_CP_MIN, and why 8. BEWARE FIXME: the start
-      // stays 4, below a floor of 8; whether CC_SERDES means it so is open
+      // the floor and the ceiling: top_pkg's PHY_BISC_CP_MIN, and why 8. The start stays 4: read
+      // as CP units, START counts in 32s (4 = CP 128) and MIN in 8s (8 = CP 64),
+      // so the start is above the floor. Goran's reading, to be confirmed by his
+      // runs with START 8 and 12 (#58)
       .PLL_BISC_CP_MIN      (PLL_BISC_CP_MIN),
       .PLL_BISC_CP_START    (5'h4),
       .PLL_BISC_TIMER_MAX   (4'hC),
       .PLL_BISC_CAL_SIGN    (1'b1),
       .PLL_BISC_CAL_AUTO    (1'b1),
-      .PLL_BISC_CP_MAX      (5'h1E),
+      .PLL_BISC_CP_MAX      (PLL_BISC_CP_MIN),     // = the floor: the charge pump pinned
       .RX_EI_BIAS           (4'h4),                // RX electrical-idle detector on (RxElecIdle),
                                                    // as DS1001 and the BFM; CC_SERDES defaults to 0
       .RX_WAIT_CDR_LOCK     (1'b0),                // RX: Goran's recipe
@@ -161,7 +177,7 @@ module phy_top
       .SERDES_ENABLE        (1'b1)
   ) u_serdes (
       .clk_ref_i            (clk_ref),
-      .clk_reg_i            (1'b0),              // no regfile access: the parameters set them
+      .clk_reg_i            (clk_reg),           // the register file's clock; JTAG accesses it
       .clk_cfg_i            (1'b0),
       .clk_core_tx_i        (clk),
       .clk_core_rx_i        (clk),
@@ -208,9 +224,9 @@ module phy_top
       .tx_char_is_k_i       (tx.sym.kcode),
       .tx_polarity_i        (1'b0),
       .tx_8b10b_en_i        (1'b1),
-      .tx_8b10b_bypass_i    (8'h0),
-      .tx_char_dispmode_i   (8'h0),
-      .tx_char_dispval_i    (8'h0),
+      .tx_8b10b_bypass_i    (tx.bad),
+      .tx_char_dispmode_i   (dispmode),
+      .tx_char_dispval_i    (dispval),
       .tx_buf_err_o         (  /*LINT:OK*/),
       .tx_resetdone_o       (tx_reset_done),
       .rx_detect_done_o     (rx_detect_done),

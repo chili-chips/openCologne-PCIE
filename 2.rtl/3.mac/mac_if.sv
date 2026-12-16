@@ -34,12 +34,26 @@ interface mac_if
   // the LTSSM leaves L0
   logic retrain;
 
+  // DLL -> MAC: Link Control's Extended Synch, from the TL: 1024 TS1 in
+  // Recovery.RcvrLock (4.2.6.4.1)
+  logic ext_synch;
+
   // MAC -> DLL: an SKP Ordered Set waits for a word with no packet in it; the
   // DLL leaves one free after the TLP going out (4.2.7.1, #42)
   logic skp_due;
 
-  modport mac(input tx, tx_free, retrain, output rx, rx_err, link_up, ltssm_state, skp_due);
-  modport dll(output tx, tx_free, retrain, input rx, rx_err, link_up, ltssm_state, skp_due);
+  // DLL -> MAC, with tx: a symbol to send as an invalid 8b/10b code (error
+  // injection, top_pkg PLUS_ERR_INJ; else 0)
+  pipe_flags_t tx_bad;
+
+  modport mac(
+      input tx, tx_free, tx_bad, retrain, ext_synch,
+      output rx, rx_err, link_up, ltssm_state, skp_due
+  );
+  modport dll(
+      output tx, tx_free, tx_bad, retrain, ext_synch,
+      input rx, rx_err, link_up, ltssm_state, skp_due
+  );
 endinterface : mac_if
 
 // -----------------------------------------------------------------------------

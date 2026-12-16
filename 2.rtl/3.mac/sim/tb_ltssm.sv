@@ -16,6 +16,7 @@
 //     5. L0 to Recovery: the host's TSs, the DLL's order, RxValid low for 2 us, no SKP
 //        Ordered Set for 128 us (#48)
 //     6. Recovery, and where its timeouts go (#34, #46)
+//     7. Extended Synch: 1024 TS1 sent in Recovery.RcvrLock
 //==========================================================================
 
 module tb_ltssm
@@ -34,7 +35,7 @@ module tb_ltssm
   power_state_e power;
   logic tx_det, tx_idle, polarity;
   rx_os_t os = '0;
-  logic idle = 1'b0, skp = 1'b0, pkt_en, dis_scr, sent = 1'b0, eios_sent = 1'b0, retrain = 1'b0, link_up;
+  logic idle = 1'b0, skp = 1'b0, pkt_en, dis_scr, sent = 1'b0, eios_sent = 1'b0, retrain = 1'b0, ext_synch = 1'b0, link_up;
   tx_sel_e      sel;
   ts_num_t      num;
   ltssm_state_e st;
@@ -46,7 +47,7 @@ module tb_ltssm
       .clk(clk), .rst_n(rst_n), .phy_status(phy_status), .rx_status(rx_status), .rx_elec_idle(elec_idle),
       .rx_valid(rx_valid), .power_down(power), .tx_detect_rx(tx_det), .tx_elec_idle(tx_idle), .rx_polarity(polarity),
       .os(os), .idle(idle), .skp(skp), .pkt_en(pkt_en), .tx_sel(sel), .tx_num(num), .dis_scr(dis_scr), .sent(sent),
-      .eios_sent(eios_sent), .retrain(retrain), .state(st), .link_up(link_up)
+      .eios_sent(eios_sent), .retrain(retrain), .ext_synch(ext_synch), .state(st), .link_up(link_up)
   );
 
   // mac_tx: an EIOS word a clock
@@ -673,6 +674,20 @@ module tb_ltssm
       else if (i == 1) out("Recovery.Idle, after L0", RECOVERY_RCVRLOCK, 2_000);
       else out("Recovery.Idle, the second", DETECT_QUIET, 2_000);
     end
+
+    //---- 7. Extended Synch ----
+    reset();
+    to_l0();
+    ext_synch = 1'b1;
+    to_rlock();
+    n_sent = 0;
+    clocks(2);
+    put(8, 1, 8'h12, 8'h00);
+    is_st("eight TS1, Extended Synch", RECOVERY_RCVRLOCK);
+    is_1("TS1", sel == TX_TS1, 1'b1);
+    wait_st("1024 TS1 sent", RECOVERY_RCVRCFG, 1900, 2100);
+    if (n_sent < 1024) fail($sformatf("Extended Synch: %0d TS1 sent, at least 1024", n_sent));
+    ext_synch = 1'b0;
 
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

@@ -38,20 +38,29 @@
 //   (../../../2.rtl/5.tlp/hw_pio.sv); with PLUS_EDUBOS5 1 the firmware's,
 //   answered by the CPU (../../../3.sw/EP/main.c). With -b 2 the same test
 //   runs in BAR2, the Burst PIO block RAM, a hw_pio too: its first 4 KB.
+//   -e MODE[:N] (a bitstream built with PLUS_ERR_INJ = 1, revision 3): an
+//   inject phase between the two, as long as traffic: the EP corrupts one TLP
+//   in N it sends (mode 1 an LCRC bit, 2 an invalid 8b/10b code; never a
+//   replay), while the host reads 1,000 times a second. Each must be one Nak
+//   the EP received and one error the root port counted (bad TLP, receiver
+//   error): that shows the root port counts what it gets wrong. The traffic
+//   phase after it, injection off, then gives a bound of the EP -> host BER
+//   from the root port's errors.
 //
 //   Build on the host: gcc -O2 -o ep-link-test ep-link-test.c -lm
 //   Usage: sudo ./ep-link-test [-d BDF] [-b BAR] [-i IDLE_S] [-t TRAFFIC_S]
-//                              [-n BURST] [-m READS] [-g READ_GAP_US] [-c]
+//                              [-n BURST] [-m READS] [-g READ_GAP_US] [-c] [-e MODE[:N]]
 //     -d  the EP (default: the first device 1397:CC00)
 //     -b  0 (default: BAR0's PIO, hardware or firmware) or 2 (Burst PIO)
 //     -i  idle phase, s (default 600)      -t  traffic phase, s (default 600)
 //     -n  writes in a burst (default 20000) -m reads after a burst (default 500)
 //     -g  gap between those reads, us (default 20)
 //     -c  print the EP's link counters and end; nothing is cleared
+//     -e  error injection: MODE 1 or 2, one TLP in N (default 100)
 //   Exit 0 (PASS) when the link held (no drop, no retrain), the root port saw
 //   no uncorrectable error, the EP's link counters (revision 2) did not grow,
-//   and at least one read was checked and every one came back right; else 1,
-//   with the reasons.
+//   and at least one read was checked and every one came back right; with -e
+//   also each TLP corrupted counted as above; else 1, with the reasons.
 //==========================================================================
 
 #include <dirent.h>
@@ -75,7 +84,8 @@ static const size_t   WIN_SIZE = 4096;   // BAR0: its 4 KB PIO memory; BAR2: its
 static const char *sysfs = "/sys/bus/pci/devices";
 static char ep_bdf[NAME_MAX + 1], rp_bdf[NAME_MAX + 1];
 static int  rp_cfg = -1, ep_cfg = -1, ep_cnt;    // ep_cnt: the EP's link counters, 0 if it has none
-static int  ep_cnt_rev;                          // ... their revision: 1 (8 bits) or 2 (32 bits)
+static int  ep_cnt_rev;                          // ... their revision: 1 (8 bits), 2 (32 bits), 3 (2 and error injection)
+static int  inj_mode, inj_every = 100;          // -e MODE[:N]: the EP's error injection (revision 3)
 static int  rp_pcie_cap, rp_aer_cap;
 
 static double now_s(void)
@@ -201,20 +211,24 @@ static const char *const CNT[] = {
     "L0 exits", "link downs", "code errors", "disparity errors", "bad TLPs", "bad DLLPs", "Naks sent", "duplicate TLPs",
     "Naks received", "replay timeouts", "replay rollovers", "RX buffer errors",
 };
-enum { N_CNT = sizeof CNT / sizeof CNT[0], CNT_CODE = 2, CNT_DISP = 3 };
+enum { N_CNT = sizeof CNT / sizeof CNT[0], CNT_CODE = 2, CNT_DISP = 3, CNT_NAK_RCVD = 8 };
+enum { COR_RXERR = 0, COR_BADTLP = 1, COR_BADDLLP = 2 };   // in COR[]
+enum { INJ_CTL = 0x30, INJ_CNT = 0x34 };                  // revision 3: from the first counter
 
 // its Vendor-Specific Capability, ID 09h: revision 2, 52 bytes, a 32-bit
-// counter a DW, wrapping; or revision 1, 16 bytes, four 8-bit counters a DW,
-// stopping at 255. Only read: a clear (a write of 0) would lose the events
-// between the read and the write
+// counter a DW, wrapping; revision 3, 60 bytes, the same and the error
+// injection's control word and count (PLUS_ERR_INJ); or revision 1, 16 bytes,
+// four 8-bit counters a DW, stopping at 255. Only read: a clear (a write of 0)
+// would lose the events between the read and the write. Written only with -e:
+// the control word
 static void find_counters(void)
 {
     char p[PATH_MAX];
     snprintf(p, sizeof p, "%s/%s/config", sysfs, ep_bdf);
-    if ((ep_cfg = open(p, O_RDONLY)) < 0) return;
+    if ((ep_cfg = open(p, inj_mode ? O_RDWR : O_RDONLY)) < 0) return;
     for (int c = cfg_rd(ep_cfg, 0x34, 1) & 0xFC, n = 0; c >= 0x40 && n < 48; n++) {
         uint32_t h = cfg_rd(ep_cfg, c, 4);
-        if ((h & 0xFFFF00FF) == 0x02340009 || (h & 0xFFFF00FF) == 0x01100009) {
+        if ((h & 0xFFFF00FF) == 0x033C0009 || (h & 0xFFFF00FF) == 0x02340009 || (h & 0xFFFF00FF) == 0x01100009) {
             ep_cnt     = c + 4;
             ep_cnt_rev = (int)(h >> 24);
         }
@@ -225,11 +239,11 @@ static void find_counters(void)
 // Reads them into v[]. Returns -1 if the EP does not answer (all ones)
 static int read_counters(uint32_t v[N_CNT])
 {
-    int      dws = ep_cnt_rev == 2 ? N_CNT : N_CNT / 4;
+    int      dws = ep_cnt_rev >= 2 ? N_CNT : N_CNT / 4;
     uint32_t d[N_CNT], ones = 0xFFFFFFFF;
     for (int i = 0; i < dws; i++) ones &= d[i] = cfg_rd(ep_cfg, ep_cnt + 4 * i, 4);
     if (ones == 0xFFFFFFFF) return -1;
-    for (int i = 0; i < N_CNT; i++) v[i] = ep_cnt_rev == 2 ? d[i] : (uint8_t)(d[i / 4] >> (8 * (i % 4)));
+    for (int i = 0; i < N_CNT; i++) v[i] = ep_cnt_rev >= 2 ? d[i] : (uint8_t)(d[i / 4] >> (8 * (i % 4)));
     return 0;
 }
 
@@ -298,7 +312,7 @@ static uint16_t link_status(void)
 // that went down was cleared
 static uint32_t cnt_step(uint32_t v, uint32_t last)
 {
-    if (ep_cnt_rev == 2) return (uint32_t)(v - last) < 0x80000000u ? v - last : v;
+    if (ep_cnt_rev >= 2) return (uint32_t)(v - last) < 0x80000000u ? v - last : v;
     return v >= last ? v - last : v;
 }
 
@@ -391,7 +405,7 @@ static void report(const struct phase *p)
         for (int i = 0; i < N_CNT; i++) printf("%s %s %llu%s", i ? "," : "", CNT[i], p->cnt[i], p->cnt_sat[i] ? "+" : "");
         printf("\n");
     }
-    if (ep_cnt_rev == 2 && p->bits > 0) {
+    if (ep_cnt_rev >= 2 && p->bits > 0) {
         unsigned long long k = p->cnt[CNT_CODE] + p->cnt[CNT_DISP];
         printf("         EP RX: %.3g bits in %.0f s (%.1f GT/s x%d%s, 10 bits a symbol), %llu code + disparity"
                " errors: BER < %.2g (95 %%; a word counts once)\n",
@@ -415,7 +429,7 @@ int main(int argc, char **argv)
 {
     int idle_s = 600, traffic_s = 600, n = 20000, m = 500, gap_us = 20, bar_n = 0, only_cnt = 0, o;
     if (getenv("EP_LINK_TEST_SYSFS")) sysfs = getenv("EP_LINK_TEST_SYSFS");
-    while ((o = getopt(argc, argv, "d:b:i:t:n:m:g:c")) != -1) {
+    while ((o = getopt(argc, argv, "d:b:i:t:n:m:g:ce:")) != -1) {
         switch (o) {
             case 'd': snprintf(ep_bdf, sizeof ep_bdf, "%s", optarg); break;
             case 'b': bar_n = atoi(optarg); break;
@@ -425,8 +439,13 @@ int main(int argc, char **argv)
             case 'm': m = atoi(optarg); break;
             case 'g': gap_us = atoi(optarg); break;
             case 'c': only_cnt = 1; break;
-            default: fprintf(stderr, "usage: %s [-d BDF] [-b 0|2] [-i S] [-t S] [-n N] [-m N] [-g US] [-c]\n", argv[0]); return 2;
+            case 'e': if (sscanf(optarg, "%d:%d", &inj_mode, &inj_every) < 1) inj_mode = -1; break;
+            default: fprintf(stderr, "usage: %s [-d BDF] [-b 0|2] [-i S] [-t S] [-n N] [-m N] [-g US] [-c] [-e MODE[:N]]\n", argv[0]); return 2;
         }
+    }
+    if (inj_mode < 0 || inj_mode > 2 || inj_every < 1 || inj_every > 65535) {
+        fprintf(stderr, "-e: MODE 1 (LCRC bit) or 2 (invalid 8b/10b code), N 1 to 65535: one TLP in N\n");
+        return 2;
     }
     if (bar_n != 0 && bar_n != 2) {
         fprintf(stderr, "-b: BAR0 (PIO) or BAR2 (Burst PIO), not %d\n", bar_n);
@@ -445,10 +464,19 @@ int main(int argc, char **argv)
         }
         if (ep_cnt_rev == 1) fprintf(stderr, "revision 1 (an older bitstream): 8 bits, they stop at 255\n");
         for (int i = 0; i < N_CNT; i++) {
-            if (ep_cnt_rev == 2) printf("%-18s %10u\n", CNT[i], v[i]);
+            if (ep_cnt_rev >= 2) printf("%-18s %10u\n", CNT[i], v[i]);
             else printf("%-18s %3u%s\n", CNT[i], v[i], v[i] == 255 ? " or more" : "");
         }
+        if (ep_cnt_rev >= 3) {
+            uint32_t w = cfg_rd(ep_cfg, ep_cnt + INJ_CTL, 4);
+            printf("%-18s %10u (mode %u, one TLP in %u)\n", "TLPs corrupted", cfg_rd(ep_cfg, ep_cnt + INJ_CNT, 4), w & 3,
+                   w >> 16);
+        }
         return 0;
+    }
+    if (inj_mode && ep_cnt_rev < 3) {
+        fprintf(stderr, "-e: EP %s has no error injection (a bitstream built with PLUS_ERR_INJ = 1 has)\n", ep_bdf);
+        return 2;
     }
     if (find_rp()) {
         perror("root port config (run as root)");
@@ -472,7 +500,7 @@ int main(int argc, char **argv)
            bar[0]);
 
     uint16_t     ls   = link_status();
-    struct phase idle = {.name = "idle"}, traffic = {.name = "traffic"};
+    struct phase idle = {.name = "idle"}, inj = {.name = "inject"}, traffic = {.name = "traffic"};
     tick(&idle, &ls);                                     // what came before: cleared, or the counters' start
     idle = (struct phase){.name = "idle"};
     const uint32_t IDLE_MARK = 0x1D1E0000u | (uint32_t)(getpid() & 0xFFFF);
@@ -481,6 +509,28 @@ int main(int argc, char **argv)
         check(&idle, bar[2], IDLE_MARK);
         sleep(1);
         tick(&idle, &ls);
+    }
+    // -e: the EP corrupts one TLP in N it sends, while the host reads, a read
+    // a millisecond (each answered by a CplD); then off, and a second more for
+    // the last Naks and the AER. The count of TLPs corrupted, taken mod 2^32
+    uint32_t made = 0;
+    if (inj_mode) {
+        uint32_t c0 = cfg_rd(ep_cfg, ep_cnt + INJ_CNT, 4), w = ((uint32_t)inj_every << 16) | (uint32_t)inj_mode, v = 0;
+        if (pwrite(ep_cfg, &w, 4, ep_cnt + INJ_CTL) != 4) perror("error injection on");
+        const uint32_t INJ_MARK = 0x13700000u | (uint32_t)(getpid() & 0xFFFF);
+        bar[3] = INJ_MARK;
+        for (double t_end = now_s() + traffic_s, next = now_s() + 1; now_s() < t_end;) {
+            check(&inj, bar[3], INJ_MARK);
+            usleep(1000);
+            if (now_s() >= next) {
+                tick(&inj, &ls);
+                next += 1.0;
+            }
+        }
+        if (pwrite(ep_cfg, &v, 4, ep_cnt + INJ_CTL) != 4) perror("error injection off");
+        sleep(1);
+        tick(&inj, &ls);
+        made = cfg_rd(ep_cfg, ep_cnt + INJ_CNT, 4) - c0;
     }
     for (double t_end = now_s() + traffic_s, next = now_s(); now_s() < t_end;) {
         if (now_s() >= next) {
@@ -491,22 +541,46 @@ int main(int argc, char **argv)
         tick(&traffic, &ls);
     }
     report(&idle);
+    if (inj_mode) report(&inj);
     report(&traffic);
     int fail = 0;
-    if (idle.drops + traffic.drops) fail = printf("FAIL: the link went down\n");
-    if (idle.retrains + traffic.retrains) fail = printf("FAIL: the link retrained\n");
-    if (idle.uncor + traffic.uncor) fail = printf("FAIL: uncorrectable errors at the root port\n");
-    if (idle.mismatches + traffic.mismatches) fail = printf("FAIL: reads came back wrong\n");
-    if (ep_cnt_rev == 2) {
+    if (idle.drops + inj.drops + traffic.drops) fail = printf("FAIL: the link went down\n");
+    if (idle.retrains + inj.retrains + traffic.retrains) fail = printf("FAIL: the link retrained\n");
+    if (idle.uncor + inj.uncor + traffic.uncor) fail = printf("FAIL: uncorrectable errors at the root port\n");
+    if (idle.mismatches + inj.mismatches + traffic.mismatches) fail = printf("FAIL: reads came back wrong\n");
+    if (ep_cnt_rev >= 2) {
         for (int i = 0; i < N_CNT; i++) {
-            if (idle.cnt[i] + traffic.cnt[i]) {
+            // the inject phase's Naks received are the ones asked for (judged below)
+            if (idle.cnt[i] + traffic.cnt[i] + (i == CNT_NAK_RCVD ? 0 : inj.cnt[i])) {
                 fail = printf("FAIL: the EP counted %s\n", CNT[i]);
             }
         }
     } else if (ep_cnt) {
         printf("note: link counters revision 1 (an older bitstream: 8 bits, stop at 255): not judged, no BER\n");
     }
-    if (idle.checked + traffic.checked == 0) fail = printf("FAIL: no read was checked (-i 0 and -t 0?)\n");
+    // -e: every TLP corrupted is one Nak the EP received, and one error the
+    // root port counted: a bad TLP (mode 1) or a receiver error (mode 2)
+    int counted = 0;
+    if (inj_mode) {
+        int rp_got = inj.cor[inj_mode == 1 ? COR_BADTLP : COR_RXERR];
+        printf("inject   mode %d (%s), one TLP in %d: the EP corrupted %u; Naks it received %llu; the root port counted"
+               " %d %s (%s)\n", inj_mode, inj_mode == 1 ? "LCRC bit" : "invalid 8b/10b code", inj_every, made,
+               inj.cnt[CNT_NAK_RCVD], rp_got, COR[inj_mode == 1 ? COR_BADTLP : COR_RXERR].name,
+               aer_sysfs ? "AER driver's counts" : rp_aer_cap ? "seconds with it set" : "no AER");
+        if (made == 0) fail = printf("FAIL: the EP corrupted no TLP\n");
+        if (inj.cnt[CNT_NAK_RCVD] != made) fail = printf("FAIL: the EP's Naks received differ from the TLPs it corrupted\n");
+        if ((unsigned)rp_got != made) fail = printf("FAIL: the root port did not count each corrupted TLP\n");
+        counted = made && (unsigned)rp_got == made;
+    }
+    // the clean phase: what the root port counted is the line's, EP -> host
+    if (inj_mode && traffic.bits > 0) {
+        unsigned long long k = (unsigned long long)traffic.cor[COR_RXERR] + traffic.cor[COR_BADTLP] + traffic.cor[COR_BADDLLP];
+        printf("         host RX (EP -> root port, injection off): %.3g bits in %.0f s, %llu receiver errors + bad TLPs +"
+               " bad DLLPs at the root port: BER < %.2g (95 %%; %s)\n", traffic.bits, traffic.cnt_s, k,
+               poisson_upper95(k) / traffic.bits,
+               counted ? "the root port shown to count each one" : "NOT a bound: the root port's counting not shown");
+    }
+    if (idle.checked + inj.checked + traffic.checked == 0) fail = printf("FAIL: no read was checked (-i 0 and -t 0?)\n");
     if (!fail) printf("PASS\n");
     return fail ? 1 : 0;
 }
@@ -515,5 +589,5 @@ int main(int argc, char **argv)
 // Project:     openCologne-PCIE
 // Description: NLnet-sponsored open-source implementation
 // Version:     1.0
-// Date:        Nov 24, 2026
+// Date:        Dec 15, 2026
 // -----------------------------------------------------------------------------

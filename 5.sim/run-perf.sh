@@ -70,16 +70,24 @@ LOG=$LOG${RC_HOST:+-$RC_HOST}
 export A7RC_HOST=$RC_HOST
 mkdir -p "$LOG"
 COPY=$(bash top-copy.sh perf "${TOP[@]}") || exit 1
+# The tester runs whole after the measurements (they come first, so the limit
+# does not change them): about 30 ms of link time with the CPU, LitePCIe's
+# Writer stopped mid-transfer alone 6 to 12 ms
+RUN_US=40000
 
 fails=0
+failed=()  # each failed run and its failed checks, for the summary
+checks() {  # log: the checks that failed, unique
+    grep -a -o '^\*\*\*\* CHECK [^ ]*' "$1" | sed 's/^.* //' | sort -u | paste -sd, -
+}
 for mps in 128 256; do
     t0=$SECONDS
     A7RC_LP_BYTES=8192 A7RC_LP_BASE=$LP_BASE make -C "$COPY/5.sim" run EP=rtl "${LP[@]}" MPS=$mps SEED=1 \
-        INIT_SEED=off USRSIMFLAGS=-GRUN_SIM_US=20000 "$@" > "$LOG/mps$mps.log" 2>&1
+        INIT_SEED=off USRSIMFLAGS=-GRUN_SIM_US=$RUN_US "$@" > "$LOG/mps$mps.log" 2>&1
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' "$LOG/mps$mps.log")
     case "$r" in
         *"RESULT: PASS"*) ;;
-        *) fails=$((fails + 1)) ;;
+        *) fails=$((fails + 1)); failed+=("MPS $mps: $(checks "$LOG/mps$mps.log")") ;;
     esac
     printf 'MPS %d, %4d s: %s\n' $mps $((SECONDS - t0)) "${r:-no result, see $LOG/mps$mps.log}"
     grep -a 'posted burst from the RC\|RC model: host \|===> CPU: BAR\|===> Stream: BAR\|LitePCIe: Loop mode, .* MB/s\|LitePCIe: buffers at' "$LOG/mps$mps.log" |
@@ -89,13 +97,13 @@ done
 if [ $D = 1 ]; then
     t0=$SECONDS
     A7RC_LP_BYTES=512 A7RC_LP_BASE=$LP_BASE make -C "$COPY/5.sim" run EP=rtl "${LP[@]}" MPS=256 SEED=1 INIT_SEED=off \
-        USRSIMFLAGS=-GRUN_SIM_US=20000 "$@" > "$LOG/lp512.log" 2>&1
+        USRSIMFLAGS=-GRUN_SIM_US=$RUN_US "$@" > "$LOG/lp512.log" 2>&1
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' "$LOG/lp512.log")
     case "$r" in
         *"RESULT: PASS"*) ;;
-        *) fails=$((fails + 1)) ;;
+        *) fails=$((fails + 1)); failed+=("lp512: $(checks "$LOG/lp512.log")") ;;
     esac
     printf 'MPS 256, 512-byte DMA buffers, %4d s: %s\n' $((SECONDS - t0)) "${r:-no result, see $LOG/lp512.log}"
 fi
-echo "perf: $fails failed"
+echo "perf: $fails failed${failed:+ ($(IFS=";"; echo "${failed[*]}"))}"
 [ $fails = 0 ]

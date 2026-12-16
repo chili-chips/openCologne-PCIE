@@ -306,6 +306,7 @@ module tb #(
       .perst_n                           (ep_perst_n),
       .pipe_mac                          (pipe_mac),
       .phy_rdy                           (phy_rdy),
+      .clk_aon                           (),
       .rst_pipe_n                        (),
       .dll_up                            (link_up),
       .fw_pass                           (fw_pass)

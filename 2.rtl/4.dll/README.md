@@ -46,7 +46,7 @@ flowchart LR
 | out       | `tl.tx_tlp_ready`   | Retry buffer can take a TLP                  | 1 bit      |
 | in        | `tl.credits`        | Credits given to the host so far, for P and NP (`fc_cred_t`: header, data) | 2 × 20 bits |
 | in        | `tl.credits_new`    | A pulse as they grow: an UpdateFC is due     | 2 bits     |
-| out       | `tl.rx_tlp`         | TLP word to TL as it comes (`tlp_rx_t`: valid, first, last, data), and ok: the TLP is good, with its last word or a clock behind | 68 bits    |
+| out       | `tl.rx_tlp`         | TLP word to TL as it comes (`tlp_rx_t`: valid, first, last, half = the last word holds one DW, ok = the TLP is good, with its last word or a clock behind, data) | 69 bits    |
 | out       | `tl.rx_dllp`        | Flow-control DLLP received (`fc_dllp_t`)     | 25 bits    |
 | out       | `tl.dl_state`        | DL state of VC0 (debug)                      | 3 bits     |
 
@@ -67,7 +67,7 @@ flowchart LR
 ## DLL Init FSM
 Tracks whether the link is usable: `DL_Inactive` out of reset, `DL_Active` only once flow-control is initialized.
 
-<div align="center"><img alt="DLL initialization state machine: DL_Inactive, then DL_Init with sub-states DL_INITFC1 and DL_INITFC2, then DL_Active; phy_linkup = 0 or reset returns to DL_Inactive" src="./0.doc/DLL_Init_FSM.drawio.png" width="50%"></div>
+<div align="center"><img alt="DLL initialization state machine: DL_Inactive, then DL_Init with sub-states DL_INITFC1 and DL_INITFC2, then DL_Active; linkup = 0 or reset returns to DL_Inactive" src="./0.doc/DLL_Init_FSM.drawio.png" width="50%"></div>
 
 | State         | Meaning / transition |
 | ------------- |:-------------------- |
@@ -144,6 +144,7 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`.
 - The DLL stores the TLP payload in a buffer.
 - Each TLP is assigned a **12-bit sequence number**.
 - The TLP is protected by a **32-bit LCRC** (polynomial above); the result is complemented and the bits of each byte are stored in reversed order.
+- **Error injection** (`PLUS_ERR_INJ`, a test of the host): `retry_buffer` corrupts the LCRC of one new TLP in N as it is read out, never the copy in the RAM, so the replay is good. Mode 1 flips bit 0 of its first byte; mode 2 marks that byte, and `pipe_top` sends it as `INJ_CODE10`, a 10-bit code that is no 8b/10b symbol, through the SerDes' 8b/10b bypass. The next one waits until the host has Acked the last, so the host's Naks equal the count.
 - **Transmission priority**: TLP/DLLP already in progress → NAK → ACK → UpdateFC DLLP → other DLLPs → TLP (new or replayed). A packet starts only in L0, InitFC1/InitFC2 aside: in Recovery the MAC sends ordered sets, so what is due waits for L0. One in progress as the LTSSM leaves L0 is cut (4.2.6.5 permits completing it, does not require it): a TLP is replayed, and back in L0 an Ack and an UpdateFC of every class go at once, in case one was cut ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the Acks, Naks and DLLPs scheduled.
 
 ### RX
@@ -287,7 +288,7 @@ Pictures from Cologne Chip's test in the [`dll_test` branch of gatemate-pipe](ht
 
 ## Simulation over MAC, PIPE and SerDes
 
-`sim/run-dll-phy.sh` runs this DLL over the MAC/LTSSM, the PIPE logic and the opensource SerDes BFM, two link partners on a bit-level serial link: LTSSM training to L0, InitFC, TLPs both ways, NAK and replay of a TLP corrupted on the wire, and an UpdateFC DLLP. See [sim/README.md](sim/README.md).
+`sim/run-dll-phy.sh` runs this DLL over the MAC/LTSSM, the PIPE logic and the opensource SerDes BFM, two link partners on a bit-level serial link: LTSSM training to L0, InitFC, TLPs both ways, NAK and replay of a TLP corrupted on the wire, and an UpdateFC DLLP. Built with `PLUS_ERR_INJ = 1`, a step 11 has the EP corrupt one TLP in 2, an LCRC bit and then an invalid 8b/10b code: each is Naked once, counted by the RC (Bad TLP, Receiver Error), and replayed good. See [sim/README.md](sim/README.md).
 
 ```sh
 bash 2.rtl/4.dll/sim/run-dll-phy.sh

@@ -251,10 +251,12 @@ module tb_dll_phy
 
    integer line_tlps;
    integer line_lcrc_err;
+   integer line_lcrc_inj;  // ... wrong on purpose: the EP's error injection (Step 11)
    integer line_tlp_bytes [0:1];
    initial begin
       line_tlps     = 0;
       line_lcrc_err = 0;
+      line_lcrc_inj = 0;
    end
 
    generate
@@ -265,6 +267,7 @@ module tb_dll_phy
          pipe_data_t  d;
          pipe_flags_t k;
          logic [31:0]           crc;
+         logic                  inj;
          integer                b, i;
          initial begin
             cnt    = 0;
@@ -274,6 +277,7 @@ module tb_dll_phy
          always @(posedge pclk[g]) begin
             d = (g == EP) ? ep.dll_tx_data  : rc.dll_tx_data;
             k = (g == EP) ? ep.dll_tx_datak : rc.dll_tx_datak;
+            inj = (g == EP) && (ep.dll.u_retry.inj_made === 1'b1);  // the LCRC of this word flipped (INJ_LCRC)
             for (b = 0; b < DATA_BYTES; b = b + 1) begin
                if (k[b] && d[8*b +: 8] == STP) begin
                   framed = 1'b1;
@@ -287,7 +291,9 @@ module tb_dll_phy
                   crc = ~crc;
                   line_tlps         = line_tlps + 1;
                   line_tlp_bytes[g] = cnt - 6;
-                  if ({tlp[cnt-1], tlp[cnt-2], tlp[cnt-3], tlp[cnt-4]} !== crc) begin
+                  if (({tlp[cnt-1], tlp[cnt-2], tlp[cnt-3], tlp[cnt-4]} !== crc) && inj)
+                     line_lcrc_inj = line_lcrc_inj + 1;
+                  else if ({tlp[cnt-1], tlp[cnt-2], tlp[cnt-3], tlp[cnt-4]} !== crc) begin
                      line_lcrc_err = line_lcrc_err + 1;
                      $display("[%10.1f ns] ERROR: %s LCRC %h, expected %h", $realtime / 1ns, g == EP ? "EP" : "RC",
                               {tlp[cnt-1], tlp[cnt-2], tlp[cnt-3], tlp[cnt-4]}, crc);
@@ -535,6 +541,61 @@ module tb_dll_phy
          else
             $display("[%10.1f ns]   %0s corrupted: EP sent the TLP %0d times, NAK and replay worked", $realtime / 1ns,
                      what, ep_stp_cnt - stp_before);
+      end
+   endtask
+
+   // The EP's error injection (top_pkg PLUS_ERR_INJ), its events counted: the
+   // TLPs it corrupted and the Naks it received; the RC's Naks, Bad TLPs and
+   // Receiver Errors
+   integer ei_made, ei_nak_rcvd, ei_rc_nak, ei_rc_bad, ei_rc_rcv;
+   initial {ei_made, ei_nak_rcvd, ei_rc_nak, ei_rc_bad, ei_rc_rcv} = '0;
+   always @(posedge pclk[EP]) begin
+      if (ep.dll.u_retry.inj_made === 1'b1) ei_made <= ei_made + 1;  // X before reset: not counted
+      if (ep.dll2tl.dl_ev.nak_rcvd === 1'b1) ei_nak_rcvd <= ei_nak_rcvd + 1;
+   end
+   always @(posedge pclk[RC]) begin
+      if (rc.dll2tl.dl_ev.nak_sent === 1'b1) ei_rc_nak <= ei_rc_nak + 1;
+      if (rc.dll2tl.dl_err.bad_tlp === 1'b1) ei_rc_bad <= ei_rc_bad + 1;
+      if (rc.dll2tl.dl_err.receiver === 1'b1) ei_rc_rcv <= ei_rc_rcv + 1;
+   end
+
+   // EP -> RC, 6 TLPs one at a time, some odd-DW, the EP told to corrupt one in 2 by MODE:
+   // 3 corrupted, each Naked by the RC (a Bad TLP, or a Receiver Error) and
+   // replayed whole; the RC takes every TLP once, with its data
+   localparam integer EI_TLPS = 6;
+   localparam integer EI_EVERY = 2;
+
+   task err_inj_run(input dll_pkg::inj_mode_e mode, input string what);
+      integer made0, nak0, rc_nak0, bad0, rcv0, stp0, lcrc0, i, want;
+      begin
+         wait_tx_ready(EP);
+         repeat (40) tick(EP);
+         {made0, nak0, rc_nak0, bad0, rcv0, stp0} = {ei_made, ei_nak_rcvd, ei_rc_nak, ei_rc_bad, ei_rc_rcv, ep_stp_cnt};
+         lcrc0 = line_lcrc_inj;
+         ep.err_inj = {16'(EI_EVERY), 14'd0, mode};
+         for (i = 0; i < EI_TLPS; i = i + 1) begin
+            tlp_words[0] = 64'hE1E1E1E1_00000000 | i;
+            tlp_words[1] = 64'h0123456789ABCDEF ^ {8{8'(i)}};
+            tlp_words[2] = 64'hFEDCBA9876543210 + i;
+            send_tlp(EP, 3, i[1]);  // some end on a half word: the LCRC byte in another place
+            check_tlp_rx(RC, 3, i[1], 8000);
+            wait_tx_ready(EP);
+         end
+         ep.err_inj = '0;
+         repeat (40) tick(EP);
+         want = EI_TLPS / EI_EVERY;
+         $display("[%10.1f ns]   %0s: EP corrupted %0d, received %0d Naks, sent %0d TLPs; RC sent %0d Naks, %0d Bad TLPs, %0d Receiver Errors",
+                  $realtime / 1ns, what, ei_made - made0, ei_nak_rcvd - nak0, ep_stp_cnt - stp0, ei_rc_nak - rc_nak0,
+                  ei_rc_bad - bad0, ei_rc_rcv - rcv0);
+         if (ei_made - made0 != want || ei_nak_rcvd - nak0 != want || ei_rc_nak - rc_nak0 != want ||
+             ep_stp_cnt - stp0 != EI_TLPS + want || line_lcrc_inj - lcrc0 != ((mode == dll_pkg::INJ_LCRC) ? want : 0) ||
+             ((mode == dll_pkg::INJ_LCRC) ? (ei_rc_bad - bad0 != want || ei_rc_rcv - rcv0 != 0)
+                                          : (ei_rc_rcv - rcv0 < want))) begin
+            errors = errors + 1;
+            $display("[%10.1f ns] ERROR: %0s: expected %0d corrupted, as many Naks each way, %0d TLPs sent, and the RC's %0s",
+                     $realtime / 1ns, what, want, EI_TLPS + want,
+                     (mode == dll_pkg::INJ_LCRC) ? "Bad TLPs as many" : "Receiver Errors at least as many");
+         end
       end
    endtask
 
@@ -820,9 +881,16 @@ module tb_dll_phy
          send_dllp(EP, 8'd12, 12'd202, 2'b00, 2'b10);
       join
       check_dllp_rx(RC, 8'd12, 12'd202, 2'b00, 2'b10);
+
+      if (top_pkg::PLUS_ERR_INJ) begin
+         $display("=== Step 11: the EP's error injection (PLUS_ERR_INJ), one TLP in 2: expect each Naked, replayed whole ===");
+         err_inj_run(dll_pkg::INJ_LCRC, "LCRC bit flipped");
+         err_inj_run(dll_pkg::INJ_CODE, "LCRC symbol sent as an invalid code");
+      end
       end
 
-      $display("[%10.1f ns] LINE : %0d TLPs, LCRC checked, %0d wrong", $realtime / 1ns, line_tlps, line_lcrc_err);
+      $display("[%10.1f ns] LINE : %0d TLPs, LCRC checked, %0d wrong (and %0d by the error injection)", $realtime / 1ns,
+               line_tlps, line_lcrc_err, line_lcrc_inj);
       errors = errors + line_lcrc_err;
 
       if (ltssm[EP] != L0 || ltssm[RC] != L0) begin

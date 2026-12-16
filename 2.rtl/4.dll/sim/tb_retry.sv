@@ -76,6 +76,7 @@ module tb_retry;
   assign tl.credits      = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
   assign tl.credits_new  = '0;
   assign tl.mps_256      = seed[0];
+  assign tl.ext_synch    = 1'b0;
   assign tx_ready        = tl.tx_tlp_ready;
   assign dl_state        = tl.dl_state;
   assign dl_err          = tl.dl_err;

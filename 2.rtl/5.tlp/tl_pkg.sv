@@ -512,7 +512,9 @@ package tl_pkg;
     R_MSI_DATA  = 10'h027,  // Message Data [15:0]
     R_VSC       = 10'h028,  // Vendor-Specific Capability, A0h: the link counters
     R_CNT_FIRST = 10'h029,  // ... a DW each, A4h to D0h, in link_cnt_t's order
-    R_CNT_LAST  = 10'h034
+    R_CNT_LAST  = 10'h034,
+    R_INJ_CTL   = 10'h035,  // error injection (PLUS_ERR_INJ, revision 3), D4h: its control word
+    R_INJ_CNT   = 10'h036   // ... D8h: the TLPs corrupted, read-only
   } cfg_reg_e;
 
   // Max_Payload_Size, Max_Read_Request_Size (PCIe 2.1 7.8.3, 7.8.4); 6, 7 reserved
@@ -704,6 +706,7 @@ package tl_pkg;
 
   // What the configuration space tells the rest of the core
   typedef struct packed {
+    logic        ext_synch;          // [175]     Link Control: Extended Synch, to the LTSSM
     logic [7:0]  bus_number;         // [174:167]
     logic [4:0]  device_number;      // [166:162]
     logic        memory_enable;      // [161]

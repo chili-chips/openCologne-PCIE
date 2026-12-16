@@ -58,8 +58,8 @@ rp[0x100:0x104] = struct.pack('<I', 0x00010001)
 open(d + '/config', 'wb').write(rp)
 e = bytearray(4096)
 e[0x34] = 0x40
-if rev == 2:
-    e[0x40:0x44] = struct.pack('<I', 0x02340009)
+if rev >= 2:
+    e[0x40:0x44] = struct.pack('<I', 0x033C0009 if rev == 3 else 0x02340009)
     e[0x44:0x74] = struct.pack('<12I', *[5] * 12)
 else:
     e[0x40:0x44] = struct.pack('<I', 0x01100009)
@@ -167,6 +167,24 @@ mock 1
 run "older EP (revision 1): counters not judged" 0 -i 3 -t 0
 must "  ...a note" grep -q 'revision 1' "$T/out"
 must "  ...no BER" bash -c "! grep -q 'EP RX:' '$T/out'"
+
+mock 3
+aer_cor() {  # the AER driver's files, bad TLPs and receiver errors as given
+    printf 'RxErr %d\nBadTLP %d\nBadDLLP 0\nRollover 0\nTimeout 0\nTOTAL_ERR_COR 0\n' "$1" "$2" > "$D/aer_dev_correctable"
+}
+aer_files 0
+( sleep 1; poke "$D/$EP/config" 0x78 3; poke "$D/$EP/config" 0x64 8; aer_cor 0 3 ) &  # 3 corrupted, Naked, counted
+run "-e 1: each corrupted TLP counted by EP and root port" 0 -e 1:100 -i 0 -t 2 -n 100 -m 0
+must "  ...a host RX bound" grep -q 'host RX .*the root port shown to count each one' "$T/out"
+
+mock 3
+aer_files 0
+( sleep 1; poke "$D/$EP/config" 0x78 3; poke "$D/$EP/config" 0x64 8; aer_cor 0 2 ) &  # the root port misses one
+run "-e 1: the root port misses one" 1 -e 1:100 -i 0 -t 2 -n 100 -m 0
+must "  ...reported" grep -q 'FAIL: the root port did not count each corrupted TLP' "$T/out"
+
+mock
+run "-e on an EP without error injection" 2 -e 1 -i 0 -t 1
 
 mock
 poke "$D/$EP/config" 0x48 0xDEADBEEF

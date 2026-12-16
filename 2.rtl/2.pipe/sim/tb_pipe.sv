@@ -13,7 +13,9 @@
 //       SerDes' latency (5 clocks in, 4 out), so the words given before it go out
 //     - RxValid: 8 clocks of symbol lock; an elastic buffer that is reset once, or again
 //       and again (#52)
-//     - every word both ways, EDB for a symbol that did not decode, RxStatus
+//     - every word both ways, EDB for a symbol that did not decode, RxStatus; RX as the
+//       SerDes gives it, just after the rising edge, and the MAC takes it at the next
+//       one: pipe_top's falling-edge flops add no latency
 //     - the receiver kept listening: the EQA reset 8 us after the signal comes, once,
 //       again only after 2 us of electrical idle; COM looked for again after 4 words
 //       with errors in 16 clocks, not after fewer; the CDR reset every 131 us with a
@@ -108,14 +110,20 @@ module tb_pipe
     end
   end
 
-  // ---- The data, word by word: TX half a clock early, RX at once --------------------------
+  // ---- The data, word by word: TX half a clock early, RX after the rising edge -------------
   int n_words = 0;
   bit up = 0;  // in P0, PhyStatus has come
   bit noisy = 1;  // errors at random, in one word of 3; else only where 'err' says
   bit err = 0;
-  always @(negedge clk) begin : drive
+  always @(negedge clk) begin : drive_tx
     #1ns;
     pipe.tx     = {urnd(), urnd(), 8'(urnd())};
+    pipe.tx_bad = '0;
+  end
+
+  // the SerDes' RX outputs come from its rising-edge RX_CLK_I (PCLK) flops
+  always @(posedge clk) begin : drive_rx
+    #1ns;
     rx.data     = {urnd(), urnd()};
     rx.kcode    = 8'(urnd());
     rx.dec_err  = (noisy && urnd() % 3 == 0) ? 8'(urnd()) : {7'd0, err};
@@ -131,15 +139,26 @@ module tb_pipe
     err = 1'b0;
   endtask
 
-  always @(negedge clk) begin : check
-    automatic pipe_data_t want = rx.data;
-    automatic pipe_sym_t  was  = pipe.tx;
+  // RX: 1 ns before the rising edge, what the MAC takes there is the word the SerDes
+  // gave after the last one. Not in reset, nor in the clock it ends: pipe_top's
+  // falling-edge flops hold 0 until a falling edge has taken a word
+  bit rx_on = 0;
+  always @(negedge clk) begin : check_rx
+    automatic pipe_data_t want;
+    #15ns;
+    want = rx.data;
     for (int b = 0; b < 8; b++) if (rx.dec_err[b]) want[8*b+:8] = 8'hFE;
-    if (pipe.rx.data !== want || pipe.rx.kcode !== rx.kcode) fail("a received word");
-    if (up) begin
+    if (rx_on && (pipe.rx.data !== want || pipe.rx.kcode !== rx.kcode)) fail("a received word");
+    if (rx_on && up) begin
       if (pipe.rx_status !== ((rx.dec_err != 0) ? DECODE_ERR : (rx.disp_err != 0) ? DISP_ERR : RX_OK)) fail("RxStatus");
       n_words++;
     end
+    rx_on = pipe.reset_n;
+  end
+
+  // TX: half a clock after it is given, the word goes to the SerDes
+  always @(negedge clk) begin : check_tx
+    automatic pipe_sym_t was = pipe.tx;
     #500ps;
     if (pipe.reset_n && tx.sym !== was) fail("a word to send");
   end

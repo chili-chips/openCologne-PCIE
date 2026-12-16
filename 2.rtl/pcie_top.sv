@@ -35,6 +35,7 @@ module pcie_top
     pipe_if.mac  pipe_mac,    // to phy_top
     input  logic phy_rdy,     // from phy_top: SerDes TX out of reset
 
+    output logic clk_aon,     // to phy_top: the board clock, buffered, for the SerDes register file
     output logic rst_pipe_n,  // to phy_top: PIPE Reset#, the SerDes reset
 
     output logic dll_up,      // data link up
@@ -117,6 +118,7 @@ module pcie_top
       .perst_n    (perst_n),
       .pclk       (pclk),
       .phy_rdy    (phy_rdy),
+      .clk_aon    (clk_aon),
       .rst_pipe_n (rst_pipe_n),
       .mac_rst_n  (mac_rst_n)
   );

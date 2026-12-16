@@ -50,6 +50,9 @@ module ltssm
 
     // the DLL
     input  logic         retrain,       // go from L0 to Recovery
+
+    // the configuration space
+    input  logic         ext_synch,     // Link Control: Extended Synch, 1024 TS1 in RcvrLock
     output ltssm_state_e state,
     output logic         link_up
 );
@@ -213,6 +216,9 @@ module ltssm
     else if (fresh || (!seen && (state != POLLING_ACTIVE) && (state != DISABLED))) begin
       unique case (state)
         POLLING_ACTIVE:             to_send <= 11'd1024;
+        // Extended Synch: at least 1024 TS1 before Recovery.RcvrCfg (4.2.6.4.1),
+        // so an analyzer on the line can lock; else none are counted here
+        RECOVERY_RCVRLOCK:          to_send <= ext_synch ? 11'd1024 : 11'd0;
         CONFIG_IDLE, RECOVERY_IDLE: to_send <= 11'(16 / DATA_BYTES + 1);  // 16 symbols
         default:                    to_send <= 11'd17;
       endcase
@@ -553,7 +559,7 @@ module ltssm
         // On the timeout, one TS with our numbers is enough to go to Configuration,
         // not to Detect (4.2.6.4.1, #46)
         RECOVERY_RCVRLOCK: begin
-          if (got) begin
+          if (got & all_sent) begin
             next = RECOVERY_RCVRCFG;
           end
           else if (timeout & seen) begin

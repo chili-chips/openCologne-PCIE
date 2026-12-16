@@ -160,7 +160,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 | TS1, TS2 | ✅ | ✅ | Link and Lane numbers as numbers or PAD |
 | SKP | ✅ | ✅ | sent every 1180-1538 symbol times; a SKP waits for a packet starting on the same edge ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed); outside L0 at an ordered-set boundary, two SKP ordered sets in the word, no empty word ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed); RX: the DLL ignores what is between packets ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)) |
 | Logical idle | ✅ | ✅ | in Configuration.Idle and Recovery.Idle; RX counts 8 D0.0 data symbols in a row, descrambled, as Idle data ([#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed) |
-| Electrical Idle (EIOS) | ❌ | ❌ | no speed change, no low-power states |
+| Electrical Idle (EIOS) | ❌ | ✅ | TX: before electrical idle, in Hot Reset and Disabled. RX: not decoded; the PHY's electrical idle is used. No speed change, no low-power states |
 | FTS | ❌ | ❌ | no L0s |
 | Compliance pattern | ❌ | ❌ | |
 
@@ -185,7 +185,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 |---|---|---|---|
 | InitFC1, InitFC2 | ✅ | ✅ | P, NP, Cpl; credits from the TL's `INIT_*`; repeated back to back ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) |
 | UpdateFC | ✅ | ✅ | on the TL's request, and every 30 µs |
-| Ack, Nak | ✅ | ✅ | an Ack is sent as soon as it is scheduled: no AckNak latency timer yet; a Nak for every bad TLP (no `NAK_SCHEDULED`) |
+| Ack, Nak | ✅ | ✅ | an Ack is sent as soon as it is scheduled: no AckNak latency timer yet; one Nak until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) |
 | PM_Enter_L1, PM_Enter_L23, PM_Active_State_Request_L1, PM_Request_Ack | ❌ | ❌ | no power management |
 | Vendor specific | ❌ | ❌ | |
 
@@ -203,6 +203,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 | Replay timer | ✅ | `REPLAY_TIMER` and `REPLAY_NUM`, which asks the LTSSM to retrain ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)); an Ack of a TLP never sent is ignored, a Data Link Protocol Error |
 | Errors to the TL | ✅ | Receiver Error, Bad TLP, Bad DLLP, replay errors, Data Link Protocol Error ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | DL Init FSM | ✅ | `DL_Inactive` → `DL_Init` (`DL_INITFC1`, `DL_INITFC2`) → `DL_Active` |
+| 🎁 Error injection | 🟠 | an option (`PLUS_ERR_INJ`): one TLP in N sent with an LCRC bit flipped, or an LCRC symbol sent as an invalid 8b/10b code, the first transmission only; set in the Vendor-Specific Capability ([6.test](../6.test/README.md#error-injection)); simulated, board run pending |
 
 The TL starts a TLP only while `tx_tlp_ready` is high, and marks the last word of an odd-DW TLP with `tx_tlp.half`.
 
@@ -274,7 +275,7 @@ The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware m
 **Handshake:** the firmware polls.
 
 - **Rx:** the SOC writes each TLP into its RX ring (`rx_payload`, 1024 DWORDs), header first, at link speed. Only while the ring is full is `tready` low; the next TLP then waits in the TL's queues (posted/completion 512 × 64 bit, non-posted 64 × 64 bit, 8 header credits each), its credits held, so nothing is lost. `rx.valid` reads 1 while the oldest TLP, the head, is there; the firmware reads it, answers, and writes 1 to `rx.valid` to free it.
-- **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (511 × 64 bit, 28 largest TLPs) holds the FSM, so it also waits for room.
+- **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (511 × 64 bit: 15 largest TLPs, 28 of 128 bytes) holds the FSM, so it also waits for room.
 
 <div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the TLPs into tx_payload, and the tx.send write starts the Tx FSM"></div>
 
@@ -320,7 +321,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 
 `soc_top` and `trn_bridge` stay in the source, idle (an instance in a generate block takes no interface instance of its module on Icarus 14, iverilog#1957), and synthesis removes them. With `PLUS_EDUBOS5 = 1`, both are wires. Every `hw_pio` and its two sub-options (RAM and the user's soc_if): [5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware), with a picture per build of where each transaction ends.
 
-Size and speed with and without the CPU, for every build: [README](../README.md#every-build-speed-and-size). Without it, 1,743 to 2,035 fewer `CPE_LT`.
+Size and speed with and without the CPU, for every build: [README](../README.md#build-options-size-and-utilization). Without it, 1,743 to 2,035 fewer `CPE_LT`.
 
 It is the default build, so `run-sanity.sh` and `run-regression.sh` test it as is; the CPU build runs in a copy of the checkout with the options set (`5.sim/top-copy.sh`: `rtl-cpu`, `rtl-vproc`, the regression's `cpu-*` runs). Without the CPU, BAR0 runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
 
@@ -377,7 +378,7 @@ Firmware PIO, Burst PIO and DMA side by side, and which one to use: [Access Type
 ---
 # DMA: the EP moves the data
 
-**Status: built, off by default** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Block benches, and a model of what LitePCIe's driver and `dma_test` do passes in the co-simulation, end to end. Run on a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`, 32-bit DMA window, no data corruption ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); `PLUS_DMA_ADDR64` on the board: not yet.
+**Status: built, off by default** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Block benches, and a model of what LitePCIe's driver and `dma_test` do passes in the co-simulation, end to end. Run on a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`, 32-bit DMA window, no data corruption ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); `PLUS_DMA_ADDR64` on the same board without the 32-bit window: 4 of 4 loads, `dma_test` 0 errors.
 
 Burst PIO still needs the host's CPU for every byte. With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs. The host's CPU only fills in descriptors and takes an MSI when a block is done.
 

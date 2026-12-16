@@ -23,7 +23,8 @@
 #   benches also run with 64-bit addresses (dma-*64).
 #   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
 #   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh);
-#   the tester also on three hw_pio with soc_if (3bar-tester, a copy).
+#   the tester also on three hw_pio with soc_if (3bar-tester, a copy), and
+#   the EP's error injection in a copy with PLUS_ERR_INJ (inj-*, dll-phy-inj).
 #   Our EP on Icarus runs in run-sanity.sh, at the PIPE; on the serial line it
 #   takes about 13 minutes (make EP=rtl IFACE=serial SIM=icarus run): not here.
 #   A run that fails on open issues is reported as "known" with them; update
@@ -52,10 +53,14 @@ fails=0
 #   mutants passes since 2026-12-03 (openPCIE_BFM issue 87, dl-ack-lat, not hit)
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
+    [rtl-txrace-bug]="by design"             # TX_RACE=1: pci_eerie's race planted, the cfg race must catch it
+    [perf]="#67"                             # the CPU build: BAR0 writes held over 10 us at MPS 128
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
+    [rtl-txrace-bug]="cfg race: the endpoint went silent"
+    [perf]="perf: 1 failed (MPS 128: FC.RETURN-10US)"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -156,6 +161,16 @@ do_3bar() {  # name, make variables: make run as do_run, in the 3-BAR copy (BAR3
     result $n $((SECONDS - t0)) $ok "make $* (3 BARs, soc_if)" "${r:-no result}"
 }
 
+do_inj() {  # name, make variables: make run as do_run, in the copy with error injection (INJ_DIR)
+    local n=$1 t0=$SECONDS r ok=0
+    shift
+    rm -rf $LOG/$n
+    make -C "$INJ_DIR/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
+    case "$r" in *"RESULT: PASS"*) ok=1;; esac
+    result $n $((SECONDS - t0)) $ok "make $* (PLUS_ERR_INJ)" "${r:-no result}"
+}
+
 do_regress() {  # name, 1: also the rules no seed checked, make variables: seeds in obj/<name>/
     local n=$1 rules=$2 t0=$SECONDS r ok=0
     shift 2
@@ -218,6 +233,7 @@ objdir() { make -s --no-print-directory objdir "$@"; }
 run()     { job "$(objdir DMA=0 "${@:2}")" $1 do_run "$@"; }
 cpu()     { job "cpu$(objdir DMA=0 "${@:2}")" $1 do_cpu "$@"; }
 bar3()    { job "3bar$(objdir DMA=0 "${@:2}")" $1 do_3bar "$@"; }
+inj()     { job "inj$(objdir DMA=0 "${@:2}")" $1 do_inj "$@"; }
 regress() { job "$(objdir "${@:3}")" $1 do_regress "$@"; }
 bench()   { job "$2/${3%% *}" $1 do_bench "$@"; }  # a script in a directory: one build
 
@@ -326,6 +342,14 @@ cpu cpu-rtl-bar-hi EP=rtl BAR_HI=1 SIM_ARGS=+verilator+error+limit+100000 USRSIM
 # Completion, the doorbell, MSI off
 run rtl-case-def   EP=rtl A7RC_CASE=ur,dllp-rsvd,msi-be,msi-off,malformed,credits "$@"
 run rtl-case-mps   EP=rtl PROFILE=full A7RC_CASE=mps-over "$@"
+# Extended Synch (full: Linux never sets it): 1024 TS1 in Recovery.RcvrLock
+run rtl-case-ext-synch EP=rtl PROFILE=full A7RC_CASE=ext-synch "$@"
+# The silent-endpoint trigger (openPCIE_BFM CfgRace()): BAR reads, all 32 tags
+# busy, config reads of 00h-FFh among them; pci_eerie went silent so on the
+# board. Then with its TX arbiter race planted in our tlp_tx (TX_RACE=1,
+# SIM_RACE): the stage must catch it, the endpoint silent
+run rtl-cfg-race   EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=30000 OBJ_TAG=tester "$@"
+run rtl-txrace-bug EP=rtl TX_RACE=1 A7RC_CASE=cfg-race CFG_RACE=4000 "$@"
 cpu cpu-case-fw    EP=rtl A7RC_CASE=cpl-unexp,msi-be,msi-off "$@"
 # Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
 # RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
@@ -333,6 +357,14 @@ cpu cpu-case-fw    EP=rtl A7RC_CASE=cpl-unexp,msi-be,msi-off "$@"
 BAR3_DIR=$(bash top-copy.sh regress-3bar PLUS_EDUBOS5=0 PLUS_BAR1_PIO=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0 \
            BAR0_SOC_IF=1 BAR1_RAM_KB=0 BAR1_SOC_IF=1) || exit 1
 bar3 3bar-tester   EP=rtl "$@"
+# ... the silent-endpoint trigger on BAR0 and BAR2 there
+bar3 3bar-cfg-race EP=rtl A7RC_CASE=cfg-race CFG_RACE=4000 "$@"
+# The EP's error injection (PLUS_ERR_INJ), in a copy: the tester's err-inj,
+# each corrupted TLP Naked, replayed and counted, at the PIPE (an LCRC bit) and
+# on the serial line (also an invalid 8b/10b code); tb_dll_phy's step 11 below
+INJ_DIR=$(bash top-copy.sh regress-inj PLUS_ERR_INJ=1) || exit 1
+inj inj-case        EP=rtl A7RC_CASE=err-inj "$@"
+inj inj-case-serial EP=rtl IFACE=serial A7RC_CASE=err-inj "$@"
 # Our EP with its DMA, Max_Payload_Size 128 and 256, in copies: the full build
 # (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA 1), then the same without the
 # CPU. The tester, LitePCIe's dma_test with every buffer checked word by word,
@@ -385,6 +417,7 @@ bench pipe    ../2.rtl/2.pipe/sim  "run-pipe.sh"    'TEST PASSED'  # the PIPE, a
 bench dll-phy ../2.rtl/4.dll/sim   "run-dll-phy.sh"    'TEST PASSED'
 bench dll-stp ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=stp" 'TEST PASSED'
 bench dll-end ../2.rtl/4.dll/sim   "run-dll-phy.sh --inject=end" 'TEST PASSED'
+job ../2.rtl/4.dll/sim/run-dll-phy.sh dll-phy-inj do_bench dll-phy-inj "$INJ_DIR/2.rtl/4.dll/sim" "run-dll-phy.sh" 'TEST PASSED'  # step 11: error injection
 bench ltssm   ../2.rtl/3.mac/sim   "run-ltssm.sh"      'TEST PASSED'  # Recovery.RcvrLock's timeout (#46)
 bench mac     ../2.rtl/3.mac/sim   "run-mac.sh"     'TEST PASSED'  # the symbols in and out, at random
 bench dll-rx  ../2.rtl/4.dll/sim   "run-dll-rx.sh"     'TEST PASSED'  # random packets, good and bad (#4, #29, #44)

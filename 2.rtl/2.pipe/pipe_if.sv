@@ -36,15 +36,18 @@ interface pipe_if
   // Not PIPE, which has it in RxStatus: the RX elastic buffer over- or
   // underflowed, held until its reset. For the link counters
   logic         rx_buf_err;
+  // Not PIPE either: with tx, a symbol to send as an invalid 8b/10b code (error
+  // injection, top_pkg PLUS_ERR_INJ; else 0)
+  pipe_flags_t  tx_bad;
 
   modport mac(
       output reset_n, power_down, tx_detect_rx, tx_elec_idle, rx_polarity,
-      output tx,
+      output tx, tx_bad,
       input pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
   );
   modport phy(
       input reset_n, power_down, tx_detect_rx, tx_elec_idle, rx_polarity,
-      input tx,
+      input tx, tx_bad,
       output pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
   );
 endinterface : pipe_if

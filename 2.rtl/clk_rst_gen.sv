@@ -35,11 +35,11 @@ module clk_rst_gen (
     input  logic pclk,        // PCLK, from the PHY
     input  logic phy_rdy,     // PCLK: SerDes TX out of reset
 
+    output logic clk_aon,     // the board clock, buffered: also the SerDes register file's
     output logic rst_pipe_n,
     output logic mac_rst_n
 );
 
-  logic clk_aon;
   logic usr_rstn;
   logic perst_por_n;
 

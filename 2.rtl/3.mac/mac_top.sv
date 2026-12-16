@@ -78,6 +78,7 @@ module mac_top
       .sent         (sent),
       .eios_sent    (eios_sent),
       .retrain      (mac.retrain),
+      .ext_synch    (mac.ext_synch),
       .state        (mac.ltssm_state),
       .link_up      (mac.link_up)
   );
@@ -122,17 +123,19 @@ module mac_top
   end
 
   mac_tx u_tx (
-      .clk       (pipe.pclk),
-      .rst_n     (rst_n),
-      .sel       (tx_sel),
-      .num       (tx_num),
-      .dis_scr   (dis_scr),
-      .tx        (mac.tx),
-      .tx_free   (mac.tx_free),
-      .pipe_tx   (pipe.tx),
-      .sent      (sent),
-      .eios_sent (eios_sent),
-      .skp_due   (mac.skp_due)
+      .clk         (pipe.pclk),
+      .rst_n       (rst_n),
+      .sel         (tx_sel),
+      .num         (tx_num),
+      .dis_scr     (dis_scr),
+      .tx          (mac.tx),
+      .tx_free     (mac.tx_free),
+      .tx_bad      (mac.tx_bad),
+      .pipe_tx     (pipe.tx),
+      .pipe_tx_bad (pipe.tx_bad),
+      .sent        (sent),
+      .eios_sent   (eios_sent),
+      .skp_due     (mac.skp_due)
   );
 
 endmodule : mac_top

@@ -81,6 +81,7 @@ module ep_model_phy
 
   phy_top u_phy_top (
       .clk_ref    (refclk),
+      .clk_reg    (refclk),  // the register file's: idle here
       .rst_pipe_n (rst_pipe_n),
       .ser_rxp    (ser_rxp),
       .ser_rxn    (ser_rxn),
@@ -108,6 +109,7 @@ module ep_model_phy
   assign pipe_mac.rx_polarity   = 1'b0;
   assign pipe_mac.tx.data       = tx_data;
   assign pipe_mac.tx.kcode      = tx_datak;
+  assign pipe_mac.tx_bad        = '0;  // no error injection from the EP model
 
   // the EP model's side: symbols, NOSIG for electrical idle; what it
   // receives carries our PHY's Receiver Errors (RxStatus 100, 111)

@@ -21,7 +21,7 @@ Everything runs on Linux or WSL. WaveCrux, a GUI, runs best on Windows.
 
 eduBOS5 is a copy from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
 
-**Which build.** [`top_pkg`](../2.rtl/top_pkg.sv)'s options pick it. The default has no CPU, no BAR2 and no DMA (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA` all 0): the smallest. Set any to 1 for more; `PLUS_DMA_ADDR64` gives the DMA 64-bit addresses. Size and speed of all 12 builds: [README](../README.md#every-build-speed-and-size).
+**Which build.** [`top_pkg`](../2.rtl/top_pkg.sv)'s options pick it. The default has no CPU, no BAR2 and no DMA (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA` all 0): the smallest. Set any to 1 for more; `PLUS_DMA_ADDR64` gives the DMA 64-bit addresses. Size and speed of all 12 builds: [README](../README.md#build-options-size-and-utilization).
 
 **One source list.** Every HW step reads the design from [`2.rtl/top.filelist`](../2.rtl/top.filelist) and its per-layer sub-lists, rendered by [`hw_build/filelist.sh`](hw_build/filelist.sh) ([`sources.sh`](hw_build/sources.sh) is the API the scripts call); so do the co-simulation and the block benches. `SYNTH_LIST=1 bash run-synth.sh` prints what Yosys reads.
 
@@ -123,10 +123,10 @@ What the lab found (Goran Mahovlic, ULX5-PCIe-1x card in a Raspberry Pi CM5, 2.5
 
 | `PLL_BISC_CP_MIN` | CP floor | Where BISC settled | Clean loads |
 |---|---|---|---|
-| 4 | 32 | on the floor on most loads; the EP then received errors | 5 of 27 |
-| 8 (default) | 64 | not reported yet | 25 of 25, BER < 1.4e-13 |
+| 4 | 32 | 32 to 57 on the bad loads (4 of 11 at exactly 32 after link-up); 66 to 73 on the clean ones | 5 of 27 |
+| 8 (default) | 64 | 64 on most loads, 64 to 75 on the rest | 35 of 35; per load under DMA, BER < 9.8e-14 on one 4.2 h load |
 
-The ULX5M-M2 was proven with 4; 8 is untested there. The floor is a board-dependent setting (`PHY_BISC_CP_MIN` in [`top_pkg`](../2.rtl/top_pkg.sv)). A SerDes PLL supply below its minimum (above) is one suspect for why BISC settles on the floor; an open question to Cologne Chip ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+The ULX5M-M2 was proven with 4; 8 is untested there. The floor is a board-dependent setting (`PHY_BISC_CP_MIN` in [`top_pkg`](../2.rtl/top_pkg.sv)). The supply is not the cause on this card: every load with floor 8 ran at 5.11 to 5.13 V, with no under-voltage flag on the CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 ## Load the bitstream
 
@@ -145,7 +145,7 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-**Today's numbers, all 12 builds** (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`, `PLUS_DMA_ADDR64`), with their speed: [README](../README.md#every-build-speed-and-size). The table below is the history: one build over time, with the CPU and Burst PIO, the DMA from 12-02.
+**Today's numbers, all 12 builds** (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`, `PLUS_DMA_ADDR64`), with their speed: [README](../README.md#build-options-size-and-utilization). The table below is the history: one build over time, with the CPU and Burst PIO, the DMA from 12-02.
 
 `run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1, PCLK target 31.25 MHz; RAM in RAM_HALF. One row per change that moves the numbers. MHz: from 11-30 the mean over the seeds, Pass the seeds that meet 31.25 MHz; before that, one seed. EVB pins until 11-30, then the ULX5M-M2 card's. A seed missing from 12 did not route, except at #48: it fails setup in the DMA's writer.
 
@@ -190,7 +190,7 @@ Then the host tests: [6.test](../6.test/README.md).
 | 12-06 | the TL's user RX from flip-flops | 18,752 (46%) | 5,267 | 52 | 37.92 | 12 of 12 |
 | 12-07 | Length checked to the DW (TL.MALFORMED); the full build (`842cb44`) | **18,758 (46%)** | **5,314** | **52** | **35.26** | **seed 1** |
 
-Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF. The last row is seed 1 alone; the 35.26 MHz of 2026-12-08 in [Progress](#progress) is another build (64-bit DMA, 12 seeds). Every build of 2026-12-08: [README](../README.md#every-build-speed-and-size).
+Out of 40,960 CPE_LT and CPE_FF, and 64 RAM_HALF. The last row is seed 1 alone; the 35.26 MHz of 2026-12-08 in [Progress](#progress) is another build (64-bit DMA, 12 seeds). Every build of 2026-12-08: [README](../README.md#build-options-size-and-utilization).
 
 **Per block** (2026-11-03):
 

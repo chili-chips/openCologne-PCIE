@@ -28,6 +28,8 @@ module config_space
     output logic                         cto_dis,       // Completion Timeout Disable
     input  link_cnt_t                    link_cnt,      // the link counters
     output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // a DW written: its counter to 0
+    output err_inj_t                     inj,           // PLUS_ERR_INJ: the control word
+    input  logic                         inj_made,      // ... a TLP went out corrupted
     output logic                         msg_cor,
     output logic                         msg_nonfatal,
     output logic                         msg_fatal,
@@ -58,10 +60,12 @@ module config_space
   localparam logic [7:0] CAP_PCIE = 8'h50;
   localparam logic [7:0] CAP_MSI = 8'h90;  // after the PCIe Capability (50h to 8Bh)
   localparam logic [7:0] CAP_VSC = 8'hA0;  // after MSI (90h to 9Fh)
-  localparam logic [7:0] VSC_LEN = 8'h34;  // its bytes: the header, 12 counters
+  // its bytes: the header, 12 counters; with PLUS_ERR_INJ also its control word and count
+  localparam logic [7:0] VSC_LEN = PLUS_ERR_INJ ? 8'h3C : 8'h34;
   // ours: the layout of link_cnt_t. 1: 8-bit counters that stop at 255, A4h to
-  // AFh; 2: 32-bit counters that wrap, a DW each, A4h to D3h
-  localparam logic [7:0] VSC_REV = 8'h02;
+  // AFh; 2: 32-bit counters that wrap, a DW each, A4h to D3h; 3: as 2, then
+  // error injection (PLUS_ERR_INJ): its control word at D4h, its count at D8h
+  localparam logic [7:0] VSC_REV = PLUS_ERR_INJ ? 8'h03 : 8'h02;
   localparam logic [15:0] PM_CAPS = 16'h0003;
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
@@ -160,6 +164,7 @@ module config_space
   assign cfg.bar2_ubase        = bar3 & BAR3_WMASK;  // 0, a constant, without BAR2_PF
   assign cfg.bar2_base         = bar2;
   assign cfg.command           = cmd.command;
+  assign cfg.ext_synch         = lnk.control.ext_synch;
   // Max_Payload_Size: software must not set more than Max_Payload_Size
   // Supported (Base 2.1, 7.8.4: its permissible values); our choice when it
   // does: the register keeps the value, the core uses MPS Supported
@@ -210,6 +215,36 @@ module config_space
   assign                       cnt_hit = (acc.regnum >= R_CNT_FIRST) & (acc.regnum <= R_CNT_LAST);
   assign                       cnt_off = 4'(acc.regnum - R_CNT_FIRST);
 
+  // Error injection (PLUS_ERR_INJ): the host's control word (D4h; every [31:16],
+  // mode [1:0], the rest 0), and the TLPs corrupted (D8h, read-only, 32 bits that
+  // wrap: the host takes differences, as of the counters). Both 0 from DL_Down
+  logic [31:0] inj_cnt;
+
+  if (PLUS_ERR_INJ) begin : g_inj
+    localparam logic [31:0] INJ_WMASK = 32'hFFFF_0003;
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        inj     <= '0;
+        inj_cnt <= '0;
+      end
+      else begin
+        if (acc.write && (acc.regnum == R_INJ_CTL)) begin
+          inj <= cfg_write_merge(inj, acc.wdata, acc.be, INJ_WMASK);
+        end
+        if (inj_made) begin
+          inj_cnt <= inj_cnt + 32'd1;
+        end
+      end
+    end
+  end
+  else begin : g_no_inj
+    assign inj     = '0;
+    assign inj_cnt = '0;
+
+    logic  unused;
+    assign unused = inj_made;
+  end
+
   always_comb begin
     dev_rd                      = dev;
     dev_rd.status.trans_pending = rd_pend;
@@ -254,6 +289,13 @@ module config_space
     // ones, a window below 4 GB in size
     if (BAR2_PF && acc.regnum == R_BAR3) begin
       rdata = bar3;
+    end
+    // error injection, with PLUS_ERR_INJ only: else no case item, as BAR3-5
+    if (PLUS_ERR_INJ && acc.regnum == R_INJ_CTL) begin
+      rdata = inj;
+    end
+    if (PLUS_ERR_INJ && acc.regnum == R_INJ_CNT) begin
+      rdata = inj_cnt;
     end
   end
 

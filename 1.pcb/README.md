@@ -14,7 +14,7 @@ This is work area for the PCB-related thoughts and explanations, including the s
 #### Ver1
 ✅ Error-free data transfer at 1.25Gbps
 
-✅ Within the PCIe spec (BER 1e-12) at 2.5Gbps: BER < 1.4e-13 on the slot card, < 1e-12 on the M.2 card ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). The extra power filtering still goes into the Ver2 board
+✅ Within the PCIe spec (BER 1e-12) at 2.5Gbps: on the slot card in a CM5, per load under DMA, BER < 9.8e-14 on one 4.2 h load and < 9.8e-13 on each 25-minute load; the M.2 card has not run openCologne-PCIE yet, its SerDes link to the v005 GS board < 1e-12 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). The extra power filtering still goes into the Ver2 board
 
 ❌ We did not manage to get higher than 2.5Gbps connections between v005 GS and M2 Ver1
  
@@ -41,7 +41,7 @@ Here is CologneChip own test jig for SerDes characterization, which achieved 3Gb
 </div>
 
 ---
-#### Ver2 (WIP 🟠)
+#### Ver2 ✅
 For better Signal Integrity (SI) FPGA is moved next to edge connector. Power filtering that came out of our experimentation with Ver1 was also added. With all that, we are hoping for 5Gbps on Take2🤞.
 
 <div align="center">
@@ -87,7 +87,7 @@ Just for illustration, and to get the ball rolling, here is an earlier attempt a
 </div>
 
 ---
-#### Ver1 (WIP 🟠)
+#### Ver1 ✅
 
 <div align="center">
   <img alt="Earlier ULX4M PCIe slot edge card prototype" width="45%" src="../0.doc/1.pcb/PCIe_1X.png">
@@ -113,6 +113,8 @@ On a Raspberry Pi CM4 IO board (2026-12-01): an ECP5 card on the base board, the
 
 For additional detail, check the source repo:
 - https://github.com/intergalaktik/ulx5-PCIe-1x
+
+Ver2 of the slot card is in the works.
 
 ---
 #### Interoperability test, part 1: Raspberry Pi, 2026-11-20

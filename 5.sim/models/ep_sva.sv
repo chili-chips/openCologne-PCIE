@@ -65,7 +65,8 @@ module ep_sva (
     input logic [ 7:0] rx_datak,
     input logic dis_scr,        // the MAC's Disable Scrambling (Training Control bit 3)
     input logic dis_scr_clear,  // the LTSSM in Detect.Quiet or a new Configuration
-    input logic os_state        // the LTSSM in Polling, Configuration or Recovery, not an Idle state
+    input logic os_state,       // the LTSSM in Polling, Configuration or Recovery, not an Idle state
+    input logic tx_meet         // tlp_tx: cpl_gen's TLP passes the gate, a user TLP waiting at it
 );
 
   localparam int SKP_MAX    = (1538 + 128 + 28 + 7) / 8;     // PCLK
@@ -205,6 +206,17 @@ module ep_sva (
   else $error("**** SVA #7: in Polling, Configuration or Recovery the MAC sent a word that is no part of an ordered set (word %h, K %b)",
               tx_data, tx_datak);
 
+  // Not an assertion, a count: the clocks of pci_eerie's arbiter race window,
+  // in which its TX arbiter lost the user's beat (tlp_tx SIM_RACE). The
+  // host's cfg race (CFG_RACE) should hit it often
+  int unsigned tx_meets = 0;
+  always_ff @(posedge pclk) begin
+    if (tx_meet) tx_meets <= tx_meets + 1;
+  end
+  final begin
+    if (tx_meets) $display("ep_sva: tlp_tx: cpl_gen's TLP took the slot %0d times with a user TLP waiting at the gate", tx_meets);
+  end
+
 endmodule : ep_sva
 
 bind pcie_core ep_sva sva (
@@ -234,7 +246,8 @@ bind pcie_core ep_sva sva (
     .dis_scr_clear(mac.ltssm_state == mac_pkg::DETECT_QUIET || mac.ltssm_state == mac_pkg::CONFIG_LINKWIDTH_START),
     .os_state   (!(mac.ltssm_state inside {mac_pkg::DETECT_QUIET, mac_pkg::DETECT_ACTIVE, mac_pkg::POLLING_P0,
                                            mac_pkg::CONFIG_IDLE, mac_pkg::L0, mac_pkg::RECOVERY_IDLE})
-                 && !pipe.tx_elec_idle)  // Disabled: idle after its EIOS
+                 && !pipe.tx_elec_idle),  // Disabled: idle after its EIOS
+    .tx_meet    (u_tl.u_tx.start && u_tl.u_tx.cand == 1'b0 && u_tl.u_tx.app_go)  // cand SRC_INT
 );
 
 // -----------------------------------------------------------------------------

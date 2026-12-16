@@ -29,31 +29,37 @@ module retry_buffer
   import dll_pkg::*;
   import top_pkg::*;
 (
-    input  logic      clk,
-    input  logic      reset,
-    input  dl_state_e dl_state,
-    input  logic      l0,               // the LTSSM in L0, a PCLK late
-    input  logic      mps_256,          // Max_Payload_Size 256, not 128
+    input  logic        clk,
+    input  logic        reset,
+    input  dl_state_e   dl_state,
+    input  logic        l0,               // the LTSSM in L0, a PCLK late
+    input  logic        mps_256,          // Max_Payload_Size 256, not 128
 
-    input  tlp_beat_t tlp,              // from the TL
-    output logic      tlp_ready,
+    input  tlp_beat_t   tlp,              // from the TL
+    output logic        tlp_ready,
 
-    input  fc_dllp_t  rx_dllp,          // Acks and Naks among them
+    input  fc_dllp_t    rx_dllp,          // Acks and Naks among them
 
     // dll_tx
-    output logic      tlp_avail,        // a TLP can start
-    input  logic      tlp_sending,      // it goes out: tlp_sym is a word a PCLK
-    output logic      tlp_last,         // ... its last word
-    output logic      tlp_next,         // ... and another one can follow right behind
-    output pipe_sym_t tlp_sym,
+    output logic        tlp_avail,        // a TLP can start
+    input  logic        tlp_sending,      // it goes out: tlp_sym is a word a PCLK
+    output logic        tlp_last,         // ... its last word
+    output logic        tlp_next,         // ... and another one can follow right behind
+    output pipe_sym_t   tlp_sym,
+    output pipe_flags_t tlp_bad,          // ... a symbol of it to send as an invalid code
 
-    output logic      retrain,          // to the LTSSM, until it leaves L0
+    // error injection (top_pkg PLUS_ERR_INJ): the host's control word, and a
+    // pulse as a TLP goes out corrupted
+    input  err_inj_t    inj,
+    output logic        inj_made,
+
+    output logic        retrain,          // to the LTSSM, until it leaves L0
 
     // pulses, for the error log and the link counters
-    output logic      replay_timeout,
-    output logic      replay_rollover,
-    output logic      protocol_err,     // an Ack or Nak for a TLP never sent
-    output logic      nak_rcvd
+    output logic        replay_timeout,
+    output logic        replay_rollover,
+    output logic        protocol_err,     // an Ack or Nak for a TLP never sent
+    output logic        nak_rcvd
 );
 
   localparam int ADDR_W     = RETRY_ADDR_WIDTH;
@@ -360,10 +366,101 @@ module retry_buffer
     rdata <= (we & (wp == raddr)) ? 'x : buffer[raddr];
   end
 
+  // ---- Error injection (PLUS_ERR_INJ) ----------------------------------------------------
+  // One new TLP in inj.every corrupted on its first transmission: the RAM keeps
+  // it whole, so its replay is good. The corrupted symbol is an LCRC byte of
+  // the last word (the low one in it: byte 3, or byte 0 when END is in the
+  // middle), so the TLP's header and data still arrive as sent. INJ_LCRC flips
+  // its bit 0; INJ_CODE has the PHY send it as an invalid code (tlp_bad). Not
+  // another until the host has Acked it: each one corrupted is then one Nak,
+  // whatever N, as TLPs sent behind it before the Nak are dropped unNaked
+  pipe_data_t inj_flip;  // XORed into the word sent
+
+  if (PLUS_ERR_INJ) begin : g_inj
+    logic      [15:0] inj_cnt;  // new TLPs still to pass before the next one corrupted
+    logic             inj_wait;  // one corrupted, not yet Acked
+    seq_num_t         inj_seq;  // ... its number
+    logic             inj_tlp;  // the TLP going out is corrupted
+    inj_mode_e        inj_mode;  // ... so
+    logic             new_tlp;  // a TLP never sent starts out now
+    logic             pick;  // ... corrupt it
+    logic             inj_word;  // the word with the LCRC byte goes out now
+    seq_num_t         acked_to;  // the Ack's number, from inj_seq
+
+    assign new_tlp = tlp_sending & at_first & (tx_seq == next_seq);
+    assign pick     = new_tlp
+                    & (inj_cnt == '0)
+                    & ~inj_wait
+                    & ((inj.mode == INJ_LCRC) | (inj.mode == INJ_CODE));
+    assign inj_word = tlp_sending & inj_tlp & rdata.last;
+    assign acked_to = rx_dllp.cred.data - inj_seq;
+
+    always_ff @(posedge clk or posedge reset) begin
+      if (reset) begin
+        inj_cnt  <= '0;
+        inj_wait <= 1'b0;
+        inj_seq  <= '0;
+        inj_tlp  <= 1'b0;
+        inj_mode <= INJ_OFF;
+        inj_made <= 1'b0;
+      end
+      else begin
+        inj_made <= inj_word;
+        if (pick) begin
+          inj_cnt  <= (inj.every == '0) ? '0 : inj.every - 1'b1;
+          inj_wait <= 1'b1;
+          inj_seq  <= tx_seq;
+          inj_tlp  <= 1'b1;
+          inj_mode <= inj.mode;
+        end
+        else if (new_tlp && (inj_cnt != '0)) begin
+          inj_cnt <= inj_cnt - 1'b1;
+        end
+        // out, or cut short (a Recovery): its replay goes out good
+        if (inj_word || go_back) begin
+          inj_tlp <= 1'b0;
+        end
+        // Acked, by an Ack or a Nak, up to it or beyond
+        if (released && !acked_to[11]) begin
+          inj_wait <= 1'b0;
+        end
+        if (inactive) begin
+          inj_wait <= 1'b0;
+          inj_tlp  <= 1'b0;
+        end
+      end
+    end
+
+    logic  unused;  // the reserved bits; of the Ack's distance, only its sign
+    assign unused = ^{inj.rsvd, acked_to[10:0]};
+
+    always_comb begin
+      inj_flip = '0;
+      tlp_bad  = '0;
+      // the LCRC byte: byte 0 when END is in the middle (half), else byte 3
+      if (inj_word && (inj_mode == INJ_LCRC)) begin
+        inj_flip[0]  = rdata.half;
+        inj_flip[24] = ~rdata.half;
+      end
+      if (inj_word && (inj_mode == INJ_CODE)) begin
+        tlp_bad[0] = rdata.half;
+        tlp_bad[3] = ~rdata.half;
+      end
+    end
+  end
+  else begin : g_no_inj
+    assign inj_flip = '0;
+    assign tlp_bad  = '0;
+    assign inj_made = 1'b0;
+
+    logic  unused;
+    assign unused = ^inj;
+  end
+
   // K flags: STP in byte 0 of the first word, END in the last byte of the last
   // word, or in the middle of it when its upper half is empty
   always_comb begin
-    tlp_sym.data     = rdata.data;
+    tlp_sym.data     = rdata.data ^ inj_flip;
     tlp_sym.kcode    = '0;
     tlp_sym.kcode[0] = at_first;
     tlp_sym.kcode[3] = rdata.last & rdata.half;

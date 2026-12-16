@@ -4,7 +4,7 @@
   <!-- The performance chart of the top README. Its numbers, and how they were measured:
        2.rtl/8.dma/README.md, "Performance". Bars: 0.85 units = 1 MB/s -->
   <title id="t">Throughput of PIO and DMA, by who sends the packets</title>
-  <desc id="d">MB/s, host to EP and EP to host. Linux CPU, Firmware PIO, 4 bytes: 0.50 and 0.25; Linux CPU, Firmware PIO, 8 bytes: 0.68 and 0.47; Linux CPU, Burst PIO, 4 bytes: 41 and 3.2; Linux CPU, Burst PIO, 8 bytes: 62 and 5.8; Linux CPU, Burst PIO, 64 bytes *: 178 and 31; Embedded CPU **, PIO, 4 bytes: 3.8 and 0.8; Embedded CPU **, PIO, 128 bytes: 13.5 and 6.1; Hardware, Burst PIO, 128 bytes: 204 and 182; Hardware, Burst PIO, 256 bytes: 220 and 197; Any host, with DMA, DMA, 128 bytes: 139 and 138; Any host, with DMA, DMA, 256 bytes: 173 and 170.</desc>
+  <desc id="d">MB/s, host to EP and EP to host. Linux CPU, Firmware PIO, 4 bytes: 0.50 and 0.25; Linux CPU, Firmware PIO, 8 bytes: 0.68 and 0.47; Linux CPU, Burst PIO, 4 bytes: 41 and 3.2; Linux CPU, Burst PIO, 8 bytes: 62 and 5.8; Linux CPU, Burst PIO, 64 bytes *: 178 and 31; Embedded CPU **, PIO, 4 bytes: 3.8 and 0.8; Embedded CPU **, PIO, 128 bytes: 13.5 and 6.1; Hardware, Burst PIO, 128 bytes: 205 and 182; Hardware, Burst PIO, 256 bytes: 220 and 197; Any host, with DMA, DMA, 128 bytes: 139 and 138; Any host, with DMA, DMA, 256 bytes: 173 and 170.</desc>
   <rect x="0.5" y="0.5" width="959" height="594" rx="8" fill="#ffffff" stroke="#e7e7e7"/>
   <text x="28" y="40" font-size="20" font-weight="600" fill="#191919">DMA gives any host burst speed, and leaves its CPU free</text>
   <text x="28" y="64" font-size="14" fill="#666666">MB/s of data. PCIe Gen1 x1, MRRS 512, co-simulation of our RTL</text>
@@ -81,7 +81,7 @@
   <text x="864.5" y="481" font-size="15" font-weight="600" fill="#191919">170</text>
   <line x1="28" y1="496" x2="932" y2="496" stroke="#e7e7e7"/>
   <text x="28" y="520" font-size="13" fill="#666666">PIO: the host sends the packets. Firmware PIO (BAR0) is answered by our EP's firmware, Burst PIO (BAR2) by hardware.</text>
-  <text x="28" y="539" font-size="13" fill="#666666">* Possible, not the usual case: needs a kernel driver that maps BAR2 write-combined; the reads need streaming loads as well.</text>
+  <text x="28" y="539" font-size="13" fill="#666666">* From user space: BAR2 is prefetchable, so Linux maps it write-combined (resource2_wc); reads need streaming loads too.</text>
   <text x="28" y="558" font-size="13" fill="#666666">** openPCIE's Root Complex, from its own simulation (Gen2, another endpoint). The CPU that fills the packets is the limit.</text>
   <text x="28" y="577" font-size="13" fill="#666666">DMA: both directions running at once, as dma_test. 256 bytes need a host that sets Max_Payload_Size 256.</text>
 </svg>

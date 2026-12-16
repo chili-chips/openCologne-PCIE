@@ -46,6 +46,8 @@ The test first trains both LTSSMs from Detect.Quiet to L0, every state change is
 7. step 4 with a 5 DW TLP, its last TLP byte corrupted
 8. a TLP EP to RC whose Acks name a TLP the EP never sent: the EP ignores them (a Data Link Protocol Error, 3.5.2.1), replays on `REPLAY_TIMER`, and takes the RC's real Ack
 9. a TLP EP to RC answered with a Nak of its own sequence number: that acknowledges it (3.5.2.1), so the EP releases it and sends it once
+10. Receiver Errors at the RC's receiver, the data good ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)): a TLP Naked and replayed, a DLLP dropped
+11. only with `PLUS_ERR_INJ = 1` in `top_pkg` (`bash 5.sim/top-copy.sh errinj PLUS_ERR_INJ=1`, then `run-dll-phy.sh` in the copy): the EP's error injection, one TLP in 2 it sends, an LCRC bit (mode 1), then an LCRC symbol sent as an invalid 8b/10b code (mode 2); 6 TLPs, 3 corrupted, each Naked once and replayed good (9 sent), the RC counting 3 Bad TLPs or 3 Receiver Errors. The line checker counts the injected LCRCs apart.
 
 **`--inject=stp` and `--inject=end`** ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)): a TLP whose STP or END is hit gets no Nak, so only the EP's `REPLAY_TIMER` brings it back. With END hit, the EP sends the TLP 3 times: the timer's replay ends the broken TLP at the RC, whose LCRC check then Naks it once more.
 

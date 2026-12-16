@@ -255,7 +255,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), and 
 
 | Register                 | Notes                                                                                   |
 |:------------------------ |:--------------------------------------------------------------------------------------- |
-| Command                  | I/O Space, Memory Space, Bus Master, Parity Error Response, SERR# Enable are writable   |
+| Command                  | Memory Space, Bus Master, Parity Error Response, SERR# Enable are writable; I/O Space is 0 (no I/O BAR) |
 | Status                   | Capabilities List set; Signaled System Error, Detected Parity Error and, for the DMA's reads, Received Master Abort, Received Target Abort and Master Data Parity Error are RW1C |
 | BAR0                     | 32-bit, non-prefetchable memory, `2^BAR0_SIZE_BITS` bytes                               |
 | BAR1                     | with `PLUS_BAR1_PIO`: 32-bit, non-prefetchable memory, `2^BAR1_SIZE_BITS` bytes; else reads 0 |

@@ -51,6 +51,15 @@ package top_pkg;
   // lint clean and runs the DMA benches (run-regression.sh: dma-*-fab)
   localparam bit PLUS_CC_FIFO_HM = 1'b1;
 
+  // Error injection, a test of the host (#58): on its command the EP corrupts
+  // one TLP in N that it sends, its first transmission only (the replay is
+  // good): mode 1 a bit of its LCRC, mode 2 a symbol sent as an invalid
+  // 8b/10b code. The host must Nak each, and count it (Bad TLP, Receiver
+  // Error); with it off, any error the host counts is the line's. A control
+  // word and a count in the Vendor-Specific Capability (revision 3, 6.test
+  // README). 0 (default): no logic, the capability as before (revision 2)
+  localparam bit PLUS_ERR_INJ = 1'b0;
+
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0, the Singular
   // PIO. 0 (default): a pure hardware endpoint, no CPU, no SOC: a hw_pio on
   // BAR0 and msi_doorbell do in hardware what the firmware does for the host
@@ -157,9 +166,11 @@ package top_pkg;
   // ---- PHY --------------------------------------------------------------------------
 
   // The CC_SERDES PLL calibration (BISC): the floor of its charge pump, in steps
-  // of 8 (8: 64). 8 suits the ulx5-PCIe-1x card in a Raspberry Pi CM5, found by
-  // Goran Mahovlic: with 4 most loads settled on the floor (32) and the EP
-  // received errors, 5 of 27 loads clean; with 8, 25 of 25, BER < 1.4e-13.
+  // of 8 (8: 64), and its ceiling too, so the charge pump is pinned (JTAG can
+  // unpin it: PLL_BISC_CP_MIN, PLL_BISC_CP_MAX in the register file). 8 suits
+  // the ulx5-PCIe-1x card in a Raspberry Pi CM5, found by Goran Mahovlic: with
+  // 4, the bad loads settled low (32 to 57) and the EP received errors, 5 of 27
+  // loads clean; with 8, 35 of 35 clean (64 to 75).
   // The ULX5M-M2 card was proven with 4; 8 is untested there. A GateMate to
   // GateMate pair also did better with 4. phy_top's PLL_BISC_CP_MIN
   localparam logic [4:0] PHY_BISC_CP_MIN       = 5'h8;

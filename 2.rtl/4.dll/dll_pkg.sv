@@ -45,6 +45,21 @@ package dll_pkg;
     logic dup_tlp;   // [0]   a duplicate TLP received, Acked and dropped
   } dl_ev_t;
 
+  // Error injection (top_pkg PLUS_ERR_INJ), what to corrupt: 3 is reserved, off
+  typedef enum logic [1:0] {
+    INJ_OFF  = 2'd0,
+    INJ_LCRC = 2'd1,  // a bit of the LCRC flipped: a Bad TLP at the host
+    INJ_CODE = 2'd2,  // an LCRC symbol sent as an invalid 8b/10b code: a Receiver Error
+    INJ_RSVD = 2'd3
+  } inj_mode_e;
+
+  // ... its control word, as the host writes it (config_space, D4h); TL -> DLL
+  typedef struct packed {
+    logic [15:0] every;  // [31:16] one new TLP in N corrupted; 0 as 1
+    logic [13:0] rsvd;   // [15:2]
+    inj_mode_e   mode;   // [1:0]
+  } err_inj_t;
+
   // DLLP Type[7:6]: the flow-control DLLPs, and the rest
   typedef enum logic [1:0] {
     DLLP_OTHER    = 2'd0,  // Ack, Nak, PM, vendor: Type[5:4] tells them apart

@@ -132,6 +132,7 @@ module tl_top
   assign dll.tx_tlp.first = tx.first;
   assign dll.tx_tlp.last = tx.last;
   assign dll.mps_256 = (tl_cfg.dev_control.max_payload != SZ_128B);
+  assign dll.ext_synch = tl_cfg.ext_synch;
 
   // The transmit queue's word: what tlp_tx needs of the TLP, decoded from flops on
   // the way into the RAM
@@ -376,6 +377,8 @@ module tl_top
       .rd_pend      (rd_pend),
       .link_cnt     (link_cnt),
       .link_cnt_clr (link_cnt_clr),
+      .inj          (dll.err_inj),
+      .inj_made     (dll.inj_made),
       .cto_dis      (cfg.cto_dis),
       .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),

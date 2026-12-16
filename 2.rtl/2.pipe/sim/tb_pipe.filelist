@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // The PIPE bench (run-pipe.sh): the PIPE interface and the PHY list
-// (pipe_top; phy_top too, unused), then the bench.
+// (pipe_top; phy_top too, unused) with top_pkg, which both import, then the
+// bench.
 
+-F ../../top_pkg.filelist
 -F ../pipe.filelist
 -F ../../1.phy/phy.filelist
 -F ../../sim/sim.filelist

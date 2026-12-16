@@ -142,7 +142,7 @@
             <mxPoint x="649" y="471" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="n_rc" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;fontColor=#FFFFFF;fontStyle=2;fontSize=12;align=right;verticalAlign=top;" value="&lt;font style=&quot;font-size: 15px; font-style: normal; color: rgb(26, 26, 26);&quot;&gt;openPCIE's A7RC model, the Artix-7 RC's profile: trains the link, drives the EP and checks every TLP, DLLP and ordered set (59 rules)&lt;/font&gt;" vertex="1">
+        <mxCell id="n_rc" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;fontColor=#FFFFFF;fontStyle=2;fontSize=12;align=right;verticalAlign=top;" value="&lt;font style=&quot;font-size: 15px; font-style: normal; color: rgb(26, 26, 26);&quot;&gt;openPCIE's A7RC model, the Artix-7 RC's profile: trains the link, drives the EP and checks every TLP, DLLP and ordered set (97 rules)&lt;/font&gt;" vertex="1">
           <mxGeometry height="96" width="211" x="40.5" y="108" as="geometry" />
         </mxCell>
         <mxCell id="n_rc_l" edge="1" parent="1" source="n_rc" style="endArrow=oval;endFill=1;startArrow=none;html=1;strokeColor=#666666;strokeWidth=1;endArrow=oval;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="ucode" value="">

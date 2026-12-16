@@ -16,21 +16,23 @@ module mac_tx
   import pipe_pkg::*;
   import mac_pkg::*;
 (
-    input  logic      clk,
-    input  logic      rst_n,
+    input logic clk,
+    input logic rst_n,
 
     // from the LTSSM
-    input  tx_sel_e   sel,        // what to send
-    input  ts_num_t   num,        // Link and Lane number, for the TSs
-    input  logic      dis_scr,    // scrambling is off, and our TSs say so
+    input tx_sel_e sel,     // what to send
+    input ts_num_t num,     // Link and Lane number, for the TSs
+    input logic    dis_scr, // scrambling is off, and our TSs say so
 
-    input  pipe_sym_t tx,         // from the DLL
-    input  logic      tx_free,    // ... a word with no packet in it
+    input pipe_sym_t   tx,       // from the DLL
+    input logic        tx_free,  // ... a word with no packet in it
+    input pipe_flags_t tx_bad,   // ... its symbols to send as invalid codes (error injection)
 
-    output pipe_sym_t pipe_tx,    // to the PHY
-    output logic      sent,       // to the LTSSM: a TS is complete, or a word of Idle data went out
-    output logic      eios_sent,  // ... a word of two EIOS went out
-    output logic      skp_due     // to the DLL: a SKP Ordered Set needs a word with no packet in it
+    output pipe_sym_t pipe_tx,  // to the PHY
+    output pipe_flags_t pipe_tx_bad,  // ... and those of tx_bad, with its word
+    output logic sent,  // to the LTSSM: a TS is complete, or a word of Idle data went out
+    output logic eios_sent,  // ... a word of two EIOS went out
+    output logic skp_due  // to the DLL: a SKP Ordered Set needs a word with no packet in it
 );
 
   // A SKP Ordered Set is due every 1180 to 1538 symbols (4.2.7.1). It goes
@@ -90,12 +92,13 @@ module mac_tx
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      pipe_tx   <= '0;
-      lfsr      <= SCR_SEED;
-      second    <= 1'b0;
-      ts2       <= 1'b0;
-      sent      <= 1'b0;
-      eios_sent <= 1'b0;
+      pipe_tx     <= '0;
+      pipe_tx_bad <= '0;
+      lfsr        <= SCR_SEED;
+      second      <= 1'b0;
+      ts2         <= 1'b0;
+      sent        <= 1'b0;
+      eios_sent   <= 1'b0;
     end
     else begin
       second        <= 1'b0;
@@ -103,6 +106,7 @@ module mac_tx
       eios_sent     <= 1'b0;
       lfsr          <= scr_next(lfsr);
       pipe_tx.kcode <= '0;
+      pipe_tx_bad   <= '0;
       if (second) begin
         pipe_tx.data <= ids;
         sent         <= 1'b1;
@@ -127,6 +131,7 @@ module mac_tx
       else if (sel == TX_DATA) begin
         pipe_tx.kcode <= tx_k;
         pipe_tx.data  <= tx_d ^ tx_key;
+        pipe_tx_bad   <= tx_bad;
       end
       else if (sel == TX_EIOS) begin  // not scrambled; COM sets the LFSR (4.2.3)
         pipe_tx.kcode <= 8'hFF;

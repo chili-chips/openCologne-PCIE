@@ -14,7 +14,15 @@
 module tlp_tx
   import tl_pkg::*;
   import dll_pkg::*;
-(
+#(
+    // Simulation only, 0 in every build: 1 plants pci_eerie's arbiter race
+    // (below), for the host's cfg race to catch (5.sim, TX_RACE=1)
+`ifdef TLP_TX_SIM_RACE
+    parameter bit SIM_RACE = 1'b1
+`else
+    parameter bit SIM_RACE = 1'b0
+`endif
+) (
     input  logic           clk,
     input  logic           rst_n,              // the credits: they come in DL_Init, before DL_Up
     input  logic           dl_up,              // the rest
@@ -191,7 +199,16 @@ module tlp_tx
   assign src_last = (sel == SRC_APP) ? app_head.last : int_src.last;
   assign src_take = sending & src_valid;
   assign int_ready = src_take & (sel == SRC_INT);
-  assign app_tx_ready = (src_take & (sel == SRC_APP)) | drop_take;
+
+  // SIM_RACE, simulation only: the bug of pci_eerie's TX arbiter, planted. It
+  // took the user's beat on the source's ready alone, so in the clock its own
+  // Completion (for a CfgRd) got the slot, a user's CplD starting then lost
+  // its first beat, and the arbiter waited for ever. Here: the user's first
+  // word popped when cpl_gen's TLP passes the gate; its head is then no first
+  // word, which never goes, and no user TLP after it (5.sim, TX_RACE=1)
+  logic  race_take;
+  assign race_take    = SIM_RACE & start & (cand == SRC_INT) & app_go;
+  assign app_tx_ready = (src_take & (sel == SRC_APP)) | drop_take | race_take;
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin

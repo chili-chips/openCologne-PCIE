@@ -25,32 +25,34 @@ module dll_tx
   import pipe_pkg::*;
   import dll_pkg::*;
 (
-    input  logic            clk,
-    input  logic            reset,
-    input  dl_state_e       dl_state,
-    input  logic            l0,           // the LTSSM in L0, a PCLK late
-    input  logic            skp_due,      // the MAC needs a word with no packet in it
+    input  logic              clk,
+    input  logic              reset,
+    input  dl_state_e         dl_state,
+    input  logic              l0,           // the LTSSM in L0, a PCLK late
+    input  logic              skp_due,      // the MAC needs a word with no packet in it
 
     // from dll_rx
-    input  logic            ack_due,
-    input  logic            nak_due,
-    input  seq_num_t        last_seq,
+    input  logic              ack_due,
+    input  logic              nak_due,
+    input  seq_num_t          last_seq,
 
     // from the TL: the credits for P and NP, and a pulse as they grow
-    input  fc_cred_t  [1:0] credits,
-    input  logic      [1:0] credits_new,
+    input  fc_cred_t    [1:0] credits,
+    input  logic        [1:0] credits_new,
 
     // the retry buffer
-    input  logic            tlp_avail,    // a TLP can start
-    output logic            tlp_sending,  // ... and goes out, a word a PCLK
-    input  logic            tlp_last,     // its last word
-    input  logic            tlp_next,     // ... and another one can follow
-    input  pipe_sym_t       tlp_sym,
+    input  logic              tlp_avail,    // a TLP can start
+    output logic              tlp_sending,  // ... and goes out, a word a PCLK
+    input  logic              tlp_last,     // its last word
+    input  logic              tlp_next,     // ... and another one can follow
+    input  pipe_sym_t         tlp_sym,
+    input  pipe_flags_t       tlp_bad,      // ... a symbol of it to send as an invalid code
 
-    output pipe_sym_t       tx,           // to the MAC
-    output logic            tx_free,      // ... holds no packet
-    output logic            fc_set,       // a pulse: the last InitFC of a set of three
-    output logic            nak_sent      // a pulse, for the link counters
+    output pipe_sym_t         tx,           // to the MAC
+    output pipe_flags_t       tx_bad,       // ... its symbols to send as invalid codes
+    output logic              tx_free,      // ... holds no packet
+    output logic              fc_set,       // a pulse: the last InitFC of a set of three
+    output logic              nak_sent      // a pulse, for the link counters
 );
 
   // PCLK period in ns at 2.5 GT/s; an UpdateFC every 30 us (2.6.1.2: 30 us, -0%/+50%)
@@ -190,6 +192,7 @@ module dll_tx
       tlp_sending <= 1'b0;
       nak_sent    <= 1'b0;
       tx          <= '0;
+      tx_bad      <= '0;
       tx_free     <= 1'b1;
     end
     else begin
@@ -200,13 +203,15 @@ module dll_tx
       nak_sent    <= dllp_go & want_nak;
 
       tx          <= '0;
+      tx_bad      <= '0;
       tx_free     <= ~dllp_q & ~tlp_sending;
       if (dllp_q) begin
         tx.data  <= {K_END, dllp_crc({body, dtype_q}), body, dtype_q, K_SDP};
         tx.kcode <= DLLP_K;
       end
       else if (tlp_sending) begin
-        tx <= tlp_sym;
+        tx     <= tlp_sym;
+        tx_bad <= tlp_bad;
       end
     end
   end

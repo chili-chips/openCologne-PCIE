@@ -179,6 +179,33 @@ export A7RC_BURST = $(BURST)
 # 5000, about 4 min
 SOAK          ?= 0
 export A7RC_SOAK = $(SOAK)
+# CFG_RACE: the tester's silent-endpoint trigger (openPCIE_BFM CfgRace()): N
+# reads of BAR0 and BAR2, all 32 tags busy, config reads of 00h-FFh among
+# them; read at run time (A7RC_CFG_RACE); 0 (default): off; with
+# A7RC_CASE=cfg-race alone, 4000. CFG_RACE_GAP: the first half of the reads
+# gets a config read after 0 to 2 x G of them, by seed (default 8), the
+# second half densely; 0: all densely
+CFG_RACE      ?= 0
+export A7RC_CFG_RACE = $(CFG_RACE)
+CFG_RACE_GAP  ?=
+export A7RC_CFG_RACE_GAP = $(CFG_RACE_GAP)
+# CFG_RACE_DW: a memory read's DWs at most, 1 to 16 at random (default 16;
+# 1: 1-DW reads only)
+CFG_RACE_DW   ?=
+export A7RC_CFG_RACE_DW = $(CFG_RACE_DW)
+# TX_RACE: 1, EP=rtl on Verilator: tlp_tx with pci_eerie's arbiter race planted
+# (its SIM_RACE, simulation only; a build of its own), which CFG_RACE must
+# catch; 0 (default): off
+TX_RACE       ?= 0
+ifeq ($(TX_RACE),1)
+  ifneq ($(EP)/$(SIM),rtl/verilator)
+    $(error TX_RACE=1 needs EP=rtl SIM=verilator: the race is planted in our tlp_tx, tried on Verilator)
+  endif
+  EP_VLT      += +define+TLP_TX_SIM_RACE
+  EP_OBJ      := $(EP_OBJ)_txrace
+else ifneq ($(TX_RACE),0)
+  $(error TX_RACE must be 0 or 1 (got "$(TX_RACE)"))
+endif
 # IDLE_TO: 1, a Recovery whose Recovery.Idle has no Idle data from the RC: our
 # EP must time out to Recovery.RcvrLock (PL.IDLE-TO, #34); 2-4 ms more, read at
 # run time (A7RC_IDLE_TO); 0 (default): off

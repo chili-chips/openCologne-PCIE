@@ -95,6 +95,10 @@ assign pipe.reset_n = pipe_reset_n;
 
 );
    assign dll2tl.mps_256 = 1'b0;  // Max_Payload_Size 128
+   assign dll2tl.ext_synch = 1'b0;
+   // error injection (top_pkg PLUS_ERR_INJ): off; tb_dll_phy sets the EP's
+   dll_pkg::err_inj_t err_inj = '0;
+   assign dll2tl.err_inj = err_inj;
    assign dll2tl.tx_tlp.data = tl_tx_data;
    assign dll2tl.tx_tlp.valid = tl_tx_tlp_valid;
    assign dll2tl.tx_tlp.first = tl_tx_tlp_first;
@@ -134,6 +138,7 @@ assign pipe.reset_n = pipe_reset_n;
 
    phy_top phy (
       .clk_ref    ( clk_ref        ),
+      .clk_reg    ( clk_ref        ),  // the register file's: idle here
       .rst_pipe_n ( pipe_reset_n   ),
       .ser_rxp    ( RX_SERIO_P     ),
       .ser_rxn    ( RX_SERIO_N     ),

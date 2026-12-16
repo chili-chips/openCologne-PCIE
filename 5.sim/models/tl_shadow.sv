@@ -29,6 +29,9 @@
 //     The TL's Completer ID also against the captured one.
 //     A difference is an $error at once. At the end, a completion the EP
 //     model made and the TL did not is a FAIL too.
+//   - The EP model answers a request as it takes it; its tap plays the
+//     request out later, behind the TLPs queued before it. So its
+//     completion may come first: it waits for its request.
 //   - Counted: TLPs in, TLPs to the SOC, completions for memory requests
 //     (UR: outside our BAR0, which is smaller than the EP model's BARs).
 //
@@ -194,6 +197,12 @@ module tl_shadow
   req_t pend_ep[logic [23:0]];
   cpl_t cmp_tl [logic [23:0]];  // a TL completion, waiting for the EP model's
   cpl_t cmp_ep [logic [23:0]];  // and the other way
+  // The EP model's completion before the taps show its request: the model
+  // answers a TLP as it takes it, the taps play each TLP out after that,
+  // behind the ones queued before it (a CplD of 128 bytes, say). Kept until
+  // the request comes, then taken as if it came now
+  cpl_t early_ep[logic [23:0]];
+  int unsigned n_early;
 
   // The Completer ID: the Bus, Device and Function the EP captured from the
   // last Type 0 Configuration Write (2.2.6.2), 0 before the first; that
@@ -229,6 +238,9 @@ module tl_shadow
       if (tl) begin
         n_nomatch++;
         $error("TL shadow: the TL completes no request: %s", cpl_str(c));
+      end
+      else begin
+        early_ep[k] = c;
       end
       return;
     end
@@ -294,6 +306,13 @@ module tl_shadow
     pend_ep[k] = '{cfg_io: cfg_io, exp_id: cap_id, n: 8'd1};
     n_np++;
     if (cfg_io) n_cfg++;
+    if (early_ep.exists(k)) begin
+      cpl_t e;
+      e = early_ep[k];
+      early_ep.delete(k);
+      n_early++;
+      on_cpl(1'b0, e);
+    end
   endfunction
 
   // RC -> EP: the requests, from the first beat (bytes 0 to 7); for a
@@ -393,6 +412,8 @@ module tl_shadow
     $display("TL shadow: %0d completions compared, %0d differ, %0d the TL made for no request, %0d the TL did not make, %0d still to come from the EP model, %0d wrong Completer IDs",
              n_cmp, n_diff, n_nomatch, cmp_ep.num(), cmp_tl.num(), n_bad_id);
     $display("TL shadow: %0d requests the EP model completed and the TL dropped, by an optional check (both legal)", n_opt);
+    $display("TL shadow: %0d EP model completions came before the taps showed their request, %0d whose request never came",
+             n_early, early_ep.num());
     $display("TL SHADOW: %s", pass ? "PASS" : "FAIL");
   end
 
