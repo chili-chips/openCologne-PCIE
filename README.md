@@ -192,24 +192,25 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no. 🎁 **bonus**: beyo
 
 Beyond the project's original scope: a minimal EndPoint with PIO. Each is marked 🎁 in the [Feature Matrix](#feature-matrix) and in [Project Status](#project-status).
 
-| Bonus | What it gives | Status |
-|---|---|---|
-| [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware) | BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU | ✅ simulation and Raspberry Pi CM5; openPCIE RC to come |
-| [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible | LitePCIe's Linux driver and `dma_test`, unchanged; 32- and 64-bit host addresses; 173/170 MB/s | ✅ simulation and Raspberry Pi CM5 |
-| Singular PIO in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes | ✅ |
-| MSI | one vector, 64-bit address: the DMA's interrupts | ✅ |
-| Messages | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* | 🟠 |
-| Requests only with Bus Master Enable | the SOC's and the DMA's requests wait for it | ✅ |
-| Completion Timeout | the DMA's reads | 🟠 |
-| Power Management | D0, D3hot | 🟠 |
-| [LiteX integration](7.litex/README.md) | the LitePCIe PHY wrapper for GateMate | 🟠 in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)) |
-| [Artix-7 compatibility](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source) | the TL's user interface is TRN, as the Artix-7 `PCIE_2_1` hard macro; `trn_compat` maps it back for logic written for it | ✅ |
-| [Extended Synch](2.rtl/3.mac/README.md#a-disturbed-link-back-without-going-down) | when the host sets Link Control bit 7, Recovery sends at least 1024 TS1, so a protocol analyzer on the line can lock | ✅ simulation |
-| Performance | Max_Payload_Size 256, Max_Read_Request_Size up to 512, a retry buffer of 14 TLPs (EP → host 3 times faster) | ✅ |
-| Robust error handling | bad symbols become EDB, the DLL Naks the TLP and the host replays it; held a bit error rate of 3.6e-9 on a board with no data lost ([board campaign](6.test/README.md#board-campaign-2026-12-10)); [link counters](6.test/README.md#link-counters) for errors, retrains and replays | ✅ |
-| [Error injection](6.test/README.md#error-injection) | the EP corrupts one TLP in N it sends (an LCRC bit or an invalid 8b/10b code), never the replay: shows that the host Naks and counts each, so an error-free host gives a real EP → host error bound; an option (`PLUS_ERR_INJ`); [all test and debug features](6.test/README.md#test-and-debug-features) | 🟠 simulated; board run pending |
-| [DMA test](6.test/README.md#dma-test-plus_dma_test) | a picture generator in front of the DMA writer and a checker behind the reader: every pixel of every frame checked, both ways, at full rate, and seen on a screen; an option (`PLUS_DMA_TEST`) | ⬜ planned ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
-| [IBERT in ngscopeclient](6.test/README.md#eye-scan-jitter-and-protocol-analysis) | the GateMate SerDes eye, swept over JTAG on a live link (phase × threshold), shown in ngscopeclient as a BERT; a step towards a GateMate PCIe protocol analyzer | ⬜ planned ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
+<table>
+<tr><th><sub>Bonus</sub></th><th><sub>What it gives</sub></th><th><sub>Status</sub></th></tr>
+<tr><td><sub><a href="2.rtl/README.md#burst-pio-bar2-in-hardware">Burst PIO</a></sub></td><td><sub>BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU</sub></td><td><sub>✅ simulation and Raspberry Pi CM5; openPCIE RC to come</sub></td></tr>
+<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 173/170 MB/s</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
+<tr><td><sub>Singular PIO in hardware (<a href="2.rtl/README.md#without-the-cpu-plus_edubos5--0"><code>hw_pio</code></a>)</sub></td><td><sub>BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub>MSI</sub></td><td><sub>one vector, 64-bit address: the DMA's interrupts</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub>Messages</sub></td><td><sub>in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_*</sub></td><td><sub>🟠</sub></td></tr>
+<tr><td><sub>Requests only with Bus Master Enable</sub></td><td><sub>the SOC's and the DMA's requests wait for it</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub>Completion Timeout</sub></td><td><sub>the DMA's reads</sub></td><td><sub>🟠</sub></td></tr>
+<tr><td><sub>Power Management</sub></td><td><sub>D0, D3hot</sub></td><td><sub>🟠</sub></td></tr>
+<tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>the LitePCIe PHY wrapper for GateMate</sub></td><td><sub>🟠 in review (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/60">PR #60</a>)</sub></td></tr>
+<tr><td><sub><a href="2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source">Artix-7 compatibility</a></sub></td><td><sub>the TL's user interface is TRN, as the Artix-7 <code>PCIE_2_1</code> hard macro; <code>trn_compat</code> maps it back for logic written for it</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub><a href="2.rtl/3.mac/README.md#a-disturbed-link-back-without-going-down">Extended Synch</a></sub></td><td><sub>when the host sets Link Control bit 7, Recovery sends at least 1024 TS1, so a protocol analyzer on the line can lock</sub></td><td><sub>✅ simulation</sub></td></tr>
+<tr><td><sub>Performance</sub></td><td><sub>Max_Payload_Size 256, Max_Read_Request_Size up to 512, a retry buffer of 14 TLPs (EP → host 3 times faster)</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub>Robust error handling</sub></td><td><sub>bad symbols become EDB, the DLL Naks the TLP and the host replays it; held a bit error rate of 3.6e-9 on a board with no data lost (<a href="6.test/README.md#board-campaign-2026-12-10">board campaign</a>); <a href="6.test/README.md#link-counters">link counters</a> for errors, retrains and replays</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#error-injection">Error injection</a></sub></td><td><sub>the EP corrupts one TLP in N it sends (an LCRC bit or an invalid 8b/10b code), never the replay: shows that the host Naks and counts each, so an error-free host gives a real EP → host error bound; an option (<code>PLUS_ERR_INJ</code>); <a href="6.test/README.md#test-and-debug-features">all test and debug features</a></sub></td><td><sub>🟠 simulated; board run pending</sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#dma-test-plus_dma_test">DMA test</a></sub></td><td><sub>a picture generator in front of the DMA writer and a checker behind the reader: every pixel of every frame checked, both ways, at full rate, and seen on a screen; an option (<code>PLUS_DMA_TEST</code>)</sub></td><td><sub>⬜ planned (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#eye-scan-jitter-and-protocol-analysis">IBERT in ngscopeclient</a></sub></td><td><sub>the GateMate SerDes eye, swept over JTAG on a live link (phase × threshold), shown in ngscopeclient as a BERT; a step towards a GateMate PCIe protocol analyzer</sub></td><td><sub>⬜ planned (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
+</table>
 
 --------------------
 
