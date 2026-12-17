@@ -50,8 +50,8 @@ module trn_tx
 
   assign trn_tx.eof = beat_tlast;
 
-  // s_axis_tx.tkeep and tuser are not read: the TL takes the length from
-  // the header and supports no TX qualifier (see trn_compat)
+  // s_axis_tx.tkeep and tuser are not read. The TL takes the length from
+  // the header and supports no TX qualifier (see trn_compat).
   always_ff @(posedge clk or negedge core_rst_n) begin
     if (!core_rst_n) begin
       beat_tdata  <= {TRN_DATA_W{1'b0}};

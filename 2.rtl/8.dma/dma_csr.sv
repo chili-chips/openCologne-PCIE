@@ -6,15 +6,14 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_csr: LitePCIe's registers in BAR0 0x8000-0xFFFF, in hardware, so
+//   dma_csr: LitePCIe's registers in BAR0 0x8000-0xFFFF, in hardware.
 //   LitePCIe's Linux driver and litepcie_util run unchanged against our
-//   csr.h (the generated LiteX layout plus 0x8000). The host's MemWr and
-//   MemRd to that window come here (the TL marks them); a MemRd gets its CplD
-//   back on tx (to dma_tx). 32-bit registers, as the driver reads and
-//   writes them: Byte Enables are not honoured (LiteX), a request of more
-//   than one DW reads or writes the registers that follow. A read is
-//   answered in CplDs split at 128-byte boundaries, their Byte Count and
-//   Lower Address from its Byte Enables (Base 2.1, 2.2.9).
+//   csr.h (the generated LiteX layout plus 0x8000).
+//
+//   Requests: the TL sends the host's MemWr and MemRd to that window here.
+//   A MemRd's CplD goes back on tx (to dma_tx). Registers are 32 bits, as
+//   the driver uses them; Byte Enables are not honoured (LiteX). A request
+//   of more than one DW covers the registers that follow.
 //
 //     BAR0    bank         registers (offset in the bank)
 //     0x8000  ctrl         reset 0x00 (no effect), scratch 0x04, bus_errors 0x08
@@ -25,22 +24,20 @@
 //     0xB800  identifier   one byte a word, a NUL-ended string
 //     0xC000  pcie_dma0    writer_* 0x00-0x1C, reader_* 0x20-0x3C, loopback 0x40
 //
-//   table_we (0x0C, 0x2C): a write pushes the descriptor. With PLUS_DMA_ADDR64
-//   its value is the descriptor's address [63:32] (LitePCIe's address_msb),
-//   kept and read back; without, it reads 0.
+//   table_we (0x0C, 0x2C): a write pushes the descriptor. With
+//   PLUS_DMA_ADDR64, its value is the descriptor's address [63:32]
+//   (LitePCIe's address_msb), kept and read back. Without, it reads 0.
 //
-//   bus_errors: the Reader's errors, three counters that stop at 255: [7:0]
-//   Completion Timeouts, [15:8] failed Completions (Unsupported Request,
-//   Completer Abort, poisoned), [23:16] Unexpected Completions. 0: all is
-//   well. A write clears them.
+//   bus_errors: the Reader's errors, three counters that stop at 255:
+//   [7:0] Completion Timeouts, [15:8] failed Completions (UR, CA, poisoned),
+//   [23:16] Unexpected Completions. A write clears them.
 //
 //   MSI: LitePCIe's single-vector LitePCIeMSI. irqs[0] is the Reader's,
-//   irqs[1] the Writer's (the driver's PCIE_DMA0_READER/WRITER_INTERRUPT).
-//   vector latches them while enabled, until cleared; one MSI is asked
-//   (msi_req, held until msi_rdy) while any enabled IRQ waits. enable,
-//   clear and vector are 32 bits in LiteX; here only the 2 IRQs that exist
-//   are kept, the rest read 0. The driver sets and clears its own bits
-//   (read-modify-write of enable), so it sees no difference.
+//   irqs[1] the Writer's. vector latches them while enabled, until cleared.
+//   An enabled IRQ asks one MSI (msi_req, held until msi_rdy); IRQs while
+//   it waits share it. In LiteX, enable, clear and vector are 32 bits; we
+//   keep the 2 IRQs that exist, the rest read 0. The driver
+//   read-modify-writes enable, so it sees no difference.
 //==========================================================================
 
 module dma_csr
@@ -210,14 +207,15 @@ module dma_csr
 
   assign beat = trn_dw_swap(rx.dat);
 
-  // the CplDs: each its header, then the registers from q_off on, one a
-  // clock, straight from the register mux into the half of the output beat it
-  // belongs in. The beats go out from those flip-flops (timing: the register
-  // mux, the TL's Tx side and their routing do not share a clock).
-  // A read is split into CplDs at every 128-byte boundary (Base 2.1, 2.3.1.1,
-  // required: a CplD at most Max_Payload_Size, 2.2.2, and all but the last
-  // end at the Read Completion Boundary, 64 or 128 bytes; our choice: 128,
-  // which meets both RCBs and both our Max_Payload_Sizes)
+  // CplDs: the header, then the registers from q_off on, one a clock, from
+  // the register mux straight into their half of the output beat. The beats
+  // leave from those flip-flops, so the mux and the TL's Tx side do not
+  // share a clock (timing).
+  //
+  // Split: a read is cut into CplDs at every 128-byte boundary. A CplD is at
+  // most Max_Payload_Size (2.2.2), and with several, all but the last end at
+  // the RCB, 64 or 128 bytes (2.3.1.1). 128 meets both RCBs and both our
+  // Max_Payload_Sizes.
   dw0_t            c_dw0;
   dw1_cpl_t        c_dw1;
   dw2_cpl_t        c_dw2;
@@ -233,10 +231,10 @@ module dma_csr
   logic            o_go;  // the output register is free, or is read now
 
   always_comb begin
-    // Byte Count (Base 2.1, 2.2.9, Table 2-21; 2.3.1.1): the bytes left of
-    // the read with this CplD, from its first enabled byte (the first CplD)
-    // to the last enabled one. A 1-DW read takes both ends from First DW BE;
-    // First DW BE 0000 (a zero-length read) counts 1. As hw_pio's m_bc
+    // Byte Count (Base 2.1, 2.2.9, Table 2-21): the read's bytes left, this
+    // CplD's included, from the first enabled byte (also Lower Address) to
+    // the last. A 1-DW read takes both ends from First DW BE; BE 0000 (a
+    // zero-length read) counts 1. Same as hw_pio's m_bc.
     c_lo = (q_dw1.first_be == 4'b0000) ? 2'd0 : be_first_on(q_dw1.first_be[2:0]);
     c_hi_off =
         be_last_on((tlp_length_dw(q_dw0) == 11'd1) ? q_dw1.first_be[3:1] : q_dw1.last_be[3:1]);
@@ -319,8 +317,7 @@ module dma_csr
         Q_H2: begin
           if (take) begin
             q_off <= beat[14:0] + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
-            // a 4-DW header: never here, tlp_rx sends only 3-DW requests to
-            // dma_csr (a_3dw below); taken off whole, no CplD
+            // a 4-DW header never comes (a_3dw); if one did, it is dropped
             if (q_dw0.fmt[0]) begin
               st <= rx.eof ? Q_H01 : Q_DROP;
             end
@@ -471,8 +468,7 @@ module dma_csr
     end
   end
 
-  // table_we's value: the descriptor's address [63:32] (LitePCIe's
-  // address_msb), with 64-bit DMA addresses only
+  // table_we's value, address [63:32]: only with 64-bit DMA addresses
   if (PLUS_DMA_ADDR64) begin : g_a64
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
@@ -539,7 +535,7 @@ module dma_csr
   assign msi_req = (msi_pend != '0);
 
 `ifndef SYNTHESIS
-  // tlp_rx sends only 3-DW requests here: a 4-DW one would get no CplD
+  // tlp_rx sends only 3-DW requests here
   always @(posedge clk or negedge rst_n) begin : a_3dw
     if (rst_n && (st == Q_H2) && take) begin
       assert (!q_dw0.fmt[0])

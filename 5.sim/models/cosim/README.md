@@ -1,12 +1,19 @@
 # _VProc_ and _mem_model_ Co-simulation Components
 
-How _VProc_ and _mem_model_ work, and their APIs: [openPCIE_BFM, VProc and mem_model](https://github.com/chili-chips/openPCIE_BFM/blob/main/2.rtl/README.md#vproc-and-mem_model). What follows is how this repo builds and uses them.
+How _VProc_ and _mem_model_ work, and their APIs: [openPCIE_BFM, VProc and mem_model](https://github.com/chili-chips/openPCIE_BFM/blob/main/2.rtl/README.md#vproc-and-mem_model). Here is how this repo builds and uses them.
 
 ## VProc and mem_model integration into _openCologne-PCIE_
 
-The VProc and mem_model HDL (`f_VProc.sv`, `f_mem_model.sv` and their headers) and the C libraries are built from the openPCIE_BFM submodule ([`../../vip`](../../vip/README.md)) into `$VIP_DIR`, with its `4.build/build-vip.sh`, which lists the HDL a bench compiles in `$VIP_DIR/vip.filelist` (no `f_mem_model.sv`: this bench does not instantiate it); the [`Makefile`](../../Makefile) renders it after openPCIE_BFM's `2.rtl/bfm.filelist`.
+Both come from the openPCIE_BFM submodule ([`../../vip`](../../vip/README.md)). Its `4.build/build-vip.sh` builds their HDL (`f_VProc.sv`, `f_mem_model.sv` and their headers) and C libraries into `$VIP_DIR`. It also writes `$VIP_DIR/vip.filelist`, the HDL a bench compiles. The list leaves out `f_mem_model.sv`; this bench does not instantiate it. The [`Makefile`](../../Makefile) renders that list after openPCIE_BFM's `2.rtl/bfm.filelist`.
 
-The software of both models is in `$VIP_DIR/lib`: _VProc_ in `libcosimlnx.a` for DPI-C (Verilator) and `libcosimica.a` for VPI (Icarus); _mem_model_'s C code, part of pcieVHost, in `libpcielnx.a` and `libpcieica.a`. Their headers are in `$VIP_DIR/include`. To use the models' APIs, the user code must include either the  `VProcClass.h` header for the *VProc* C++ API, or `VUser.h` for the *VProc* C API, and the `mem.h` header for the memory model C API. Note that the `VUser.h` and `mem.h` inclusions must be wrapped as C linkage if included in code that will be compiled as C++. E.g.:
+The libraries are in `$VIP_DIR/lib`, the headers in `$VIP_DIR/include`:
+
+| Model | Verilator, DPI-C | Icarus, VPI | Header |
+|---|---|---|---|
+| _VProc_ | `libcosimlnx.a` | `libcosimica.a` | `VProcClass.h` (C++ API) or `VUser.h` (C API) |
+| _mem_model_ (part of pcieVHost) | `libpcielnx.a` | `libpcieica.a` | `mem.h` |
+
+Test code compiled as C++ must wrap the C headers in C linkage:
 
 ```
 extern "C" {
@@ -15,12 +22,11 @@ extern "C" {
 }
 ```
 
-This is only applicable when writing natively compiled simulation test code. When compiling the application code natively for *VProc*, the headers will be included correctly by the co-simulation hardware abstraction layer (HAL).
-
+That applies only to simulation test code you write yourself. Application code compiled natively for _VProc_ gets the headers through the co-simulation HAL.
 
 ## More Information
 
-More information on using these co-simulation models can be found in the [*VProc* manual](https://github.com/wyvernSemi/vproc/blob/master/doc/VProc.pdf) and [*mem_model* manual](https://github.com/wyvernSemi/mem_model/blob/main/doc/mem_model_manual.pdf).
+See the [_VProc_ manual](https://github.com/wyvernSemi/vproc/blob/master/doc/VProc.pdf) and the [_mem_model_ manual](https://github.com/wyvernSemi/mem_model/blob/main/doc/mem_model_manual.pdf).
 
 --------------------
 #### End of Document

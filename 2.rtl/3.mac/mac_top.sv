@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   mac_top: the MAC, between the PIPE and the DLL: mac_rx and mac_tx move the
-//   symbols, ltssm says what they do.
+//   mac_top: the MAC, between the PIPE and the DLL. mac_rx and mac_tx move the
+//   symbols; ltssm says what they do.
 //==========================================================================
 
 module mac_top
@@ -15,9 +15,9 @@ module mac_top
   import pipe_pkg::*;
   import mac_pkg::*;
 #(
-    // Detect.Quiet and Detect.Active timeout, in us: top_pkg's, 12 ms by the
-    // spec. A test bench of two of these MACs may shorten it: both start
-    // electrically idle, so neither leaves Detect.Quiet before the timeout.
+    // Detect.Quiet and Detect.Active timeout, in us (top_pkg: 12 ms). A bench of
+    // two of these MACs may shorten it: both start electrically idle, so neither
+    // leaves Detect.Quiet before the timeout
     parameter int DETECT_TIMEOUT_US = MAC_DETECT_TIMEOUT_US
 ) (
     input  logic rst_n,
@@ -84,11 +84,11 @@ module mac_top
   );
 
   // Out of L0 (to Recovery), a TLP or DLLP the DLL has begun goes out whole:
-  // "the Transmitter may complete any TLP or DLLP in progress" (4.2.6.5); our
-  // choice, as a cut one is lost to the host until its Nak or our replay. The
-  // DLL sees L0 a clock late and its words follow a clock later (dll_top l0,
-  // dll_tx): its words go for DRAIN clocks after L0, and on while they hold a
-  // packet
+  // "The Transmitter may complete any TLP or DLLP in progress" (4.2.6.5). Our
+  // choice, as a cut one is lost until its Nak or our replay.
+  // The DLL sees L0 a clock late, and its words follow a clock later (dll_top
+  // l0, dll_tx). So its words go for DRAIN clocks after L0, and on while they
+  // hold a packet
   localparam int DRAIN = 3;
 
   logic [1:0] drain;  // clocks of DLL words still due after L0

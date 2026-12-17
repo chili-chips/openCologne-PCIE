@@ -6,16 +6,15 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tlp_queue: a queue for TLPs in a block RAM. A TLP is written word by word, and
-//   can be read once it is committed, whole. Its reader sees the next word at
-//   the RAM's output, with no register behind it.
+//   tlp_queue: a TLP queue in block RAM. A TLP is written word by word and
+//   read once committed, whole; the next word is at the RAM's output, with
+//   no register behind it.
 //
-//   GUARD_FULL 1: a word that would not fit is lost (full), and with it its
-//   TLP: its commit is refused (drop), the words written go, and the queue
-//   stays whole. 0: for a writer that never writes into a full queue (it counts the
-//   room itself, as the TL's TX side does): the write enable then comes
-//   straight from we, without the pointer compare, which was a critical path.
-//   Simulation checks that such a writer never meets full.
+//   GUARD_FULL 1: a word that does not fit (full) loses its TLP: the commit
+//   is refused (drop) and its words go.
+//   GUARD_FULL 0: for a writer that counts the room itself, as the TL's TX
+//   side: the write enable is we, without the pointer compare (a former
+//   critical path). Simulation checks it never meets full.
 //==========================================================================
 
 module tlp_queue #(
@@ -59,9 +58,9 @@ module tlp_queue #(
   assign lost_now = GUARD_FULL & ((lost & ~(we & start)) | (we & full));
   assign drop     = commit & lost_now;
 
-  // GateMate block RAM has no read-first mode: a read that meets a write of the
-  // same word reads X here, as it does in the RAM (4.build/README.md, "Block RAM
-  // without read-first"). Such a word is not committed yet, so head is not valid
+  // GateMate block RAM has no read-first: a read that meets a write of the
+  // same word reads X, as in the RAM (4.build/README.md). Such a word is not
+  // committed yet, so head is not valid.
   always_ff @(posedge clk) begin
     if (write) begin
       mem[wr_addr] <= wdata;

@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   AXI-Stream sideband of the SOC <-> pcie_core streams (axis_if tuser), as
-//   the AMD PCIE_2_1 AXI interface defines it (UG477 tables 2-9, 2-10).
+//   Sideband (axis_if tuser) of the SOC <-> pcie_core streams. Bits as in the
+//   AMD PCIE_2_1 AXI interface (UG477 tables 2-9, 2-10).
 //==========================================================================
 
 package axis_pkg;
@@ -26,9 +26,8 @@ package axis_pkg;
     logic ecrc_gen;  // [0]   generate ECRC: ignored, the TL has no ECRC
   } tx_tuser_t;
 
-  // m_axis_rx_tuser on the 64-bit interface (UG477 table 2-10); bits [21:10]
-  // (is_sof, is_eof) exist on the 128-bit interface only -- on 64 bits the
-  // end of a packet is tlast. trn_rx drives it 0: the SOC does not read it
+  // m_axis_rx_tuser on the 64-bit interface (UG477 table 2-10); is_sof and
+  // is_eof ([21:10]) are 128-bit only. trn_rx drives it 0.
   typedef struct packed {
     logic     rsvd;      // [9]
     bar_hit_t bar_hit;   // [8:2]

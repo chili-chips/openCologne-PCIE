@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   trn_tx_throttle: stops the SOC between two TLPs while a largest TLP might not
-//   fit in the TL's transmit queue.
+//   trn_tx_throttle: stops the SOC between two TLPs while a largest TLP
+//   might not fit in the TL's transmit queue.
 //==========================================================================
 
 module trn_tx_throttle
@@ -22,10 +22,9 @@ module trn_tx_throttle
     input  logic  core_rst_n
 );
 
-  // pause between TLPs while a largest TLP might not fit: TRN_TLP_MAX_BEATS,
-  // and the beats of the TLP before that are still on their way to the TX
-  // buffer (s_axis_tx, trn_tx's beat register, the TL's write: 2, and 2 more
-  // of margin)
+  // A largest TLP, plus 2 beats of the TLP before that free_words does not
+  // count yet (one on s_axis_tx, one in trn_tx's beat register), plus 2 of
+  // margin.
   localparam trn_words_t FREE_MIN = trn_words_t'(TRN_TLP_MAX_BEATS + 4);
 
   logic rdy_pause;

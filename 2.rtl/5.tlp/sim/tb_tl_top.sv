@@ -30,6 +30,11 @@ module tb_tl_top
     localparam VENDOR_ID      = PCIE_VENDOR_ID;  // top_pkg
     localparam DEVICE_ID      = PCIE_DEVICE_ID;
     localparam RC_ID          = 16'h0010;
+    // TLPs the app side keeps, a ring; Step 24 needs a P queue's worth
+    localparam int APP_SLOTS  = 128;
+    // Step 24: enough 32-DW CplDs (18 words) to overflow the P queue,
+    // whatever its depth (tl_pkg works it out from DMA_TAGS)
+    localparam int Q_FILL     = ((1 << TL_P_ADDR_W) - 1) / 18 + 8 > 48 ? ((1 << TL_P_ADDR_W) - 1) / 18 + 8 : 48;
     localparam BAR0           = 32'hF000_0000;
     localparam BAR0_END       = BAR0 + (32'd1 << BAR0_SIZE_BITS);  // the first address past BAR0
 
@@ -590,10 +595,10 @@ module tb_tl_top
         end
     end
 
-    pipe_data_t  app_words [0:63][0:39];
-    integer              app_len   [0:63];
-    reg            [5:0] app_bar   [0:63];
-    reg                  app_fwd   [0:63];
+    pipe_data_t  app_words [0:APP_SLOTS-1][0:39];
+    integer              app_len   [0:APP_SLOTS-1];
+    reg            [5:0] app_bar   [0:APP_SLOTS-1];
+    reg                  app_fwd   [0:APP_SLOTS-1];
     integer              app_wr;
     integer              app_cur;
     reg           [31:0] app_mem   [0:1023];
@@ -632,14 +637,14 @@ module tb_tl_top
             app_cur <= 0;
         end else if (app_rx_valid && app_rx_ready) begin
             if (app_rx_first) begin
-                app_words[app_wr % 64][0] <= app_rx_data;
+                app_words[app_wr % APP_SLOTS][0] <= app_rx_data;
                 app_cur <= 1;
             end else begin
-                app_words[app_wr % 64][app_cur] <= app_rx_data;
+                app_words[app_wr % APP_SLOTS][app_cur] <= app_rx_data;
                 app_cur <= app_cur + 1;
             end
             if (app_rx_last) begin
-                app_len[app_wr % 64] <= app_rx_first ? 1 : app_cur + 1;
+                app_len[app_wr % APP_SLOTS] <= app_rx_first ? 1 : app_cur + 1;
                 app_wr <= app_wr + 1;
             end
         end
@@ -686,8 +691,8 @@ module tb_tl_top
                 $display("[%0t] ERROR: trn_compat rsof %b, first beat %b", $time, trn_rsof, !trn_rx_mid);
             end
             if (trn_rsof) begin
-                app_bar[trn_rx_n % 64] <= trn_rbar_hit[5:0];
-                app_fwd[trn_rx_n % 64] <= trn_rerrfwd;
+                app_bar[trn_rx_n % APP_SLOTS] <= trn_rbar_hit[5:0];
+                app_fwd[trn_rx_n % APP_SLOTS] <= trn_rerrfwd;
                 trn_hdr0               <= trn_rx_hdr0;
             end
             if (trn_reof) begin
@@ -721,7 +726,7 @@ module tb_tl_top
     reg [31:0] a_addr;
     integer    a_len;
     integer    a_hdr;
-    reg [31:0] a_cpl [0:63];
+    reg [31:0] a_cpl [0:APP_SLOTS-1];
     integer    a_cnt;
     reg [11:0] a_bc;
 
@@ -729,7 +734,7 @@ module tb_tl_top
         if (reset) begin
             app_seen <= 0;
         end else if (app_auto && app_seen < app_wr) begin
-            a_slot = app_seen % 64;
+            a_slot = app_seen % APP_SLOTS;
             a_dw0  = word_dw(a_slot, 0);
             a_dw1  = word_dw(a_slot, 1);
             a_hdr  = a_dw0[5] ? 4 : 3;
@@ -1220,8 +1225,8 @@ module tb_tl_top
         mem_wr(BAR0 + 32'h10, 1, 32'hDEAD_BEEF);
         wait_app(base_app + 1, 200);
         check("app MWr received", app_wr, base_app + 1);
-        check("app BAR hit", app_bar[base_app % 64], 6'b000001);
-        check("app MWr not poisoned", app_fwd[base_app % 64], 1'b0);
+        check("app BAR hit", app_bar[base_app % APP_SLOTS], 6'b000001);
+        check("app MWr not poisoned", app_fwd[base_app % APP_SLOTS], 1'b0);
         check("app memory", app_mem[4], 32'hDEAD_BEEF);
         mem_rd(BAR0 + 32'h10, 1, 8'h05, 4'b1111, 4'b0000);
         tx_wait(2000, got);
@@ -1462,8 +1467,8 @@ module tb_tl_top
         rx_send;
         wait_app(base_app + 1, 200);
         check("completion delivered to the application", app_wr, base_app + 1);
-        check("completion bar hit", app_bar[base_app % 64], 6'b000000);
-        check("completion not poisoned", app_fwd[base_app % 64], 1'b0);
+        check("completion bar hit", app_bar[base_app % APP_SLOTS], 6'b000000);
+        check("completion not poisoned", app_fwd[base_app % APP_SLOTS], 1'b0);
         tlp_dw[0] = dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b1, 2'b00, 10'd1);
         tlp_dw[1] = {8'h04, 8'h00, RC_ID[7:0], RC_ID[15:8]};
         tlp_dw[2] = {8'h00, 8'h22, 8'h00, 8'h03};
@@ -1472,7 +1477,7 @@ module tb_tl_top
         rx_send;
         wait_app(base_app + 2, 200);
         check("poisoned completion delivered to the application", app_wr, base_app + 2);
-        check("poisoned completion: trn_rerrfwd 0, not supported", app_fwd[(base_app + 1) % 64], 1'b0);
+        check("poisoned completion: trn_rerrfwd 0, not supported", app_fwd[(base_app + 1) % APP_SLOTS], 1'b0);
         wait_cycles(5);
 
         $display("=== Step 17: D3hot disables memory space and bus mastering ===");
@@ -1627,8 +1632,8 @@ module tb_tl_top
         mem_wr(BAR0 + 32'h300, 2, 32'h1111_2222);
         wait_app(base_app + 2, 300);
         check("SOC TLPs: the cut one gone, the next one", app_wr - base_app, 1);
-        check("next TLP whole", app_len[base_app % 64], 3);
-        check("next TLP data", word_dw(base_app % 64, 3), 32'h1111_2222);
+        check("next TLP whole", app_len[base_app % APP_SLOTS], 3);
+        check("next TLP data", word_dw(base_app % APP_SLOTS, 3), 32'h1111_2222);
 
         // #13: Figure 6-2 (PCIe 2.1, 6.2.5) without AER
         $display("=== Step 22: poisoned MWr, DLL errors, ERR_COR and ERR_FATAL ===");
@@ -1820,13 +1825,13 @@ module tb_tl_top
 
         $display("=== Step 24: a full P queue drops a Completion whole ===");
         // The SOC takes nothing: Completions, which have infinite credits,
-        // fill the P queue (511 words, 18 a 32-DW CplD), and the last do not
+        // fill the P queue (2^TL_P_ADDR_W - 1 words, 18 a 32-DW CplD), and the last do not
         // fit. Each one let through must be whole and its own (S4: a lost
         // word used to merge two TLPs)
         stress = 1'b0;
         app_rx_ready <= 1'b0;
         base_app = app_wr;
-        for (m = 0; m < 48; m = m + 1) begin
+        for (m = 0; m < Q_FILL; m = m + 1) begin
             tlp_dw[0] = dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32);
             tlp_dw[1] = {8'h80, 8'h00, RC_ID[7:0], RC_ID[15:8]};
             tlp_dw[2] = {8'h00, m[7:0], 8'h00, 8'h03};
@@ -1838,11 +1843,11 @@ module tb_tl_top
         app_rx_ready <= 1'b1;
         wait_cycles(2000);
         q_kept = app_wr - base_app;
-        check("Completions dropped when the P queue is full", (q_kept > 0 && q_kept < 48) ? 1 : 0, 1);
+        check("Completions dropped when the P queue is full", (q_kept > 0 && q_kept < Q_FILL) ? 1 : 0, 1);
         q_bad  = 0;
         q_last = -1;
-        for (m = 0; m < q_kept && m < 48; m = m + 1) begin
-            a_slot = (base_app + m) % 64;
+        for (m = 0; m < q_kept && m < Q_FILL; m = m + 1) begin
+            a_slot = (base_app + m) % APP_SLOTS;
             a_dw0  = word_dw(a_slot, 2);
             n      = a_dw0[23:16];  // the tag
             if (app_len[a_slot] != 18 || word_dw(a_slot, 0) != dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b0, 2'b00, 10'd32)
@@ -1853,7 +1858,7 @@ module tb_tl_top
             q_last = n;
         end
         check("every Completion let through whole and in order", q_bad, 0);
-        $display("    %0d of 48 Completions through, %0d dropped", q_kept, 48 - q_kept);
+        $display("    %0d of %0d Completions through, %0d dropped", q_kept, Q_FILL, Q_FILL - q_kept);
 
         $display("=== Step 25: Bus Master Enable cleared, the SOC's MWrs held for credits ===");
         // 30 MWrs of 128 bytes (18 beats) wait for data credits (8 each, 4

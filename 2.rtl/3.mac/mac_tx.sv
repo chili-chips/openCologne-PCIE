@@ -6,10 +6,11 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   mac_tx: the transmit side of the MAC. One word a PCLK: the DLL's packets, a
-//   TS1 or TS2, Idle data, or a SKP Ordered Set when one is due (PCIe 2.1, 4.2.7.1),
-//   scrambled (4.2.3). What goes is the LTSSM's choice; a TS that has begun is
-//   completed, whatever comes.
+//   mac_tx: the transmit side of the MAC, scrambled (4.2.3). One word a PCLK:
+//   the DLL's packets, a TS1 or TS2, an EIOS, Idle data, or a SKP Ordered Set
+//   when one is due.
+//
+//   The LTSSM picks what goes. A TS that has begun is completed, whatever comes.
 //==========================================================================
 
 module mac_tx
@@ -21,7 +22,7 @@ module mac_tx
 
     // from the LTSSM
     input tx_sel_e sel,     // what to send
-    input ts_num_t num,     // Link and Lane number, for the TSs
+    input ts_num_t num,     // Link and Lane number and control bits, for the TSs
     input logic    dis_scr, // scrambling is off, and our TSs say so
 
     input pipe_sym_t   tx,       // from the DLL
@@ -35,9 +36,9 @@ module mac_tx
     output logic skp_due  // to the DLL: a SKP Ordered Set needs a word with no packet in it
 );
 
-  // A SKP Ordered Set is due every 1180 to 1538 symbols (4.2.7.1). It goes
-  // between two Ordered Sets or packets. The longest one is far shorter than
-  // the interval, so there is never a second one waiting
+  // A SKP Ordered Set is due every 1180 to 1538 symbols (PCIe 2.1, 4.2.7.1). It
+  // goes between two Ordered Sets or packets, all far shorter than the interval,
+  // so a second SKP never waits
   localparam int SKP_WORDS = (SKP_INTERVAL + DATA_BYTES - 1) / DATA_BYTES;
   localparam int SKP_W = $clog2(SKP_WORDS);
   localparam logic [DATA_WIDTH/2-1:0] SKP_OS = {K_SKP, K_SKP, K_SKP, K_COM};
@@ -70,7 +71,7 @@ module mac_tx
   end
 
   // ---- Scrambler (4.2.3): data symbols, but for those of a TS ---------------------------
-  // Every word is one of a few, so what it does to the LFSR is a constant, or
+  // Every word is one of a few kinds. So it moves the LFSR to a constant, or
   // eight symbols on
   lfsr_t             lfsr;
   pipe_data_t        key;

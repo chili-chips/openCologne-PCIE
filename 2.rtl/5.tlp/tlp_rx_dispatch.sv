@@ -6,9 +6,9 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tlp_rx_dispatch: takes the TLPs out of the queues, in the order PCIe wants
-//   (2.4.1), and does with each what tlp_rx found: to the user, word by word; or a
-//   Configuration Request, a Message, an Unsupported Request, done here.
+//   tlp_rx_dispatch: takes TLPs out of the queues in PCIe order (2.4.1) and
+//   does the action tlp_rx chose: to the user word by word, or here
+//   (Configuration Requests, Messages, Unsupported Requests).
 //==========================================================================
 
 module tlp_rx_dispatch
@@ -70,10 +70,9 @@ module tlp_rx_dispatch
   logic      [31:0] dw4;
 
   // ---- Which TLP next ---------------------------------------------------------------------
-  // A non-posted one waits for the posted ones that came before it (2.4.1), and for
-  // what it needs. A posted one waits for no non-posted one
-  // Each non-posted TLP in the queue counts the posted ones that came before it and
-  // are still there. There are as many of both as we give header credits for
+  // A non-posted TLP waits for the posted ones before it (2.4.1); a posted
+  // one waits for none. Each queued non-posted TLP counts the posted ones
+  // ahead of it; header credits bound both.
   localparam int P_W  = $clog2(int'(INIT_PH) + 1);
   localparam int NP_W = $clog2(int'(INIT_NPH));
   logic [      P_W-1:0]          p_in;  // posted TLPs in the queue
@@ -135,14 +134,12 @@ module tlp_rx_dispatch
   assign p_gone    = last & ~np & ~is_cpl;
   assign np_gone   = last & np;
 
-  // The user's beat, from flip-flops (a block's outputs are registered): the
-  // queue RAM's word passes the queue mux on its way out, and the DMA checks a
-  // Completion's tag in the clock its beat arrives. A user TLP starts when the
-  // user is ready, as before, and its beats move while this register is free
-  // or taken: one beat a clock, a clock later. A Request the TL answers
-  // itself waits until the register is empty: no read passes a write still on
-  // its way to the user (2.4.1). A posted TLP the TL takes itself does not:
-  // a read is what would show the order, and a read waits
+  // The user's beat comes from flops: the RAM word passes the queue mux, and
+  // the DMA checks a Completion's tag in the clock it arrives. One beat a
+  // clock, while the register is free or taken.
+  // A Request the TL answers waits until it is empty, so no read passes a
+  // write still on its way to the user (2.4.1). A posted TLP the TL takes
+  // need not wait: only a read would show the order.
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       app_rx <= '0;
@@ -236,8 +233,8 @@ module tlp_rx_dispatch
   assign cfg_acc.regnum = cfg_reg_e'({dw23.dw2.cfg.ext_reg, dw23.dw2.cfg.reg_num});
   assign cfg_acc.be     = dw01.dw1.req.first_be;
   assign cfg_acc.wdata  = dw_byte_swap(dw23.dw3.data);
-  // every Configuration Write to function 0 gives us our number (2.2.6.2), and its
-  // own Completion carries it: taken with its word, not behind it
+  // Every CfgWr to function 0 gives us our number (2.2.6.2), taken with its
+  // word, as its own Completion carries it
   hdr_dw23_t cur_hdr_dw23;  // the word as a TLP's second
   assign cur_hdr_dw23 = word;
   assign id.capture     = take
@@ -293,7 +290,7 @@ module tlp_rx_dispatch
     if (act == A_UR_CPL) begin
       cpl.status = CPL_UR;
     end
-    // Byte Count and Lower Address (2.2.9): 4 and 0, but for memory reads and AtomicOps
+    // Byte Count and Lower Address (2.2.9): 4 and 0, except memory reads and AtomicOps
     cpl.byte_count = 12'd4;
     if (is_mrd) begin
       cpl.byte_count = 12'({len, 2'b00} - 13'(fbe_lo) - 13'(lbe_hi));

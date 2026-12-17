@@ -6,11 +6,11 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tlp_rx: the receive side of the TL, up to the queues. The DLL hands the words
-//   over as they come, and says at the end whether the TLP is good. Here the header
-//   is decoded, the TLP checked (Malformed, Receiver Overflow), its credits counted,
-//   and it is decided what is to be done with it. It also keeps the credits given
-//   to the host.
+//   tlp_rx: the TL's receive side, up to the queues. The DLL hands words over
+//   as they come and says at the end whether the TLP is good. Here the header
+//   is decoded, the TLP checked (Malformed, Receiver Overflow), its credits
+//   counted and its action decided. It also keeps the credits given to the
+//   host.
 //==========================================================================
 
 module tlp_rx
@@ -76,9 +76,10 @@ module tlp_rx
     endcase
   end
 
-  // Malformed by the header alone (2.2.7, 2.2.8.6, 2.2.2): a Configuration or I/O
-  // request with a TC, Attributes, a Length or Last BEs it may not have; a
-  // payload over Max_Payload_Size; a Message that must use TC0 with another TC
+  // Malformed by the header alone (2.2.7, 2.2.8.6, 2.2.2):
+  // - a Configuration or I/O request with a bad TC, Attributes, Length or Last BEs;
+  // - a payload over Max_Payload_Size;
+  // - a Message that must use TC0, with another TC.
   assign cfg_io = (h_ctx.kind == K_CFGRD0)
                 | (h_ctx.kind == K_CFGWR0)
                 | (h_ctx.kind == K_CFGRD1)
@@ -90,9 +91,9 @@ module tlp_rx
                     | (h.dw0.length      != 10'd1)
                     | (h.dw1.req.last_be != 4'd0);
   assign too_long = tlp_has_data(h.dw0) & (tlp_length_dw(h.dw0) > mps_dw);
-  // Messages on TC0 only, required, the Receiver checks (Malformed): INTx
+  // Messages that must use TC0; the Receiver checks (Malformed). INTx
   // 2.2.8.1, Power Management 2.2.8.2, Error Signaling 2.2.8.3, Unlock
-  // 2.2.8.4, Set_Slot_Power_Limit 2.2.8.5. Vendor-defined ones may use any TC
+  // 2.2.8.4, Set_Slot_Power_Limit 2.2.8.5. Vendor-defined ones may use any TC.
   assign tc0_msg = (h.dw1.msg.msg_code == MSG_UNLOCK)
                  | (h.dw1.msg.msg_code == MSG_PM_ASPM_NAK)
                  | (h.dw1.msg.msg_code == MSG_PM_PME)
@@ -113,9 +114,8 @@ module tlp_rx
   assign is_np = (ctx.fc_class == FC_NP);
 
   // ---- The words, two clocks on their way to the queue ----------------------------------
-  // A TLP's first word waits for the second: what is to be done with the TLP goes
-  // into the queue with it, in the RAM's spare bits, so the reader starts from
-  // the answer. From there on, flops feed the RAM
+  // A TLP's first word waits for the second; the action goes into the queue
+  // with it, in the RAM's spare bits. From there on, flops feed the RAM.
   hdr_dw01_t w0;  // the word on hold
   logic w0_v, w0_first, w0_last;
   logic      push;  // it goes on: the next word is here, or there is none
@@ -130,9 +130,8 @@ module tlp_rx
   localparam logic [31:0] BAR2_MASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
 
   // ubase: the BAR's Address[63:32], 0 for a 32-bit BAR. A 4-DW request hits
-  // with Address[63:32] equal to it; a 3-DW one only while it is 0: an address
-  // below 4 GB comes in 3 DWs (PCIe 2.1, 2.2.4.1, a must for the Requester; a
-  // 4-DW one with Address[63:32] 0 is unspecified, we take it)
+  // when its Address[63:32] equals ubase, a 3-DW one only while ubase is 0
+  // (2.2.4.1). A 4-DW one below 4 GB is unspecified; we take it.
   function automatic logic bar_hit(
       input hdr_dw23_t        dw23,
       input logic             four_dw,
@@ -145,11 +144,10 @@ module tlp_rx
     return (four_dw ? (dw23.dw2.addr_hi == ubase) : (ubase == '0)) & (((lo ^ base) & mask) == '0);
   endfunction
 
-  // The host sends no request to a BAR before its write of the BAR, or of Command,
-  // has completed, so these are settled
+  // Settled: the host sends no request to a BAR before its write of the BAR
+  // or Command has completed
   assign bar0 = cfg.memory_enable & bar_hit(next, ctx.four_dw, '0, cfg.bar0_base, BAR0_MASK);
-  // BAR1 and BAR2, a hw_pio each (PLUS_BAR1_PIO, PLUS_BAR2_BURSTPIO): MemRd and
-  // MemWr only, all a hw_pio serves
+  // BAR1, BAR2: MemRd and MemWr only, all their hw_pio serves
   assign bar1 = cfg.memory_enable
               & PLUS_BAR1_PIO
               & bar_hit(next, ctx.four_dw, '0, cfg.bar1_base, BAR1_MASK)
@@ -158,9 +156,8 @@ module tlp_rx
               & PLUS_BAR2_BURSTPIO
               & bar_hit(next, ctx.four_dw, cfg.bar2_ubase, cfg.bar2_base, BAR2_MASK)
               & ((ctx.kind == K_MRD) | (ctx.kind == K_MWR));
-  // With PLUS_DMA, BAR0 0x8000-0xFFFF holds LitePCIe's registers (8.dma,
-  // dma_csr): a 3-DW MRd or MWr there, address bit 15. A 4-DW one goes to the
-  // firmware, as before
+  // PLUS_DMA: a 3-DW MRd or MWr to BAR0 0x8000-0xFFFF (Address[15]) is for
+  // LitePCIe's registers (dma_csr); a 4-DW one goes to the firmware.
   assign dma_csr = PLUS_DMA
                  & bar0
                  & ~ctx.four_dw
@@ -180,8 +177,7 @@ module tlp_rx
     end
     else begin
       if (rx.valid) begin
-        // stops at the top: a TLP of any length (the DLL takes them all) is no
-        // shorter than it is
+        // Stops at the top: a TLP of any length never looks shorter
         seen      <= rx.first ? 11'd1 : seen + 11'(seen != '1);
         seen_half <= rx.half;
         if (rx.first) begin
@@ -216,16 +212,15 @@ module tlp_rx
   end
 
   // ---- The verdict, a clock after the DLL's ------------------------------------------------
-  // A TLP the DLL does not find good is never committed: the next one overwrites it.
-  // Credits count for every good one of a known kind (2.6.1.2)
+  // A TLP the DLL finds bad is never committed; the next one overwrites it.
+  // Credits count for every good one of a known kind (2.6.1.2).
   logic           ok;
   fc_cred_t [1:0] recv;  // credits received, P and NP
   fc_cred_t recv_new, left;
   logic known, malformed, overflow, counted, good;
 
-  // a TLP of an undefined Type is Malformed, and it is not known which buffer
-  // it would free: discarded "without updating Receiver Flow Control
-  // information" (Base 2.1, 2.3; required), so neither counted nor released
+  // A TLP of an undefined Type is Malformed, its buffer unknown: discarded
+  // "without updating Receiver Flow Control information" (2.3)
   assign known = (ctx.kind != K_UNKNOWN);
   assign recv_new.hdr = recv[is_np].hdr + 8'd1;
   assign recv_new.data = recv[is_np].data + ctx.credits;
@@ -235,9 +230,9 @@ module tlp_rx
   assign overflow      = known
                        & (ctx.fc_class != FC_CPL)
                        & ((left.hdr >= FC_HDR_HALF) | (left.data >= FC_DATA_HALF));
-  // Malformed (2.3, 6.2.3.4): Length must be the payload, to the DW, and TD 1 needs the
-  // 1-DW digest (2.2.2, 2.2.3): the DWs on the wire, words and the last one's half, against
-  // the header's. Dropped, a Fatal error (2.3, 6.2.7)
+  // Malformed (2.3, 6.2.3.4): Length must match the payload to the DW, TD 1
+  // needs the digest (2.2.2, 2.2.3). We compare the words and the last one's
+  // half against the header; a mismatch is dropped, a Fatal error (6.2.7).
   assign malformed = ctx.bad | (seen != ctx.words) | (seen_half != ctx.half);
   assign good = ok & ~malformed & ~overflow;
   assign counted = ok & known & ~overflow & (ctx.fc_class != FC_CPL);
@@ -274,10 +269,10 @@ module tlp_rx
   end
 
   // ---- The credits given to the host (2.6.1.2) ----------------------------------------------
-  // CREDITS_ALLOCATED: the initial ones, and those of each TLP that has left the
-  // queues (rel) or was malformed (bad_rel). 0 is infinite: it never moves (2.6.1)
+  // CREDITS_ALLOCATED: the initial credits, plus those of each TLP that left
+  // the queues (rel) or was malformed (bad_rel). 0 is infinite: it stays.
   localparam fc_cred_t [1:0] INIT      = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
-  // its parts, as no member of a parameter can be read on Icarus 14
+  // its parts, as Icarus 14 cannot read a member of a parameter
   localparam fc_hdr_t  [1:0] INIT_HDR  = {INIT_NPH, INIT_PH};
   localparam fc_data_t [1:0] INIT_DATA = {INIT_NPD, INIT_PD};
 

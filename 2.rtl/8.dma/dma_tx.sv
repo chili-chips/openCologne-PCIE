@@ -6,35 +6,31 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_tx: the DMA's TLPs onto TRN TX, and the Tx side shared with what
-//   sits below it (hw_pio, trn_bridge):
+//   dma_tx: puts the DMA's TLPs onto TRN TX, sharing the Tx side with the
+//   blocks below it (hw_pio, trn_bridge; diagram in dma_top).
 //
-//     TL <--tx_tl-- dma_tx <--tx_dn-- hw_pio <-- trn_bridge <-- SOC
-//                     ^-- MRd (dma_tags), MemWr (the Writer), CplD (dma_csr)
-//
+//   TLPs:
 //   - CplD: dma_csr's, whole TLPs on tx_csr (valid on every beat), passed
-//     through; first in the DMA's turn, so register reads stay quick.
-//   - pause: no new MRd or MemWr (CplDs still go). The TL sends an MSI only
-//     once its user TX queue is empty (cpl_gen app_idle); a DMA that never
-//     stops would starve it.
-//   - MRd: from dma_tags, a 3-DW or 4-DW header, 2 beats.
-//   - MemWr: a header (wr_*), then wr_dw/2 64-bit data words (wd_*), host
-//     byte A+k in wd_dat[8k+7:8k]. Behind a 3-DW header the payload sits
-//     one DW on: each beat takes the next word's low DW and the word
-//     before's high one, and the last beat holds one DW. Behind a 4-DW
-//     header each beat is one word, as it comes.
-//   - The header: 3 DWs below 4 GB, 4 DWs at 4 GB and above, as LitePCIe
-//     does (Base 2.1, 2.2.4.1: below 4 GB a Requester must use the 3-DW
-//     format). 4 DWs only with PLUS_DMA_ADDR64 (DMA_ADDR_W 64).
-//   - Addresses 8-byte aligned, an even number of DWs; a MemWr at most
-//     Max_Payload_Size and inside a 4 KB page, as LitePCIe's Splitter makes
-//     them. TC 0, no attributes, all bytes on.
-//   - Sharing: trn_bridge sends a TLP whole once it starts, so the DMA
-//     takes the Tx side only between TLPs. As hw_pio does: it shows the
-//     ones below no Tx room (free_words 0), waits 3 clocks for a TLP they
-//     may just have started, and for the one in flight to end. Then it
-//     sends up to BURST TLPs, and gives the Tx side back for at least
-//     WINDOW clocks, so the SOC and hw_pio get their turn.
+//     through. They go first in the DMA's turn, so register reads stay quick.
+//   - MRd: from dma_tags, 2 beats.
+//   - MemWr: a header (wr_*), then wr_dw/2 64-bit data words (wd_*). Host
+//     byte A+k is in wd_dat[8k+7:8k]. Behind a 3-DW header the payload is
+//     one DW on: each beat takes the next word's low DW and the previous
+//     word's high one, and the last beat holds one DW. Behind a 4-DW header
+//     each beat is one word, as it comes.
+//
+//   Header: 3 DWs below 4 GB, 4 DWs at 4 GB and above (PLUS_DMA_ADDR64
+//   only), as in LitePCIe (Base 2.1, 2.2.4.1).
+//
+//   Requests come cut by dma_table (a_cmd checks them).
+//
+//   pause: no new MRd or MemWr while an MSI waits (dma_top); CplDs still go.
+//
+//   Sharing: trn_bridge sends a TLP whole once it starts, so the DMA takes
+//   the Tx side only between TLPs, as hw_pio does. It shows the blocks below
+//   no Tx room (free_words 0), and waits 3 clocks for a TLP they may just
+//   have started and for the one in flight to end. Then it sends up to
+//   BURST TLPs, and gives the Tx side back for at least WINDOW clocks.
 //==========================================================================
 
 module dma_tx
@@ -94,12 +90,11 @@ module dma_tx
   logic  dn_mid;  // a TLP from below is in flight
   logic  pend;
 
-  // Bus Master Enable clear: "the PCI Express Function is not allowed to issue any
-  // Memory or I/O Requests" (Base 2.1, 7.5.1.1). The TL holds such a request at the
-  // head of its TX queue until the bit is set, and so every TLP behind it: the
-  // CplDs of dma_csr and the SOC too, which may not pass a posted MemWr (2.4.1,
-  // D2a). So no MRd or MemWr is started here while it is clear; a TLP under way
-  // ends. dma_csr's CplDs still go
+  // Bus Master Enable clear: no Memory Requests (Base 2.1, 7.5.1.1). The TL
+  // would hold one at the head of its TX queue, and every TLP behind it,
+  // CplDs included: they may not pass a posted MemWr (2.4.1, D2a). So no MRd
+  // or MemWr starts here while it is clear; a TLP under way ends, and
+  // dma_csr's CplDs still go.
   logic  hold;  // no new MRd or MemWr
   assign hold = pause | ~bme;
   assign pend = (~hold & (mrd_vld | wr_vld)) | tx_csr.vld;
@@ -164,9 +159,9 @@ module dma_tx
     h2.addr_lo.addr          = addr;
   end
 
-  // MemWr, 3-DW header: beats 1 .. n_dw/2 take a word, the last one (n_dw/2
-  // + 1) the carry. 4-DW header: beat 1 is DW2 and DW3, beats 2 .. n_dw/2 + 1
-  // take a word
+  // MemWr, 3-DW header: beats 1 .. n_dw/2 take a word; the last one
+  // (n_dw/2 + 1) takes the carry.
+  // 4-DW header: beat 1 is DW2 and DW3; beats 2 .. n_dw/2 + 1 take a word.
   assign b_word = (b == B_WR) & (j != '0) & (a4 ? (j != cnt_t'(1)) : (j <= (n_dw >> 1)));
   always_comb begin
     unique case (b)
@@ -303,9 +298,7 @@ module dma_tx
     end
   end
 
-  // The address's upper half, and the header size it calls for: 3 DWs below
-  // 4 GB, 4 DWs at or above (Base 2.1, 2.2.4.1: "For Addresses below 4 GB,
-  // Requesters must use the 32-bit format")
+  // the address's upper half sets the header size (above)
   if (PLUS_DMA_ADDR64) begin : g_a64
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin

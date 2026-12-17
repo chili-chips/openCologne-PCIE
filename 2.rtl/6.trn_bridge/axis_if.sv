@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   axis_if: AXI-Stream between trn_bridge and the SOC, 64-bit beats of a TLP, header
-//   DW0 in [31:0].
+//   axis_if: AXI-Stream between trn_bridge and the SOC. A TLP goes in 64-bit
+//   beats, header DW0 in [31:0].
 //==========================================================================
 
 interface axis_if #(

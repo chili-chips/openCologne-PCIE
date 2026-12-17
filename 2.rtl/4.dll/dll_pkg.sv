@@ -25,9 +25,9 @@ package dll_pkg;
     DL_ACTIVE   = 3'd3
   } dl_state_e;
 
-  // The errors the DLL detects (PCIe 2.1, Table 6-2 and 6-3), each a one-PCLK
-  // pulse to the TL, which logs and signals them (6.2.5). All Correctable but
-  // the Data Link Protocol Error, Fatal without AER
+  // Errors the DLL detects (PCIe 2.1, Table 6-2 and 6-3), a one-PCLK pulse
+  // each to the TL, which logs and signals it (6.2.5). All are Correctable
+  // but the Data Link Protocol Error: Fatal by default (6.2.7; AER can change it).
   typedef struct packed {
     logic receiver;         // [5]   Receiver Error: an 8b/10b error in a TLP or DLLP
     logic bad_tlp;          // [4]   Bad TLP: a bad LCRC, out of sequence, or cut short
@@ -37,15 +37,14 @@ package dll_pkg;
     logic protocol;         // [0]   Data Link Protocol Error: an Ack/Nak for a TLP never sent
   } dl_err_t;
 
-  // More of what the DLL does, a one-PCLK pulse each: no errors to log, but the
-  // link counters (link_counters) count them
+  // Other DLL events, a one-PCLK pulse each: no errors, link_counters counts them
   typedef struct packed {
     logic nak_rcvd;  // [2]   a Nak received
     logic nak_sent;  // [1]   a Nak sent
     logic dup_tlp;   // [0]   a duplicate TLP received, Acked and dropped
   } dl_ev_t;
 
-  // Error injection (top_pkg PLUS_ERR_INJ), what to corrupt: 3 is reserved, off
+  // Error injection (top_pkg PLUS_ERR_INJ): what to corrupt. 3 is reserved, off.
   typedef enum logic [1:0] {
     INJ_OFF  = 2'd0,
     INJ_LCRC = 2'd1,  // a bit of the LCRC flipped: a Bad TLP at the host
@@ -53,7 +52,7 @@ package dll_pkg;
     INJ_RSVD = 2'd3
   } inj_mode_e;
 
-  // ... its control word, as the host writes it (config_space, D4h); TL -> DLL
+  // Its control word, as the host writes it (config_space, D4h). TL -> DLL.
   typedef struct packed {
     logic [15:0] every;  // [31:16] one new TLP in N corrupted; 0 as 1
     logic [13:0] rsvd;   // [15:2]
@@ -72,19 +71,19 @@ package dll_pkg;
   typedef logic [7:0] fc_hdr_t;
   typedef logic [11:0] fc_data_t;
 
-  // A TLP beat between the TL and the DLL: one word and its place in the TLP
+  // A TLP beat, TL -> DLL: one word and its place in the TLP
   typedef struct packed {
     logic       valid;  // [67]
     logic       first;  // [66]
     logic       last;   // [65]
-    logic       half;   // [64]   last word is one DW (TX). Unused: RX always 0, TL never reads it
+    logic       half;   // [64]   the last word holds one DW (retry_buffer places END)
     pipe_data_t data;   // [63:0]
   } tlp_beat_t;
 
-  // A received TLP on its way to the TL, as the words come. ok says that it is good and
-  // the next in sequence: with its last word, or in the clock behind it. A TLP without an
-  // ok does not count. half: the last word holds one DW (END in byte 11, not 7), so the
-  // TL can check Length against the payload to the DW (2.2.2)
+  // A received TLP on its way to the TL, word by word. ok: good and next in
+  // sequence, with the last word or one clock later; a TLP without it does
+  // not count. half: as in tlp_beat_t (END in byte 11, not 7), for the TL's
+  // Length check to the DW (2.2.2).
   typedef struct packed {
     logic       valid;  // [68]
     logic       first;  // [67]
@@ -104,7 +103,7 @@ package dll_pkg;
   // The K flags of a DLLP's 8 symbols: SDP first, END last
   localparam logic     [ 7:0] DLLP_K       = 8'b1000_0001;
 
-  // ---- LCRC: polynomial 04C11DB7, seed all ones (PCIe 2.1, 3.5.2.1) ----------------
+  // ---- LCRC: seed all ones (PCIe 2.1, 3.5.2.1) ---------------------------------------
   localparam logic     [31:0] LCRC_POLY    = 32'h04C1_1DB7;
   typedef logic [LCRC_W-1:0] lcrc_t;
 
@@ -116,9 +115,9 @@ package dll_pkg;
     return crc;
   endfunction
 
-  // Chained byte-serial stages synthesize as a deep chain (#15). But the LFSR is
-  // linear: bit j after n bytes is the XOR of some of the data bits. The masks
-  // that pick them are constants, so each bit is one balanced XOR tree
+  // Chained byte-serial stages synthesize as a deep chain (#15). But the LFSR
+  // is linear: bit j after n bytes is the XOR of some data bits. Constant
+  // masks pick them, so each bit is one balanced XOR tree.
   typedef logic [LCRC_W-1:0][DATA_WIDTH-1:0] lcrc_rows_t;
 
   function automatic lcrc_rows_t lcrc_rows(input int n);
@@ -148,8 +147,8 @@ package dll_pkg;
     return r;
   endfunction
 
-  // The state as the first 4 data bytes see it: it goes through the same tree
-  // as they do, XORed into them, so there is no second tree for the state
+  // The state as the first 4 data bytes see it. It is XORed into them and
+  // goes through the same tree, so the state needs no second tree.
   function automatic lcrc_t lcrc_rev(input lcrc_t crc);
     lcrc_t r;
     for (int i = 0; i < LCRC_W; i++) begin
@@ -158,8 +157,8 @@ package dll_pkg;
     return r;
   endfunction
 
-  // The next state, after a whole word, or after its low half only (the last DW
-  // of a TLP): that takes the place of the last 4 bytes, behind 4 that are 0
+  // The next state, after a whole word or after its low half only (a TLP's
+  // last DW). The half takes the place of the last 4 bytes, behind 4 zeros.
   function automatic lcrc_t lcrc_next(input lcrc_t crc, input pipe_data_t data, input logic half);
     lcrc_t lo;
     lo = data[31:0] ^ lcrc_rev(crc);
@@ -177,8 +176,8 @@ package dll_pkg;
     return ~lcrc_rev(crc);
   endfunction
 
-  // A received TLP's first word has STP in byte 0. It counts as 0 here, so the
-  // state before it is the one that a byte of 0 takes to all ones
+  // A received TLP's first word has STP in byte 0, counted here as 0. So the
+  // state before it is the one that a 0 byte takes to all ones.
   function automatic lcrc_t lcrc_before_0(input lcrc_t crc);
     for (int i = 0; i < 8; i++) begin
       crc = {crc[0], (crc[31:1] ^ (crc[0] ? LCRC_POLY[31:1] : 31'b0))};
@@ -187,11 +186,11 @@ package dll_pkg;
   endfunction
   localparam lcrc_t LCRC_STP     = lcrc_before_0('1);
 
-  // What the state must be in the word where END is seen. The LCRC on the wire is
-  // the state, inverted: taken in, it makes every feedback bit 1, so a good TLP
-  // leaves a constant behind (and a nullified one, whose LCRC is not inverted,
-  // 0). END in byte 7: all 4 bytes are in, and END taken as 0. END in byte 11:
-  // one byte is in; the other 3 are compared with the state
+  // The state expected in the word where END is seen. The LCRC on the wire is
+  // the state, inverted: taken in, it makes every feedback bit 1, so a good
+  // TLP leaves a constant behind; a nullified one (LCRC not inverted) leaves 0.
+  // END in byte 7: all 4 bytes are in, and END is taken as 0.
+  // END in byte 11: one byte is in; the other 3 are compared with the state.
   localparam lcrc_t LCRC_GOOD_7  = lcrc_serial('0, 64'hFFFF_FFFF, 5);
   localparam lcrc_t LCRC_GOOD_11 = lcrc_serial('0, 64'hFF, 1);
 
@@ -205,8 +204,7 @@ package dll_pkg;
     return (edb ? '0 : good) ^ (end_7 ? '0 : lcrc_rev({8'h00, rest}));
   endfunction
 
-  // The CRC of a DLLP's 4 bytes, as on the wire: x^16 + x^12 + x^3 + x + 1, seed
-  // all ones (3.5.2.2)
+  // The CRC of a DLLP's 4 bytes, as on the wire: seed all ones (3.4.1)
   localparam logic [15:0] DLLP_CRC_POLY = 16'h100B;
   localparam logic [15:0] DLLP_CRC_SEED = 16'hFFFF;
   function automatic logic [15:0] dllp_crc(input logic [31:0] d);
@@ -223,8 +221,8 @@ package dll_pkg;
   endfunction
 
   // ---- Received packets (rx_framer, dll_rx) --------------------------------------
-  // A word of a packet, as on the wire: STP or SDP in byte 0 of its first one.
-  // bytes has 3 more than the word's 8: those up to an END in byte 11
+  // A word of a packet as on the wire, STP or SDP in byte 0 of the first one.
+  // bytes holds 3 more than the word's 8, up to an END in byte 11.
   typedef struct packed {
     logic        stp;     // [93]   a TLP starts
     logic        sdp;     // [92]   a DLLP starts
@@ -235,8 +233,8 @@ package dll_pkg;
     logic [87:0] bytes;   // [87:0] byte 0 in [7:0]
   } rx_word_t;
 
-  // A TLP on the wire starts with STP and its sequence number, byte 0 (STP)
-  // first; the sequence number is MSB first, so it comes in two parts
+  // A TLP on the wire starts with STP and its sequence number (MSB first, so
+  // in two parts, as in dllp_wire_t)
   typedef struct packed {
     logic [7:0] seq_lo;  // [23:16] byte 2: sequence number [7:0]
     logic [3:0] rsvd;    // [15:12] byte 1
@@ -244,8 +242,7 @@ package dll_pkg;
     logic [7:0] stp;     // [7:0]  byte 0: STP
   } tlp_prefix_t;
 
-  // The credits InitFC1 and InitFC2 advertise: the TL's receive buffers, used by
-  // the DLL (InitFC) and the TL (flow control); 0 = infinite
+  // Credits advertised in InitFC1 and InitFC2: the TL's receive buffers. 0 = infinite.
   localparam fc_hdr_t  INIT_PH   = 8'd8;
   localparam fc_data_t INIT_PD   = 12'd64;  // 4 MemWr of 256 bytes (Max_Payload_Size)
 
@@ -271,7 +268,7 @@ package dll_pkg;
     DLLP_VENDOR = 2'd3   // 0011_0000
   } dllp_other_e;
 
-  // Type bits [5:4]: the credit class of an FC DLLP, or which other DLLP
+  // Type[5:4]: an FC DLLP's credit class, or which other DLLP
   typedef union packed {
     fc_class_e   fc;     // [1:0]
     dllp_other_e other;  // [1:0]
@@ -291,9 +288,9 @@ package dll_pkg;
     fc_cred_t   cred;         // [19:0]
   } fc_dllp_t;
 
-  // A DLLP on the wire, as the 8 symbols the MAC moves: byte 0 (Type) first.
-  // Bytes go out byte 0 first but a field is MSB first within its bytes, so
-  // HdrFC, DataFC and the Ack/Nak sequence number come in two parts
+  // A DLLP on the wire, as the 8 symbols the MAC moves, byte 0 (Type) first.
+  // Bytes go out byte 0 first, but a field is MSB first within its bytes.
+  // So HdrFC, DataFC and the Ack/Nak sequence number come in two parts.
   typedef struct packed {
     dllp_type_e packet_type;  // [7:6]
     dllp_sub_t  update_type;  // [5:4]

@@ -7,9 +7,12 @@
 //--------------------------------------------------------------------------
 // Description:
 //   pipe_top: the PIPE, between the MAC and the SerDes. The SerDes does the 8b/10b
-//   coding and finds COM; here are the power states P0 and P1, receiver detection,
-//   RxValid and RxStatus, and the RX resets that keep the receiver listening. The
-//   data go straight through, 64 bits a PCLK.
+//   coding and finds COM.
+//
+//   Here: the power states P0 and P1, receiver detection, RxValid and RxStatus.
+//   Also the RX resets that keep the receiver listening.
+//
+//   Data go straight through, 64 bits a PCLK.
 //==========================================================================
 
 module pipe_top
@@ -35,13 +38,11 @@ module pipe_top
 );
 
   // ---- From the SerDes ------------------------------------------------------------------
-  // BEWARE FIXME (#35, #58): CC_SERDES has no timing model in nextpnr, so a timing PASS
-  // says nothing about the paths from its ports into the fabric. Its RX outputs come
-  // from rising-edge RX_CLK_I flops (PCLK), so each one is taken first by a falling-edge
-  // flop here: half a clock after it changes, wherever the placer puts that flop, and
-  // the paths on from it are timed. The rising edge after takes the same word as
-  // before: no latency is added. The technique of the TX side (below). Only what changes
-  // in use; RxElecIdle is asynchronous and has its own synchronizer (ei_meta, ei_sync)
+  // BEWARE FIXME (#35, #58): nextpnr does not time the CC_SERDES ports. Its RX
+  // outputs come from rising-edge RX_CLK_I (PCLK) flops. A falling-edge flop here
+  // takes each half a clock later, wherever it is placed; the paths on from it are
+  // timed, and no latency is added. The TX side (below) does the same. Only signals
+  // that change in use get one; RxElecIdle has a synchronizer (ei_meta, ei_sync)
   serdes_rx_t rx_q;
   logic       rx_aligned_q;
   logic       rx_buf_err_q;
@@ -118,8 +119,8 @@ module pipe_top
             state <= S_DETECT;
           end
         end
-        // A SerDes that does not answer in 1023 clocks, 33 us (it takes about 1.5):
-        // "detected" (#53). With nobody there, Polling times out and asks again
+        // No answer from the SerDes in 1023 clocks, 33 us, counts as "detected" (#53).
+        // It normally takes about 1.5 us. With nobody there, Polling times out
         S_DETECT: begin
           cnt <= cnt + 1'b1;
           if (done || (cnt == '1)) begin
@@ -155,21 +156,19 @@ module pipe_top
   end
 
   // ---- To the SerDes --------------------------------------------------------------------
-  // BEWARE FIXME (#35): nextpnr does not time the CC_SERDES ports, so the TX inputs come from
-  // falling-edge flops: they change half a clock before the SerDes samples them,
-  // wherever the placer puts them, and no latency is added (Goran Mahovlic's find)
+  // BEWARE FIXME (#35): the TX inputs come from falling-edge flops, half a clock
+  // before the SerDes samples them (Goran Mahovlic's find)
   //
   // TxElecIdle in P0 follows the data (required: PIPE 7.1 8.16, 8.19; Base 2.1 4.2.4.2):
-  // the words given before it, the EIOS last, all go out first. The SerDes idles its pins
-  // at once (TX_ELEC_IDLE_I), but a word reaches them 4.5 clocks after it was given (its
-  // TX buffer and serializer), so in P0 TxElecIdle waits: 5 clocks to idle, the last word
-  // out whole; 4 clocks back, the first word given out whole. On the way to P1 too (an EIOS
-  // just before Detect), then PhyStatus
+  // the words given before it, the EIOS last, all go out first. The SerDes idles its
+  // pins at once (TX_ELEC_IDLE_I), but a word takes 4.5 clocks to reach them. So it
+  // waits 5 clocks to idle and 4 back, and the last and first words go out whole.
+  // The same on the way to P1 (an EIOS just before Detect), then PhyStatus
   logic        [4:0] ei_q;  // TxElecIdle 1 to 5 clocks ago
 
-  // Error injection (PLUS_ERR_INJ): a symbol the MAC marks bad goes as INJ_CODE10[7:0],
-  // phy_top bypasses the encoder for it; 0 without PLUS_ERR_INJ
-  // (plain vectors: Icarus takes no variable part-select of a struct member)
+  // Error injection (pipe_pkg INJ_CODE10): a symbol the MAC marks bad goes as
+  // INJ_CODE10[7:0]; phy_top bypasses the encoder for it.
+  // Plain vectors: Icarus takes no variable part-select of a struct member
   pipe_flags_t       bad;
   pipe_data_t        bad_data;
   always_comb begin
@@ -201,28 +200,24 @@ module pipe_top
   end
 
   // ---- RxValid --------------------------------------------------------------------------
-  // Symbol lock for 8 clocks, and an elastic buffer that is all right. If it over- or
-  // underflowed, its data is undefined until its reset (DS1001, 2.5.6.8), so it
-  // gets one (#52). The SerDes takes RX_BUF_RESET_TIME for that, 3 * 9 clocks with our
-  // prescaler, and a few to take the flag back, so we look at it again 48 clocks
-  // later: RxValid is low for 1.8 us, and the link need not go to Recovery for it
+  // Needs symbol lock for 8 clocks and a healthy elastic buffer. After an over- or
+  // underflow the buffer's data is undefined until its reset (DS1001 2.5.6.8, #52).
+  // The reset takes RX_BUF_RESET_TIME, 3 * 9 clocks with our prescaler, plus a few to
+  // clear the flag, so we look again 48 clocks later: RxValid low for 1.8 us
   logic [5:0] wait_cnt;
   logic       near_end;
   assign      near_end = ~(|wait_cnt[5:3]);
 
-  // ---- The receiver, kept listening (our choice) ----------------------------------------
-  // - The equaliser (RX_EN_EQA) adapts, then locks (RX_EQA_LOCK_CFG). From reset, or after
-  //   a long electrical idle, it may have locked on a line nobody drove: 8 us after the
-  //   signal comes, it starts again (the EQA reset).
-  // - COM alignment is off once aligned, so a false COM from a bit error during the search
-  //   leaves a wrong symbol boundary with symbol lock held: every word an error. 4 words
-  //   with errors in 16 clocks, with symbol lock in P0, look for COM again, for 1024
-  //   clocks. A COM on the right boundary changes nothing.
-  // - No symbol lock for 131 us with a signal: the CDR reset, again every 131 us.
-  //   Without, the receiver could stay deaf until the LTSSM gave up on the link.
-  // RxElecIdle is asynchronous to PCLK (PIPE 7.1, RxElecIdle): the SerDes drives
-  // RX_EI_EN_O from its reference clock (checkrtl, run-lint.sh). 2 PCLK flops (our
-  // choice), for this block and the MAC; idle in reset
+  // ---- The receiver, kept listening (our choice; README.md#when-the-serdes-does-not-do-its-part)
+  // Equaliser: it may have locked on a line nobody drove (eqa_armed). So the EQA
+  //   reset restarts it 8 us after the signal comes.
+  // COM alignment: a false COM from a bit error leaves a wrong symbol boundary with
+  //   symbol lock held. 4 words with errors in 16 clocks, in P0 with symbol lock,
+  //   restart the COM search for 1024 clocks.
+  // CDR: no symbol lock for 131 us with a signal resets it, again every 131 us.
+  // RxElecIdle is asynchronous to PCLK: the SerDes drives RX_EI_EN_O from its
+  // reference clock (checkrtl, run-lint.sh). 2 PCLK flops serve this block and the
+  // MAC. Idle in reset
   logic ei_meta, ei_sync;
   logic align_req;  // look for COM, on the rising edge; rx_align gives it to the SerDes
 
@@ -262,7 +257,7 @@ module pipe_top
     else begin
       idle_q       <= ei_sync;
       sig_cnt      <= (ei_sync != idle_q) ? 9'd0 : sig_cnt + {8'd0, ~&sig_cnt};
-      // sig_cnt counts the level since the last clock's. The pulse: 8 clocks, at 8.2 us
+      // sig_cnt counts the level since the last clock's. The pulse: 8 clocks at 8.2 us
       rx_eqa_reset <= eqa_armed & ~ei_sync & ~idle_q & (sig_cnt[8:3] == 6'h20);
       if (ei_sync && idle_q && sig_cnt[6]) begin
         eqa_armed <= 1'b1;
@@ -312,8 +307,7 @@ module pipe_top
     end
   end
 
-  // RX_MCOMMA/PCOMMA_ALIGN_I: the SerDes samples them on RX_CLK_I (PCLK), and nextpnr does
-  // not time them (#35): from a falling-edge flop, as the TX inputs
+  // RX_MCOMMA/PCOMMA_ALIGN_I: from a falling-edge flop, like the TX inputs (#35)
   always_ff @(negedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
       rx_align <= 1'b0;
@@ -324,7 +318,7 @@ module pipe_top
   end
 
   // ---- To the MAC -------------------------------------------------------------------------
-  // Plain vectors: Icarus takes no variable part-select of a struct member
+  // Plain vectors, as above
   pipe_data_t  rx_data;
   pipe_flags_t rx_dec_err;
   pipe_data_t  rx_out;

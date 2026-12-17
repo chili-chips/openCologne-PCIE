@@ -6,16 +6,17 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   rx_framer: finds the packets in the MAC's words. A packet may start at any
-//   byte; here it comes out aligned, as it was on the wire, 8 bytes a PCLK,
-//   with STP or SDP in byte 0 of its first word. Its length is 8 bytes (a DLLP)
-//   or 8 and a multiple of 4 (a TLP: STP, 2 of sequence number, the TLP, 4 of
-//   LCRC, END), so END can only be in byte 7 of a word, or in byte 11: in the
-//   middle of the next. That one is already seen here, in the word before, so
-//   the next packet may start right behind any END, with no word lost.
+//   rx_framer: finds the packets in the MAC's words. A packet may start at
+//   any byte. It comes out aligned as on the wire, 8 bytes a PCLK, with STP
+//   or SDP in byte 0 of its first word.
 //
-//   A STP or SDP starts a packet wherever it comes, in the middle of another
-//   one too: END was lost, and dll_rx drops that TLP.
+//   A DLLP is 8 bytes, a TLP 8 and a multiple of 4 (STP, 2 of sequence
+//   number, the TLP, 4 of LCRC, END). So END is in byte 7 of a word, or in
+//   byte 11, the middle of the next, seen here a word early. The next packet
+//   may start right behind any END, with no word lost.
+//
+//   An STP or SDP starts a packet wherever it comes, even inside another one
+//   (END lost: dll_rx drops that TLP).
 //==========================================================================
 
 module rx_framer
@@ -37,8 +38,8 @@ module rx_framer
   assign rx_data = rx.data;
   assign rx_k    = rx.kcode;
 
-  // Three words: the one that came last, and the two before it. A packet is
-  // taken from the oldest on
+  // Three words: the newest and the two before it. A packet is taken from
+  // the oldest on.
   pipe_data_t data1, data2;
   logic [1:0] err;  // of the words in data2, data1
   pipe_flags_t end_now, edb_now;  // in the word that came last
@@ -47,8 +48,8 @@ module rx_framer
   pipe_flags_t stp1, sdp1;  // in data1
 
   // Where the packet starts in data2, one-hot, held through the packet. Three
-  // copies, each for a share of the bytes: its fan-out was the DLL's worst
-  // path (#15). keep: synthesis must not merge them
+  // copies, each for a share of the bytes, as its fan-out was the DLL's worst
+  // path (#15); keep stops synthesis from merging them.
   (* keep *)pipe_flags_t at_lo;
   (* keep *)pipe_flags_t at_hi;
   (* keep *)pipe_flags_t at_end;
@@ -113,7 +114,7 @@ module rx_framer
   end
 
   // A Receiver Error in a word that holds bytes 0 to 7, or 8 to 11. A word
-  // shared with the next packet marks both: PIPE has one RxStatus per word
+  // shared with the next packet marks both, as PIPE has one RxStatus per word.
   logic  err_7, err_11;
   assign err_7  = err[0] | (err[1] & ~at_end[0]);
   assign err_11 = err[1] | (rx_err & (|at_end[7:5]));
@@ -157,8 +158,8 @@ module rx_framer
 
       word.stp    <= stp2;
       word.sdp    <= sdp2;
-      // END in byte 7 counts, whatever is in byte 11: the packet behind this one may
-      // have a symbol there that did not decode, which the PHY makes EDB
+      // END in byte 7 counts, whatever is in byte 11. The next packet may have
+      // a symbol there that did not decode, which the PHY makes EDB.
       word.end_7  <= end_7 | edb_7;
       word.end_11 <= at_11;
       word.edb    <= edb_7 | (at_11 & edb_11);

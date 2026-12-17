@@ -6,9 +6,9 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   mac_pkg: the constants and types of the MAC, shared with mac_if, the DLL
-//   and the core: symbols, ordered sets, the spec counts and the LTSSM states
-//   (named, so a waveform viewer shows them).
+//   mac_pkg: the MAC's constants and types, shared with mac_if, the DLL and
+//   the link counters: the LTSSM states (named, so a waveform viewer shows
+//   them), the TS fields, the SKP interval and the scrambler.
 //==========================================================================
 
 package mac_pkg;
@@ -72,8 +72,8 @@ package mac_pkg;
     logic [7:0] lane;       // [7:0]
   } rx_os_t;
 
-  // The numbers in the TSs we send, and their K flags: PAD is a K symbol; and
-  // the Training Control bits we set
+  // The numbers in the TSs we send, with their K flags (PAD is a K symbol).
+  // Also the Training Control bits we set
   typedef struct packed {
     logic       hot_reset;  // [19]
     logic       dis_link;   // [18]
@@ -89,7 +89,7 @@ package mac_pkg;
     TX_TS1  = 3'd1,
     TX_TS2  = 3'd2,
     TX_DATA = 3'd3,  // the DLL's words
-    TX_EIOS = 3'd4   // Electrical Idle Ordered Sets, then electrical idle (4.2.4.2)
+    TX_EIOS = 3'd4   // Electrical Idle Ordered Sets (4.2.4.2)
   } tx_sel_e;
 
   // Symbols from a SKP Ordered Set to the next, at least (4.2.7.1)
@@ -108,9 +108,9 @@ package mac_pkg;
     return s;
   endfunction
 
-  // Data bit i of a word is XORed with the LFSR's top bit i bits on: the key. It is
-  // linear, so each bit of the key, and of the LFSR a word on, is the XOR of some
-  // bits of the LFSR now. The masks that pick them are constants
+  // The key: data bit i of a word is XORed with the LFSR's top bit, i bits on.
+  // The LFSR is linear. So each bit of the key, and of the LFSR a word on, is the
+  // XOR of some bits of the LFSR now. Constant masks pick them
   typedef logic [DATA_WIDTH-1:0][15:0] scr_rows_t;
 
   function automatic scr_rows_t scr_rows(input logic next);

@@ -6,54 +6,50 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_table: one DMA engine's descriptor table, a port of LitePCIe's
+//   dma_table: one DMA engine's descriptor table. A port of LitePCIe's
 //   LitePCIeDMAScatterGather and LitePCIeDMADescriptorSplitter
-//   (frontend/dma.py, BSD-2), registers as its driver writes them
-//   (writer_table_* at 0x04-0x1C of the DMA bank, the reader's at 0x24-0x3C).
+//   (frontend/dma.py, BSD-2). Registers as its driver writes them:
+//   writer_table_* at 0x04-0x1C of the DMA bank, the reader's at 0x24-0x3C.
 //
-//   - A descriptor: address (DMA_ADDR_W bits: the driver's DMA_ADDR_WIDTH),
-//     length in bytes (24 bits), irq_disable, and first. The driver's
-//     last_disable (value_hi[25]) is not kept: the stream has no last
-//     (dma_writer).
-//   - Prog mode (loop_prog_n 0): a write to table_we pushes {value_lo,
-//     value_hi}, and with PLUS_DMA_ADDR64 the value written to table_we as
-//     address [63:32] (addr_msb); it is the first when the table was empty.
-//     A push into a full table is lost, as in LitePCIe.
-//   - The pieces' addresses count on over all DMA_ADDR_W bits: with 64-bit
-//     addresses a descriptor may cross 4 GB.
-//   - Loop mode (loop_prog_n 1): every descriptor the engine takes goes
-//     back in at the end, its first flag kept: the engine runs the ring
-//     for ever.
-//   - The descriptor at the head goes to the engine in pieces of at most
-//     max_bytes (the Writer's Max_Payload_Size, the Reader's
-//     Max_Read_Request_Size, at most its 512-byte buffer; both set by the
-//     host in Device Control, read at run time), each with its address and
-//     length, and whether it is the descriptor's last; it leaves the table
-//     with its last piece.
-//   - Loop status, on each retirement (the engine says when a descriptor
-//     is done): in Loop mode on a first descriptor, index 0 and count + 1
-//     (not on the very first retirement after a reset); else index + 1,
-//     and count + 1 when index wraps. count * 256 + index is then the rank
-//     of the last buffer done.
-//   - A write of 1 to table_reset empties the table, clears the loop
-//     status, and starts the next piece at the head's offset 0.
+//   Descriptor: address (DMA_ADDR_W bits), length in bytes (24 bits),
+//   irq_disable and first. The driver's last_disable (value_hi[25]) is not
+//   kept: the stream has no last (dma_writer).
 //
-//   Two rules are the driver's to keep, not checked in hardware (as in
-//   LitePCIe); a_desc and a_4k say so in simulation:
-//   - No request may cross a 4 KB boundary (Base 2.1, 2.2.7: "Requests must
-//     not specify an Address/Length combination which causes a Memory Space
-//     access to cross a 4-KB boundary", else a Malformed TLP). Pieces are
-//     cut at max_bytes, a power of two up to 4 KB, from the descriptor's
-//     address: they stay inside a page when that address is a multiple of
-//     max_bytes. LitePCIe's driver gives page-aligned buffers.
-//   - A descriptor's address and length are multiples of 8 bytes: the
-//     engines move whole 64-bit words, so the table keeps both in 64-bit
-//     words (the bytes past the last whole word are not moved). The driver's
-//     buffers are DMA_BUFFER_SIZE bytes (8192, its config.h).
-//   One is checked in hardware: a descriptor of 0 to 7 bytes, no whole word,
-//   is dropped at its push (never done, no IRQ). As 0 words it would make a
-//   piece of Length 0, which means 1024 DW (2.2.2), with no data: a Malformed
-//   MemWr and a Writer waiting for ever.
+//   Prog mode (loop_prog_n 0): a write to table_we pushes {value_lo,
+//   value_hi}. A push into an empty table is the first. A push into a full
+//   table is lost, as in LitePCIe.
+//
+//   Loop mode (loop_prog_n 1): each descriptor the engine takes goes back in
+//   at the end, first flag kept. So the engine runs the ring for ever.
+//
+//   Pieces: the head goes to the engine in pieces of at most max_bytes (the
+//   Writer's MPS or the Reader's MRRS, as dma_top clamps them), each with
+//   its address, length and a last flag. The head leaves with its last
+//   piece. Addresses count over all DMA_ADDR_W bits: a descriptor may cross
+//   4 GB.
+//
+//   Loop status: updated when the engine retires a descriptor.
+//   - Loop mode, first descriptor: index 0 and count + 1 (not on the first
+//     retirement after a reset).
+//   - Otherwise: index + 1, and count + 1 when index wraps.
+//   count * ring size + index is then the rank of the last buffer done.
+//
+//   table_reset: writing 1 empties the table and clears the loop status. The
+//   next piece starts at the head's offset 0.
+//
+//   The driver's rules, not checked in hardware (as in LitePCIe); a_desc and
+//   a_4k flag them in simulation:
+//   - No request may cross a 4 KB boundary (Base 2.1, 2.2.7). Pieces are cut
+//     at max_bytes from the descriptor's address, so they stay inside a page
+//     when that address is a multiple of max_bytes. The driver's buffers are
+//     page-aligned.
+//   - A descriptor's address and length are multiples of 8 bytes. The
+//     engines move whole 64-bit words, so the table keeps both in words.
+//     Bytes past the last whole word are not moved.
+//   Checked in hardware: a descriptor of 0 to 7 bytes (no whole word) is
+//   dropped at its push: never done, no IRQ. As 0 words it would make a
+//   piece of Length 0, which means 1024 DW (2.2.2): a Malformed MemWr and a
+//   Writer waiting for ever.
 //==========================================================================
 
 module dma_table
@@ -92,8 +88,8 @@ module dma_table
 
   localparam int AW = DMA_ADDR_W - 3;  // an address in 64-bit words
 
-  // the slices with 32-bit addresses; with PLUS_DMA_ADDR64 addr is [60:0]
-  // and the others sit 32 bits higher
+  // the slices with 32-bit addresses. With PLUS_DMA_ADDR64, addr is [60:0]
+  // and the others sit 32 bits higher.
   typedef struct packed {
     logic          first;    // [51]
     logic          irq_dis;  // [50]
@@ -101,12 +97,12 @@ module dma_table
     logic [AW-1:0] addr;     // [28:0] address / 8
   } desc_t;
 
-  // The table is a dma_fifo (CC_FIFO_40K with PLUS_CC_FIFO_HM): its head is the
-  // descriptor being cut. A descriptor is 52 bits, 84 with 64-bit addresses:
-  // then two CC_FIFO_40K side by side. Room for one more than DEPTH: Loop
-  // mode puts back only what it takes, so the table holds DEPTH at most, and
-  // a Loop push always fits. A Prog push waits for the FIFO: it is busy for a few clocks
-  // after table_reset, and the driver's next table_we comes far later
+  // The table is a dma_fifo; its head is the descriptor being cut. 52 bits,
+  // or 84 with 64-bit addresses (two CC_FIFO_40K side by side).
+  // Room for DEPTH + 1: Prog pushes stop at DEPTH, and Loop mode puts back
+  // only what it takes, so a Loop push always fits. A Prog push while the
+  // FIFO is not ready (CC_FIFO_40K: a few clocks after table_reset) is dropped
+  // (a_push); the driver's next table_we comes far later.
   localparam int FW = $clog2(DEPTH + 1 + 3);
 
   desc_t          head;
@@ -167,8 +163,8 @@ module dma_table
   );
 
   // ---- The head, in pieces ------------------------------------------------------
-  // What the head has left after the pieces out, and its next address, in
-  // registers: no subtraction ahead of pc_words and pc_last (#15)
+  // What the head has left, and its next address, are in registers: no
+  // subtraction ahead of pc_words and pc_last (#15).
   logic [   9:0] max_w;  // max_bytes in 64-bit words
   logic          fresh;  // no piece of the head is out yet
   logic [  20:0] left_q;

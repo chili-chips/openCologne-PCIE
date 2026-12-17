@@ -6,21 +6,19 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   PCIE descriptors: every TLP header and sideband bit position lives here, and
-//   only here. The RTL declares signals of these types and uses their members.
+//   tl_pkg: every TLP header and sideband bit position, here only; the RTL
+//   uses these types' members. Then the TL's own types, codes, header
+//   decoder and receive queue depths.
 //
-//   Layout of the 64-bit transaction interface between the SOC and the TL
-//   (TRN_DATA_W = 64), the same as on openPCIE, where it is the interface of
-//   the AMD PCIE_2_1 hard macro (UG477 in 0.doc/2.rtl, tables 2-9 / 2-10): a TLP starts with
-//   header DW0 in tdata[31:0] and DW1 in tdata[63:32]; DW2 and DW3 follow in
-//   the next beat.
-//   Header fields follow the PCI Express Base Specification. Reserved bits are
-//   listed as rsvd0, rsvd1, ... so that each struct spans its full width.
-//   The TL's own types, codes and header decoder follow the descriptors.
+//   A TLP on the 64-bit bus (as openPCIE's PCIE_2_1 AXI side, UG477 tables
+//   2-9 / 2-10): header DW0 in [31:0], DW1 in [63:32], DW2 and DW3 in the
+//   next beat. Header fields as in the Base Specification; reserved bits are
+//   rsvd0, rsvd1, ... so each struct spans its full width.
 //==========================================================================
 
 package tl_pkg;
 
+  import top_pkg::*;  // PLUS_DMA, DMA_TAGS, DMA_MAX_DW: the receive queues' depth
   import dll_pkg::*;  // dl_state_e, dllp_type_e, fc_class_e
   import trn_pkg::*;  // TRN_DATA_W
 
@@ -585,7 +583,7 @@ package tl_pkg;
   typedef struct packed {
     logic ur_np;       // [5]   a non-posted UR, answered with a UR Completion: Advisory
     logic ur;          // [4]   a posted UR, dropped
-    logic poison_mwr;  // [3]   a poisoned MWr to BAR0 dropped: Non-Fatal Poisoned TLP Received
+    logic poison_mwr;  // [3]   a poisoned MWr to a BAR dropped: Non-Fatal Poisoned TLP Received
     logic malformed;   // [2]
     logic overflow;    // [1]
     logic poisoned;    // [0]
@@ -706,7 +704,7 @@ package tl_pkg;
 
   // What the configuration space tells the rest of the core
   typedef struct packed {
-    logic        ext_synch;          // [175]     Link Control: Extended Synch, to the LTSSM
+    logic        ext_synch;          // [175]   Link Control: Extended Synch, to the LTSSM
     logic [7:0]  bus_number;         // [174:167]
     logic [4:0]  device_number;      // [166:162]
     logic        memory_enable;      // [161]
@@ -819,6 +817,28 @@ package tl_pkg;
     end
     return wdata & w1c_mask & be_mask;
   endfunction
+
+  // ---- The receive queues' depth (Base 2.1, 2.6.1) -----------------------------------
+  // Worked out, not set: tl_top's two queues (2^N x 64 bit) hold all that may
+  // arrive, so a TLP is never dropped for want of room.
+  // - A TLP takes ceil((5 + Length) / 2) words at most: 4 header DWs and an
+  //   ECRC digest (TD 1), which the queue keeps. INIT_xH TLPs with INIT_xD
+  //   data credits (4 DWs each) take (6 xH + 4 xD) / 2 words.
+  // - NP: our credits (dll_pkg INIT_NPH, INIT_NPD).
+  // - P: our credits (INIT_PH, INIT_PD), plus the Completions (infinite
+  //   credits): all DMA_TAGS reads of DMA_MAX_DW (top_pkg) at once, in CplDs
+  //   ended at the RCB (64 bytes or more), DMA_MAX_DW / 16 + 1 of 3 header
+  //   DWs and a pad each; and a reserve for the other requesters on TRN (the
+  //   SOC, the user; 5.tlp/README.md). At least 9 bits: 7 to 9 take one block
+  //   RAM. Default, 4 tags of 512 bytes: 508 of 511 words; 8 tags: 10 bits.
+  localparam int TL_P_CREDIT_WORDS = (6 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
+  localparam int TL_NP_CREDIT_WORDS = (6 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
+  localparam int TL_DMA_READ_WORDS = (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2;  // a read's
+  localparam int TL_DMA_CPL_WORDS = PLUS_DMA ? DMA_TAGS * TL_DMA_READ_WORDS : 0;
+  localparam int TL_RD_RESERVE_WORDS = 28;  // e.g. nine 1-DW reads (3 words a CplD)
+  localparam int TL_P_NEED_WORDS = TL_P_CREDIT_WORDS + TL_DMA_CPL_WORDS + TL_RD_RESERVE_WORDS;
+  localparam int TL_P_ADDR_W = ($clog2(TL_P_NEED_WORDS + 1) > 9) ? $clog2(TL_P_NEED_WORDS + 1) : 9;
+  localparam int TL_NP_ADDR_W = $clog2(TL_NP_CREDIT_WORDS + 1);
 
 endpackage : tl_pkg
 

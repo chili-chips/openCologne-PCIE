@@ -6,11 +6,10 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   CSR wrapper for the PeakRDL-generated CSR.
+//   soc_csr: wrapper for the PeakRDL-generated CSR.
 //
-//   Bridges the SOC bus (soc_if) to the "passthrough" CPU interface of the
-//   register block that PeakRDL-regblock generates out of
-//   4.build/csr_build/csr.rdl:
+//   It connects the SOC bus (soc_if) to the "passthrough" CPU interface of
+//   the register block PeakRDL-regblock makes from 4.build/csr_build/csr.rdl:
 //
 //     soc_if                  soc_csr                 csr (generated)
 //     ------                  -------                 ---------------
@@ -18,11 +17,9 @@
 //     we         ---------->  byte -> biten ------->  s_cpuif_wr_biten
 //     rdy        <----------  ack capture   <-------  s_cpuif_*_ack
 //
-//   The CPU keeps vld asserted until it sees rdy, whereas the passthrough
-//   interface samples s_cpuif_req on every clock edge. The request must
-//   therefore be launched for exactly one cycle and then held off until the
-//   register block acknowledges it -- that is all the busy / ready
-//   handshake below does.
+//   The CPU holds vld until it sees rdy, but the passthrough interface takes
+//   s_cpuif_req on every clock edge. So the handshake below sends the
+//   request for exactly one cycle, then waits for the ack.
 //==========================================================================
 
 module soc_csr
@@ -33,8 +30,8 @@ module soc_csr
     // 0 (experimental): straight from the read mux, in the request cycle.
     parameter bit RD_FLOP = 1'b1
 ) (
-    // the SOC bus, already decoded for this slave: vld only for the CSR
-    // window; addr[CSR_MIN_ADDR_WIDTH-1:2] is the CSR word index
+    // the SOC bus, decoded for this slave: vld only in the CSR window.
+    // addr[CSR_MIN_ADDR_WIDTH-1:2] is the CSR word index.
     soc_if.SLV        bus,
 
     // Hardware side of the register block
@@ -62,12 +59,11 @@ module soc_csr
 
   assign cpuif_ack             = cpuif_rd_ack | cpuif_wr_ack;
 
-  // PeakRDL-regblock answers in the SAME cycle as the request when the block
-  // has no external or buffered registers: decoded_req is combinational from
-  // cpuif_req, and both the ack and the read data come straight back out of
-  // the always_comb readback mux. Waiting a cycle for the ack therefore hangs
-  // the bus forever, so the acknowledge is accepted either in the request
-  // cycle or in any later one.
+  // PeakRDL-regblock acks its own registers in the SAME cycle as the request
+  // (from the always_comb readback mux); waiting a cycle for that ack would
+  // hang the bus. An external register acks when the SOC logic does: rx_payload
+  // reads a clock or more later. So the ack counts in the request cycle or
+  // any later one.
   assign cpuif_done            = cpuif_ack & (cpuif_req | csr_busy);
 
   always_ff @(posedge bus.clk or negedge bus.arst_n) begin
@@ -88,9 +84,9 @@ module soc_csr
 
   generate
     if (RD_FLOP == 1'b1) begin : g_rd_flop
-      // One request per CPU access: not while one is outstanding (csr_busy),
-      // and not in the cycle the CPU is being told rdy -- vld is still high
-      // there and would otherwise start a second, spurious transaction.
+      // One request per CPU access. None while one is outstanding (csr_busy).
+      // None in the rdy cycle either: vld is still high there and would
+      // start a second, spurious transaction.
       assign cpuif_req = bus.vld & ~csr_busy & ~rdy;
 
       always_ff @(posedge bus.clk or negedge bus.arst_n) begin

@@ -1,9 +1,9 @@
 # LiteX Integration
 
-Plan: our core as a LitePCIe PHY, so LiteX gets PCIE on GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
+The plan: our core as a LitePCIe PHY, so LiteX gets PCIE on GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
 
-- **Done:** LitePCIe's DMA, ported into the core (`PLUS_DMA`, [8.dma](../2.rtl/8.dma/README.md)), with its register map, so its Linux driver and tools work unchanged. It has run on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
-- **Next:** the LiteX integration. A first PHY wrapper is in review ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60)).
+- **Done:** LitePCIe's DMA lives in the core (`PLUS_DMA`, [8.dma](../2.rtl/8.dma/README.md)), with its register map. Its Linux driver and tools work unchanged. It has run on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+- **Next:** the LiteX integration. A first PHY wrapper is in review ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60)), and we offered it upstream ([litepcie#271](https://github.com/enjoy-digital/litepcie/issues/271)).
 
 #### References:
 - [Gowin AroraV integration (tested)](https://github.com/enjoy-digital/litepcie/blob/master/litepcie/phy/gw5apciephy.py)

@@ -6,46 +6,33 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   hw_pio: PIO in hardware for one BAR (parameter BAR), Singular and Burst:
-//   MemWr and MemRd to it are served here, with no CPU. One per BAR that
-//   top_pkg gives one (BAR0 without the CPU, BAR1, BAR2). It sits on TRN
-//   between the TL and trn_bridge, a wire for the TLPs of other BARs:
+//   hw_pio: PIO in hardware for one BAR, Singular and Burst: it serves the
+//   BAR's MemWr and MemRd with no CPU. On TRN between the TL and trn_bridge,
+//   a wire for other BARs' TLPs:
 //
 //     TL --trn_rx--> [TLPs of BAR end here]  --rx_br--> on down (all others)
 //     TL <--trn_tx-- [our CplDs, or theirs]  <--tx_br-- from below
 //
-//   Behind it, two sub-options (SOC_IF), in the BAR window of
-//   2^BAR_SIZE_BITS bytes:
-//   - SOC_IF 0: block RAM of RAM_SIZE_KB, aliased over the whole window.
-//   - SOC_IF 1: the block RAM from the start of the window, and the rest of
-//     the window on soc (soc_if, master), for the user's logic: registers,
-//     RAM, anything. RAM_SIZE_KB 0: the whole window on soc. A TLP may not
-//     cross a 4 KB boundary (2.2.7), so with a RAM of 0 or a multiple of 4
-//     KB, each TLP goes all to the RAM or all to soc, by its address.
+//   Behind it, in the 2^BAR_SIZE_BITS window: block RAM of RAM_SIZE_KB,
+//   aliased over it (SOC_IF 0), or at its start with the rest on soc (SOC_IF
+//   1; RAM 0: all on soc). Options, sizes and the soc contract: README.md.
 //
-//   - MemWr: every payload DW is written, First and Last DW Byte Enables
-//     honoured (byte enable i: bits [31-8i -: 8], big-endian on TRN). The TL
-//     has dropped a poisoned MemWr already.
-//   - MemRd: one CplD per block of Max_Payload_Size the read touches (128 or
-//     256 bytes: an Endpoint's Read Completion Boundary is 128, and a CplD may
-//     span several, 2.3.1.1), Byte Count and Lower Address as in
-//     Base Specification 2.2.9 and 2.3.1.1. A read past the end of the RAM
-//     wraps to its start.
-//   - The RAM is two banks, even and odd DWs, so each beat writes or reads two
-//     neighbouring DWs at any DW address.
-//   - soc: one DW a transfer (vld until rdy; the address is the DW's offset in
-//     the window, as a word address), its bytes in the host's order (byte 0
-//     of the DW in [7:0], Byte Enables to we). A MemWr beat waits until its
-//     DWs are written (a DW with no Byte Enable is not sent: soc_if takes no
-//     byte enable as a read); a CplD beat waits for its DWs, the TL takes a
-//     TLP with gaps. The user's logic must answer every request.
-//   - What is below (trn_bridge) does not wait on trn_tx.rdy: it sends a TLP
-//     whole once it starts. Before its CplDs, hw_pio shows it no TX room
-//     (free_words 0), which pauses the SOC at its next TLP boundary, waits
-//     for the TLP in flight to end, then takes the TX side until the last
-//     CplD of the read. trn_bridge (openPCIE) is not changed.
-//   - A MemRd stops further TLPs of this BAR (rdy low) until its last CplD is
-//     sent; other TLPs keep flowing down.
+//   MemWr: honours First and Last DW Byte Enables; byte enable i is bits
+//   [31-8i -: 8], big-endian on TRN. The TL drops a poisoned one.
+//
+//   MemRd: one CplD per Max_Payload_Size block the read touches; an
+//   Endpoint's RCB is 128 bytes, and a CplD may span several (2.3.1.1). Byte
+//   Count and Lower Address: 2.2.9, 2.3.1.1. A read past the RAM wraps.
+//   Further TLPs of this BAR wait (rdy low) until the last CplD is sent;
+//   others keep flowing down.
+//
+//   RAM: two banks, even and odd DWs: a beat writes or reads two DWs at any
+//   DW address.
+//
+//   TX sharing: trn_bridge does not wait on trn_tx.rdy once it starts a TLP.
+//   So before its CplDs, hw_pio shows it no TX room (free_words 0), waits for
+//   the TLP in flight to end, then owns TX until the last CplD. trn_bridge
+//   (openPCIE) is not changed.
 //==========================================================================
 
 module hw_pio
@@ -79,7 +66,7 @@ module hw_pio
   localparam int RDAW = RAM_BITS - 2;  // ... in the RAM
   localparam int RAW = RDAW - 1;  // row address of a bank
 
-  // TX room for a CplD: as trn_tx_throttle, a largest TLP and 4 beats in flight
+  // TX room for a CplD, as in trn_tx_throttle: a largest TLP plus 4 beats in flight
   localparam trn_words_t FREE_MIN = trn_words_t'(TRN_TLP_MAX_BEATS + 4);
 
   if (ON && (SOC_IF ? (RAM_SIZE_KB % 4 != 0) || (RAM_SIZE_KB * 1024 >= (1 << BAR_SIZE_BITS))
@@ -115,8 +102,7 @@ module hw_pio
   hdr_dw01_t rx_dw01;
   hdr_dw23_t rx_dw23;
 
-  // BAR0 takes every request the hw_pio of BAR1 and BAR2 above it left (below
-  // the DMA, cpl is 0: it has taken the Completions)
+  // BAR0 takes every request BAR1 and BAR2 left (below the DMA, cpl is 0)
   assign mine    = (BAR == 0) ? ~rx_tl.cpl & ~|rx_tl.bar_hit.bar[2:1] : rx_tl.bar_hit.bar[BAR];
   assign rx_beat = trn_dw_swap(rx_tl.dat);
   assign rx_dw01 = hdr_dw01_t'(rx_beat);
@@ -299,8 +285,8 @@ module hw_pio
     logic [31:0] bank0[2**RAW];
     logic [31:0] bank1[2**RAW];
 
-    // write, else read (GateMate block RAM has no read-first): a MemRd is
-    // served only after the MemWr before it is written
+    // Write, else read; GateMate block RAM has no read-first. A MemRd is
+    // served only after the MemWr before it is written.
     always_ff @(posedge clk) begin
       if (|wr_be0) begin
         for (int i = 0; i < 4; i++) begin
@@ -428,8 +414,8 @@ module hw_pio
           end
         end
 
-        // what is below sees no room from the first clock here: a TLP it
-        // starts still shows up on tx_br by the third
+        // Below sees no room from the first clock here; a TLP it starts shows up
+        // on tx_br by the third
         C_HOLD: begin
           if (hold_cnt != 2'd3) begin
             hold_cnt <= hold_cnt + 2'd1;
@@ -531,8 +517,7 @@ module hw_pio
       return {d[7:0], d[15:8], d[23:16], d[31:24]};
     endfunction
 
-    // the window starts with the RAM (none: all of it is soc); SOC_LO: the DW address bit
-    // where soc begins
+    // SOC_LO: the DW address bit where soc begins
     localparam int SOC_LO = (RAM_SIZE_KB > 0) ? RDAW : 0;
 
     function automatic logic is_soc(input dw_addr_t a);
@@ -540,7 +525,9 @@ module hw_pio
     endfunction
 
     assign rx_soc   = (rx_pos == RX_H23) ? is_soc(rx_addr) : h_soc;
-    // a MemWr beat for soc waits for its DWs; none goes while a read is served
+    // a MemWr beat for soc waits until its DWs are written (a DW with no Byte
+    // Enable is not sent: soc_if would take it for a read); none goes while a
+    // read is served
     assign soc_hold = p_pay & rx_soc & ~s_ok;
     assign s_fetch  = (c_st == C_SEND) & c_soc & (c_j != '0) & ~s_full & ~s_vld;
     assign c_ok     = ~c_soc | (c_j == '0) | s_full;
@@ -681,8 +668,8 @@ module hw_pio
   end
 
   // ---- The TRN outputs: ours, or a wire without ON ----------------------------------
-  // pcie_core instantiates this block always (iverilog#1957); without ON
-  // nothing above drives an output, and synthesis removes it all
+  // pcie_core always instantiates it (iverilog#1957); without ON synthesis
+  // removes the rest.
 
   if (ON) begin : g_on
     assign rx_br.dat        = rx_tl.dat;

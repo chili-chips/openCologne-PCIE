@@ -8,30 +8,29 @@
 // Description:
 //   phy_top: the PHY, everything below the PIPE interface. Two parts:
 //
-//   - pipe_top (2.pipe): the power states, receiver detection, RxValid.
-//   - the SerDes, one ccfpga_serdes instance; the file list picks the
-//     module: ccfpga_serdes.SYNTH.sv for the chip (the CC_SERDES hard macro
-//     behind the BFM's ports), ccfpga_serdes.BFM.sv (our opensource BFM) or
-//     the vendor's model for simulation. Parameters set it up, as on the
-//     chip: SerDes and PLL on from reset, no regfile writes from the
-//     fabric. The register file runs on the board clock (clk_reg), so its
-//     own engines, such as the eye measurement, have a clock when JTAG
-//     drives them (DS1001 3.4.7).
+//   - pipe_top (2.pipe): power states, receiver detection, RxValid.
+//   - the SerDes, ccfpga_serdes. The file list picks ccfpga_serdes.SYNTH.sv
+//     (CC_SERDES behind the BFM's ports) for the chip, our BFM or the
+//     vendor's model for simulation.
 //
-//   On the chip CC_SERDES has its own serial pins and reference clock, so
-//   clk_ref and ser_* go unused there; in simulation they are the model's.
+//   Setup: parameters only, as on the chip. SerDes and PLL run from reset,
+//   and the fabric writes no registers. The register file runs on the
+//   board clock (clk_reg). Its engines, such as the eye measurement, then
+//   have a clock when JTAG drives them (DS1001 3.4.7).
 //
-//   The analog settings are Goran Mahovlic's hardware-proven recipe, for
-//   2.5 GT/s from the 100 MHz REFCLK; the PLL calibration's floor is the
-//   board's (PLL_BISC_CP_MIN, top_pkg PHY_BISC_CP_MIN), and its ceiling too:
-//   the charge pump is pinned. JTAG can change both at run time.
+//   Pins: clk_ref and ser_* serve the simulation model only (see top).
+//
+//   Analog: Goran Mahovlic's hardware-proven recipe, 2.5 GT/s from the
+//   100 MHz REFCLK. The PLL calibration's floor and ceiling are both the
+//   board's PLL_BISC_CP_MIN, which pins the charge pump. JTAG can change
+//   them at run time.
 //==========================================================================
 
 module phy_top
   import top_pkg::*;
   import pipe_pkg::*;
 #(
-    // the PLL calibration's charge-pump floor, in steps of 8: top_pkg's, the board's
+    // the charge-pump floor, in steps of 8 (top_pkg PHY_BISC_CP_MIN tells why)
     parameter logic [4:0] PLL_BISC_CP_MIN = PHY_BISC_CP_MIN
 ) (
     input  logic clk_ref,     // 100 MHz PCIE REFCLK, the model's reference
@@ -47,11 +46,10 @@ module phy_top
     output logic phy_rdy      // high once the SerDes TX is out of reset
 );
 
-  // SerDes settings, shared by both SerDes: as in Cologne Chip's
-  // ccfpga_pipe_wrapper.sv (gatemate-pipe), a 64-bit datapath and the PLL
-  // clock at the word rate (31.25 MHz at 2.5 Gb/s). The comma may land in
-  // any byte lane (ALIGN_COMMA_WORD 0), as in Goran Mahovlic's recipe; the
-  // MAC takes COM in any lane
+  // Datapath settings, as in Cologne Chip's ccfpga_pipe_wrapper.sv
+  // (gatemate-pipe). 64 bits, the PLL clock at the word rate (31.25 MHz at
+  // 2.5 Gb/s). COM may land in any byte lane (ALIGN_COMMA_WORD 0, Goran's
+  // recipe); mac_rx takes it there
   localparam logic [5:0] PLL_FCNTRL         = 6'h3A;
   localparam logic [5:0] PLL_MAIN_DIVSEL    = {1'b0, 2'd3, 1'b0, 2'd3};
   localparam logic [1:0] PLL_OUT_DIVSEL     = 2'd1;
@@ -78,10 +76,9 @@ module phy_top
   assign phy_rdy   = tx_reset_done;  // CC_SERDES TX_RESET_DONE_O
   assign pll_reset = ~rst_pipe_n;
 
-  // Error injection (PLUS_ERR_INJ): pipe_top gives a symbol marked bad as
-  // INJ_CODE10[7:0], and the SerDes sends it with its 8b/10b encoder bypassed:
-  // bits 9 and 8 of the code on DISPMODE and DISPVAL (DS1001 Fig. 2.34). Wires
-  // only, from pipe_top's falling-edge flops (#35); 0 without PLUS_ERR_INJ
+  // Error injection (pipe_pkg INJ_CODE10): a symbol marked bad goes with the
+  // 8b/10b encoder bypassed, code bits 9 and 8 on DISPMODE and DISPVAL.
+  // Wires only, from pipe_top's falling-edge flops (#35)
   pipe_flags_t dispmode;
   pipe_flags_t dispval;
   assign dispmode = tx.bad & {DATA_BYTES{INJ_CODE10[9]}};
@@ -114,13 +111,11 @@ module phy_top
       .rx_cdr_reset   (rx_cdr_reset)
   );
 
-  // The SerDes. PLL, RX and TX analog: Goran Mahovlic's recipe (see the header); the
-  // rest stays at the vendor defaults. TX de-emphasis: POST 5 on 12 branches.
-  // BEWARE FIXME (#35): nextpnr does not time any CC_SERDES port, inputs or
-  // outputs: a timing PASS says nothing about them. So every port of the PCLK
-  // domain meets a falling-edge flop, half a clock from the SerDes's rising edge,
-  // wherever the placer puts it: pipe_top drives the TX inputs and RX_*COMMA_ALIGN_I
-  // from them, and takes the RX outputs into them (#58); RX_POLARITY_I below
+  // The SerDes. PLL, RX and TX analog follow Goran's recipe; the rest stays at
+  // the vendor defaults. TX de-emphasis: POST 5 on 12 branches.
+  // BEWARE FIXME (#35): nextpnr times no CC_SERDES port. So every PCLK-domain
+  // port meets a falling-edge flop (pipe_top, #58). RX_POLARITY_I has its
+  // own, above
   ccfpga_serdes #(
       .PLL_FCNTRL           (PLL_FCNTRL),
       .PLL_MAIN_DIVSEL      (PLL_MAIN_DIVSEL),
@@ -138,16 +133,15 @@ module phy_top
       .PLL_CI               (5'h1),
       .PLL_CP               (10'h50),
       .PLL_BISC_MODE        (3'h5),
-      // the floor and the ceiling: top_pkg's PHY_BISC_CP_MIN, and why 8. The start stays 4: read
-      // as CP units, START counts in 32s (4 = CP 128) and MIN in 8s (8 = CP 64),
-      // so the start is above the floor. Goran's reading, to be confirmed by his
-      // runs with START 8 and 12 (#58)
+      // The start stays 4. START counts in 32s (4 = CP 128), MIN in 8s
+      // (8 = CP 64), so the start is above the floor. Goran's reading, to be
+      // confirmed by his runs with START 8 and 12 (#58)
       .PLL_BISC_CP_MIN      (PLL_BISC_CP_MIN),
       .PLL_BISC_CP_START    (5'h4),
       .PLL_BISC_TIMER_MAX   (4'hC),
       .PLL_BISC_CAL_SIGN    (1'b1),
       .PLL_BISC_CAL_AUTO    (1'b1),
-      .PLL_BISC_CP_MAX      (PLL_BISC_CP_MIN),     // = the floor: the charge pump pinned
+      .PLL_BISC_CP_MAX      (PLL_BISC_CP_MIN),     // = the floor
       .RX_EI_BIAS           (4'h4),                // RX electrical-idle detector on (RxElecIdle),
                                                    // as DS1001 and the BFM; CC_SERDES defaults to 0
       .RX_WAIT_CDR_LOCK     (1'b0),                // RX: Goran's recipe
@@ -177,7 +171,7 @@ module phy_top
       .SERDES_ENABLE        (1'b1)
   ) u_serdes (
       .clk_ref_i            (clk_ref),
-      .clk_reg_i            (clk_reg),           // the register file's clock; JTAG accesses it
+      .clk_reg_i            (clk_reg),
       .clk_cfg_i            (1'b0),
       .clk_core_tx_i        (clk),
       .clk_core_rx_i        (clk),

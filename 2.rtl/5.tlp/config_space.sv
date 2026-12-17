@@ -6,8 +6,11 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   config_space: the Type 0 configuration header, the PCI Power Management, MSI and
-//   PCI Express capabilities, error status and the requests for error Messages.
+//   config_space: the Type 0 configuration header, the PM, PCI Express and
+//   MSI capabilities, and the Vendor-Specific one with the link counters. It
+//   keeps error status and requests the error Messages.
+//
+//   rst_n is tl_top's dl_up: every register clears on DL_Down.
 //==========================================================================
 
 module config_space
@@ -45,13 +48,12 @@ module config_space
   localparam logic [15:0] SUBSYS_VENDOR_ID = PCIE_SUBSYS_VENDOR_ID;
   localparam logic [15:0] SUBSYS_ID = PCIE_SUBSYS_ID;
 
-  // Link Capabilities: ASPM and its latencies, and the slot clock
-  // No ASPM: the MAC has neither L0s nor L1. 00b is Reserved in Base 2.1 (7.8.6)
-  // and No ASPM Support from Base 3.0: honest, and no host enables L0s
+  // Link Capabilities. No ASPM: the MAC has neither L0s nor L1. 00b is
+  // Reserved in Base 2.1 (7.8.6), No ASPM Support from Base 3.0.
   localparam aspm_e ASPM_SUPPORT = ASPM_NONE;
   localparam logic [2:0] L0S_EXIT_LATENCY = 3'd7;
   localparam logic [2:0] L1_EXIT_LATENCY = 3'd7;
-  // 64 ns, below our L0s exit latency: a host keeps L0s off on its side too
+  // 64 ns, below our L0s exit latency, so a host keeps L0s off on its side too
   localparam logic [2:0] L0S_ACCEPT_LAT = 3'd0;
   localparam logic [2:0] L1_ACCEPT_LAT = 3'd7;
   localparam logic SLOT_CLOCK = 1'b1;
@@ -60,18 +62,16 @@ module config_space
   localparam logic [7:0] CAP_PCIE = 8'h50;
   localparam logic [7:0] CAP_MSI = 8'h90;  // after the PCIe Capability (50h to 8Bh)
   localparam logic [7:0] CAP_VSC = 8'hA0;  // after MSI (90h to 9Fh)
-  // its bytes: the header, 12 counters; with PLUS_ERR_INJ also its control word and count
+  // VSC length in bytes: the header and 12 counters, + 2 DWs with PLUS_ERR_INJ
   localparam logic [7:0] VSC_LEN = PLUS_ERR_INJ ? 8'h3C : 8'h34;
-  // ours: the layout of link_cnt_t. 1: 8-bit counters that stop at 255, A4h to
-  // AFh; 2: 32-bit counters that wrap, a DW each, A4h to D3h; 3: as 2, then
-  // error injection (PLUS_ERR_INJ): its control word at D4h, its count at D8h
+  // Our VSC revisions: 1: 8-bit counters that stop at 255, A4h to AFh;
+  // 2: 32-bit counters that wrap, A4h to D3h; 3: 2 + error injection, D4h, D8h
   localparam logic [7:0] VSC_REV = PLUS_ERR_INJ ? 8'h03 : 8'h02;
   localparam logic [15:0] PM_CAPS = 16'h0003;
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
   // Command: Memory Space, Bus Master, Parity Error Response, SERR# Enable.
-  // I/O Space Enable hardwired 0: we have no I/O BAR (PCI Local Bus 3.0
-  // 6.2.2, Base 2.1 7.5.1.1; required)
+  // I/O Space Enable is 0: no I/O BAR (PCI 3.0 6.2.2, Base 2.1 7.5.1.1).
   localparam logic [31:0] CMD_WMASK = 32'h0000_0146;
   localparam logic [31:0] CMD_W1C = 32'hF100_0000;
   localparam logic [31:0] BYTE0_WMASK = 32'h0000_00FF;
@@ -80,21 +80,20 @@ module config_space
   localparam logic [31:0] BAR1_WMASK = PLUS_BAR1_PIO ? BAR1_SZMASK : '0;
   localparam logic [31:0] BAR2_SZMASK = ~((32'd1 << BAR2_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR2_WMASK = PLUS_BAR2_BURSTPIO ? BAR2_SZMASK : '0;
-  // BAR2_PF: BAR2 prefetchable, so 64-bit (PCIe 2.1, 7.5.2.1: required of a
-  // prefetchable BAR); BAR3 holds Address[63:32]. Type bits (PCI Local Bus 3.0, 6.2.5.1):
-  // [3] Prefetchable, [2:1] 10b 64-bit, [0] 0 memory
+  // BAR2_PF: prefetchable, so 64-bit (7.5.2.1); BAR3 holds Address[63:32].
+  // Type bits (PCI 3.0, 6.2.5.1): [3] Prefetchable, [2:1] 10b 64-bit, [0] memory
   localparam logic [31:0] BAR2_TYPE = BAR2_PF ? 32'h0000_000C : '0;
   localparam logic [31:0] BAR3_WMASK = BAR2_PF ? '1 : '0;
   localparam logic [31:0] DEV_WMASK = 32'h0000_78FF;
   localparam logic [31:0] DEV_W1C = 32'h000F_0000;
   localparam logic [31:0] PM_WMASK = 32'h0000_0003;
-  // Device Capabilities 2: Completion Timeout Disable Supported, which an
-  // Endpoint that issues requests must have (7.8.15)
+  // Device Capabilities 2: Completion Timeout Disable Supported, a must for a
+  // requester (7.8.15)
   localparam logic [31:0] DEV_CAP2 = PLUS_DMA ? 32'h0000_0010 : '0;
   localparam logic [31:0] LNK_WMASK = 32'h0000_00CB;
   localparam logic [31:0] LNK2_WMASK = 32'h0000_1FBF;
-  // MSI: one vector, 64-bit address (an Endpoint must, 7.7), no per-vector
-  // masking. Message Control: MSI Enable [16], Multiple Message Enable [22:20]
+  // MSI: one vector, no masking, 64-bit address (a must, 7.7). Writable
+  // Message Control: MSI Enable [16], Multiple Message Enable [22:20]
   localparam logic [15:0] MSI_CTL_RO = 16'h0080;  // 64 bit Address Capable
   localparam logic [31:0] MSI_CTL_WMASK = 32'h0071_0000;
   localparam logic [31:0] MSI_ADDR_WMASK = 32'hFFFF_FFFC;
@@ -154,10 +153,8 @@ module config_space
   assign cfg.bus_number        = bus_number;
   assign cfg.device_number     = device_number;
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
-  // Our choice: no Request in D3hot (MSI, the DMA, the SOC's). Base 2.1
-  // 5.3.1.2 and 5.3.1.3 forbid one in D1 and D2, but for PME; 5.3.1.4.1
-  // does not say it of D3hot, the deeper state. The Command register keeps
-  // the bit: it takes effect again in D0
+  // Our choice: no Request in D3hot (MSI, DMA or SOC). 5.3.1.2/3 forbid one
+  // in D1 and D2; 5.3.1.4.1 is silent on D3hot. The bit counts again in D0.
   assign cfg.bus_master_enable = cmd.command.bus_master & (pm.csr.power_state == PM_D0);
   assign cfg.bar0_base         = bar0;
   assign cfg.bar1_base         = bar1 & BAR1_WMASK;  // 0, a constant, without PLUS_BAR1_PIO
@@ -165,9 +162,8 @@ module config_space
   assign cfg.bar2_base         = bar2;
   assign cfg.command           = cmd.command;
   assign cfg.ext_synch         = lnk.control.ext_synch;
-  // Max_Payload_Size: software must not set more than Max_Payload_Size
-  // Supported (Base 2.1, 7.8.4: its permissible values); our choice when it
-  // does: the register keeps the value, the core uses MPS Supported
+  // Max_Payload_Size above MPS Supported is not allowed (7.8.4). If set, our
+  // choice: the register keeps it, the core uses MPS Supported.
   always_comb begin
     dev_ctl_use = dev.control;
     if (dev.control.max_payload > dev_cap.max_payload) begin
@@ -215,9 +211,8 @@ module config_space
   assign                       cnt_hit = (acc.regnum >= R_CNT_FIRST) & (acc.regnum <= R_CNT_LAST);
   assign                       cnt_off = 4'(acc.regnum - R_CNT_FIRST);
 
-  // Error injection (PLUS_ERR_INJ): the host's control word (D4h; every [31:16],
-  // mode [1:0], the rest 0), and the TLPs corrupted (D8h, read-only, 32 bits that
-  // wrap: the host takes differences, as of the counters). Both 0 from DL_Down
+  // Error injection (PLUS_ERR_INJ). D4h: control, every [31:16], mode [1:0].
+  // D8h: TLPs corrupted, read-only, wraps: the host takes differences.
   logic [31:0] inj_cnt;
 
   if (PLUS_ERR_INJ) begin : g_inj
@@ -281,16 +276,14 @@ module config_space
     if (cnt_hit) begin
       rdata = cnt_dw[cnt_off];
     end
-    // BAR1, with a hw_pio there only (PLUS_BAR1_PIO): else no case item, as BAR3-5
+    // BAR1, BAR3 and error injection only with their option: else read 0
     if (PLUS_BAR1_PIO && acc.regnum == R_BAR1) begin
       rdata = bar1;
     end
-    // BAR3, BAR2's upper DW, with BAR2_PF only: all ones written read back all
-    // ones, a window below 4 GB in size
+    // BAR3: all ones written read back as all ones, the window is below 4 GB
     if (BAR2_PF && acc.regnum == R_BAR3) begin
       rdata = bar3;
     end
-    // error injection, with PLUS_ERR_INJ only: else no case item, as BAR3-5
     if (PLUS_ERR_INJ && acc.regnum == R_INJ_CTL) begin
       rdata = inj;
     end
@@ -315,8 +308,7 @@ module config_space
   assign wr_msi_addr  = acc.write & (acc.regnum == R_MSI_ADDR);
   assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
   assign wr_msi_data  = acc.write & (acc.regnum == R_MSI_DATA);
-  // a write to a counter's DW, any byte: that counter to 0. The host need not
-  // clear them: they wrap, and it takes differences
+  // A write to any byte of a counter's DW clears it (optional: they wrap)
   always_comb begin
     for (int i = 0; i < LINK_CNT_N; i++) begin
       link_cnt_clr[i] = acc.write & (|acc.be) & cnt_hit & (cnt_off == 4'(i));
@@ -324,15 +316,11 @@ module config_space
   end
   assign pm_next = cfg_write_merge(pm, acc.wdata, acc.be, PM_WMASK);
 
-  // Error signaling by Figure 6-2 (PCIe 2.1, 6.2.5), no AER. A non-posted UR
-  // and a poisoned TLP whose data goes on (Detected Parity Error) are
-  // Advisory Non-Fatal (6.2.3.2.4, Role-Based Error Reporting): no Message;
-  // of Device Status only UR Detected, for the UR (below). A poisoned MWr
-  // dropped is Non-Fatal, and so is a
-  // Completion Timeout (6.2.3.2.4.4: the DMA does not try again). An
-  // Unexpected Completion is Advisory (6.2.3.2.4.5), a UR or CA Completion
-  // the DMA's driver's to see (6.2.3.2.5): Status bits only. A Correctable
-  // error: ERR_COR only by its enable, not SERR#
+  // Error signaling by Figure 6-2 (6.2.5), no AER; the table is in README.md.
+  // Advisory Non-Fatal, no Message: a non-posted UR, a poisoned TLP whose data
+  // goes on. Non-Fatal: a poisoned MWr dropped, a Completion Timeout (the DMA
+  // does not retry). A UR or CA Completion: Status bits only, for the driver.
+  // ERR_COR goes by its own enable, not by SERR#.
   assign dl_cor = dl_err.receiver
                 | dl_err.bad_tlp
                 | dl_err.bad_dllp
@@ -389,13 +377,8 @@ module config_space
         dev.status.nonfatal_detected <= 1'b1;
         dev.status.ur_detected       <= 1'b1;
       end
-      // a non-posted UR, required: UR Detected, "the Function received an
-      // Unsupported Request ... regardless of whether error reporting is
-      // enabled" (Base 2.1, 7.8.5 bit 3; 6.2.6: "the appropriate status bit(s)
-      // must be set upon detection"). Advisory Non-Fatal (6.2.3.2.4.1) without
-      // AER: no Non-Fatal or Correctable Error Detected, no Message (6.2.3.2.4:
-      // "An agent without AER sends no Error Message"; Figure 6-2 sets
-      // Correctable Error Detected on the AER path only)
+      // A non-posted UR sets UR Detected (7.8.5 bit 3, 6.2.6), though Figure
+      // 6-2 ends Advisory Non-Fatal before it; nothing else without AER
       if (err.ur_np) begin
         dev.status.ur_detected <= 1'b1;
       end

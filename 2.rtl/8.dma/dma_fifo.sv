@@ -6,17 +6,16 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_fifo: a FIFO in block RAM that shows its oldest word (first word
-//   fall through), a word a clock in and out. level counts every word held.
+//   dma_fifo: a block RAM FIFO that shows its oldest word (first word fall
+//   through). One word a clock in and out. level counts every word held.
 //
 //   PLUS_CC_FIFO_HM 1: GateMate's own FIFO controller in one 40K block RAM
-//   (CC_FIFO_40K, DS1001 2.4.9), SYNC, SDP, 512 x 80 bits; a second one beside
-//   it for a word of 81 to 160 bits. Its pointers and
-//   flags are in the RAM, but nextpnr does not time them (#56), so its
-//   empty flag is not used; its output register holds the head. A pop shows
-//   the next word a clock later, so the head is read again as it goes.
-//   PLUS_CC_FIFO_HM 0: the same in the fabric, around a plain block RAM, with
-//   the head in registers (the RAM reads in the clock after its address).
+//   (CC_FIFO_40K, DS1001 2.4.9), SYNC, SDP, 512 x 80 bits; a second one
+//   beside it for words of 81 to 160 bits. Its output register holds the
+//   head: a pop reads the next word into it in the same clock.
+//
+//   PLUS_CC_FIFO_HM 0: the same in the fabric, around a plain block RAM.
+//   The head is in registers, as the RAM reads in the clock after its address.
 //==========================================================================
 
 module dma_fifo
@@ -49,13 +48,12 @@ module dma_fifo
 
   if (PLUS_CC_FIFO_HM) begin : g_hw
     // ---- CC_FIFO_40K ------------------------------------------------------------------
-    // BEWARE (#56): nextpnr does not time the FIFO's F_ ports, so no logic here
-    // reads its flags: cnt (words held) and hv (one on the output) say whether
-    // the FIFO holds a word, as its own empty flag would on the same clock
-    // (DS1001 2.4.9: flags combinational from the pointers). Its reset F_RST_N
-    // "is synchronized into clock domain internally" (DS1001): it is driven
-    // from a flip-flop, and the FIFO is used 3 clocks after it rises. DEPTH
-    // words at most, of its 512, so level keeps its width
+    // BEWARE (#56): nextpnr does not time the FIFO's F_ ports, so no logic
+    // reads its flags. cnt (words held) and hv (one on the output) stand in
+    // for its empty flag, on the same clock (DS1001 2.4.9).
+    // Reset: F_RST_N "is synchronized into clock domain internally" (DS1001).
+    // A flip-flop drives it, and the FIFO is used 3 clocks after it rises.
+    // At most DEPTH words of its 512, so level keeps its width.
     localparam int NB = (W > 80) ? 2 : 1;  // blocks side by side, 80 bits each
 
     logic             f_rst_n;
@@ -195,8 +193,9 @@ module dma_fifo
   end
   else begin : g_fabric
     // ---- In the fabric ------------------------------------------------------------------
-    // 2^AW words, as the pointers wrap: DEPTH need not be a power of 2
-    // (dma_table: 257); cnt keeps the FIFO at DEPTH words
+    // 2^AW words, as the pointers wrap. DEPTH need not be a power of 2
+    // (dma_table: 257); cnt keeps the RAM at DEPTH words, and the head
+    // registers hold up to 2 more.
     logic [W-1:0] mem[1 << AW];
     logic [AW-1:0] wp;
     logic [AW-1:0] rp;
@@ -214,7 +213,7 @@ module dma_fifo
     assign out_dat = head[h_rp];
     // fetch while the head has room for it, counting the one in flight
     assign rd      = (cnt != '0) & (({1'b0, rd_q} + h_cnt - {1'b0, pop}) < 2'd2);
-    assign level   = cnt + LW'(rd_q) + LW'(h_cnt);  // at most DEPTH + 3
+    assign level   = cnt + LW'(rd_q) + LW'(h_cnt);  // at most DEPTH + 2
 
     always_ff @(posedge clk) begin
       if (push) begin
@@ -267,8 +266,7 @@ module dma_fifo
     end
 
 `ifndef SYNTHESIS
-    // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
-    // without read-first"): a read never meets a write of the same word
+    // no read-first mode in GateMate block RAM (4.build/README.md)
     always @(posedge clk or negedge rst_n) begin : a_mem_rw
       assert (!(rst_n && push && rd && (wp == rp)))
       else begin

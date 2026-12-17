@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   trn_rx: TLPs from the TL (trn_rx_if) to the SOC's AXI-Stream, with the DWs
-//   swapped; a beat is held when the SOC is not ready.
+//   trn_rx: TLPs from the TL (trn_rx_if) to the SOC's AXI-Stream, DWs
+//   swapped. A beat is held while the SOC is not ready.
 //==========================================================================
 
 module trn_rx
@@ -32,8 +32,8 @@ module trn_rx
   logic     rx_eof_prev;
   logic     rx_vld_prev;
 
-  // a TLP always starts whole: DL_Down resets the TL RX and trn_rx on the
-  // same edge, and the TL holds a TLP at its first beat until rdy
+  // A TLP always starts whole. DL_Down resets the TL RX and trn_rx on the
+  // same edge, and the TL holds a TLP at its first beat until rdy.
 
   always_ff @(posedge clk or negedge core_rst_n) begin
     if (!core_rst_n) begin
@@ -100,8 +100,8 @@ module trn_rx
 
   assign m_axis_rx.tlast = rx_tlast;
 
-  // the SOC reads tdata, tvalid and tlast only: no tkeep, and no tuser (BAR
-  // hit, poisoned, ECRC error) from TRN RX
+  // The SOC reads only tdata, tvalid and tlast: no tkeep, no tuser (BAR
+  // hit, poisoned, ECRC error).
   assign m_axis_rx.tkeep = KEEP_ALL;
   assign m_axis_rx.tuser = '0;
 

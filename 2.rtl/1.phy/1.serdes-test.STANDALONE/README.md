@@ -1,13 +1,13 @@
 # SerDes Loopback tests
 
-Mujo Sejdic and @KemalLikic workspace. [`PRBS-Loopback-Test-for-GateMate-EVK`](PRBS-Loopback-Test-for-GateMate-EVK) is a PRBS-7 loopback test of the GateMate SerDes on the evaluation board; [`build.sh`](build.sh) builds its bitstream.
+Mujo Sejdic's and @KemalLikic's workspace. [`PRBS-Loopback-Test-for-GateMate-EVK`](PRBS-Loopback-Test-for-GateMate-EVK) is a PRBS-7 loopback test of the GateMate SerDes on the evaluation board; [`build.sh`](build.sh) builds its bitstream.
 
 <div align="center">
   <img alt="CologneChip EVK with SMA RF connectors, for SerDes PRBS loopback" width="60%" src="EVK-PRBS-Loopback-via-SMA-RF-cable.png">
   <img alt="CologneChip EVK with SMA RF connectors, for SerDes PRBS loopback" width="60%" src="EVK-PRBS-Loopback-via-SMA-RF-cable2.jpg">
 </div>
-    
-**Status:** tested on EVK board, using 10cm SMA RF loopback cable. It runs fine.
+
+**Status:** runs fine on the EVK board, with a 10 cm SMA RF loopback cable.
 
 **SerDes and PLL bring-up: an FSM, not defaults.** `CC_SERDES` gets only `SERDES_ENABLE = 1` and `SERDES_AUTO_INIT = 0`. After SW3, an FSM on the 10 MHz clock makes three regfile writes, 32 cycles apart (DS1001 register map):
 
@@ -61,13 +61,13 @@ Receiver:
 | `RX_AFE_OFFSET` | 8 | Front-end offset, when not adapted |
 | `RX_EI_BIAS` / `RX_EI_BW_SEL` | 4 / 4 | Electrical-idle detector bias and bandwidth |
 
-PCIe asks for Tx de-emphasis (spec 4.3.3); this test runs without it. For comparison, see the [ULX5M-M2 Ver1 settings](https://github.com/chili-chips/openCologne-PCIE/tree/main/1.pcb#ver1) used for SerDes PRBS speed tests.
+PCIe asks for Tx de-emphasis (spec 4.3.3); this test runs without it. Compare the [ULX5M-M2 Ver1 settings](https://github.com/chili-chips/openCologne-PCIE/tree/main/1.pcb#ver1) used for the SerDes PRBS speed tests.
 
 ---
 ### References:
-- [CC SerDes LB](https://github.com/pu-cc/gm_serdes_lb) -- Includes **serdestool.py** tool for register map helpers
+- [CC SerDes LB](https://github.com/pu-cc/gm_serdes_lb), with the **serdestool.py** register-map helper
 - [Intergalaktik 2-chip SerDes test](https://github.com/chili-chips/openCologne-PCIE/tree/main/1.pcb#ver1)
 - [openCologne ICLINK SerDes](https://github.com/chili-chips/openCologne/tree/main/7.SerDes)
-  
+
 --------------------
 #### End of Document

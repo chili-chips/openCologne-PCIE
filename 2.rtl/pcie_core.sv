@@ -12,35 +12,32 @@
 //     pipe <-> MAC <-> DLL <-- dll --> TL <-- trn --> trn_bridge <-> s_axis_tx / m_axis_rx
 //                                       \--- cfg ---------------------------------> SOC
 //
-//   - MAC (mac_top): the LTSSM trains the link,
-//     then sends and receives the ordered sets and scrambled data on PIPE.
-//   - DLL (dll_top): sequence numbers and LCRC, Ack/Nak and
-//     replay, flow-control DLLPs; it starts once the LTSSM is in L0.
+//   - MAC (mac_top): the LTSSM trains the link. Then the MAC sends and
+//     receives the ordered sets and scrambled data on PIPE.
+//   - DLL (dll_top): sequence numbers and LCRC, Ack/Nak and replay,
+//     flow-control DLLPs. It starts once the LTSSM is in L0.
 //   - TL (tl_top): flow control, the configuration space, and the TLPs to
-//     and from the SOC, on trn_tx_if / trn_rx_if (derived from the TRN bus
-//     of the PCIE_2_1 hard block).
-//   - dma_top (PLUS_DMA): LitePCIe's DMA, on TRN next to the TL. It takes
-//     the Completions and the requests to BAR0 0x8000-0xFFFF (its
-//     registers), sends its MRd, MemWr and CplD between the TLPs from below,
-//     and adds its MSI to the SOC's on cfg.int_req (one vector: one MSI
-//     serves both).
-//   - hw_pio, one per BAR (u_pio_bar2: PLUS_BAR2_BURSTPIO, u_pio_bar1:
-//     PLUS_BAR1_PIO, u_pio_bar0: PLUS_BAR0_PIO, no CPU): PIO in hardware, block RAM
-//     and the user's soc_if (bar0_soc .. bar2_soc, top_pkg BARn_SOC_IF), on
-//     TRN between the TL and trn_bridge; each serves the MemWr and MemRd of
-//     its BAR and passes the rest on, with no register on the way.
-//   - msi_doorbell (PLUS_EDUBOS5 0, no CPU): the firmware's MSI doorbell and
-//     PASS, in hardware, above the BAR0 hw_pio; it adds its MSI on
-//     cfg.int_req too. Without the CPU nothing reaches trn_bridge: the
-//     Completions are dropped (the DMA takes its own).
+//     and from the SOC. They go on trn_tx_if / trn_rx_if, derived from the
+//     TRN bus of the PCIE_2_1 hard block.
+//   - dma_top (PLUS_DMA): LitePCIe's DMA, on TRN below the TL. It takes the
+//     Completions and the requests to its registers (BAR0 0x8000-0xFFFF),
+//     and sends its MRd, MemWr and CplD between the TLPs from below. Its MSI
+//     shares the one vector (cfg.int_req).
+//   - hw_pio, one per BAR (PLUS_BAR2_BURSTPIO, PLUS_BAR1_PIO, PLUS_BAR0_PIO:
+//     no CPU): PIO in hardware, block RAM and the user's soc_if (top_pkg
+//     BARn_SOC_IF). Each serves the MemWr and MemRd of its BAR and passes the
+//     rest on, unregistered.
+//   - msi_doorbell (no CPU): the firmware's MSI doorbell and PASS, in
+//     hardware, above the BAR0 hw_pio. Without the CPU nothing reaches
+//     trn_bridge, and the Completions are dropped (the DMA takes its own).
 //   - trn_bridge (openPCIE): AXI-Stream to and from TRN, and the SOC's TX
 //     throttle.
 //
-//   The data link is up (dll_up, UG477 trn_lnk_up) when the DLL is in
-//   DL_Active. core_rst_n, the reset of trn_bridge and the SOC, follows it
-//   one PCLK later; a link drop or mac_rst_n asserts it again. The TL runs on
-//   mac_rst_n: it resets its parts on DL_Down itself, and takes the link
-//   partner's InitFC credit limits in DL_Init (3.2.1).
+//   Resets: dll_up (UG477 trn_lnk_up) is DL_Active. core_rst_n, of
+//   trn_bridge and the SOC, follows it a PCLK later; a link drop or
+//   mac_rst_n asserts it again. The TL runs on mac_rst_n: it resets its
+//   parts on DL_Down itself, and takes the partner's InitFC credit limits in
+//   DL_Init (3.2.1).
 //==========================================================================
 
 module pcie_core
@@ -55,8 +52,8 @@ module pcie_core
 
     pipe_if.mac    pipe,
 
-    output logic   dll_up,      // PCLK: data link up (DL_Active)
-    output logic   core_rst_n,  // PCLK: trn_bridge and the SOC, follows dll_up
+    output logic   dll_up,      // PCLK
+    output logic   core_rst_n,  // PCLK
 
     axis_if.slave  s_axis_tx,   // TLPs from the SOC (tuser: tx_tuser_t)
     axis_if.master m_axis_rx,   // TLPs to the SOC   (tuser: rx_tuser_t)
@@ -93,8 +90,8 @@ module pcie_core
   // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
   assign pipe.reset_n = rst_pipe_n;
 
-  // what this module reads of the PIPE, taken before pipe goes on to u_mac:
-  // after that, Icarus 14 reads no member of it here
+  // What this module reads of the PIPE, taken before pipe goes on to u_mac.
+  // After that, Icarus 14 reads no member of it here
   logic       pclk;
   rx_status_e rx_status;
   logic  rx_buf_err;
@@ -120,7 +117,7 @@ module pcie_core
 
   assign dll_up = (dll.dl_state == DL_ACTIVE);
 
-  // core_rst_n: the trn_bridge and SOC reset, follows the data link
+  // core_rst_n (header)
   always_ff @(posedge pclk or negedge mac_rst_n) begin
     if (!mac_rst_n) begin
       core_rst_n <= 1'b0;
@@ -226,10 +223,9 @@ module pcie_core
     assign dm_tx.free_words = trn_tx.free_words;
   end
 
-  // The hw_pio blocks, BAR2, BAR1, BAR0 from the TL down, and msi_doorbell,
-  // always here: without their option each is a wire inside. Not in a
-  // generate block: an instance there cannot take this module's interface
-  // instances on Icarus 14 (iverilog#1957)
+  // The hw_pio blocks and msi_doorbell are always here; without its option each
+  // is a wire. Not in a generate block: on Icarus 14 an instance there cannot
+  // take this module's interface instances (iverilog#1957)
   hw_pio #(
       .ON            (PLUS_BAR2_BURSTPIO),
       .BAR           (2),
@@ -298,10 +294,9 @@ module pcie_core
       .soc          (bar0_soc)
   );
 
-  // Below the hw_pio of BAR0: trn_bridge with the CPU. Without it, no
-  // trn_bridge and no SOC: no TLP goes to them, none comes from them (and
-  // synthesis removes them), the Completions are dropped, and msi_doorbell's
-  // MWr takes trn_bridge's place on TX
+  // Below the hw_pio of BAR0: trn_bridge with the CPU. Without it no TLP goes
+  // to or comes from trn_bridge, so synthesis removes it, and msi_doorbell's
+  // MWr takes its place on TX
   if (PLUS_EDUBOS5) begin : g_cpu
     assign br_rx.dat        = b0_rx.dat;
     assign br_rx.eof        = b0_rx.eof;

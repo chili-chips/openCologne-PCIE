@@ -8,19 +8,14 @@
 // Description:
 //   dll_rx: the receive side of the DLL. Packets come aligned (rx_framer).
 //
-//   DLLPs: the CRC is checked (PCIe 2.1, 3.5.2.2), the fields go to the TL
-//   (credits) and to the retry buffer (Ack, Nak).
+//   DLLPs: CRC checked (PCIe 2.1, 3.5.2.2); the fields go to the TL
+//   (credits) and the retry buffer (Ack, Nak).
 //
-//   TLPs (3.5.3.1), in three steps, a word a PCLK:
-//     1. the LCRC takes the word in
-//     2. at END: what it differs from a good one
-//     3. the word goes to the TL; at END, the one decision about the TLP: accept,
-//        Ack a duplicate, Nak, or drop it quietly (nullified)
-//   The next TLP reaches step 3 a PCLK later at the soonest, so it finds the
-//   decision taken: TLPs may follow each other with no gap.
-//
-//   The TL gets every TLP, good or not, as it comes, and the verdict at the end. Its
-//   queue keeps only what is good, so there is no buffer here.
+//   TLPs (3.5.3.1): three steps, a word a PCLK (see below). At END comes the
+//   one decision: accept, Ack a duplicate, Nak, or drop it quietly
+//   (nullified). The next TLP reaches step 3 a PCLK later at the soonest,
+//   with the decision taken, so TLPs may follow with no gap. The TL gets
+//   every word as it comes and keeps only good TLPs: no buffer here.
 //==========================================================================
 
 module dll_rx
@@ -32,7 +27,7 @@ module dll_rx
 
     input  pipe_sym_t rx,              // from the MAC
     input  logic      rx_err,
-    input  logic      link_active,     // TLPs are taken (DL_Init: FC_INIT2 too, 3.3.1)
+    input  logic      link_active,     // TLPs are taken (FC_INIT2 too, 3.3.1)
     input  logic      link_inactive,   // the sequence numbers start over
 
     output tlp_rx_t   rx_tlp,          // to the TL
@@ -43,8 +38,8 @@ module dll_rx
     output logic      nak_due,
     output seq_num_t  last_seq,        // the last TLP accepted: NEXT_RCV_SEQ - 1
 
-    // pulses, for the error log and the link counters
-    output logic      receiver_error,  // an 8b/10b error in a TLP or DLLP
+    // pulses, for the error log and the link counters (dll_pkg)
+    output logic      receiver_error,
     output logic      bad_tlp,
     output logic      bad_dllp,
     output logic      dup_tlp
@@ -66,10 +61,10 @@ module dll_rx
   logic  dllp_ours;
   logic  dllp_pm;  // a PM DLLP: its low bits are its kind
   assign dllp = w1.bytes[63:0];
-  // the Type byte is one we support (Table 3-1): VC0's InitFC and UpdateFC,
+  // The Type byte is one we support (Table 3-1): VC0's InitFC and UpdateFC,
   // Ack and Nak with their low bits 0, a PM DLLP (0010_0xxx), the vendor's.
   // Required: any other, reserved or of another VC, is "discarded without
-  // further action", not an error (3.5.2.2)
+  // further action". It is not an error (3.5.2.2).
   assign dllp_pm   = (dllp.dtype.packet_type       == DLLP_OTHER)
                    & (dllp.dtype.update_type.other == DLLP_PM);
   assign dllp_ours = ~dllp.dtype.rsvd0 & ((dllp.dtype.vc == 3'd0) | dllp_pm);
@@ -95,11 +90,10 @@ module dll_rx
   end
 
   // ---- TLPs, step 1: which words are a TLP's, and their part of the LCRC -------
-  // A TLP of any length: the Data Link Layer checks the LCRC and the Sequence
-  // Number only, and Acks a good one (Base 2.1, 3.5.3.1; required). One too
-  // long for its header or for Max_Payload_Size is Malformed, the Transaction
-  // Layer's to find and drop (2.2.2, 2.3; tlp_rx). A TLP without END ends at
-  // the next STP or SDP: a Bad TLP
+  // A TLP of any length is taken: the DLL checks only LCRC and sequence
+  // number, and Acks a good one (required). One too long for its header or
+  // Max_Payload_Size is Malformed, for the TL to drop (2.2.2, 2.3; tlp_rx).
+  // A TLP without END ends at the next STP or SDP, as a Bad TLP.
   logic open;  // a TLP is under way
   logic tlp1;  // the word is a TLP's
   logic end1;  // ... its last
@@ -109,9 +103,8 @@ module dll_rx
   assign end1 = tlp1 & (w1.end_7 | w1.end_11);
   assign cut1 = open & link_active & (w1.stp | w1.sdp);
 
-  // The LCRC is taken over whole words, always, so it needs one XOR tree: the
-  // bytes it does not cover, STP and END, count as 0. Then a good TLP leaves a
-  // constant behind (lcrc_expect in dll_pkg), for each of END's two places
+  // The LCRC always takes whole words, so it needs one XOR tree. STP and END
+  // count as 0 (lcrc_expect in dll_pkg).
   lcrc_t      crc2;  // with the word in step 2
   pipe_data_t crc_bytes;
   always_comb begin
@@ -222,8 +215,8 @@ module dll_rx
   assign rx_tlp.valid = tlp3 & ~(end3 & end3_7);
   assign rx_tlp.first = stp3;
   assign rx_tlp.last = (end3 & ~end3_7) | (end2 & end2_7);
-  // END in byte 11 (3 of the next word): a TLP of an odd number of DWs, its last
-  // word one DW and the LCRC
+  // END in byte 11 (3 of the next word): a TLP of an odd number of DWs. Its
+  // last word holds one DW and the LCRC.
   assign rx_tlp.half = end3 & ~end3_7;
   assign rx_tlp.ok = accept;
   assign rx_tlp.data = data3;
@@ -256,8 +249,8 @@ module dll_rx
       else if (bad3 || good3 || cut3) begin  // bad, out of sequence, or END lost
         nak_held <= 1'b1;
         nak_due  <= ~nak_held;
-        // a Receiver Error is logged as one, also when END is lost behind it; out of
-        // sequence with its Nak only
+        // A Receiver Error is logged as one, also when END is lost behind it.
+        // Out of sequence is logged with its Nak only.
         bad_tlp  <= (cut3 & ~cut_err3) | (bad3 & ~err3) | (good3 & ~is_next & ~nak_held);
       end
       if (link_inactive) begin

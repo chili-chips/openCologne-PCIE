@@ -6,8 +6,7 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   trn_top: the bridge between the TL's interfaces and the SOC's AXI-Stream: trn_rx,
-//   trn_tx and trn_tx_throttle.
+//   trn_top: bridges the TL's interfaces and the SOC's AXI-Stream.
 //==========================================================================
 
 module trn_top (
@@ -29,8 +28,8 @@ module trn_top (
   );
 
 
-  // before u_trn_tx: once s_axis_tx goes on to an instance, Icarus 14 reads no
-  // member of it here
+  // Placed before u_trn_tx. Once s_axis_tx goes on to an instance, Icarus 14
+  // reads no member of it here.
   trn_tx_throttle u_trn_tx_throttle (
       .s_axis_tx_tvalid (s_axis_tx.tvalid),
       .s_axis_tx_tlast  (s_axis_tx.tlast),

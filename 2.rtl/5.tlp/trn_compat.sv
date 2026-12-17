@@ -6,37 +6,26 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   trn_compat: the TRN interface of the PCIE_2_1 hard block in EP mode
-//   (UG477, 64-bit, signals active high) on the TL's trn_tx_if / trn_rx_if,
-//   for user logic written for TRN. Our RTL does not use it: trn_bridge
-//   connects to the interfaces; the TL test bench goes through it.
+//   trn_compat: the TRN interface of PCIE_2_1 in EP mode (UG477, 64-bit,
+//   active high) on the TL's trn_tx_if / trn_rx_if, for user logic written
+//   for TRN. Our RTL does not use it (trn_bridge takes the interfaces); the
+//   TL bench does.
 //
-//   Rebuilt here: trn_rsof (an in-packet register, as UG477 Appendix G does
-//   for AXI4-Stream), trn_rrem and trn_rbar_hit (from the TLP header),
-//   trn_tbuf_av (the largest TLPs that fit in free_words), trn_lnk_up; from
-//   the cfg sideband: cfg_bus_number, cfg_device_number, cfg_function_number,
-//   cfg_command and cfg_dcommand (Bus Master Enable, Max_Payload_Size and
-//   Max_Read_Request_Size for a requester: LitePCIe's DMA reads them there),
-//   and MSI: cfg_interrupt, cfg_interrupt_rdy, cfg_interrupt_msienable.
+//   Rebuilt here: trn_rsof (an in-packet register, as UG477 Appendix G),
+//   trn_rrem and trn_rbar_hit (0 for a Completion) from the header,
+//   trn_tbuf_av from free_words, trn_lnk_up, and from cfg: the IDs,
+//   cfg_command, cfg_dcommand (what LitePCIe's DMA reads) and the MSI ports.
 //
 //   Not supported:
-//     - requester / DMA: no tags, Completion Timeout or Unexpected Completion
-//       check; the user's requests pass through, their completions come back
-//       unchecked;
-//     - TX: trn_tsrc_dsc (discontinue), trn_terrfwd (poisoned TLPs), trn_tstr
-//       (streaming), trn_tecrc_gen (ECRC); trn_trem is not needed (the TL
-//       takes the length from the header). trn_terr_drop, trn_tcfg_req and
-//       trn_tcfg_gnt are not ports;
-//     - RX: trn_rerrfwd is 0 (a poisoned completion reaches the user
-//       unflagged), trn_recrc_err is 0 (no ECRC), trn_rsrc_dsc is 0 (DL_Down
-//       resets the user side with the TL's RX side); trn_rnp_ok, trn_rnp_req
-//       and trn_rfcp_ret (non-posted throttle) are not ports;
-//     - trn_fc_* (credit status) and trn_tdllp_* (user DLLPs) are not ports;
-//     - memory space only: trn_rbar_hit is the BAR of a request (BAR0,
-//       BAR1, BAR2: trn_rx_if bar_hit); 0 for a completion;
-//     - interrupts: MSI with one vector only. No INTx (cfg_interrupt_assert),
-//       no Multiple Message (cfg_interrupt_di, cfg_interrupt_do,
-//       cfg_interrupt_mmenable); the other cfg_* ports of UG477 are not ports.
+//   - Requester checks: no tags, Completion Timeout or Unexpected Completion;
+//     Completions come back unchecked.
+//   - TX: trn_tsrc_dsc, trn_terrfwd, trn_tstr, trn_tecrc_gen. trn_trem is not
+//     read: the TL takes the length from the header.
+//   - RX: trn_rerrfwd 0 (a poisoned Completion is unflagged), trn_recrc_err 0,
+//     trn_rsrc_dsc 0 (DL_Down resets the user side with the TL's RX side).
+//   - Not ports: trn_terr_drop, trn_tcfg_*, trn_rnp_*, trn_rfcp_ret, trn_fc_*,
+//     trn_tdllp_*, and UG477's other cfg_* ports.
+//   - Memory space only; MSI with one vector, no INTx, no Multiple Message.
 //==========================================================================
 
 module trn_compat
@@ -96,7 +85,7 @@ module trn_compat
 
   tlp_kind_e rx_kind;
 
-  // TX: as it is; trn_tbuf_av counts the largest TLPs that fit
+  // TX: as is. trn_tbuf_av counts the largest TLPs that fit.
   assign trn_tx.dat              = trn_td;
   assign trn_tx.sof              = trn_tsof;
   assign trn_tx.eof              = trn_teof;

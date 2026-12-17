@@ -6,26 +6,25 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tl_top: the Transaction Layer. The TL sits
-//   between the DLL (dll_if) and trn_bridge. Its user interface is derived
-//   from that of the AMD PCIE_2_1 hard block in EP mode (UG477): TLPs on
-//   trn_tx_if / trn_rx_if (the TRN bus, cut to what we use; trn_compat maps
-//   it back), and the cfg sideband. trn_bridge, as on openPCIE, turns them
-//   into the two AXI-Stream streams of the SOC. Its job:
+//   tl_top: the Transaction Layer, between the DLL (dll_if) and trn_bridge.
+//   Its user side follows the AMD PCIE_2_1 in EP mode (UG477): TLPs on
+//   trn_tx_if / trn_rx_if (TRN cut to what we use; trn_compat maps it back)
+//   and the cfg sideband. trn_bridge, as on openPCIE, turns them into the
+//   SOC's two AXI-Stream streams. Its job:
 //
-//   - flow control: send UpdateFC credits to the DLL, and hold a
-//     TLP back until the link partner has advertised room for it;
-//   - the configuration space: answer Configuration Requests itself (Vendor
-//     and Device ID, BAR0, the capability list), and capture the bus, device
-//     and function number the host assigns (cfg);
-//   - the rest: hand Memory Requests to the SOC on TRN RX, and send its
-//     Completions from TRN TX. A TX TLP waits in a buffer of
-//     2^TRN_TX_ADDR_W - 1 beats until it can go; trn_tx.free_words is its
-//     free space, and trn_bridge throttles the SOC on it, as on PCIE_2_1
-//     with tbuf_av. A TLP the TL has begun to take is taken whole, and
-//     trn_tx.rdy drops between TLPs while a largest TLP would not fit.
-//     DL_Down resets the TL's RX side, trn_bridge and the SOC on the same
-//     edge, so no TLP is cut short on TRN RX.
+//   - flow control: UpdateFC credits to the DLL; a TLP waits until the link
+//     partner has advertised room for it;
+//   - the configuration space: answer Configuration Requests itself, and
+//     capture the bus and device number the host assigns (cfg);
+//   - the rest: Memory Requests and Completions to the SOC on TRN RX, its
+//     TLPs from TRN TX. A TX TLP waits in a buffer of 2^TRN_TX_ADDR_W - 1
+//     beats; trn_bridge throttles the SOC on its free_words, as PCIE_2_1 on
+//     tbuf_av. A TLP begun is taken whole; trn_tx.rdy drops between TLPs
+//     while a largest TLP would not fit.
+//
+//   DL_Down (dl_up low) resets the TL, config space included (tlp_tx's
+//   credits clear in DL_Inactive). trn_bridge and the SOC reset on the same
+//   edge, so no TLP is cut short on TRN RX.
 //==========================================================================
 
 module tl_top
@@ -35,7 +34,7 @@ module tl_top
   import dll_pkg::*;
 (
     input logic clk,   // PCLK
-    input logic rst_n, // mac_rst_n: the TL resets its parts on DL_Down
+    input logic rst_n, // mac_rst_n
 
     dll_if.tl dll,
 
@@ -216,9 +215,8 @@ module tl_top
   assign cfg.command = tl_cfg.command;
   assign cfg.dcommand = tl_cfg.dev_control;
 
-  // no TLP of the user in the TX queue, from its first word in to its last one
-  // sent (a TLP is in the queue whole before its first word goes): an MSI may
-  // go, and passes no data handed over before it (2.4.1)
+  // no user TLP in the TX queue (one is in whole before its first word goes):
+  // an MSI may go without passing earlier data (2.4.1)
   assign app_idle = app_empty & ~app_we;
 
   tlp_rx u_rx (
@@ -293,32 +291,22 @@ module tl_top
       .empty  (app_empty)
   );
 
-  // ---- The receive queues' room (Base 2.1, 2.6.1) ------------------------------
-  // Required: the posted and non-posted TLPs the credits we advertise allow
-  // must fit; a TLP takes ceil((4 + Length) / 2) words at most, so INIT_xH
-  // TLPs with INIT_xD data credits (4 DWs each) take (5 xH + 4 xD) / 2.
-  // Completions have infinite credits (2.6.1): a Requester must have room
-  // for the Completions of its reads. The P queue holds them; the DMA's,
-  // DMA_TAGS reads of DMA_MAX_DW in CplDs ended at the RCB (64 bytes or
-  // more), MAX_DW / 16 + 1 of 3 header DWs and a pad each. What is left is
-  // the budget of the other requesters on TRN (the SOC, the user): reads of
-  // at most RD_BUDGET_WORDS words of Completions outstanding (5.tlp/README.md).
-  // A TLP that does not fit is dropped whole, never cut (tlp_queue's drop):
-  // a Completion so lost is the Requester's Completion Timeout
+  // ---- The receive queues' room (2.6.1; sizes: tl_pkg) ----------------------------
+  // What the DMA leaves is the other requesters' budget, RD_BUDGET_WORDS of
+  // Completions outstanding (5.tlp/README.md). A TLP that does not fit is
+  // dropped whole (tlp_queue): a Completion so lost is the Requester's
+  // Completion Timeout
   assign p_kept  = p_commit & ~q_drop[0];
   assign np_kept = q_commit[1] & ~q_drop[1];
 
 `ifndef SYNTHESIS
-  localparam int P_WORDS         = (5 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
-  localparam int NP_WORDS        = (5 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
-  localparam int DMA_CPLD_WORDS  = (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2;      // one read's
-  localparam int DMA_CPL_WORDS   = PLUS_DMA ? DMA_TAGS * DMA_CPLD_WORDS : 0;
-  localparam int RD_BUDGET_WORDS = (1 << TL_P_ADDR_W) - 1 - P_WORDS - DMA_CPL_WORDS;
+  // (a check, should anyone set the depths by hand)
+  localparam int RD_BUDGET_WORDS = (1 << TL_P_ADDR_W) - 1 - TL_P_CREDIT_WORDS - TL_DMA_CPL_WORDS;
 
   initial begin : a_room
-    if (RD_BUDGET_WORDS < 0 || NP_WORDS > (1 << TL_NP_ADDR_W) - 1) begin
+    if (RD_BUDGET_WORDS < TL_RD_RESERVE_WORDS || TL_NP_CREDIT_WORDS > (1 << TL_NP_ADDR_W) - 1) begin
       $fatal(1, "tl_top: the receive queues are too small: P %0d of %0d words, NP %0d of %0d",
-             P_WORDS + DMA_CPL_WORDS, (1 << TL_P_ADDR_W) - 1, NP_WORDS, (1 << TL_NP_ADDR_W) - 1);
+             TL_P_NEED_WORDS, (1 << TL_P_ADDR_W) - 1, TL_NP_CREDIT_WORDS, (1 << TL_NP_ADDR_W) - 1);
     end
   end
 

@@ -6,19 +6,18 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dll_tx: what goes out next. A packet starts when the one before it has
-//   ended, by priority (PCIe 2.1, 3.5.2.1): Nak, Ack, InitFC or UpdateFC, TLP.
-//   A DLLP is one word, a TLP comes from the retry buffer, a word a PCLK; the
-//   next packet follows with no gap.
+//   dll_tx: what goes out next, with no gap behind the packet before.
+//   Priority (PCIe 2.1, 3.5.2.1): Nak, Ack, InitFC or UpdateFC, TLP. A DLLP
+//   is one word; a TLP comes from the retry buffer, a word a PCLK.
 //
-//   Nothing starts outside L0: in Recovery the MAC sends Ordered Sets, and
-//   would drop it (4.2.6.4), so it waits here. One cut as the LTSSM left L0 is
-//   made good: a TLP by its replay, an Ack and the UpdateFCs by those sent at
-//   once when L0 is back: an Ack in time (3.5.3.1), credits (2.6.1.2). And
-//   nothing starts while the MAC needs a word for a SKP Ordered Set (4.2.7.1).
+//   Nothing starts outside L0: in Recovery the MAC sends Ordered Sets and
+//   would drop a packet (4.2.6.4). A packet cut as the LTSSM left L0 is made
+//   good: a TLP is replayed; an Ack and the UpdateFCs go out at once when L0
+//   is back (3.5.3.1, 2.6.1.2). Nothing starts either while the MAC needs a
+//   word for a SKP Ordered Set (4.2.7.1).
 //
-//   InitFC (3.3.1): P, NP, Cpl, again and again, while dl_state is in FC_INIT1
-//   or FC_INIT2; fc_set pulses with each Cpl.
+//   InitFC (3.3.1): P, NP, Cpl, over and over, while dl_state is FC_INIT1
+//   or FC_INIT2.
 //==========================================================================
 
 module dll_tx
@@ -36,17 +35,17 @@ module dll_tx
     input  logic              nak_due,
     input  seq_num_t          last_seq,
 
-    // from the TL: the credits for P and NP, and a pulse as they grow
+    // from the TL (dll_if)
     input  fc_cred_t    [1:0] credits,
     input  logic        [1:0] credits_new,
 
-    // the retry buffer
-    input  logic              tlp_avail,    // a TLP can start
-    output logic              tlp_sending,  // ... and goes out, a word a PCLK
-    input  logic              tlp_last,     // its last word
-    input  logic              tlp_next,     // ... and another one can follow
+    // the retry buffer (see its ports)
+    input  logic              tlp_avail,
+    output logic              tlp_sending,
+    input  logic              tlp_last,
+    input  logic              tlp_next,
     input  pipe_sym_t         tlp_sym,
-    input  pipe_flags_t       tlp_bad,      // ... a symbol of it to send as an invalid code
+    input  pipe_flags_t       tlp_bad,
 
     output pipe_sym_t         tx,           // to the MAC
     output pipe_flags_t       tx_bad,       // ... its symbols to send as invalid codes
@@ -55,7 +54,7 @@ module dll_tx
     output logic              nak_sent      // a pulse, for the link counters
 );
 
-  // PCLK period in ns at 2.5 GT/s; an UpdateFC every 30 us (2.6.1.2: 30 us, -0%/+50%)
+  // PCLK period in ns at 2.5 GT/s; an UpdateFC every 30 us (2.6.1.2, -0%/+50%)
   localparam int CYCLE_TIME = 4 * DATA_BYTES;
   localparam int FC_PERIOD  = 30000 / CYCLE_TIME;
   localparam int FC_CNT_W   = $clog2(FC_PERIOD);

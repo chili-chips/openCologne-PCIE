@@ -6,23 +6,26 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_writer: a stream to host memory, a port of LitePCIe's
+//   dma_writer: a stream to host memory. A port of LitePCIe's
 //   LitePCIeDMAWriter (frontend/dma.py, BSD-2).
 //
-//   - The stream fills a FIFO (FIFO_DEPTH 64-bit words, LitePCIe's 4 x 512
-//     bytes). dma_table cuts the descriptor at its head into pieces of at
-//     most Max_Payload_Size; a piece goes out as one MemWr (dma_tx) once the
-//     FIFO holds all its data, so the MemWr never waits in the middle.
-//   - When a descriptor's last MemWr has sent its last beat, the table
-//     retires it, and an IRQ pulses unless irq_disable. The MemWr is then
-//     in the TL's queue, ahead of any MSI the IRQ brings.
-//   - Disabled: the stream is taken and dropped, the FIFO kept empty. A
-//     MemWr already under way ends first: dma_tx holds the Tx side until
-//     its last beat. idle: no MemWr under way (the driver reads it in
-//     writer_enable bit 1).
-//   - The stream is data only. LitePCIe's stream last (an early end of a
-//     descriptor, with last_disable 0) is left out: its driver always sets
-//     last_disable.
+//   Writes: the stream fills a FIFO of FIFO_DEPTH 64-bit words (LitePCIe's
+//   4 x 512 bytes). Each piece from dma_table (at most MPS) goes out as one
+//   MemWr (dma_tx) once the FIFO holds all its data, so it never waits in
+//   the middle.
+//
+//   Done: after a descriptor's last MemWr sends its last beat, the table
+//   retires it. An IRQ pulses unless irq_disable. The MemWr is then in the
+//   TL's queue, ahead of any MSI the IRQ brings.
+//
+//   Disable: the stream is taken and dropped, and the FIFO emptied once
+//   idle. A MemWr sending its data ends first; one still waiting for dma_tx
+//   is withdrawn. idle: no MemWr under way (the driver reads it in
+//   writer_enable bit 1).
+//
+//   The stream is data only. LitePCIe's stream last (an early end of a
+//   descriptor, with last_disable 0) is left out: its driver always sets
+//   last_disable.
 //==========================================================================
 
 module dma_writer
@@ -104,8 +107,8 @@ module dma_writer
   logic [9:0] left;  // the piece's 64-bit words still to send
   logic beat;
 
-  // The piece under way, held from its start: a table reset (the driver's
-  // stop) changes what the table shows, not this MemWr
+  // The piece under way, held from its start. A table reset (the driver's
+  // stop) changes what the table shows, but not this MemWr.
   dma_addr_t c_addr;
   logic [9:0] c_words;
   logic c_last;
@@ -114,8 +117,8 @@ module dma_writer
   logic c_gone;  // the table was reset under it: it neither advances the table nor retires
 
   assign f_clr = ~enable & (st == W_IDLE);
-  // withdrawn with enable: dma_tx takes wr_vld in the clock it comes, and a
-  // MemWr it took while the Writer left W_CMD would wait for its data for ever
+  // withdrawn with enable, in the same clock: a MemWr dma_tx took as the
+  // Writer left W_CMD would wait for its data for ever
   assign wr_vld = (st == W_CMD) & enable;
   assign wr_addr = c_addr;
   assign wr_dw = CW'({c_words, 1'b0});

@@ -6,11 +6,14 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   mac_if: between the MAC (mac_top) and the Data Link Layer
-//   (dll_top), on PCLK. The DLL hands the MAC its framed symbols to send;
-//   the MAC hands up the descrambled symbols it received. Both carry a K flag
-//   per symbol (STP, SDP and END are K symbols). The MAC also reports its
-//   link state; the parent decides from it when the DLL may start.
+//   mac_if: between the MAC (mac_top) and the Data Link Layer (dll_top), on
+//   PCLK.
+//
+//   Data: framed symbols down, descrambled symbols up, each with a K flag per
+//   symbol (STP, SDP and END are K symbols).
+//
+//   Link state: the MAC reports it; the DLL starts from it (dll_top), and the
+//   link counters count it.
 //==========================================================================
 
 interface mac_if
@@ -18,33 +21,31 @@ interface mac_if
   import mac_pkg::*;
 ();
 
-  pipe_sym_t tx;  // DLL -> MAC
-  logic tx_free;  // ... holds no packet: a SKP Ordered Set may go in its place
-  pipe_sym_t rx;  // MAC -> DLL
-  // MAC -> DLL, with rx: a Receiver Error in the word (the PHY's RxStatus
-  // 8b/10b decode or disparity error, PCIe 2.1 4.2.1.3); the DLL drops the
-  // packet it is in and Naks a TLP (3.5.3.1)
-  logic rx_err;
+  pipe_sym_t    tx;  // DLL -> MAC
+  logic         tx_free;  // ... holds no packet: a SKP Ordered Set may go in its place
+  pipe_sym_t    rx;  // MAC -> DLL
+  // MAC -> DLL, with rx: a Receiver Error in the word, an 8b/10b decode or
+  // disparity error (PCIe 2.1 4.2.1.3). The DLL drops the packet and Naks a TLP
+  // (3.5.3.1)
+  logic         rx_err;
 
-  // MAC -> parent: the link state
-  logic link_up;  // high from L0 on, until Detect: through Recovery, and Configuration from it
+  // MAC -> DLL and link counters: the link state
+  logic         link_up;  // LinkUp, from L0 on (ltssm tells when it ends)
   ltssm_state_e ltssm_state;
 
-  // DLL -> MAC: go from L0 to Recovery (REPLAY_NUM rolled over), held until
+  // DLL -> MAC: go from L0 to Recovery (REPLAY_NUM rolled over). Held until
   // the LTSSM leaves L0
-  logic retrain;
+  logic         retrain;
 
-  // DLL -> MAC: Link Control's Extended Synch, from the TL: 1024 TS1 in
-  // Recovery.RcvrLock (4.2.6.4.1)
-  logic ext_synch;
+  // DLL -> MAC: Link Control's Extended Synch, from the TL (ltssm)
+  logic         ext_synch;
 
-  // MAC -> DLL: an SKP Ordered Set waits for a word with no packet in it; the
+  // MAC -> DLL: an SKP Ordered Set waits for a word with no packet in it. The
   // DLL leaves one free after the TLP going out (4.2.7.1, #42)
-  logic skp_due;
+  logic         skp_due;
 
-  // DLL -> MAC, with tx: a symbol to send as an invalid 8b/10b code (error
-  // injection, top_pkg PLUS_ERR_INJ; else 0)
-  pipe_flags_t tx_bad;
+  // DLL -> MAC, with tx: a symbol to send as an invalid code (pipe_pkg INJ_CODE10)
+  pipe_flags_t  tx_bad;
 
   modport mac(
       input tx, tx_free, tx_bad, retrain, ext_synch,

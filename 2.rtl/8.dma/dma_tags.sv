@@ -6,40 +6,36 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_tags: the DMA Reader's tags and Completion reassembly, a port of
+//   dma_tags: tags and Completion reassembly for the DMA Reader. A port of
 //   LitePCIe's TLP controller (litepcie/tlp/controller.py, BSD-2).
 //
-//   - A read request gets the next of TAGS tags, in turn, and goes out as an
-//     MRd (mrd_*). It waits while all tags are in use. Tags are freed in
-//     request order (the data leaves in that order), so the next one in
-//     turn is always the free one.
-//   - Completions (cpl, from the RX demux) land in the buffer of their tag,
-//     MAX_DW DWs each, in the order they arrive. A request split at the
-//     host's RCB comes back in several CplDs; CplDs of different tags may
-//     interleave (2.4.1). Each tag owns its buffer, so cpl.rdy stays 1.
-//   - The data leaves in request order (out_*), oldest tag first, as soon as
-//     it is there. Host byte A+k is in out_dat[8k+7:8k].
-//   - A request whose Completion is not Successful (or poisoned) ends with
-//     one beat, out_err and out_last set. So does one not completed in time
-//     (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at 31.25 MHz, from
-//     when the TL sent its MRd (sent, sent_tag), not from its issue: a read
-//     the TL holds (e.g. for Bus Master Enable) is not outstanding, and does
-//     not time out. Data that came for it before may have gone out already.
-//   - A Completion must fit an outstanding request: our Requester ID, the
-//     tag, and for data the Byte Count, Lower Address and Length of the
-//     part due next. If not, it is an Unexpected Completion (2.3.2),
-//     dropped, and the request waits on.
-//   - A late Completion, of a request given up, must not meet the next one
-//     with its tag. So a tag's upper bits (gen, in the 5 bits a Requester
-//     has without Extended Tags) change each time a request on it fails.
-//   - cpl_err and unexpected pulse for these. Requests that time out in the same
-//     clock pulse once.
-//   - Requests are 8-byte aligned and an even number of DWs, as LitePCIe's
-//     Splitter makes them on a 64-bit datapath: every CplD then starts on a
-//     DW pair.
+//   Requests: each MRd takes the next of TAGS tags, in turn, and waits while
+//   all are busy. Tags free up in request order, so the next one is always
+//   free.
 //
-//   Two banks, even and odd DWs, so a beat writes two DWs at any DW
-//   position.
+//   Completions: each tag has its own buffer of MAX_DW DWs, so cpl.rdy stays
+//   1. A read may come back in several CplDs (split at the host's RCB),
+//   interleaved with other tags' (2.4.1).
+//
+//   Data out: in request order, as soon as it is in. Host byte A+k is in
+//   out_dat[8k+7:8k].
+//
+//   Errors:
+//   - A Completion that failed or is poisoned ends its request with one
+//     beat, out_err and out_last set.
+//   - Completion Timeout (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at
+//     31.25 MHz, from when the TL sends the MRd (sent, sent_tag). A read the
+//     TL holds back, e.g. without Bus Master Enable, does not time out.
+//   - A Completion must match the part due next: our Requester ID, the tag,
+//     Byte Count, Lower Address and Length. Otherwise it is Unexpected
+//     (2.3.2) and dropped; the request waits on.
+//   - After a failure the tag's upper bits (gen) change, so a late
+//     Completion cannot match the tag's next request.
+//   cpl_err and unexpected pulse once; timeouts in the same clock, once.
+//
+//   Requests are 8-byte aligned, an even number of DWs (dma_table), so
+//   every CplD starts on a DW pair. Two banks, even and odd DWs, let a beat
+//   write two DWs at any position.
 //==========================================================================
 
 module dma_tags
@@ -172,8 +168,7 @@ module dma_tags
               & (b_dw2.lower_addr == {la[h_tag], 2'b00});
   assign hit = mine & (c_sc ? part : (c_ur | c_ca));
 
-  // The DWs this beat writes: a at p, b at p+1. Even DWs go to bank 0, odd
-  // ones to bank 1, a row being a DW pair
+  // The DWs this beat writes: a at p, b at p+1 (a row: a DW pair)
   logic        wa;
   logic        wb;
   logic [31:0] da;
@@ -282,11 +277,9 @@ module dma_tags
 
   // ---- Completion Timeout ------------------------------------------------------
 
-  // The timer of a request starts "when the Request is transmitted" (2.8): its
-  // age counts the prescaler's ticks from its issue, 3 of them 2 to 3 times
-  // 2^TO_W clocks. Only the expiry waits until no Completion is under way; a
-  // tick that waited for one counted for requests issued while it waited, and
-  // they expired early
+  // age counts the prescaler's ticks once the MRd is sent (out); 3 ticks are
+  // 2 to 3 times 2^TO_W clocks. Only the expiry waits for a Completion under
+  // way to end: a tick that waited made later requests expire early
   logic [TO_W-1:0] to_cnt;
   logic            tick;  // the requests get older
   logic [TAGS-1:0] expire;

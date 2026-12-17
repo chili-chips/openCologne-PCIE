@@ -6,15 +6,14 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   rvfi_if: the retired-instruction stream of the SOC CPU, under the
-//   standard RVFI names (riscv-formal, github.com/YosysHQ/riscv-formal). The
-//   CPU raises rvfi_valid once per retired instruction, with the instruction,
-//   its PC, the registers it read and wrote, and its memory access.
+//   rvfi_if: the SOC CPU's retired instructions, with the standard RVFI
+//   names (riscv-formal, github.com/YosysHQ/riscv-formal): the instruction,
+//   its PC, the registers read and written, and the memory access.
 //
-//   Nothing in the design reads it. It exists for the tools that watch the
-//   CPU: WaveCrux's RISC-V decoder (disassembly) and its RVFI Commit
-//   Inspector, and formal checks. eduBOS5 drives it when RISCV_FORMAL is
-//   defined (simulation and formal only); otherwise it reads 0.
+//   Nothing in the design reads it. It feeds the tools that watch the CPU:
+//   WaveCrux's RISC-V decoder and RVFI Commit Inspector, and formal checks.
+//   eduBOS5 drives it only with RISCV_FORMAL defined (sim and formal).
+//   Otherwise it reads 0.
 //==========================================================================
 
 interface rvfi_if;

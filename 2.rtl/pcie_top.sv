@@ -9,18 +9,18 @@
 //   pcie_top: everything above the PIPE interface, as in the RTL block
 //   diagram (0.doc/2.rtl/block-diagram.drawio):
 //
-//   - pcie_core: the soft PCIE stack, MAC (LTSSM) -> DLL -> TL ->
-//     trn_bridge. It meets the PHY at pipe_mac and the SOC at two AXI-Stream
-//     TLP streams and the cfg sideband, the same user interface as the AMD
-//     PCIE_2_1 hard block in EP mode (UG477).
-//   - soc_top: eduBOS5 and its CSRs, the firmware that answers the
-//     host's requests. Without the CPU (top_pkg PLUS_EDUBOS5 0) it is idle, and
-//     pcie_core's hw_pio and msi_doorbell answer them in hardware.
-//   - the user's logic on the soc_if of each hw_pio (bar0_soc .. bar2_soc,
-//     top_pkg BARn_SOC_IF): attach yours below, in place of the tie-off.
+//   - pcie_core: the soft PCIE stack. It meets the PHY at pipe_mac, and the
+//     SOC at two AXI-Stream TLP streams and the cfg sideband: the user
+//     interface of the AMD PCIE_2_1 hard block in EP mode (UG477).
+//   - soc_top: eduBOS5 and its CSRs; the firmware answers the host's
+//     requests. Without the CPU (top_pkg PLUS_EDUBOS5 0) it is idle.
+//     pcie_core's hw_pio and msi_doorbell then answer in hardware.
+//   - the user's logic on each hw_pio's soc_if: attach yours below, in
+//     place of the tie-off.
 //   - clk_rst_gen: clocks and resets.
 //
-//   Everything here runs on PCLK, which comes from the PHY with pipe_mac.
+//   All but clk_rst_gen's rst_pipe_n runs on PCLK, which comes from the PHY
+//   with pipe_mac.
 //==========================================================================
 
 module pcie_top
@@ -59,7 +59,7 @@ module pcie_top
     assign unused  = soc_pass;
   end
 
-  // PCLK, taken before pipe_mac goes on to u_core: after that, Icarus 14
+  // PCLK, taken before pipe_mac goes on to u_core. After that, Icarus 14
   // reads no member of it here
   logic  pclk;
   assign pclk = pipe_mac.pclk;
@@ -76,12 +76,12 @@ module pcie_top
 
   cfg_if cfg ();
 
-  // The user's logic behind each hw_pio, on soc_if (top_pkg BARn_SOC_IF 1): a
-  // slave, which answers each request (vld) with rdy, and rdat on a read (we
-  // 0). The address is the word offset in the BAR window, past the hw_pio's
-  // RAM; the data is in the host's byte order. Here a tie-off: every request
-  // ends at once, reads give 0, writes are lost. The 3-BAR test puts a memory
-  // model in its place (5.sim/models/soc_user_model.sv, SOC_USER_MODEL)
+  // The user's logic behind each hw_pio, on soc_if (top_pkg BARn_SOC_IF 1).
+  // A slave: it answers each request (vld) with rdy, and rdat on a read (we 0).
+  // Address: the word offset in the BAR window, past the hw_pio's RAM.
+  // Data: in the host's byte order.
+  // Here a tie-off: every request ends at once, reads give 0, writes are lost.
+  // The 3-BAR test puts a memory model in its place (SOC_USER_MODEL)
   soc_if bar0_soc (
       .arst_n (core_rst_n),
       .clk    (pclk)

@@ -12,7 +12,7 @@
 
 ### Clock and Reset
 
-Two clocks. `clk_aon` (always on: the board clock, 25 MHz on the ULX5M-M2, no PLL) runs the reset sequencing. The SerDes regfile clock is tied to 0: parameters set the registers, and start the SerDes and its PLL, on the chip and in simulation. PCLK (31.25 MHz at Gen1) is the SerDes PLL clock itself (`PLL_FCNTRL = 6'h3A`), and runs everything from the MAC up to the SOC. SerDes clock correction is off: no SKP is added or removed on RX, so the EP needs the common REFCLK of the slot.
+Two clocks. `clk_aon` is the board clock (always on, 25 MHz on the ULX5M-M2, no PLL). It runs the reset sequencing and the SerDes register file. PCLK (31.25 MHz at Gen1) is the SerDes PLL clock itself (`PLL_FCNTRL = 6'h3A`), and runs everything from the MAC up to the SOC. Parameters set up the SerDes and start it and its PLL, on the chip and in simulation alike. Both ends share the slot's REFCLK, so no clock correction is needed ([why](2.pipe/README.md#clock-tolerance-compensation)).
 
 Each reset is asserted asynchronously and released on its own clock, in a chain ([`clk_rst_gen.sv`](clk_rst_gen.sv)):
 - `rst_pipe_n`: end of configuration (`CC_USR_RSTN`) and PERST#. PIPE Reset# and the SerDes PLL reset, the same in simulation and on the chip
@@ -23,7 +23,7 @@ Each reset is asserted asynchronously and released on its own clock, in a chain 
   <img alt="Clocks and resets: the board clock is clk_aon for the reset chain root, rst_pipe_n; the SerDes PLL clock is PCLK; phy_rdy (CC_SERDES TX_RESET_DONE_O) releases mac_rst_n for MAC, DLL and TL, dll_up drives core_rst_n in pcie_core for trn_bridge and SOC" src="../0.doc/2.rtl/clk-rst.drawio.png" width="100%">
 </div>
 
-Gen1 only; the diagram shows its frequencies. Gen2 is future work: the GateMate SerDes has trouble running at 5 Gbps, and every link trains at 2.5 GT/s first (PCIe 2.1 §4.2.4.7), so Gen2 takes a rate change in Recovery.Speed ([Future Development](#future-development)). At Gen2 the clocks would be:
+The diagram shows Gen1. Gen2 is [future work](#future-development); its clocks would be:
 
 | Clock | Gen1 (default) | Gen2 |
 |---|---|---|
@@ -35,11 +35,11 @@ Gen1 only; the diagram shows its frequencies. Gen2 is future work: the GateMate 
 
 ### Compatibility goal: an Artix-7 EndPoint, in open source
 
-To its user, our EP looks like the AMD Artix-7 EP, the `PCIE_2_1` hard macro in the 64-bit EndPoint mode, cut to the features this core supports.
+To its user, our EP looks like the AMD Artix-7 EP: the `PCIE_2_1` hard macro in 64-bit EndPoint mode, cut to the features this core supports.
 
-- **`trn_tx_if` / `trn_rx_if` are derived from the TRN interface of `PCIE_2_1`**: the same handshakes, cut to the signals this core uses. [`trn_compat`](5.tlp/trn_compat.sv) maps them back to TRN for logic written for the HM, and lists what is not supported ([mapping](5.tlp/README.md#trn-mapping)); the AXI-Stream user interface is kept as-is.
+- **`trn_tx_if` / `trn_rx_if` come from the TRN interface of `PCIE_2_1`**: the same handshakes, only the signals we use. [`trn_compat`](5.tlp/trn_compat.sv) maps them back to TRN for logic written for the hard macro, and lists what is missing ([mapping](5.tlp/README.md#trn-mapping)). The AXI-Stream user interface stays as it is.
 - The soft TL answers configuration requests itself, as the hard macro does.
-- When in doubt about behaviour, [UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf) is the reference.
+- When in doubt, [UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf) decides.
 
 ### Porting plan: openPCIE → openCologne-PCIE
 
@@ -47,15 +47,15 @@ To its user, our EP looks like the AMD Artix-7 EP, the `PCIE_2_1` hard macro in 
 
 | openPCIE (Artix-7 RC) | openCologne-PCIE (GateMate EP) |
 |---|---|
-| `PCIE_2_1` hard macro: TL, DLL, LTSSM, MAC | soft RTL: MAC/LTSSM ([3.mac](3.mac)), DLL ([4.dll](4.dll)) and TL ([5.tlp](5.tlp)); the TL is ours |
-| `phy_top`: `mac2phy` + GTP wrapper + `GTPE2` hard macros | `phy_top`: [`pipe_top`](2.pipe) + GateMate SerDes `CC_SERDES` ([1.phy](1.phy)), one `ccfpga_serdes` instance: `CC_SERDES` behind it for the chip, the open [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) (submodule `1.phy/2.openSERDES_BFM`) for simulation |
-| `trn_bridge`, `trn_if`, `axis_if`, `cfg_if`, `pcie_pkg` | the same ([6.trn_bridge](6.trn_bridge), [5.tlp](5.tlp)), `pcie_pkg` merged into our `tl_pkg`; `trn_if` split into `trn_tx_if` / `trn_rx_if`, only the signals we use ([`trn_compat`](5.tlp/trn_compat.sv) maps them back), and `trn_bridge` on them instead of `PCIE_2_1` |
-| SOC `soc_top` + PeakRDL CSR | the same ([7.soc](7.soc)), with the Rx window capturing any TLP, as an EP must see Memory requests |
-| eduBOS5 RISC-V core | copied from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), unchanged ([`7.soc/CPU.eduBOS5`](7.soc/CPU.eduBOS5)); more on eduBOS5, such as the CPU comparison, formal proofs and WaveCrux views, is in its [README](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md) |
+| `PCIE_2_1` hard macro: TL, DLL, LTSSM, MAC | soft RTL of our own: MAC/LTSSM ([3.mac](3.mac)), DLL ([4.dll](4.dll)) and TL ([5.tlp](5.tlp)) |
+| `phy_top`: `mac2phy` + GTP wrapper + `GTPE2` hard macros | `phy_top`: [`pipe_top`](2.pipe) + one `ccfpga_serdes` ([1.phy](1.phy)): `CC_SERDES` behind it on the chip, the open [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) (submodule `1.phy/2.openSERDES_BFM`) in simulation |
+| `trn_bridge`, `trn_if`, `axis_if`, `cfg_if`, `pcie_pkg` | the same ([6.trn_bridge](6.trn_bridge), [5.tlp](5.tlp)). `pcie_pkg` is merged into our `tl_pkg`; `trn_if` is split into `trn_tx_if` / `trn_rx_if` ([`trn_compat`](5.tlp/trn_compat.sv) maps them back), and `trn_bridge` sits on them instead of `PCIE_2_1` |
+| SOC `soc_top` + PeakRDL CSR | the same ([7.soc](7.soc)), with an Rx window that takes any TLP, as an EP must see Memory requests |
+| eduBOS5 RISC-V core | copied unchanged from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5) ([`7.soc/CPU.eduBOS5`](7.soc/CPU.eduBOS5)); the CPU comparison, formal proofs and WaveCrux views are in its [README](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md) |
 | co-sim VIP: VProc, pcieVHost as the EP, rv32 ISS | the same in [5.sim](../5.sim), pcieVHost as the RC; upstream copies in [`5.sim/vip`](../5.sim/vip/README.md) |
 | C firmware: the RC enumerates and tests the EP | C firmware: the EP answers the host's Memory requests |
 
-Only the C firmware changes role. Everything is open source: no split between vendor and open RTL.
+Only the C firmware changes role. Everything is open source.
 
 #### References:
 - [PCIE Primer](../0.doc/pcie-primer.Simon-Southwell.pdf) by Simon Southwell ✔
@@ -63,16 +63,16 @@ Only the C firmware changes role. Everything is open source: no split between ve
 - [PCIE Base Spec Rev2.1](https://github.com/chili-chips/openCologne-PCIE/blob/main/0.doc/PCIE-base-spec.Rev2-1.pdf)
 - [openPCIE Controller WhitePaper](https://www.mdpi.com/2076-3417/16/7/3409)
 - [GateMate FPGA Datasheet, DS1001](../0.doc/0.Cologne-Chip/ds1001-GateMate-datasheet.Nov2026.pdf) by Cologne Chip, November 2026
-- [GateMate FPGA Primitives Library, UG1001](../0.doc/0.Cologne-Chip/ug1001-GateMate-primitives-library.Mar2025.pdf) by Cologne Chip, March 2025: `CC_DFF`, `CC_BUFG`, `CC_USR_RSTN`, `CC_SERDES`; its [attachment](../0.doc/0.Cologne-Chip/ug1001-GateMate-primitives-library-attachment.Mar2025.zip): `CC_SERDES` instance templates
+- [GateMate FPGA Primitives Library, UG1001](../0.doc/0.Cologne-Chip/ug1001-GateMate-primitives-library.Mar2025.pdf) by Cologne Chip, March 2025: `CC_DFF`, `CC_BUFG`, `CC_USR_RSTN`, `CC_SERDES`; its [attachment](../0.doc/0.Cologne-Chip/ug1001-GateMate-primitives-library-attachment.Mar2025.zip) has `CC_SERDES` instance templates
 - [GateMate High-Speed Transceiver (SerDes)](../0.doc/0.Cologne-Chip/GateMate-SerDes.FPGAconf2025.pdf) by Patrick Urban, Cologne Chip, FPGAconf 2025
 - [GateMate Integrated Logic Analyzer, UG1005](../0.doc/0.Cologne-Chip/ug1005-GateMate-ILA.Aug2025.pdf) by Cologne Chip, August 2025: on-chip debug
 - All Cologne Chip documents: [0.doc/0.Cologne-Chip](../0.doc/0.Cologne-Chip)
-- [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0) by Leonardo Capossio, bard0 design: open-source, vendor-agnostic FPGA debug cores (embedded logic analyzer, embedded I/O, JTAG/UART bridges). Its UART logic analyzer, ported to GateMate with this design ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31))
+- [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0) by Leonardo Capossio, bard0 design: open-source, vendor-agnostic FPGA debug cores (logic analyzer, I/O, JTAG/UART bridges). Its UART logic analyzer is being ported to GateMate with this design ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31))
 - [Inside GateMate: Analysis and Benchmarking of a New FPGA Architecture](https://ieeexplore.ieee.org/document/11322434) by Tarik Ibrahimović and Nedim Osmić, ICM 2025
-- [7 Series FPGAs Integrated Block for PCI Express, UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf) by AMD/Xilinx: the user interface (TRN / AXI-Stream, configuration space) our EP reproduces; the reference whenever in doubt
+- [7 Series FPGAs Integrated Block for PCI Express, UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf) by AMD/Xilinx: the user interface (TRN / AXI-Stream, configuration space) our EP reproduces
 - [USB 3 implementation on GateMate](https://videos.cern.ch/record/3025766), CERN FPGA Developers' Forum 2026: best-talk award, funded by NLnet
-- [pci_eerie, GateMate port](https://github.com/goran-mahovlic/pci_eerie/tree/gatemate-w16/gatemate) by Goran Mahovlić: the other open-source PCIE EP on GateMate, a port of [regymm pci_eerie](https://github.com/regymm/pci_eerie). Gen1 x1 on a 64-bit PIPE at 31.25 MHz (`EERIE_W8`), timing closed on the CCGM1A1 and enumerated on the ULX5M-M2; Gen2 on a 128-bit PIPE, also at 31.25 MHz (`EERIE_W16`). Its README lists each timing fix with its measured effect, and verifies against our [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM) and [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM)
-- [Rivet](https://github.com/muhammedoney/pcierivet) (Apache-2.0) by muhammedoney: an open-source PCIE soft controller for AMD/Xilinx FPGAs (EP, RC and switch ports, x1 to x4), on the vendor GTY transceivers through a PIPE wrapper. Gen4 x4 in simulation (Questa UVM); not yet on a board
+- [pci_eerie, GateMate port](https://github.com/goran-mahovlic/pci_eerie/tree/gatemate-w16/gatemate) by Goran Mahovlić: the other open-source PCIE EP on GateMate, a port of [regymm pci_eerie](https://github.com/regymm/pci_eerie). Gen1 x1 on a 64-bit PIPE at 31.25 MHz (`EERIE_W8`), timing closed on the CCGM1A1 and enumerated on the ULX5M-M2; Gen2 on a 128-bit PIPE, also at 31.25 MHz (`EERIE_W16`). Its README lists each timing fix with its measured effect. It verifies against our [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM) and [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM)
+- [Rivet](https://github.com/muhammedoney/pcierivet) (Apache-2.0) by muhammedoney: an open-source PCIE soft controller for AMD/Xilinx FPGAs (EP, RC and switch ports, x1 to x4) on the vendor GTY transceivers, through a PIPE wrapper. Gen4 x4 in simulation (Questa UVM); not yet on a board
 
   
 #### Examples:
@@ -81,7 +81,7 @@ Proprietary PCIE Core for Xilinx 7Series FPGA devices
   - [Xilinx UG477 7series PCIE HM - User Guide](https://docs.amd.com/v/u/en-US/ug477_7Series_IntBlock_PCIe) ✔
   - [Xilinx PG054 7series PCIE HM - Product Guide](https://www.xilinx.com/support/documents/ip_documentation/pcie_7x/v3_3/pg054-7series-pcie.pdf)
   - [Xilinx DS821 7series PCIE HM - Datasheet](https://docs.xilinx.com/v/u/en-US/ds821_7series_pcie)
-> The Xilinx 7-series PCIE Hard Macro (HM) covers our goals and more (e.g. root complex mode, multi-lanes). It indicates the complexity a viable open-source alternative must meet.
+> The Xilinx 7-series PCIE Hard Macro (HM) does all we need and more (root complex mode, several lanes). It shows how much an open-source alternative must do.
 >
 > Below: open-source **applications** built around vendor PCIE HMs, such as this _pcie_7x_ core.
 > - [regymm pcie_7x](https://github.com/regymm/pcie_7x)
@@ -91,12 +91,12 @@ Proprietary PCIE Core for Xilinx 7Series FPGA devices
 > - [Alex's wrappers for Xilinx and Altera PCIE HMs, with DMA](https://github.com/alexforencich/verilog-pcie)
 > - [LitePCIE wrappers for vendor (Xilinx, Gowin, Lattice, ...) PCIE HMs](https://github.com/enjoy-digital/litepcie)
 >
-> A common misconception: these are not open-source PCIE cores, but examples of how to use proprietary ones. Ours is the first open-source PCIE EP core for GateMate, and the only one built from scratch. It has also set off parallel work on the same theme, such as the recent [regymm pci_eerie](https://github.com/regymm/pci_eerie): plug-and-play compatible with the Xilinx `PCIE_2_1` HM, and its [GateMate port](https://github.com/goran-mahovlic/pci_eerie/tree/gatemate-w16/gatemate).
+> A common mix-up: these are not open-source PCIE cores. They show how to use proprietary ones. Ours is the first open-source PCIE EP core for GateMate, and the only one built from scratch. It has also set off parallel work, such as regymm's pci_eerie, plug-and-play compatible with the Xilinx `PCIE_2_1` HM, and its GateMate port ([above](#references)).
 
 ---
 # PIO MemWr/Rd signalling flow: a walkthrough
 
-How a PIO write and a PIO read cross today's stack, layer by layer. Details: [MAC](3.mac/README.md), [DLL](4.dll/README.md), [TL](5.tlp/README.md), [TRN bridge](6.trn_bridge/README.md), [SOC](7.soc/README.md).
+Here is how a PIO write and a PIO read cross today's stack, layer by layer. Details: [MAC](3.mac/README.md), [DLL](4.dll/README.md), [TL](5.tlp/README.md), [TRN bridge](6.trn_bridge/README.md), [SOC](7.soc/README.md).
 
 ## (i) Reception of a `MemWr` Request
 
@@ -104,7 +104,7 @@ A `Posted` transaction: no response.
 
 | Layer | RX: the MemWr comes in | TX: what goes back |
 |---|---|---|
-| SerDes + PHY | 8b/10b decode, elastic buffer, comma alignment; `pipe_top` hands the words to the MAC on `pipe_if` | |
+| SerDes + PHY | 8b/10b decode, RX buffer, comma alignment; `pipe_top` hands the words to the MAC on `pipe_if` | |
 | MAC | descrambles, follows the ordered sets, passes the words to the DLL | scrambles the DLL's Ack and UpdateFC DLLPs; inserts SKP ordered sets |
 | DLL | finds STP, checks LCRC and sequence number, strips the framing, hands the TLP to the TL on `dll_if` | schedules an Ack for it |
 | TL | checks the TLP (Malformed, Receiver Overflow), queues it as posted, decodes the BAR0 hit | an UpdateFC-P once the TLP has left its queue |
@@ -127,7 +127,7 @@ Configuration requests stop in the TL: `config_space` answers them and `cpl_gen`
 
 ## (iii) Packets that make it all possible
 
-A TLP carries the request or completion; the DLL frames it with a sequence number and LCRC. DLLPs are the DLL's own traffic: flow control (InitFC, UpdateFC) and the Ack or Nak of each TLP by its sequence number. The TLP headers are the 3-DW ones of the walkthrough's requests and completions. Details: [Packet Structures](4.dll/README.md#packet-structures), [Ack/Nak](4.dll/README.md#acknak).
+A TLP carries the request or completion; the DLL frames it with a sequence number and LCRC. DLLPs are the DLL's own traffic: flow control (InitFC, UpdateFC) and the Ack or Nak of each TLP. The TLP headers below are the 3-DW ones of the walkthrough. Details: [Packet Structures](4.dll/README.md#packet-structures), [Ack/Nak](4.dll/README.md#acknak).
 
 <table align="center">
   <tr><th colspan="2">TLP, as the DLL frames it</th></tr>
@@ -147,7 +147,7 @@ A TLP carries the request or completion; the DLL frames it with a sequence numbe
 ---
 # Walkthrough interfaces: Layer by layer
 
-The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.png), from the PIPE up: each interface and the layer above it.
+The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.png), from the PIPE up: each interface, and the layer above it.
 
 ## 1) PIPE (pipe_if)
 64-bit PIPE between the MAC and our PHY (`pipe_top`, `phy_top`). See [2.pipe](2.pipe/README.md) and [1.phy](1.phy/README.md).
@@ -174,7 +174,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 | Scrambling | ✅ | data symbols only, reset by COM; Disable Scrambling (TS Training Control bit 3) from two consecutive TS2 in Configuration.Complete, held until Detect, both ways ([#10](https://github.com/chili-chips/openCologne-PCIE/issues/10), fixed) ([3.mac](3.mac/README.md#scrambling)) |
 | Lane polarity inversion | ✅ | detected in Polling, `RxPolarity` to the PHY |
 | Lane reversal | — | x1 |
-| Clock tolerance compensation | ❌ | common REFCLK only. The CC_SERDES built-in clock correction is inadequate for PCIe: it adds or drops whole datapath words, not single SKP symbols ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)). Separate reference clocks would need a soft FIFO in the fabric |
+| Clock tolerance compensation | not needed | common REFCLK: the clocks are synchronous ([why](2.pipe/README.md#clock-tolerance-compensation), [#26](https://github.com/chili-chips/openCologne-PCIE/issues/26) closed) |
 
 ## 3) DLL (dll_if)
 
@@ -186,7 +186,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 |---|---|---|---|
 | InitFC1, InitFC2 | ✅ | ✅ | P, NP, Cpl; credits from the TL's `INIT_*`; repeated back to back ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) |
 | UpdateFC | ✅ | ✅ | on the TL's request, and every 30 µs |
-| Ack, Nak | ✅ | ✅ | an Ack is sent as soon as it is scheduled: no AckNak latency timer yet; one Nak until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) |
+| Ack, Nak | ✅ | ✅ | an Ack goes out as soon as it is scheduled: no AckNak latency timer yet; one Nak until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) |
 | PM_Enter_L1, PM_Enter_L23, PM_Active_State_Request_L1, PM_Request_Ack | ❌ | ❌ | no power management |
 | Vendor specific | ❌ | ❌ | |
 
@@ -204,7 +204,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 | Replay timer | ✅ | `REPLAY_TIMER` and `REPLAY_NUM`, which asks the LTSSM to retrain ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)); an Ack of a TLP never sent is ignored, a Data Link Protocol Error |
 | Errors to the TL | ✅ | Receiver Error, Bad TLP, Bad DLLP, replay errors, Data Link Protocol Error ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | DL Init FSM | ✅ | `DL_Inactive` → `DL_Init` (`DL_INITFC1`, `DL_INITFC2`) → `DL_Active` |
-| 🎁 Error injection | 🟠 | an option (`PLUS_ERR_INJ`): one TLP in N sent with an LCRC bit flipped, or an LCRC symbol sent as an invalid 8b/10b code, the first transmission only; set in the Vendor-Specific Capability ([6.test](../6.test/README.md#error-injection)); simulated, board run pending |
+| 🎁 Error injection | 🟠 | an option (`PLUS_ERR_INJ`): one TLP in N sent with an LCRC bit flipped, or an LCRC symbol sent as an invalid 8b/10b code, first transmission only; set in the Vendor-Specific Capability ([6.test](../6.test/README.md#error-injection)); simulated, board run pending |
 
 The TL starts a TLP only while `tx_tlp_ready` is high, and marks the last word of an odd-DW TLP with `tx_tlp.half`.
 
@@ -215,8 +215,8 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 
 | TLP | RX | TX | Notes |
 |---|---|---|---|
-| Memory Read, 32- and 64-bit address | ✅ on a BAR hit: BAR0 to `hw_pio` (default) or the SOC (`PLUS_EDUBOS5`), BAR2 to Burst PIO | partial: from the SOC | a miss gets an Unsupported Request completion; SOC requests need Bus Master Enable (reads wait for it, a posted write at the head is dropped while it is clear) and pass through, unchecked. The DMA has its own tags, Completion Timeout and checks ([8.dma](8.dma/README.md#when-a-read-fails)); 64-bit address: BAR0 hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR; BAR2 is 64-bit prefetchable when only RAM) |
-| Memory Write, 32- and 64-bit address | ✅ on a BAR hit, as Memory Read | ✅ from the SOC | a miss is discarded, Unsupported Request; a poisoned MWr to BAR0 is discarded, Non-Fatal (Poisoned TLP Received); 64-bit address: BAR0 hits only with Address[63:32] = 0 (BAR0 is a 32-bit BAR; BAR2 is 64-bit prefetchable when only RAM) |
+| Memory Read, 32- and 64-bit address | ✅ on a BAR hit: BAR0 to `hw_pio` (default) or the SOC (`PLUS_EDUBOS5`), BAR2 to Burst PIO | partial: from the SOC | a miss gets an Unsupported Request completion. SOC requests need Bus Master Enable (reads wait for it, a posted write at the head is dropped while it is clear) and pass through unchecked. The DMA has its own tags, Completion Timeout and checks ([8.dma](8.dma/README.md#when-a-read-fails)). 64-bit addresses: see [Memory request headers](#other-2) |
+| Memory Write, 32- and 64-bit address | ✅ on a BAR hit, as Memory Read | ✅ from the SOC | a miss is discarded, Unsupported Request; a poisoned MWr to BAR0 is discarded, Non-Fatal (Poisoned TLP Received) |
 | Memory Read Locked | Unsupported Request | ❌ | completed as CplLk |
 | I/O Read, I/O Write | Unsupported Request | ❌ | legacy |
 | Configuration Type 0 | ✅ answered by the TL | — | function 0; another function gets Unsupported Request |
@@ -232,7 +232,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
 | Singular PIO (RISC-V) | ✅ | MemWr of up to Max_Payload_Size (128 or 256 bytes) and MemRd to BAR0, served by `hw_pio` (default) or the firmware (`PLUS_EDUBOS5` = 1); a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
 | Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by a [`hw_pio`](5.tlp/hw_pio.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
-| DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA ported ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): in `pcie_core`, off by default; block benches; the co-simulation runs a model of what LitePCIe's driver and `dma_test` do on it ([DMA](#dma-the-ep-moves-the-data)) |
+| DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA, off by default ([below](#dma-the-ep-moves-the-data), [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
 | BARs | ✅ | BAR0 (and BAR1 with `PLUS_BAR1_PIO`): 32-bit, non-prefetchable. BAR2 with `PLUS_BAR2_BURSTPIO`: 64-bit and prefetchable when it is only RAM (`BAR2_PF`; a prefetchable BAR must be 64-bit, 7.5.2.1), else 32-bit, non-prefetchable ([prefetchable BAR2](5.tlp/README.md#hw_pio-pio-in-hardware)) |
@@ -241,13 +241,13 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Bus and Device Number capture | ✅ | on every Type 0 configuration write to function 0; Completer ID and Requester ID |
 | Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse |
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
-| ECRC | ❌ | a digest is accounted for in the length, not checked |
+| ECRC | ❌ | a digest is counted in the length, not checked |
 | Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| Error handling | ✅ | without AER (Figure 6-2): Malformed TLP, Receiver Overflow and Data Link Protocol Error are Fatal, a posted Unsupported Request, a discarded poisoned MWr and the DMA's Completion Timeout Non-Fatal; the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors Correctable (ERR_COR); other poisoned TLPs Advisory, Detected Parity Error only ([5.tlp](5.tlp/README.md#error-handling)) |
+| Error handling | ✅ | without AER (Figure 6-2). Fatal: Malformed TLP, Receiver Overflow, Data Link Protocol Error. Non-Fatal: a posted Unsupported Request, a discarded poisoned MWr, the DMA's Completion Timeout. Correctable (ERR_COR): the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors. Other poisoned TLPs are Advisory, Detected Parity Error only ([5.tlp](5.tlp/README.md#error-handling)) |
 
 ## 5) Type 0 Configuration Space
 
-In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the eduBOS5 firmware never sees them, so enumeration works before it starts. This follows AMD's `PCIE_2_1` hard macro in EP mode, whose configuration space is in silicon too and whose user logic gets only Memory and I/O requests and completions on TRN ([UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)); keeping that split keeps `trn_compat` usable by its user logic. Each register is one 32-bit word with a write mask, and an RW1C mask where needed. What is done where: [8) HW / SW Partitioning](#8-hw--sw-partitioning).
+The TL's `config_space` answers the host's CfgRd0/CfgWr0 in hardware, as AMD's `PCIE_2_1` does in EP mode ([UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)). The firmware never sees them, so enumeration works before it starts, and `trn_compat` stays usable. Each register is one 32-bit word with a write mask, and an RW1C mask where needed. What is done where: [8) HW / SW Partitioning](#8-hw--sw-partitioning).
 
 <div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green, not implemented ones (reading 0) in grey" src="5.tlp/0.doc/Config_Space.drawio.png" width="75%"></div>
 
@@ -257,13 +257,13 @@ In hardware: the TL's `config_space` RTL answers the host's CfgRd0/CfgWr0; the e
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size Supported 256 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
 | MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
-| Vendor-Specific | ✅ | our [link counters](../6.test/README.md#link-counters), 32 bits that wrap: retrains, link downs, 8b/10b errors, Bad TLPs and DLLPs, Naks, replays. [`link_counters`](link_counters.sv), reset by PERST# only, so they tell after a link drop what led to it |
+| Vendor-Specific | ✅ | our [link counters](../6.test/README.md#link-counters), 32 bits that wrap: retrains, link downs, 8b/10b errors, Bad TLPs and DLLPs, Naks, replays. [`link_counters`](link_counters.sv), reset by PERST# only, so after a link drop they tell what led to it |
 | AER, other extended capabilities | ❌ | |
 
-To the rest of the logic, through `cfg_if`: Bus and Device Number, Bus Master Enable, MSI Enable, and the Command and Device Control registers whole (Max_Payload_Size, Max_Read_Request_Size). Register list: [5.tlp](5.tlp/README.md#configuration-space).
+The rest of the logic gets, through `cfg_if`: Bus and Device Number, Bus Master Enable, MSI Enable, and the Command and Device Control registers whole (Max_Payload_Size, Max_Read_Request_Size). Register list: [5.tlp](5.tlp/README.md#configuration-space).
 
 ## 6) axis_if and TRN2PIO Bridge
-[`trn_bridge`](6.trn_bridge) (`trn_rx`, `trn_tx`, `trn_tx_throttle`), from openPCIE, cut to what this core uses, turns the TRN bus into the SOC's two 64-bit AXI-Stream streams (`axis_if`), as the AXI wrapper of `PCIE_2_1` does. Behind it, with `PLUS_EDUBOS5` = 1, `soc_top` runs the PIO TestApp firmware on eduBOS5 (the default answers BAR0 in hardware, `hw_pio`): it serves the MemWr and MemRd to BAR0 from its memory and builds the completions ([7.soc](7.soc/README.md), [3.sw](../3.sw/README.md)).
+[`trn_bridge`](6.trn_bridge) (`trn_rx`, `trn_tx`, `trn_tx_throttle`) comes from openPCIE, cut to what this core uses. It turns the TRN bus into the SOC's two 64-bit AXI-Stream streams (`axis_if`), as the AXI wrapper of `PCIE_2_1` does. Behind it, with `PLUS_EDUBOS5` = 1, `soc_top` runs the PIO TestApp firmware on eduBOS5: it serves the MemWr and MemRd to BAR0 from its memory and builds the completions ([7.soc](7.soc/README.md), [3.sw](../3.sw/README.md)). The default build answers BAR0 in hardware instead (`hw_pio`, [below](#without-the-cpu-plus_edubos5--0)).
 
 The same TLPs on both sides of `trn_bridge` ([byte order](5.tlp/README.md#byte-order)):
 
@@ -271,18 +271,16 @@ The same TLPs on both sides of `trn_bridge` ([byte order](5.tlp/README.md#byte-o
 <div align="center"><img alt="The same TLPs on axis_if: header DW0 in [31:0], tlast and tkeep on the last beat" src="6.trn_bridge/0.doc/axis_if_format.drawio.png" width="70%"></div>
 
 ## 7) CSR, HAL and SW Interface
-The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware meets the PCIE side: `tx.send` (0x0C) and the `tx_payload` window (0x2000) for the TLPs to send, `rx.valid` (0x20) and the `rx_payload` window (0x1000) for the received one, and `status` (0x24).
+The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware meets the PCIE side: `tx.send` (0x0C) and the `tx_payload` window (0x2000) for the TLPs to send, `rx.valid` (0x20) and the `rx_payload` window (0x1000) for the received one, and `status` (0x24). The firmware polls.
 
-**Handshake:** the firmware polls.
-
-- **Rx:** the SOC writes each TLP into its RX ring (`rx_payload`, 1024 DWORDs), header first, at link speed. Only while the ring is full is `tready` low; the next TLP then waits in the TL's queues (posted/completion 512 × 64 bit, non-posted 64 × 64 bit, 8 header credits each), its credits held, so nothing is lost. `rx.valid` reads 1 while the oldest TLP, the head, is there; the firmware reads it, answers, and writes 1 to `rx.valid` to free it.
-- **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (511 × 64 bit: 15 largest TLPs, 28 of 128 bytes) holds the FSM, so it also waits for room.
+- **Rx:** the SOC writes each TLP into its RX ring (`rx_payload`, 1024 DWORDs), header first, at link speed. `tready` drops only while the ring is full. The next TLP then waits in the TL's queues (posted/completion 512 × 64 bit, non-posted 64 × 64 bit, 8 header credits each) with its credits held, so nothing is lost. `rx.valid` reads 1 while the oldest TLP is there. The firmware reads it, answers, and writes 1 to `rx.valid` to free it.
+- **Tx:** the firmware waits for the Tx FSM to be idle (`status.phy`), writes one or more TLPs into `tx_payload`, back to back, header first, then their number into `tx.send`. That write starts the FSM, which sends them in order, two DWORDs a beat. A full TL Tx queue (511 × 64 bit: 15 largest TLPs, 28 of 128 bytes) holds the FSM.
 
 <div align="center"><img src="../0.doc/2.rtl/csr-handshake.drawio.png" width="90%" alt="CSR handshake: Rx capture fills the rx window and sets rx.valid, which holds the bridge off until the firmware clears it; the firmware polls status.phy, writes the TLPs into tx_payload, and the tx.send write starts the Tx FSM"></div>
 
 > PIO bursts without the CPU: BAR2, a [`hw_pio`](5.tlp/hw_pio.sv) (`PLUS_BAR2_BURSTPIO`).
 
-The registers are written once, in SystemRDL ([`csr.rdl`](../4.build/csr_build/csr.rdl)). [PeakRDL](https://peakrdl.readthedocs.io) compiles that one file into the CSR RTL (`csr.sv`, `csr_pkg.sv`), the C header of the HAL (`csr.h`) and the register map docs ([`opencologne_pcie.md`](../4.build/csr_build/generated-files/opencologne_pcie.md)). RTL, firmware and docs cannot drift apart.
+The registers are written once, in SystemRDL ([`csr.rdl`](../4.build/csr_build/csr.rdl)). [PeakRDL](https://peakrdl.readthedocs.io) compiles that one file into the CSR RTL (`csr.sv`, `csr_pkg.sv`), the HAL's C header (`csr.h`) and the register map docs ([`opencologne_pcie.md`](../4.build/csr_build/generated-files/opencologne_pcie.md)). So RTL, firmware and docs cannot drift apart.
 
 - **Generate:** [4.build](../4.build/README.md#build-environment), step 1 (`MakefileCSR`)
 - **Firmware use:** [3.sw](../3.sw/README.md#endpoint-firmware)
@@ -294,7 +292,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 
 | Function | Where | Block |
 |---|---|---|
-| 8b/10b, serializer, CDR, comma alignment, elastic buffer | 🟩 HW | GateMate SerDes, Cologne Chip soft PHY ([1.phy](1.phy/README.md)) |
+| 8b/10b, serializer, CDR, comma alignment, RX buffer | 🟩 HW | GateMate SerDes and our `pipe_top` ([1.phy](1.phy/README.md)) |
 | LTSSM, scrambling, SKP ordered sets | 🟩 HW | MAC ([3.mac](3.mac/README.md)) |
 | Framing, sequence numbers, LCRC, Ack/Nak, replay, InitFC and UpdateFC DLLPs | 🟩 HW | DLL ([4.dll](4.dll/README.md)) |
 | TLP checks, queues, ordering, flow-control credits, error reporting | 🟩 HW | TL ([5.tlp](5.tlp/README.md)) |
@@ -310,39 +308,39 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 
 ### Without the CPU: PLUS_EDUBOS5 = 0
 
-`top_pkg` `PLUS_EDUBOS5` at `1` keeps the CPU. At `0`, the default, the endpoint is pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. A [`hw_pio`](5.tlp/hw_pio.sv) on BAR0 and [`msi_doorbell`](5.tlp/msi_doorbell.sv), on TRN below the other `hw_pio`, do for the host what the firmware does:
+This is the default. The endpoint is then pure hardware: no eduBOS5, no SOC RAM, no CSR block, no firmware. `PLUS_EDUBOS5 = 1` in `top_pkg` brings the CPU back. In its place, a [`hw_pio`](5.tlp/hw_pio.sv) on BAR0 and [`msi_doorbell`](5.tlp/msi_doorbell.sv), on TRN below the other `hw_pio`, do for the host what the firmware does:
 
 | The firmware (`3.sw/EP`) | `hw_pio` (BAR0), `msi_doorbell` |
 |---|---|
 | BAR0: 4 KB PIO memory, aliased over the 64 KB BAR | the same: a `hw_pio` with 4 KB of block RAM (`BAR0_RAM_KB`), MemWr with Byte Enables, MemRd with CplDs |
 | CplDs split at the 128-byte RCB | split at Max_Payload_Size blocks (128 or 256 bytes), as BAR2: also legal (2.3.1.1) |
-| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out; with Bus Master Enable or MSI Enable cleared meanwhile the MSI is dropped, and with Bus Master Enable the marker too if not yet sent |
+| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out. If Bus Master Enable or MSI Enable is cleared meanwhile, the MSI is dropped; with Bus Master Enable, the marker too if not yet sent |
 | PASS (`fw_pass`) after the first MemRd | the same |
 | Completions: none expected | dropped |
 
-`soc_top` and `trn_bridge` stay in the source, idle (an instance in a generate block takes no interface instance of its module on Icarus 14, iverilog#1957), and synthesis removes them. With `PLUS_EDUBOS5 = 1`, both are wires. Every `hw_pio` and its two sub-options (RAM and the user's soc_if): [5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware), with a picture per build of where each transaction ends.
+`soc_top` and `trn_bridge` stay in the source, idle, and synthesis removes them (not in a generate block: on Icarus 14 an instance there takes no interface instance of its module, iverilog#1957). With `PLUS_EDUBOS5 = 1`, both are wires. Every `hw_pio` and its two sub-options (RAM and the user's soc_if), with a picture per build of where each transaction ends: [5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware).
 
-Size and speed with and without the CPU, for every build: [README](../README.md#build-options-size-and-utilization). Without it, 1,743 to 2,035 fewer `CPE_LT`.
+Without the CPU, the design takes 1,743 to 2,035 fewer `CPE_LT`. Size and speed for every build: [README](../README.md#build-options-size-and-utilization).
 
-It is the default build, so `run-sanity.sh` and `run-regression.sh` test it as is; the CPU build runs in a copy of the checkout with the options set (`5.sim/top-copy.sh`: `rtl-cpu`, `rtl-vproc`, the regression's `cpu-*` runs). Without the CPU, BAR0 runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
+`run-sanity.sh` and `run-regression.sh` test the default as is. The CPU build runs in a copy of the checkout with the options set (`5.sim/top-copy.sh`: `rtl-cpu`, `rtl-vproc`, the regression's `cpu-*` runs). Without the CPU, BAR0 runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
 
 ---
 # Burst PIO: BAR2 in hardware
 
-With the CPU (`PLUS_EDUBOS5 = 1`), BAR0 goes through our firmware: every request is a trip through the EP's CPU, which reads it from the CSR window, works out the answer and builds the CplD. That is fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that a [`hw_pio`](5.tlp/hw_pio.sv) answers in hardware, one 64-bit beat a clock, without our EP's CPU. The host's CPU still moves the data: that is what makes it PIO.
+With the CPU (`PLUS_EDUBOS5 = 1`), every BAR0 request is a trip through the EP's firmware: fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that a [`hw_pio`](5.tlp/hw_pio.sv) answers in hardware, one 64-bit beat a clock. The host's CPU still moves the data, which is what makes it PIO.
 
-**Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit; BAR2 requests stop here, everything else passes on to the SOC unchanged:
+**Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit. BAR2 requests stop here; everything else passes on to the SOC unchanged:
 
 ```
 TL --trn_rx--> hw_pio --> trn_bridge --> SOC     BAR2 MemWr/MemRd end in the hw_pio
 TL <--trn_tx-- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 ```
 
-**MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM is two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.
+**MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM has two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.
 
 **MemRd.** One CplD per block of Max_Payload_Size the read touches (128 or 256 bytes; an Endpoint's Read Completion Boundary is 128), with Byte Count and Lower Address as in Base Specification 2.2.9 and 2.3.1.1. A read past the end of BAR2 wraps to its start. While a read is answered, further BAR2 requests wait; the SOC's TLPs keep flowing.
 
-**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the `hw_pio` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room: the SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
+**Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the `hw_pio` cannot cut in. Before its CplDs, it tells `trn_bridge` there is no Tx room. The SOC pauses at its next TLP boundary, the TLP in flight ends, then the CplDs go out. `trn_bridge` itself is openPCIE's, unchanged.
 
 **Settings** ([`top_pkg`](top_pkg.sv)):
 
@@ -352,7 +350,7 @@ TL <--trn_tx-- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 | `BAR2_SIZE_BITS` | `16` | BAR2, 2^N bytes: 64 KB |
 | `BAR2_RAM_KB`, `BAR2_SOC_IF` | `64`, `1'b0` | its RAM, all of the window; no soc_if ([5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 
-BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there is), so Linux user space can map it write-combined (`resource2_wc`); `BAR2_PREFETCH` 0 makes it 32-bit and non-prefetchable, like BAR0. The full build with it (CPU, BAR2, 64-bit DMA) met timing at 35.98 MHz (12-seed mean, 2026-12-08, `8b8ff2e`; the default build 38.57 MHz; PCLK is 31.25 MHz).
+BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there is), so Linux user space can map it write-combined (`resource2_wc`). `BAR2_PREFETCH` 0 makes it 32-bit and non-prefetchable, like BAR0. The full build (CPU, BAR2, 64-bit DMA) met timing at 35.98 MHz (12-seed mean, 2026-12-08, `8b8ff2e`; the default build 38.57 MHz; PCLK is 31.25 MHz).
 
 **How it is tested.**
 
@@ -362,7 +360,7 @@ BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there
 | Co-simulation, [5.sim](../5.sim/README.md) | the RC model's random mix in BAR0 and BAR2, data checked (`TL.ORDER`), and every TLP against the spec checker, across the first 4 KB of each BAR ([`a7rc_ep.h`](../5.sim/usercode/a7rc_ep.h)) |
 | Board, [6.test](../6.test/README.md#burst-pio-bar2) | openPCIE's RC sending real 32-DW bursts to BAR0 and BAR2; a Linux host's `ep-link-test -b 2` |
 
-**How fast: it depends on the host.** The hardware takes and sends full TLPs, 128 or 256 bytes, on par with the DMA, so it is almost a poor man's DMA. But the host has to fill them:
+**How fast: it depends on the host.** The hardware takes and sends full TLPs of 128 or 256 bytes, like the DMA. But the host has to fill them:
 
 | Who sends the TLPs | Data per TLP | Host → EP | EP → host |
 |---|---|---|---|
@@ -374,45 +372,39 @@ BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there
 
 Firmware PIO, Burst PIO and DMA side by side, and which one to use: [Access Types](../README.md#access-types).
 
-**Next: [DMA](#dma-the-ep-moves-the-data).** Burst PIO waits for the host to move the data. With DMA the EP moves it itself.
-
 ---
 # DMA: the EP moves the data
 
-**Status: built, off by default** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). Block benches, and a model of what LitePCIe's driver and `dma_test` do passes in the co-simulation, end to end. Run on a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`, 32-bit DMA window, no data corruption ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); `PLUS_DMA_ADDR64` on the same board without the 32-bit window: 4 of 4 loads, `dma_test` 0 errors.
+**Status: built, off by default** (`PLUS_DMA = 0`, [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). It passes its block benches and an end-to-end co-simulation. On a Raspberry Pi CM5 with LitePCIe's driver and `dma_test`: no data corruption with a 32-bit DMA window ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); with `PLUS_DMA_ADDR64` and no 32-bit window, 4 of 4 loads, `dma_test` 0 errors.
 
-Burst PIO still needs the host's CPU for every byte. With DMA the EP becomes a Requester: it reads and writes host memory itself, in full-size TLPs. The host's CPU only fills in descriptors and takes an MSI when a block is done.
+Burst PIO still needs the host's CPU for every byte. With DMA the EP becomes a Requester and moves the data itself, in full-size TLPs. The host's CPU only fills in descriptors and takes an MSI when a block is done.
 
-It is a hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA to SystemVerilog, with LitePCIe's register map kept, so its Linux driver and `litepcie_util dma_test` work unchanged. [`dma_top`](8.dma/dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks. BAR0 splits in two: `0x0000`-`0x7FFF` stays the firmware's PIO, `0x8000`-`0xFFFF` holds LitePCIe's registers, in hardware.
+It is a hand port of [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA to SystemVerilog, register map included, so LitePCIe's Linux driver and `litepcie_util dma_test` work unchanged. [`dma_top`](8.dma/dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks. BAR0 splits in two: `0x0000`-`0x7FFF` stays the firmware's PIO, `0x8000`-`0xFFFF` holds LitePCIe's registers, in hardware.
 
-**Details: [8.dma](8.dma/README.md)**, with the blocks, the register map, the settings, why Max_Payload_Size 256 bytes, the block benches and the co-simulation.
+**Details: [8.dma](8.dma/README.md)**: the blocks, the register map, the settings, why Max_Payload_Size 256 bytes, the block benches and the co-simulation.
 
 ---
 # Where it departs from PCIe 2.1
 
-By design: Gen1 and x1 only; no L0s, L1, L2, Loopback or Compliance; no clock tolerance compensation (common REFCLK only); framing in the DLL. Open bugs and the full lists, with spec sections and issues, per layer: [PHY](1.phy/README.md#where-it-departs-from-pcie-21), [PIPE](2.pipe/README.md#where-it-departs-from-pcie-21), [MAC](3.mac/README.md#where-it-departs-from-pcie-21), [DLL](4.dll/README.md#where-it-departs-from-pcie-21), [TL](5.tlp/README.md#where-it-departs-from-pcie-21).
+By design: Gen1 and x1 only; no L0s, L1, L2, Loopback or Compliance; common REFCLK only, so no clock tolerance compensation; framing in the DLL. Open bugs and the full lists, with spec sections and issues, per layer: [PHY](1.phy/README.md#where-it-departs-from-pcie-21), [PIPE](2.pipe/README.md#where-it-departs-from-pcie-21), [MAC](3.mac/README.md#where-it-departs-from-pcie-21), [DLL](4.dll/README.md#where-it-departs-from-pcie-21), [TL](5.tlp/README.md#where-it-departs-from-pcie-21).
 
 ---
 # On-chip debug: fpgacapZero
 
-A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0): plain Verilog, vendor-agnostic, built with the open tools. openPCIE already reads it over JTAG on the Artix-7 ([On-chip debug](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#on-chip-debug-fpgacapzero)). GateMate has no user JTAG, so here it is fcapz's UART analyzer, read over the board's debug UART ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31), upstream [fpgacapZero#89](https://github.com/lcapossio/fpgacapZero/issues/89)). Cologne Chip's own analyzer ([UG1005](../0.doc/0.Cologne-Chip/ug1005-GateMate-ILA.Aug2025.pdf)) is the vendor alternative. It needs no extra cable: it talks over the configuration SPI, through the same USB-to-SPI adapter that loads the bitstream. While loading, the chip's configuration controller is the SPI master; once the design runs, the roles swap: the analyzer in the fabric is the SPI slave on the same pins (by default `IO_WA_A5` SCLK, `IO_WA_A4` MOSI, `IO_WA_B3` MISO), and `ILAcop.py` on the PC is the master. An SPI transport for fcapz would do the same, with no UART adapter.
+A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz): plain Verilog, vendor-agnostic, built with the open tools. openPCIE already reads it over JTAG on the Artix-7 ([On-chip debug](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#on-chip-debug-fpgacapzero)). GateMate has no user JTAG, so here it is fcapz's UART analyzer, read over the board's debug UART ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31), upstream [fpgacapZero#89](https://github.com/lcapossio/fpgacapZero/issues/89)).
+
+Cologne Chip's own analyzer ([UG1005](../0.doc/0.Cologne-Chip/ug1005-GateMate-ILA.Aug2025.pdf)) is the vendor alternative. It needs no extra cable: it talks over the configuration SPI, through the USB-to-SPI adapter that loads the bitstream. While loading, the chip's configuration controller is the SPI master. Once the design runs, the roles swap: the analyzer in the fabric is the SPI slave on the same pins (by default `IO_WA_A5` SCLK, `IO_WA_A4` MOSI, `IO_WA_B3` MISO), and `ILAcop.py` on the PC is the master. An SPI transport for fcapz would do the same, with no UART adapter.
 
 ---
 # Future Development
 
-1. **PIO bursts: done** (2026-12-01), BAR2 in hardware ([Burst PIO](#burst-pio-bar2-in-hardware)).
-2. **MSI: done** (2026-12-01): the capability at 90h, the TL sends the MWr; LitePCIe's driver needs it.
-3. **DMA: done** (`PLUS_DMA`, 2026-12-09: on a board, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), with [LitePCIe](https://github.com/enjoy-digital/litepcie) ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)).
-   - The EP becomes a Requester: a DMA engine issues MemWr and MemRd to host memory, once Bus Master Enable is set.
-   - It needs tags and outstanding-request tracking, Completion reassembly and timeouts, and Tx arbitration with the PIO path.
-   - ✅ Max_Payload_Size Supported 128 → 256 bytes ([why](8.dma/README.md#max_payload_size-128-or-256-bytes)).
-   - We port LitePCIe's DMA to SystemVerilog ourselves; the core goes into LiteX as a LitePCIe PHY later ([DMA](8.dma/README.md#max_payload_size-128-or-256-bytes)).
-4. **LiteX integration: next** ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), PR [#60](https://github.com/chili-chips/openCologne-PCIE/pull/60)).
-5. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
-   - First, the GateMate SerDes must run reliably at 5 Gbps: it has trouble there today ([1.pcb](../1.pcb/README.md)).
-   - The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and CC's PIPE logic would also need.
+1. **Done:** Burst PIO ([BAR2 in hardware](#burst-pio-bar2-in-hardware)); MSI (capability at 90h, the TL sends the MWr; LitePCIe's driver needs it); DMA with [LitePCIe](https://github.com/enjoy-digital/litepcie) (`PLUS_DMA`, on a board: [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), with Max_Payload_Size Supported raised to 256 bytes ([why](8.dma/README.md#max_payload_size-128-or-256-bytes)).
+2. **Next: LiteX integration**, the core as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), PR [#60](https://github.com/chili-chips/openCologne-PCIE/pull/60)).
+3. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
+   - First, the GateMate SerDes must run reliably at 5 Gbps; it has trouble there today ([1.pcb](../1.pcb/README.md)).
+   - Every link trains at 2.5 GT/s first (4.2.4.7). The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and `pipe_top` would need too.
    - A fabric FSM reprograms the SerDes through its regfile: PLL off, `PLL_CFG1` (`PLL_OUT_DIVSEL` 1 → 0), PLL on, wait for lock, then `PhyStatus`.
-   - PCLK doubles to 62.5 MHz and stops during the relock, so everything above the PHY must close timing at Gen2, which the A1 can hardly reach ([Gen2 on the A1](../4.build/README.md#gen2-on-the-a1)).
+   - PCLK doubles to 62.5 MHz and stops during the relock. Everything above the PHY must close timing at Gen2, which the A1 can hardly reach ([Gen2 on the A1](../4.build/README.md#gen2-on-the-a1)).
 
 ---
 ---
@@ -420,18 +412,18 @@ A logic analyzer inside the FPGA is the board's waveform viewer. Ours will be [f
 
 ### RTL coding guidelines
 
-IEEE 1800-2009 SystemVerilog, the same rules as on [openPCIE](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#rtl-coding-rules), for our RTL and the models standing in for it. [`run-lint`](../4.build/hw_build/run-lint.sh), [`run-format`](../4.build/hw_build/run-format.sh) and [`run-leq`](../4.build/hw_build/run-leq.sh) are in `4.build/hw_build`.
+IEEE 1800-2009 SystemVerilog, with the same rules as [openPCIE](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/README.md#rtl-coding-rules), for our RTL and the models that stand in for it. The checkers, [`run-lint`](../4.build/hw_build/run-lint.sh), [`run-format`](../4.build/hw_build/run-format.sh) and [`run-leq`](../4.build/hw_build/run-leq.sh), are in `4.build/hw_build`.
 
-- **One place for bit positions:** TLP header fields and sideband bits are packed structs in a `_pkg` (openPCIE: [`pcie_pkg.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/pcie_pkg.sv)). Use their members, never raw slices like `tdata[30:29]`. Reserved bits `rsvd0`, `rsvd1`, ... make each struct span its full width.
+- **One place for bit positions:** TLP header fields and sideband bits are packed structs in a `_pkg` (openPCIE: [`pcie_pkg.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/pcie_pkg.sv)). Use their members, never raw slices like `tdata[30:29]`. Reserved bits `rsvd0`, `rsvd1`, ... fill each struct to its full width.
 - **Declare and size once:** widths, constants and types live in a `_pkg` (e.g. `TRN_DATA_W` in `trn_pkg`); no module redeclares them.
-- **Fewer, richer ports:** interfaces and struct-typed ports, not many scalars; same for internal signals.
-- **Packages:** `import p::*;` in the module or interface header, right after its name, never after the port list (an interface without ports: `interface x_if import p::*; ();`); wildcard only, no selective `import p::name;`; no `p::` prefix on a use; no import at file level. A package imports in its body. `run-format.sh --check` reports them.
-- **Bitwise, not logical, outside conditions:** `&&` and `||` only in an `if`/`while`/`for` condition; elsewhere `&`, `|`, and `~` for `!` in an `assign`, on 1-bit operands. An integer parameter used as a flag is `(P != 0)`; a vector under `!` is `~|v`. Mind precedence: `&` binds tighter than `|` but looser than `==`. `run-format.sh --check` reports them.
-- **No macros for code:** a `` `define`` with arguments or a body over several lines stands in for code: write the code (a loop, function, struct or interface). Flags (`` `ifdef``), include guards and value macros are fine; eduBOS5 keeps its own. `run-format.sh --check` reports them.
-- **Parameters, not a macro per feature:** a few main macros select the view (`SIM_ONLY`, `SYNTHESIS`). Any other simulation or test knob is a parameter with the hardware default, passed down from the top and set by the bench (Verilator `-G`).
-- **Case:** signals and ports lower case; constants (parameters, localparams, enum values, macros) UPPER CASE. Only vendor hard-macro and primitive pins (`CC_SERDES`, `CC_BUFG`, `CC_USR_RSTN`, ...) keep vendor names.
-- **Descriptor names:** a signal of a `tl_pkg` header or sideband type is named `*_dw0` ... `*_dw3`, `*_hdr_*` or `*_tuser` (e.g. `q_dw0` in `dma_csr`, `cpl_dw1` in `cpl_gen`). It reads only the fields it needs; `run-lint.sh` waives the unread fields by that name.
-- **Procedural blocks:** `always_ff` for flip-flops, `always_comb` for combinational logic, never plain `always`. `unique case` for parallel muxes covering every value, `unique0 case` where no item may match, `priority case` for priority encoders; never plain `case`. Every `unique` and `priority case` has a sensible `default`, also one whose items cover every value (slang's case-redundant-default is waived for it; `run-lint.sh` checks it); only a `unique0 case` has none.
+- **Fewer, richer ports:** interfaces and struct-typed ports and signals, not many scalars.
+- **Packages:** `import p::*;` in the module or interface header, right after its name (an interface without ports: `interface x_if import p::*; ();`). Wildcard only: no `import p::name;`, no `p::` prefix, no import at file level. A package imports in its body.
+- **Bitwise, not logical, outside conditions:** `&&` and `||` only in an `if`/`while`/`for` condition; elsewhere `&`, `|` and `~` on 1-bit operands. An integer flag parameter is `(P != 0)`; a vector under `!` is `~|v`. Mind precedence: `&` binds tighter than `|` but looser than `==`.
+- **No macros for code:** a `` `define`` with arguments or a multi-line body is code in disguise: write a loop, function, struct or interface. Flags (`` `ifdef``), include guards and value macros are fine; eduBOS5 keeps its own. `run-format.sh --check` reports this rule and the two above.
+- **Parameters, not a macro per feature:** a few main macros select the view (`SIM_ONLY`, `SYNTHESIS`). Every other simulation or test knob is a parameter with the hardware default, passed down from the top and set by the bench (Verilator `-G`).
+- **Case:** signals and ports lower case; constants (parameters, localparams, enum values, macros) UPPER CASE. Only hard-macro and primitive pins (`CC_SERDES`, `CC_BUFG`, `CC_USR_RSTN`, ...) keep vendor names.
+- **Descriptor names:** a signal of a `tl_pkg` header or sideband type is named `*_dw0` ... `*_dw3`, `*_hdr_*` or `*_tuser` (e.g. `q_dw0` in `dma_csr`, `cpl_dw1` in `cpl_gen`). It reads only the fields it needs, and `run-lint.sh` waives the rest by that name.
+- **Procedural blocks:** `always_ff` and `always_comb`, never plain `always`. Never plain `case` either: `unique case` for a parallel mux over every value, `unique0 case` where no item may match, `priority case` for a priority encoder. Every `unique` and `priority case` has a sensible `default`, even when its items cover every value (slang's case-redundant-default is waived; `run-lint.sh` checks it). Only `unique0` has none.
 
   | Keyword | Several items match | No item matches | Synthesis meaning |
   |---|---|---|---|
@@ -439,31 +431,37 @@ IEEE 1800-2009 SystemVerilog, the same rules as on [openPCIE](https://github.com
   | `unique0` | violation | allowed, nothing happens | `parallel_case` only |
   | `priority` | first one wins | violation, unless there is a `default` | ordered (priority) logic |
 
-  `unique0` (IEEE 1800-2009) is the simulation-aware `parallel_case`; the old work-around, `unique case` with an empty `default`, is not used.
-- **`logic`, not `wire`:** every signal and port is `logic`, every `input`/`output` typed (`input logic ...`), never defaulting to `wire`. Only an `inout` would be a `wire`; there are none. `wire x = expr;` becomes `logic x;` + `assign x = expr;` (`logic x = expr;` is only an initial value).
-- **`initial` blocks:** not in RTL, except `$readmemh` of the firmware into the SOC RAM and the register-file clear in `edubos5_rf.sv` (FPGA only). Models and test benches may use them freely.
-- **No `` `timescale `` anywhere of ours:** the run scripts and the Makefile pass 1ns/10ps on the command line. RTL has no `#` delays; the behavioural SerDes model (`1.phy/2.openSERDES_BFM`) keeps its own `` `timescale `` and delays. A directive in only some files is a lint finding (Verilator TIMESCALEMOD).
-- **Source lists:** [`top.filelist`](top.filelist) lists the design in compile order, through one sub-list per layer (`2.pipe/pipe.filelist`, `3.mac/mac.filelist`, ...): one path a line, relative to the list, `-F` for a sub-list, no defines or options. Every flow renders them with [`filelist.sh`](../4.build/hw_build/filelist.sh): synthesis, lint, LEQ, format, LintCrux, the co-simulation (`5.sim`) and the block benches (`*/sim/tb_*.filelist`, which take the layers they need). A new file goes into its layer's list, once; no script names design files.
-- **No initial values on registers:** a register gets its value from the reset branch of its `always_ff`. Not even the reset source needs one: GateMate's `CC_USR_RSTN` asserts reset at configuration, PERST# asserts it later, and every other reset derives from them ([`clk_rst_gen.sv`](clk_rst_gen.sv); openPCIE's Xilinx design needs INIT-value flops for this, `u_rst_sync0/1` in [its `clk_rst_gen.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/clk_rst_gen.sv)).
+  `unique0` (IEEE 1800-2009) is the simulation-aware `parallel_case`; we don't use the old `unique case` with an empty `default`.
+- **`logic`, not `wire`:** every signal and port is `logic`, every `input`/`output` typed (`input logic ...`). Only an `inout` would be a `wire`; there are none. `wire x = expr;` becomes `logic x;` + `assign x = expr;` (`logic x = expr;` is only an initial value).
+- **`initial` blocks:** not in RTL, except `$readmemh` of the firmware into the SOC RAM and the register-file clear in `edubos5_rf.sv` (FPGA only). Models and benches may use them freely.
+- **No `` `timescale `` anywhere of ours:** the run scripts and the Makefile pass 1ns/10ps on the command line. RTL has no `#` delays. The SerDes model (`1.phy/2.openSERDES_BFM`) keeps its own `` `timescale `` and delays. A directive in only some files is a lint finding (Verilator TIMESCALEMOD).
+- **Source lists:** [`top.filelist`](top.filelist) lists the design in compile order, through one sub-list per layer (`2.pipe/pipe.filelist`, `3.mac/mac.filelist`, ...): one path a line, relative to the list, `-F` for a sub-list, no defines or options. Every flow renders them with [`filelist.sh`](../4.build/hw_build/filelist.sh): synthesis, lint, LEQ, format, LintCrux, `5.sim` and the block benches (`*/sim/tb_*.filelist`). A new file goes into its layer's list, once; no script names design files.
+- **No initial values on registers:** a register gets its value from the reset branch of its `always_ff`. Even the reset source needs none: `CC_USR_RSTN` asserts reset at configuration, PERST# later, and every other reset derives from them ([`clk_rst_gen.sv`](clk_rst_gen.sv)). openPCIE's Xilinx design needs INIT-value flops for this (`u_rst_sync0/1` in [its `clk_rst_gen.sv`](https://github.com/chili-chips/openPCIE/blob/main/2.rtl/0.common.opensource/src/pcie/clk_rst_gen.sv)).
 - **Resets:**
-  - **Asynchronous, active low:** `always_ff @(posedge clk or negedge rst_n)`, the reset branch first: `if (!rst_n) begin ... end else begin ... end`. No synchronous reset: a sync clear from logic is no reset (`run-lint.sh` does not count it).
-  - **Asserted at once, released on the clock:** [`clk_rst_gen.sv`](clk_rst_gen.sv) releases each clock domain's reset through two flops (`rst_pipe_n` on `clk_aon`, `mac_rst_n` on PCLK), so every flop leaves reset on the same edge. A reset is never used in a domain other than the one it was released on.
-  - **One tree:** CC_USR_RSTN and PERST# make `perst_por_n`; every other reset derives from it. A block reset may be a flop output in the same domain, never a combinational signal: e.g. `core_rst_n`, a flop that follows `dll_up`, resets `trn_bridge` and the SOC on DL_Down.
-  - **Control flops get a reset, data flops need none:** a flop that reaches an enable, a reset, a mux select or a memory port enable has a reset, or an X there can lock the design up. Data and address flops may go without one, which saves routing on wide buses. `run-lint.sh` checks it ([`run-lint-reset.py`](../4.build/hw_build/run-lint-reset.py)); a data flop that ends up in a control input anyway is waived by name in `run-lint-waivers.txt`. The checkrtl phase checks it too (`xctrl`): a data register with no reset it takes for control carries `(* checkrtl_data *)`, with the reason on the line above.
-  - **Exceptions:** `2.pipe`, `3.mac` and `4.dll` keep their active-high `reset` for now.
+  - **Asynchronous, active low:** `always_ff @(posedge clk or negedge rst_n)`, the reset branch first: `if (!rst_n) begin ... end else begin ... end`. A synchronous clear from logic is no reset (`run-lint.sh` does not count it).
+  - **Asserted at once, released on the clock:** [`clk_rst_gen.sv`](clk_rst_gen.sv) releases each domain's reset through two flops (`rst_pipe_n` on `clk_aon`, `mac_rst_n` on PCLK), so every flop leaves reset on the same edge. A reset is used only in the domain it was released on.
+  - **One tree:** CC_USR_RSTN and PERST# make `perst_por_n`, and every other reset derives from it. A block reset may be a flop in the same domain, never combinational: e.g. `core_rst_n`, a flop that follows `dll_up`, resets `trn_bridge` and the SOC on DL_Down.
+  - **Control flops get a reset, data flops need none:** a flop that reaches an enable, a reset, a mux select or a memory port enable has a reset, or an X there can lock the design up. Data and address flops may go without, which saves routing on wide buses. `run-lint.sh` checks it ([`run-lint-reset.py`](../4.build/hw_build/run-lint-reset.py)); a data flop that reaches a control input anyway is waived by name in `run-lint-waivers.txt`. The checkrtl phase (`xctrl`) checks it too: a data register without reset that it takes for control carries `(* checkrtl_data *)`, with the reason on the line above.
+  - **Exception:** `4.dll` keeps its active-high `reset` for now.
 - **Arrays, not flat buses:** arrays of lanes or structs, no index arithmetic on flat buses.
 - **Block RAM: write, else read.** GateMate block RAM has no read-first mode, so Yosys builds one in fabric for a memory that may read and write in one clock ([how to avoid it](../4.build/README.md#block-ram-without-read-first)).
-- **`/*LINT:OK*/`:** marks an unused *output* pin of a hard macro, primitive or third-party core as reviewed: `.PIN (/*LINT:OK*/)`, with a `// reason` if not obvious. Never on an input (`run-lint.sh` flags it); unused inputs are tied off.
-- **No-connects:** unused bits of a hard-macro or primitive output go to `NC_` signals: `{NC_x, used}` on a bus pin, or an `NC_` signal for an unused lane. `NC_` signals are never read.
-- **Lint:** fix findings at the root; waive only as a last resort, as described in [`run-lint-waivers.txt`](../4.build/hw_build/run-lint-waivers.txt). Don't mold legal, intended code around one tool's quirk (e.g. slang on `unique case` with a `default`, Verilator on unpacked-struct members written by separate processes): waive it with a reason.
-- **Variants in one file:** a parameter selects the variant inside one module, never a module copy. Differences go in `generate` ... `endgenerate` with named branches, `if (PARAM == ...) begin : g_x` / `else begin : g_y`. A variant needing no circuit ties the signal to a constant, not an unused flop. Example: `go2exec` in [`edubos5.sv`](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/edubos5.sv).
-- **Flopped controls:** a high-fanout control (load enable, mux select) comes from a flop next to the logic it serves. Its next value derives from existing signals; no FSM is copied or edited for it.
+- **`/*LINT:OK*/`:** marks an unused *output* pin of a hard macro, primitive or third-party core as reviewed: `.PIN (/*LINT:OK*/)`, with a `// reason` if not obvious. Never on an input (`run-lint.sh` flags it): tie unused inputs off.
+- **No-connects:** unused bits of a hard-macro or primitive output go to `NC_` signals (`{NC_x, used}` on a bus pin), which are never read.
+- **Lint:** fix findings at the root; waive only as a last resort, as [`run-lint-waivers.txt`](../4.build/hw_build/run-lint-waivers.txt) describes. Don't bend legal, intended code around one tool's quirk (e.g. slang on `unique case` with a `default`, Verilator on unpacked-struct members written by separate processes): waive it, with a reason.
+- **Variants in one file:** a parameter selects the variant inside one module, never a module copy. Differences go in `generate` blocks with named branches, `if (PARAM == ...) begin : g_x` / `else begin : g_y`. A variant needing no circuit ties the signal to a constant, not an unused flop. Example: `go2exec` in [`edubos5.sv`](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/edubos5.sv).
+- **Flopped controls:** a high-fanout control (load enable, mux select) comes from a flop next to the logic it serves, its next value derived from existing signals. No FSM is copied or edited for it.
 - **One signal per function:** no `x` plus `x_q` pairs. When a control is registered, the flop is the signal.
 - **Minimal logic:** leave out terms that do not change behaviour, and say why in a comment (e.g. `go2exec` ignores the `SYSTEM` halt).
-- **Assertions:** only under an `ifdef`; the RTL is never changed for them. Simulation gets SVA, open-source formal gets immediate `assert` with `$past`; both forms stay ([eduBOS5](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md#getting-started-with-formal-proving-a-worked-example)). In an RTL file they follow these rules too (`always_ff`, reset instead of initial values). The harnesses in `formal/` are verification code, like `5.sim`.
+- **Assertions:** only under an `ifdef`; the RTL never changes for them. SVA for simulation, immediate `assert` with `$past` for open-source formal; both forms stay ([eduBOS5](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md#getting-started-with-formal-proving-a-worked-example)). In an RTL file they follow these rules too. The harnesses in `formal/` are verification code, like `5.sim`.
 - **Clean diffs:** no blank-line or alignment changes beyond what `run-format.sh` makes; check `git diff` before a commit.
 - **Models follow the RTL:** a model keeps the ports, interfaces, structs, loops and names of the RTL it replaces.
-- **Formatting:** [`run-format.sh`](../4.build/hw_build/run-format.sh) puts every `if`, `else`, `always`, `for` and `initial` body in `begin` ... `end`, even a single statement, then runs Verible (`verible-verilog-format`) at its defaults plus all alignment options set to `align`, `end` and `else` on separate lines, LF line endings (flags in the script). A named parameter or port connection has at least one space before its `(`: `.NAME (signal)`. A `logic` declaration next to the `assign` that drives it: in a block of adjacent `logic` and `assign` lines the names share a column, and so do the `=`. A module port list is one alignment: the same direction, type, dimension, name and comment columns in every group of ports. An interface port has no direction: its type starts in the direction column, its name in the name column. A function or task header that does not fit on one line takes one argument per line, 4 spaces in, with aligned columns, and `);` on its own line. A conditional `assign` that does not fit on one line takes three: the condition, then `? a` and `: b` under the `=`. Max 100 columns; wrap longer lines by hand. Run it last, after lint, before a commit; `--check` only lists unformatted files.
+- **Formatting:** [`run-format.sh`](../4.build/hw_build/run-format.sh) does it; run it last, after lint (`--check` only lists unformatted files). It wraps every `if`, `else`, `always`, `for` and `initial` body in `begin` ... `end`, then runs Verible (`verible-verilog-format`) with every alignment option on, `end` and `else` on their own lines, LF endings (flags in the script). Beyond that:
+  - `.NAME (signal)`: at least one space before the `(` of a named connection;
+  - adjacent `logic` and `assign` lines share a name column and an `=` column;
+  - a module port list is one alignment: direction, type, dimension, name and comment columns. An interface port's type starts in the direction column;
+  - a long function or task header takes one argument per line, 4 spaces in, aligned, `);` on its own line;
+  - a long conditional `assign` takes three lines: the condition, then `? a` and `: b` under the `=`;
+  - at most 100 columns; wrap longer lines by hand.
 
 ---
 ---
@@ -476,10 +474,10 @@ Lint finds what tests miss: undriven signals, truncated widths, unintended latch
 | `run-lint.sh` | Verilator, Yosys, slang, Verible; the reset, RAM and IOB-flop rules; clock and reset domain crossings (checkrtl); `/*LINT:OK*/` only on outputs; the block benches' unused signals (`bench`) | each tool has blind spots; together they see more; the benches build with `-Wno-lint` |
 | [`run-lintcrux.sh`](../4.build/lintcrux_build/run-lintcrux.sh) | [LintCrux](https://lintcrux.app): Verilator, Verible, slang and svlint in one run, gated by a baseline (`lintcrux.yml`, SARIF to code scanning) | one table for all engines; svlint adds functional rules (blocking in `always_ff`, ...) |
 | `run-format.sh` | `begin`/`end`, Verible format | diffs show only real changes |
-| `run-leq.sh` | Yosys formal equivalence, old vs new RTL, about a minute if nothing changed | proves a cleanup changes nothing: `run-leq.sh --ref HEAD`; or an option that is off: `run-leq.sh --ref HEAD PLUS_DMA=0`. `run-leq.sh --self-test` checks the check: deliberate changes in the TL, DLL, MAC and reset must fail (a black box left as a cell once hid the whole receive path) |
+| `run-leq.sh` | Yosys formal equivalence, old vs new RTL, about a minute if nothing changed | proves a cleanup changes nothing (`run-leq.sh --ref HEAD`), or that an option is truly off (`run-leq.sh --ref HEAD PLUS_DMA=0`). `run-leq.sh --self-test` checks the check: deliberate changes in the TL, DLL, MAC and reset must fail (a black box left as a cell once hid the whole receive path) |
 | `run-synth.sh` | Yosys `synth_gatemate` | the RTL maps to GateMate; cell count |
 
-Example: the first run flagged a latch in the MAC scrambler (128 `CC_DLT` cells, since fixed): a combinational `always` that skips an assignment on some path must hold the old value. The simulation passed; only lint caught it.
+An example: the first lint run flagged a latch in the MAC scrambler (128 `CC_DLT` cells, since fixed). A combinational `always` that skips an assignment on some path must hold the old value. The simulation passed; only lint caught it.
 
 Next: wider `run-lint.sh` coverage.
 
@@ -495,7 +493,7 @@ Found this way: an array one word short, a signed shift and an uninitialised cou
 
 #### Simulation: cross-checked
 
-A passing run is believed only when independent checkers agree. Details: [5.sim](../5.sim/README.md), and openPCIE's [5.sim](https://github.com/chili-chips/openPCIE/tree/main/5.sim) for the RC model.
+We believe a passing run only when independent checkers agree. Details: [5.sim](../5.sim/README.md), and openPCIE's [5.sim](https://github.com/chili-chips/openPCIE/tree/main/5.sim) for the RC model.
 
 | Checker | How | Catches |
 |---|---|---|
@@ -515,23 +513,23 @@ Where they disagree: the spec text first, then the hard macro, then WaveCrux.
 | JanusHDL | here | the same checker lines as Verilator (EP model) |
 | XSIM (Vivado) | openPCIE | our EP RTL behind the real PCIE_2_1 hard macro (`make run EP=ocp`): firmware PASS, no link errors. The same run with the default scheduling and with `--disable_multi_driver_resolution_scheduling` must give the same trace: no race decides a result |
 
-Comparing them found three bugs in the models that one simulator alone hid: electrical idle unseen on 4-state simulators, a start-up race and a sampling race (openPCIE [issues 53, 55, 56](https://github.com/chili-chips/openPCIE/tree/main/5.sim#simulation-issues)).
+Comparing them found three model bugs that one simulator alone hid: electrical idle unseen on 4-state simulators, a start-up race and a sampling race (openPCIE [issues 53, 55, 56](https://github.com/chili-chips/openPCIE/tree/main/5.sim#simulation-issues)).
 
 #### Simulation: layer by layer
 
-These test benches cover the EP, layer by layer, each checking its layer against a link partner that does not share its code. Each is described next to its sources.
+One bench per layer, each against a link partner that shares none of its code. Each is described next to its sources.
 
 | Layer | Simulation | DUT | Checked against | Simulator | pcieVHost | Status |
 |---|---|---|---|---|---|---|
 | PIPE | [`2.pipe/sim`](2.pipe/sim) `run-pipe.sh` | `pipe_top` | a SerDes that answers late, wrong or not at all | Verilator | no | passes |
-| DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, end to end on the serial line | a second copy of the same stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a DLLP with a bad CRC dropped, UpdateFC | Icarus | no | passes, also with `--inject=stp` or `end` (2026-11-29, [#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
-| DLL, receive side | [`4.dll/sim`](4.dll/sim) `run-dll-rx.sh` | `dll_rx` and `rx_framer`, fed as the MAC does | a random stream of TLPs and DLLPs at any byte, with everything that goes wrong on a line; a model of 3.5.3.1 says what must come out | Verilator | no | passes (2026-12-04) |
-| DLL, several TLPs in flight | [`4.dll/sim`](4.dll/sim) `run-retry.sh` | `dll_top`, between a TL that sends whenever it may and the link | a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, retrains and drops the link; each TLP must arrive once, whole and in order | Verilator | no | passes (2026-12-03, [#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) |
+| DLL over PIPE + PHY | [`4.dll/sim`](4.dll/sim) `run-dll-phy.sh` | DLL, MAC/LTSSM, PIPE and SerDes BFM, on the serial line | a second copy of the stack: training to L0, InitFC, TLPs both ways, Nak and replay of a corrupted sequence number, TLP byte or LCRC, a bad-CRC DLLP dropped, UpdateFC | Icarus | no | passes, also with `--inject=stp` or `end` ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3) fixed) |
+| DLL, receive side | [`4.dll/sim`](4.dll/sim) `run-dll-rx.sh` | `dll_rx` and `rx_framer`, fed as the MAC does | random TLPs and DLLPs at any byte, with every line fault; a model of 3.5.3.1 says what must come out | Verilator | no | passes |
+| DLL, several TLPs in flight | [`4.dll/sim`](4.dll/sim) `run-retry.sh` | `dll_top`, between a TL that sends whenever it may and the link | a link partner that loses and corrupts TLPs, Acks and Naks at random, merges Acks, retrains and drops the link; each TLP must arrive once, whole and in order | Verilator | no | passes ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)) |
 | LTSSM | [`3.mac/sim`](3.mac/sim) `run-ltssm.sh` | `ltssm` | every state's way in and out, timeouts, Disable Scrambling, polarity (set in Polling, cleared in Detect), LinkUp | Verilator | no | passes |
 | MAC | [`3.mac/sim`](3.mac/sim) `run-mac.sh` | the MAC's receive and transmit paths | SKP, TS1 and TS2 of either polarity, whole or broken, other symbols: what the LTSSM and the DLL get | Verilator | no | passes |
-| TL, receive side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-rx.sh` | `tlp_rx`, the queues and `tlp_rx_dispatch`, fed as the DLL does | random TLPs, good and bad; a model of the spec says what must come of each, in which order | Verilator | no | passes (2026-12-05) |
-| TL, transmit side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-tx.sh` | `tlp_tx`, between `cpl_gen`'s TLPs, the SOC's and the DLL | random TLPs from both sources, a host that gives credits back late, DLLPs to ignore; a model of the spec checks the credit gate, the order and that no TLP waits for ever | Verilator | no | passes (2026-12-05) |
-| TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a test bench in the roles of the DLL, the host and a PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
+| TL, receive side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-rx.sh` | `tlp_rx`, the queues and `tlp_rx_dispatch`, fed as the DLL does | random TLPs, good and bad; a model of the spec says what must come of each, in which order | Verilator | no | passes |
+| TL, transmit side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-tx.sh` | `tlp_tx`, between `cpl_gen`'s TLPs, the SOC's and the DLL | random TLPs from both sources, a host that gives credits back late, DLLPs to ignore; a model of the spec checks the credit gate, the order and that no TLP waits for ever | Verilator | no | passes |
+| TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a bench playing DLL, host and PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
 | PIO in hardware | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `hw_pio` with `trn_bridge`, at TRN and AXI-Stream; RAM, RAM + soc_if, soc_if | a TL model, a reference memory and a soc_if memory model: random MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
 | MSI doorbell | [`5.tlp/sim`](5.tlp/sim) `run-db.sh` | `msi_doorbell` | which 1-DW MemWrs ring it (address, First DW BE, MSI Enable, Bus Master Enable; 3DW and 4DW): one MWr to BAR0_MSI_MARKER and one MSI each, every write on to hw_pio | Verilator | no | passes |
 | Link counters | [`5.tlp/sim`](5.tlp/sim) `run-cnt.sh` | `link_counters` | a model, every clock: random events and clears, the wrap from FFFF_FFFFh to 0, 8b/10b errors only in L0 | Verilator | no | passes |

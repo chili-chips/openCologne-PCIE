@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   cpl_gen: builds the TL's own TLPs: Cpl and CplD for Configuration and Unsupported
-//   Requests, PME_TO_Ack, the error Messages, and the MSI MWr.
+//   cpl_gen: builds the TL's own TLPs: Cpl and CplD for Configuration and
+//   Unsupported Requests, PME_TO_Ack, the error Messages and the MSI MWr.
 //==========================================================================
 
 module cpl_gen
@@ -70,8 +70,7 @@ module cpl_gen
   assign pending = pending_cor | pending_nonfatal | pending_fatal;
   assign start_cpl = (state == IDLE) & cpl_req;
   assign start_msg = (state == IDLE) & ~cpl_req & ~cpl_hold & pending;
-  // an MSI after every TLP the user sent before it (it may not pass them,
-  // 2.4.1), and after the error Messages
+  // An MSI may not pass the error Messages or the user's earlier TLPs (2.4.1)
   assign start_msi = (state == IDLE)
                    & ~cpl_req
                    & ~cpl_hold
@@ -80,12 +79,10 @@ module cpl_gen
                    & msi.enable
                    & bus_master
                    & app_idle;
-  // A request while MSI Enable or Bus Master Enable is clear is dropped: no
-  // MSI may go then (Base 2.1, 6.1.4; 7.5.1.1: Bus Master Enable 0, no
-  // Memory Requests, MSI being one), and a request held would hold its user:
-  // msi_doorbell takes no RX meanwhile, and the CfgWr that would set them
-  // again waits behind it (S5). Our choice: no MSI once they are set again,
-  // the user's status (dma_csr's vector, the firmware's) still shows the event
+  // With MSI Enable or Bus Master Enable clear no MSI may go (6.1.4,
+  // 7.5.1.1): the request is dropped. Holding it would stall msi_doorbell,
+  // and the CfgWr that sets the bits again waits behind it (S5). The user's
+  // status still shows the event.
   assign int_rdy = start_msi | (int_req & ~(msi.enable & bus_master));
   assign msi_4dw = (msi.uaddr != '0);
 
@@ -196,8 +193,8 @@ module cpl_gen
             state                  <= WORD0;
           end
           else if (start_msi) begin
-            // MWr of the Message Data to the Message Address (6.1.4): 3DW
-            // {DW1, DW0}, {data, DW2}; 4DW {DW1, DW0}, {DW3, DW2}, {-, data}
+            // MWr of the Message Data to the Message Address (6.1.4). Words:
+            // 3DW {DW1, DW0}, {data, DW2}; 4DW {DW1, DW0}, {DW3, DW2}, {-, data}
             word0_hdr_dw01.dw1.req <= msi_dw1;
             word0_hdr_dw01.dw0     <= msi_dw0;
             if (msi_4dw) begin

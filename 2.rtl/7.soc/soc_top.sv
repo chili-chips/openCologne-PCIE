@@ -6,8 +6,8 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   soc_top: the SOC behind the PCIe core: the CPU, its RAM and the CSR block, with the
-//   TLPs the firmware sends and receives.
+//   soc_top: the SOC behind the PCIe core. The CPU, its RAM and the CSR
+//   block, with the TLPs the firmware sends and receives.
 //==========================================================================
 
 module soc_top
@@ -31,8 +31,8 @@ module soc_top
     output logic   fw_pass     // the firmware has reported PASS, for an LED
 );
 
-  // The CPU's bus (soc_if, eduBOS5's), with the RAM and the CSR block on it.
-  // soc_top is its fabric: it decodes the address and muxes the answers
+  // The CPU's bus (eduBOS5's soc_if), with the RAM and the CSR block on it.
+  // soc_top is the fabric: it decodes the address and muxes the answers.
   soc_if bus (
       .arst_n (resetn),
       .clk    (clk)
@@ -47,8 +47,8 @@ module soc_top
   logic        ram_ready;
   logic [31:0] ram_rdata;
 
-  // CPU word address (soc_if addr, byte address bits [31:2]): byte address
-  // bit 28 picks the PCIe CSR (0x3000_0000) or the RAM
+  // CPU word address (soc_if addr = byte address [31:2]). Byte address
+  // bit 28 picks the PCIe CSR (0x3000_0000) or the RAM.
   typedef struct packed {
     logic [2:0]  nc_region;  // [29:27] byte address [31:29]
     logic        bridge;     // [26]   byte address [28]
@@ -60,29 +60,24 @@ module soc_top
   assign addr = bus.addr;
 
   // -------------------------------------------------------------------------
-  // The CPU -- two interchangeable implementations
+  // The CPU, in one of two forms
   //
-  //   default             : the eduBOS5 RTL core (CPU.eduBOS5, a copy from
-  //                         the eduBOS5 repo), 3-stage pipeline, register file in
-  //                         block RAM, executing firmware.hex out of the RAM
-  //                         below; top_pkg SOC_CPU_2STAGE for 2-stage.
-  //   `define SOC_CPU_VPROC : the VProc virtual processor, so that a native
-  //                         C/C++ program or the rv32 ISS drives the very
-  //                         same bus. Co-simulation only -- see 5.sim.
+  //   default             : eduBOS5 (CPU.eduBOS5, a copy of the eduBOS5
+  //                         repo's), running firmware.hex from the RAM.
+  //   `define SOC_CPU_VPROC : the VProc virtual processor. A native C/C++
+  //                         program or the rv32 ISS drives the same bus.
+  //                         Co-simulation only, see 5.sim.
   //
-  // Nothing else in the SOC changes: the address decode, the CSR and the PCIe
-  // stack see the same bus either way.
+  // The rest of the SOC sees one bus either way.
   //
   // top_pkg SOC_CSR_RD_COMB (experimental): the CSR answers in the request
   // cycle, without its output register.
   // -------------------------------------------------------------------------
 
-  // KEEPME: the CPU's retired-instruction stream (RVFI). Nothing in the
-  // design reads it: it is for WaveCrux's RISC-V decoder and RVFI Commit
-  // Inspector, through tb.cpu_view in 5.sim, and for formal checks.
-  // eduBOS5 drives it with RISCV_FORMAL defined (simulation and formal
-  // only); otherwise, and under VProc, it reads 0: a native program has no
-  // instructions, and the rv32 ISS does not report them to the HDL.
+  // KEEPME: the CPU's retired instructions (rvfi_if), for WaveCrux (via
+  // tb.cpu_view in 5.sim) and formal checks. They read 0 under VProc: a
+  // native program has no instructions, and the rv32 ISS does not report
+  // them to the HDL.
   rvfi_if rvfi ();  // KEEPME
 
   localparam bit CSR_RD_FLOP = ~SOC_CSR_RD_COMB;
@@ -112,12 +107,11 @@ module soc_top
   assign rvfi.rvfi_mem_rdata = '0;
   assign rvfi.rvfi_mem_wdata = '0;
 `else
-  // eduBOS5 is Harvard: it fetches through a second, read-only port of the RAM
-  // (below), which answers in one cycle as eduBOS5 expects; its data bus is the
-  // bus. Its stores are one-cycle requests that do not wait for rdy
-  // (STORE_WAITS_RDY 0), so the rdy a store gets back, one cycle later, must
-  // not reach it: eduBOS5 would take it for the data of a load that follows.
-  // Only the rdy of a load still waiting for its data goes through.
+  // eduBOS5 is Harvard. It fetches through a second, read-only RAM port
+  // (below), which answers in one cycle. Its data side is the bus.
+  // Stores are one-cycle requests that do not wait for rdy (STORE_WAITS_RDY
+  // 0). A store's rdy, one cycle later, must not reach eduBOS5: it would
+  // take it for the data of the next load. Only a waiting load gets rdy.
   cpu_pc_t          imem_addr;
   logic      [18:0] NC_imem_addr_hi;  // the RAM decodes [12:2]
   logic      [31:0] imem_rdat;
@@ -126,7 +120,7 @@ module soc_top
   logic             load_wait;
   logic             edubos5_rdy;
 
-  // NC_imem_addr_hi is here only for lint; without it, Verilator reports
+  // NC_imem_addr_hi is only for lint. Without it, Verilator reports
   //   %Warning-UNUSEDSIGNAL: Bits of signal are not used: 'imem_addr'[31:13]
   assign NC_imem_addr_hi = imem_addr[31:13];
   assign NC_dmem_addr    = dmem_addr[1:0];
@@ -151,9 +145,9 @@ module soc_top
     end
   endgenerate
 
-  // GateMate has no LUT RAM: the 3-stage core, whose register file reads on a
-  // clock and so maps to block RAM. top_pkg SOC_CPU_2STAGE: the 2-stage core,
-  // its register file in flip-flops (the build before 2026-11-24)
+  // GateMate has no LUT RAM, so the 3-stage core: its register file reads on
+  // a clock and maps to block RAM. top_pkg SOC_CPU_2STAGE gives the 2-stage
+  // core, register file in flip-flops (the build before 2026-11-24).
   localparam int EDUBOS5_WAIT4REGS = SOC_CPU_2STAGE ? 0 : 1;  // 2- or 3-stage pipeline
   localparam bit EDUBOS5_RF_SYNC = ~SOC_CPU_2STAGE;  // register file: block RAM, or flip-flops
 
@@ -227,12 +221,11 @@ module soc_top
 `endif
 `endif
 
-  // GateMate block RAM has no read-first mode, so a read that meets a write
-  // of the same word reads X here, as it does in the RAM: Yosys then needs
-  // no read-first logic, and simulation matches the hardware (4.build/
-  // README.md, "Block RAM without read-first"). The data port is write,
-  // else read; the instruction port meets a store only if the firmware
-  // overwrote the instruction it fetches, which it does not (a_ram_rw).
+  // GateMate block RAM has no read-first mode. A read that meets a write of
+  // the same word reads X, here as in the RAM, so Yosys needs no read-first
+  // logic (4.build/README.md, "Block RAM without read-first"). The data port
+  // writes, else reads. The instruction port meets a store only if the
+  // firmware overwrites the instruction it fetches; it does not (a_ram_rw).
   logic [3:0] ram_wr;  // the byte lanes a store writes
 
   assign ram_wr = {4{bus.vld & ~addr.bridge}} & bus.we;
@@ -242,10 +235,10 @@ module soc_top
     $readmemh("firmware.hex", ram);
   end
 
-  // Plain always, not always_ff, for every RAM port here: ram is also
-  // written by $readmemh, and an always_ff variable may have no other writer
-  // (IEEE 1800 9.2.2.4; VCS rejects it). One process per port, as block RAM
-  // inference expects.
+  // Every RAM port in this file is plain always, one process per port, as
+  // block RAM inference expects. An always_ff variable may have no other
+  // writer (IEEE 1800 9.2.2.4; VCS rejects it), and $readmemh writes ram,
+  // the Rx ring's second port rx_pl.
 `ifndef SOC_CPU_VPROC
   // eduBOS5's instruction port: read-only, one cycle
   always @(posedge clk) begin
@@ -301,21 +294,13 @@ module soc_top
   end
 
   // -------------------------------------------------------------------------
-  // PCIe CSR, generated by PeakRDL out of 4.build/csr_build/csr.rdl
-  // (module "csr", wrapped by soc_csr.sv). The register map is the address
-  // table at the top of csr.rdl.
+  // PCIe CSR, made by PeakRDL from 4.build/csr_build/csr.rdl (its address
+  // table is the register map), wrapped by soc_csr. Storage and read mux are
+  // in the generated block, the bus handshake in soc_csr. Here is the logic
+  // around the registers: the Tx side and the Rx ring.
   // -------------------------------------------------------------------------
-  // PeakRDL-generated CSR ports (u_soc_csr below)
   csr__in_t  csr_in;
   csr__out_t csr_out;
-
-  //=========================================================================
-  // PeakRDL-generated CSR
-  //
-  // The register storage, the read mux and the bus handshake live in the
-  // generated block. What stays here is the logic that the registers
-  // drive and that drives them back: the Tx side and the Rx ring.
-  //=========================================================================
 
   assign csr_bus.vld  = bus.vld & addr.bridge;
   assign csr_bus.addr = bus.addr;
@@ -331,17 +316,17 @@ module soc_top
   );
 
   // ---- Tx: a batch of TLPs the firmware wrote into tx_payload -------------
-  // The firmware writes TLPs back to back from entry 0, header first (entry
-  // i is DW i of the batch), then their number into tx.send, whose write
-  // starts the FSM (an external register: its write strobe, nothing stored).
-  // Each TLP's DW0 gives its length, so the next one starts right after it.
-  // One true-dual-port RAM of 32-bit entries: the CPU writes on port A; a
-  // beat's DW 2k is read on port A, DW 2k+1 on port B, so a TLP may start at
-  // any entry, odd or even.
-  // The RAM is read ahead of the stream: the fetch side reads beat after beat
-  // from flopped addresses into a 4-entry FIFO, and s_axis_tx takes them out
-  // of it. tready reaches only the FIFO, never a RAM address (in openPCIE,
-  // tready into the RAM address missed x4 Gen2's 250 MHz by 2.2 ns).
+  // Batch: the firmware writes TLPs back to back from entry 0, header first
+  // (entry i is DW i), then their number to tx.send, which starts the FSM.
+  // Each TLP's DW0 gives its length; the next TLP starts right after.
+  //
+  // RAM: true dual port, 32-bit entries. The CPU writes on port A. A beat's
+  // DW 2k is read on port A, DW 2k+1 on port B, so a TLP may start at any
+  // entry.
+  //
+  // Timing: the fetch side reads ahead from flopped addresses into a
+  // 4-entry FIFO, which feeds s_axis_tx: tready never reaches a RAM address.
+  // In openPCIE, it missed x4 Gen2's 250 MHz by 2.2 ns.
   localparam int TX_DW = 1024;           // csr.rdl: tx_payload entries
   localparam int TX_AW = $clog2(TX_DW);
   localparam int TX_FD = 4;              // FIFO entries; at most 3 are used
@@ -368,7 +353,7 @@ module soc_top
   tx_addr_t          f_addr;  // entry of DW 2k of the next beat to read
   logic       [31:0] f_dw0;
   tlp_dws_t          f_dws;  // DWORDs in the TLP
-  tlp_words_t        f_beats;  // beats in the TLP: 18 within Max_Payload_Size, 514 at most
+  tlp_words_t        f_beats;  // beats in the TLP: 18 with 128 payload bytes, 514 at most
   tlp_words_t        f_nb;  // the next beat to read
   logic              f_room;  // the FIFO takes one more read
   logic              f_rd;  // read beat f_nb now
@@ -385,7 +370,7 @@ module soc_top
   logic       [31:0] tx_pl_a_q;  // DW 2k of the beat read, a clock later
   logic       [31:0] tx_pl_b_q;  // DW 2k+1
 
-  tx_beat_t          q                                                                     [TX_FD];
+  tx_beat_t          q                                                                    [TX_FD];
   logic       [ 1:0] q_wp;
   logic       [ 1:0] q_rp;
   logic       [ 2:0] q_cnt;
@@ -395,13 +380,13 @@ module soc_top
 
   assign csr_in.tx.send.wr_ack = tx_start;
 
-  // a read is issued only while the FIFO, with the read in flight, holds two
-  // beats at most: then the beat it brings has a place
+  // read only while the FIFO, counting the read in flight, holds two beats
+  // at most; then the new beat has a place
   assign f_room = (q_cnt + 3'(f_rd_q)) < 3'd3;
   assign f_rd = f_room & ((f_state == F_HDR) | ((f_state == F_BODY) & (f_nb < f_beats)));
 
-  // beat 0 has both DWORDs (every header has 3 or 4) and is never the last;
-  // beat k has DW 2k+1 when the TLP is longer
+  // beat 0 has both DWORDs (a header has 3 or 4) and is never the last.
+  // beat k has DW 2k+1 when the TLP is longer.
   assign f_keep = ((f_state != F_BODY) | ({f_nb, 1'b1} < f_dws)) ? KEEP_ALL : KEEP_LO;
   assign f_last = (f_state == F_BODY) & (f_nb == f_beats - 11'd1);
 
@@ -413,8 +398,7 @@ module soc_top
   logic [31:0] tx_pl[TX_DW];
 
   // Port A: the CPU's write, else DW 2k. The firmware writes tx_payload only
-  // while the Tx side is idle (tx_busy), so no read it needs is lost. Plain
-  // always, one process per port, as for the other RAMs here
+  // while the Tx side is idle (tx_busy), so no needed read is lost.
   always @(posedge clk) begin
     if (tx_pl_we) begin
       tx_pl[tx_a_addr] <= csr_out.tx_payload.wr_data;
@@ -424,9 +408,8 @@ module soc_top
     end
   end
 
-  // Port B: DW 2k+1. A read that meets a CPU write is one the idle Tx side
-  // does not use; it reads X, as the RAM does, so Yosys needs no read-first
-  // logic (4.build/README.md, "Block RAM without read-first")
+  // Port B: DW 2k+1. A read that meets a CPU write is unused (Tx is idle):
+  // X, like the RAM (no read-first, above)
   always @(posedge clk) begin
     if (f_rd) begin
       tx_pl_b_q <= (tx_pl_we & (tx_pl_waddr == tx_b_addr)) ? 'x : tx_pl[tx_b_addr];
@@ -508,10 +491,10 @@ module soc_top
   // the FIFO: a beat goes in a clock after its read, out on a take
   assign q_pop            = s_axis_tx.tvalid & s_axis_tx.tready;
 
-  // ON (PLUS_EDUBOS5) 0: the SOC is off, no TLP, MSI or PASS leaves it (here and
-  // below), and synthesis removes it all; hw_pio and msi_doorbell serve BAR0. It stays
-  // instantiated, as no instance in a generate block takes pcie_top's
-  // interface instances on Icarus 14 (iverilog#1957)
+  // ON (PLUS_EDUBOS5) 0 turns the SOC off: no TLP, MSI or PASS leaves it
+  // (here and below), and synthesis removes it all; hw_pio and msi_doorbell
+  // serve BAR0. It stays instantiated: on Icarus 14, an instance in a
+  // generate block cannot take pcie_top's interface instances (iverilog#1957).
   assign s_axis_tx.tvalid = ON & (q_cnt != 3'd0);
   assign s_axis_tx.tdata  = q[q_rp].data;
   assign s_axis_tx.tkeep  = q[q_rp].keep;
@@ -542,13 +525,12 @@ module soc_top
   end
 
 `ifndef SYNTHESIS
-  // The firmware's contract: at most 128 bytes (32 DWORDs) of payload, the
-  // smallest Max_Payload_Size the host may set (we support up to
-  // PCIE_MPS_BYTES; the firmware does not read the size in use), and the
-  // batch within tx_payload. The hardware checks neither:
-  // a longer TLP goes out as its header says (the host sees a Malformed TLP),
-  // and past the last entry the index wraps. Clocked checks, not an assert
-  // property, which Icarus does not support (iverilog#120)
+  // The firmware's contract, not checked in hardware:
+  // - At most 128 bytes (32 DWORDs) of payload, the smallest MPS. We support
+  //   up to PCIE_MPS_BYTES, but the firmware does not read the size in use.
+  //   A longer TLP goes out as its header says: a Malformed TLP.
+  // - The batch fits in tx_payload; past the last entry the index wraps.
+  // Clocked checks, as Icarus has no assert property (iverilog#120).
   always @(posedge clk or negedge resetn) begin : a_tx_max_payload
     assert (!(resetn && (f_state == F_DEC) && tlp_has_data(
         f_dw0
@@ -571,15 +553,17 @@ module soc_top
 `endif
 
   // ---- Rx: a ring of TLPs, which the firmware reads one at a time -------
-  // Each TLP goes in as-is, header first, from an even entry: beat k is
-  // entries 2k (DW 2k, port A) and 2k+1 (port B) past its start. The link
-  // is held off only while the ring is full, so a burst of TLPs is taken at
-  // link speed while the firmware works on the oldest, the head. rx_payload
-  // entry i is DW i of the head. rx.valid says the head is there; writing
-  // it 1 frees the head, and the next TLP becomes the head.
-  // Port A is the RX beat's write, else a read: the firmware's, else the
-  // head's DW0 for its length. A read never meets a write, so the RAM needs
-  // no read-first logic. A read an RX beat holds off waits a clock.
+  // Ring: each TLP goes in as-is, header first, from an even entry. Beat k
+  // is entries 2k (DW 2k, port A) and 2k+1 (port B) past its start. The link
+  // is held off only while the ring is full, so a burst of TLPs comes in at
+  // link speed while the firmware works on the oldest one, the head.
+  //
+  // Firmware: rx_payload entry i is DW i of the head. rx.valid says the
+  // head is there; writing it 1 frees the head.
+  //
+  // Port A: the RX beat's write, else a read: the firmware's, else the
+  // head's DW0 for its length. A read waits while RX beats hold port A, so
+  // it never meets a write (no read-first logic).
   localparam int RX_DW = 1024;           // csr.rdl: rx_payload entries
   localparam int RX_AW = $clog2(RX_DW);
   localparam int RX_BW = RX_AW - 1;      // the ring in beats
@@ -626,8 +610,8 @@ module soc_top
   assign rx_data = m_axis_rx.tdata;
 
   // The ring is full when one more beat would meet the head. The flag is a
-  // flop, made from the next pointers, so tready is a flop output (as in
-  // openPCIE, where the compare did not fit 250 MHz)
+  // flop, from the next pointers, so tready comes from a flop (in openPCIE
+  // the compare did not fit 250 MHz).
   assign rx_wp_nx = rx_wp + rx_beat_t'(rx_beat);
   assign rx_free_now = ~rx_fetch_q2 & rx_free;
   assign rx_rp_free = rx_rp + rx_head_beats;
@@ -637,9 +621,8 @@ module soc_top
   assign rx_last = rx_beat & m_axis_rx.tlast;
 
   assign rx_pl_rd = csr_out.rx_payload.req & ~csr_out.rx_payload.req_is_wr;
-  // A firmware read is taken into rx_rd_q and rx_rd_idx, and served from
-  // them a clock later, or later still while RX beats hold port A: the CPU's
-  // request decode never reaches the RAM address
+  // A firmware read waits in rx_rd_q and rx_rd_idx, at least a clock, so
+  // the CPU's request decode never reaches the RAM address
   assign rx_rd_now = rx_rd_q & ~rx_beat;
   assign rx_fetch_ok = ~rx_rd_q & ~rx_head_ok & ~rx_fetch_q & ~rx_fetch_q2 & (rx_tlps != 8'd0);
   assign rx_fetch = rx_fetch_ok & ~rx_beat;
@@ -655,8 +638,7 @@ module soc_top
 
   logic [31:0] rx_pl[RX_DW];
 
-  // Port A: the beat's DW 2k, else a read. Plain always: both ports write
-  // rx_pl, and an always_ff variable has one writer (IEEE 1800 9.2.2.4)
+  // Port A: the beat's DW 2k, else a read
   always @(posedge clk) begin
     if (rx_beat) begin
       rx_pl[rx_aaddr] <= rx_data.even;
@@ -696,13 +678,13 @@ module soc_top
       rx_full <= rx_free_now ? (rx_wp_nx + 1'b1 == rx_rp_free) : (rx_wp_nx + 1'b1 == rx_rp);
       rx_tlps <= rx_tlps + 8'(rx_last) - 8'(rx_free);
 
-      // the firmware's read: taken now, served in the next clock without a beat
+      // the firmware's read
       if (rx_pl_rd) begin
         rx_rd_idx <= csr_out.rx_payload.addr[RX_AW+1:2];
       end
       rx_rd_q     <= rx_pl_rd | (rx_rd_q & rx_beat);
-      // its entry in the RAM, ready when it is served; the head does not
-      // move under a read (the firmware frees it only after its reads)
+      // its entry in the RAM, ready when served. The head does not move
+      // under a read: the firmware frees it only after its reads.
       rx_ra_idx   <= {rx_rp_nx, 1'b0} + (rx_pl_rd ? csr_out.rx_payload.addr[RX_AW+1:2] : rx_rd_idx);
       rx_pl_ack   <= rx_rd_now;
 
@@ -732,9 +714,8 @@ module soc_top
   assign csr_in.rx.valid.wr_ack        = csr_out.rx.valid.req & csr_out.rx.valid.req_is_wr;
 
 `ifndef SYNTHESIS
-  // Simulation-only check (Icarus has no concurrent assertions): the ring
-  // full with no whole TLP in it, a TLP longer than the ring, stalls RX for
-  // good. Checked on the write side: such a TLP never reaches the head
+  // A full ring with no whole TLP in it: a TLP longer than the ring, and RX
+  // stalls for good. Checked on the write side, as it never becomes the head.
   always @(posedge clk) begin
     assert (!(rx_full && (rx_tlps == 8'd0)))
     else begin
@@ -748,11 +729,10 @@ module soc_top
   assign csr_in.status.cfg_id.id.next   = cfg.id;
 
   // ---- MSI: the firmware's request, held until the TL takes it ------------
-  // The TL sends an MSI only after the TLPs in its own Tx queue (app_idle).
-  // A TLP the firmware sent just before can still be on its way there: in
-  // the Tx FSM (tx_busy), then in trn_bridge. So the request goes to the TL
-  // only once the Tx side has been idle for MSI_SETTLE clocks, longer than
-  // trn_bridge and the queue's write take
+  // The TL sends an MSI only after the TLPs in its Tx queue (app_idle). A
+  // TLP the firmware just sent may still be on its way there (Tx FSM, then
+  // trn_bridge), so the request goes to the TL only after MSI_SETTLE idle
+  // clocks, longer than trn_bridge and the queue's write take.
   localparam int unsigned MSI_SETTLE = 8;
 
   logic [3:0] tx_idle_cnt;  // clocks since the Tx side went idle, up to MSI_SETTLE
@@ -770,15 +750,15 @@ module soc_top
   end
 
   assign cfg.int_req = ON & csr_out.status.irq.req.value & (tx_idle_cnt == 4'(MSI_SETTLE));
-  // cleared by an int_rdy while this request is on int_req: not by one the
-  // DMA's or msi_doorbell's MSI (they share int_req) gets in MSI_SETTLE.
-  // While MSI or Bus Master Enable is off, int_rdy drops the request (cpl_gen)
+  // Cleared by int_rdy only while this request is on int_req: the DMA and
+  // msi_doorbell share int_req. While MSI or Bus Master Enable is
+  // off, int_rdy drops the request (cpl_gen).
   assign csr_in.status.irq.req.hwclr = cfg.int_rdy & cfg.int_req;
   assign csr_in.status.irq.msi_en.next = cfg.msi_en;
   assign csr_in.status.irq.bme.next = cfg.bme;
 
   // ---- Firmware result: the marker the firmware writes when it stops ------
-  // Only whether it is PASS is kept, for the LED
+  // Only PASS or not is kept, for the LED.
   localparam logic [31:0] FW_RESULT_PASS = 32'h0000_FACE;
 
   logic fw_result_wr;
@@ -795,9 +775,8 @@ module soc_top
     end
   end
 
-  // Per-packet transmit qualifiers (tx_tuser_t, UG477 table 2-9), none
-  // of which this design uses. Left undriven they are X in simulation, and
-  // the core would discard every TLP.
+  // Per-packet transmit qualifiers (tx_tuser_t, UG477 table 2-9). We use
+  // none. Undriven, they are X in simulation and the core drops every TLP.
   assign s_axis_tx.tuser = '0;
 
   // the answer: the CSR's or the RAM's

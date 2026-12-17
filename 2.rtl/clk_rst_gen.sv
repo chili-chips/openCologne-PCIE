@@ -9,23 +9,23 @@
 //   clk_rst_gen: the clocks and resets of the EP.
 //
 //   Clocks:
-//   - clk_aon: always on, the board clock (25 MHz on the ULX5M-M2, 10 MHz on the
-//     GateMate EVB), no PLL. Runs
-//     the reset sequencing below. The SerDes regfile clock is tied to 0.
-//   - PCLK is not made here: the PHY makes it (pipe_if.pclk), and the MAC,
-//     DLL, TL, trn_bridge and the SOC all run on it.
+//   - clk_aon: always on, the board clock, no PLL. 25 MHz on the ULX5M-M2,
+//     10 MHz on the GateMate EVB. It runs the reset sequencing below and the
+//     SerDes register file.
+//   - PCLK: the PHY makes it (pipe_if.pclk), not this block. The MAC, DLL,
+//     TL, trn_bridge and the SOC all run on it.
 //
-//   Resets, one per clock domain, each asserted asynchronously and released
-//   on its own clock:
-//   - perst_por_n: CC_USR_RSTN (end of FPGA configuration) and PERST# from the
-//     connector. CC_USR_RSTN replaces the INIT-value flops a Xilinx design
-//     needs for a reset after configuration.
-//   - rst_pipe_n (clk_aon): perst_por_n, released on clk_aon. PIPE Reset#;
-//     the PIPE logic turns it into the SerDes PLL reset (PLL_RESET_I), so
-//     PCLK runs only after it. The MAC does not drive Reset#: only PERST#
+//   Resets: one per clock domain. Each is asserted asynchronously and
+//   released on its own clock.
+//   - perst_por_n: CC_USR_RSTN (end of FPGA configuration) and PERST# from
+//     the connector. CC_USR_RSTN replaces the INIT-value flops a Xilinx
+//     design needs for a reset after configuration.
+//   - rst_pipe_n (clk_aon): perst_por_n. It is PIPE Reset#, and phy_top
+//     makes it the SerDes PLL reset (PLL_RESET_I), so PCLK runs only after
+//     it. The MAC does not drive Reset#: only PERST#
 //     and configuration stop PCLK.
 //   - mac_rst_n (PCLK): held until the SerDes TX is out of reset (phy_rdy).
-//   - core_rst_n is made in pcie_core, from mac_rst_n and the data link (dll_up).
+//   - core_rst_n: made in pcie_core, from mac_rst_n and the data link (dll_up).
 //==========================================================================
 
 module clk_rst_gen (
@@ -53,7 +53,7 @@ module clk_rst_gen (
 
   assign perst_por_n = usr_rstn & perst_n;
 
-  // rst_pipe_n: perst_por_n, released on clk_aon
+  // rst_pipe_n
   logic rst_pipe_meta, rst_pipe_q;
 
   always_ff @(posedge clk_aon or negedge perst_por_n) begin
@@ -69,7 +69,7 @@ module clk_rst_gen (
 
   assign rst_pipe_n = rst_pipe_q;
 
-  // mac_rst_n: released on PCLK once the SerDes TX is out of reset
+  // mac_rst_n
   logic mac_rst_meta, mac_rst_q;
 
   always_ff @(posedge pclk or negedge phy_rdy) begin

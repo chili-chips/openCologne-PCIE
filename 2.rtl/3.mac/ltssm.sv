@@ -6,12 +6,12 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   ltssm: the Link Training and Status State Machine (PCIe 2.1, 4.2.6), with all it
-//   counts: Ordered Sets received and sent, and time. mac_rx tells what came,
+//   ltssm: the Link Training and Status State Machine (PCIe 2.1, 4.2.6). It also
+//   counts Ordered Sets received and sent, and time. mac_rx tells what came;
 //   mac_tx is told what to send.
 //
-//   The first clock in a state (fresh) clears the counts, and no state is left in
-//   it. So what one state has counted never counts for the next.
+//   Counts: the first clock in a state (fresh) clears them, and no state is
+//   left in it. What one state has counted never counts for the next.
 //==========================================================================
 
 module ltssm
@@ -19,7 +19,7 @@ module ltssm
   import pipe_pkg::*;
   import mac_pkg::*;
 #(
-    // Detect.Quiet and Detect.Active (4.2.6.1): top_pkg's; a bench may shorten it
+    // Detect.Quiet and Detect.Active timeout (4.2.6.1), see mac_top
     parameter int DETECT_TIMEOUT_US = MAC_DETECT_TIMEOUT_US
 ) (
     input  logic         clk,
@@ -46,13 +46,13 @@ module ltssm
     output ts_num_t      tx_num,        // our Link and Lane number, Training Control
     output logic         dis_scr,       // the host has turned scrambling off, on both sides
     input  logic         sent,
-    input  logic         eios_sent,     // ... the EIOS before electrical idle (Disabled)
+    input  logic         eios_sent,     // ... an EIOS
 
     // the DLL
     input  logic         retrain,       // go from L0 to Recovery
 
     // the configuration space
-    input  logic         ext_synch,     // Link Control: Extended Synch, 1024 TS1 in RcvrLock
+    input  logic         ext_synch,     // Link Control: Extended Synch (below)
     output ltssm_state_e state,
     output logic         link_up
 );
@@ -66,15 +66,15 @@ module ltssm
   endfunction
 
   ltssm_state_e next;
-  logic  fresh;  // the first clock in a state: what is counted for it starts now
+  logic  fresh;  // the first clock in a state
   logic  timeout;
   logic  in_idle;  // one of the two Idle states
   assign in_idle = (state == CONFIG_IDLE) | (state == RECOVERY_IDLE);
 
   // ---- The received Ordered Sets, as the state sees them -----------------------------
-  // One count does: an Ordered Set either brings the state a step on (good), or
-  // is one of those that make it give up (bad), or neither, which starts the
-  // count over, as does one of the other kind
+  // One count serves both kinds. An Ordered Set brings the state a step on (good),
+  // or makes it give up (bad), or neither. Neither restarts the count, and so does
+  // one of the other kind
   logic ours;  // Link and Lane number are those we send
   logic good, bad;
   logic       again;  // ... the same as the last one
@@ -167,12 +167,11 @@ module ltssm
   end
 
   // ---- Hot Reset and Disable Link from the host ---------------------------------------
-  // Required of an Upstream Port: two TS1 in a row with the Hot Reset bit and our
-  // Link and Lane numbers (4.2.6.4.4 to Hot Reset; 4.2.6.11 holds it), or with the
-  // Disable Link bit (4.2.6.3.1, 4.2.6.4.4 to Disabled)
+  // Required of an Upstream Port: two TS1 in a row with the bit; for Hot Reset also
+  // with our Link and Lane numbers (4.2.6.4.4, 4.2.6.11; 4.2.6.3.1)
   logic last_hr, last_dl;  // the last Ordered Set was such a TS1
   logic hr2, dl2;
-  // Disabled, and Hot Reset on its way to Detect: our EIOS went, we are
+  // In Disabled, and in Hot Reset on its way to Detect: our EIOS went, and we are
   // electrically idle (4.2.4.2: an EIOS before every electrical idle; 4.2.6.9)
   logic eidle;
   logic rx_quiet;  // ... and so has the host been since
@@ -204,7 +203,7 @@ module ltssm
   end
 
   // ---- What we have sent ------------------------------------------------------------
-  // "After receiving one": the one under way then does not count, so it is one more
+  // "After receiving one": the one under way then does not count, hence one more
   logic [10:0] to_send;
   logic        all_sent;
   assign       all_sent = (to_send == '0);
@@ -217,7 +216,7 @@ module ltssm
       unique case (state)
         POLLING_ACTIVE:             to_send <= 11'd1024;
         // Extended Synch: at least 1024 TS1 before Recovery.RcvrCfg (4.2.6.4.1),
-        // so an analyzer on the line can lock; else none are counted here
+        // so an analyzer on the line can lock. Else none are counted here
         RECOVERY_RCVRLOCK:          to_send <= ext_synch ? 11'd1024 : 11'd0;
         CONFIG_IDLE, RECOVERY_IDLE: to_send <= 11'(16 / DATA_BYTES + 1);  // 16 symbols
         default:                    to_send <= 11'd17;
@@ -229,7 +228,7 @@ module ltssm
   end
 
   // ---- Time ---------------------------------------------------------------------------
-  // In L0 the timer runs from SKP to SKP: none for 128 us, and the receiver is deaf
+  // In L0 the timer runs from SKP to SKP
   timer_t timer;
   assign timeout = timer[TIMER_W-1];
 
@@ -252,9 +251,10 @@ module ltssm
     end
   end
 
-  // 2 us (our choice) in two states. Detect.Quiet: the line settles between two
-  // receiver detections, also while the host already sends; 4.2.6.1.1 has no
-  // minimum at 2.5 GT/s. L0: no symbol lock for so long
+  // 2 us (our choice):
+  // - Detect.Quiet: the line settles between two receiver detections, also while
+  //   the host already sends. 4.2.6.1.1 has no minimum at 2.5 GT/s.
+  // - L0: no symbol lock (RxValid)
   localparam int SHORT_W = $clog2(2_000 / CYCLE_TIME);
   logic [SHORT_W:0] short_cnt;
   logic             short_over;
@@ -273,10 +273,9 @@ module ltssm
   end
 
   // ---- The PHY ------------------------------------------------------------------------
-  // PhyStatus (#12): high from reset until the PHY is ready (PIPE 7.1, 8.2), then
-  // a pulse as each power-state change (8.3.1) or receiver detection (8.7) ends.
-  // Required: nothing new before it, so no detection and no TS1 while the PHY
-  // still changes its power state (8.3.1)
+  // PhyStatus (#12, README.md#waiting-for-the-phy-phystatus): high from reset until
+  // the PHY is ready (PIPE 7.1, 8.2), then a pulse as each power-state change (8.3.1)
+  // or receiver detection (8.7) ends. Nothing new is asked before it
   logic phy_up;  // the PHY is out of reset
   logic phy_p0;  // the power state it is in: P0, or P1
   logic want_p0;  // the one we ask for
@@ -321,7 +320,7 @@ module ltssm
 
   // ---- Held through more than one state -------------------------------------------------
   // idle_to_rlock_transitioned (4.2.6.3.6, 4.2.6.4.4): an Idle state's timeout has
-  // gone to Recovery.RcvrLock once; the next such timeout goes to Detect (#34)
+  // gone to Recovery.RcvrLock once. The next such timeout goes to Detect (#34)
   logic idle_to_rlock;
   logic last_dis;  // the last TS2 in Configuration.Complete had Disable Scrambling
 
@@ -341,7 +340,7 @@ module ltssm
         idle_to_rlock <= 1'b1;
       end
 
-      // two TS2 in a row with the bit (4.2.6.3.5.2); until Detect, or a new
+      // Two TS2 in a row with the bit (4.2.6.3.5.2). Held until Detect, or a new
       // Configuration (#10)
       if ((state == DETECT_QUIET) || (state == CONFIG_LINKWIDTH_START)) begin
         dis_scr  <= 1'b0;
@@ -352,10 +351,9 @@ module ltssm
         dis_scr  <= dis_scr | (os.ts2 & os.dis_scr & last_dis);
       end
 
-      // wired the wrong way round (4.2.4.4, required): Polling configures the
-      // polarity (4.2.5.2, 4.2.6.2.3), later states keep it ("determined in
-      // Polling", 4.2.6.10.2). Our choice: cleared in Detect, so one
-      // inverted-looking TS after noise does not hold for good (U3)
+      // Polarity (4.2.4.4, required): set in Polling (4.2.5.2, 4.2.6.2.3), kept
+      // after (4.2.6.10.2). Our choice: Detect clears it, so an inverted-looking
+      // TS after noise does not hold for good (U3)
       if (state == DETECT_QUIET) begin
         rx_polarity <= 1'b0;
       end
@@ -363,10 +361,10 @@ module ltssm
         rx_polarity <= 1'b1;
       end
 
-      // LinkUp (Table 4-7) holds through Recovery, and a Configuration from it
-      // (#46): the DLL and all above it keep their state, so the host need not
-      // enumerate us again. Hot Reset and Disabled end it: DL_Down, the DLL and
-      // the TL with the configuration space reset (4.2.6.11, 4.2.6.9, 2.9.1)
+      // LinkUp (Table 4-7) holds through Recovery, and through a Configuration
+      // from it (#46): the DLL and all above keep their state, so the host need not
+      // enumerate us again. Detect, Hot Reset and Disabled end it; DL_Down then resets
+      // the DLL, and the TL with the configuration space (4.2.6.11, 4.2.6.9, 2.9.1)
       if (state == L0) begin
         link_up <= 1'b1;
       end
@@ -387,7 +385,7 @@ module ltssm
       tx_sel = TX_TS1;
       POLLING_CONFIG, CONFIG_COMPLETE, RECOVERY_RCVRCFG: tx_sel = TX_TS2;
       L0: tx_sel = TX_DATA;
-      // TS1 with Hot Reset; at the timeout an EIOS, then to Detect (4.2.6.11, 4.2.4.2)
+      // TS1 with Hot Reset; at the timeout an EIOS (4.2.6.11, 4.2.4.2)
       HOT_RESET: begin
         if (!timeout) begin
           tx_sel = TX_TS1;
@@ -396,7 +394,7 @@ module ltssm
           tx_sel = TX_EIOS;
         end
       end
-      // 16 to 32 TS1 with Disable Link, then EIOS, then electrical idle (4.2.6.9)
+      // 16 to 32 TS1 with Disable Link, an EIOS, electrical idle (4.2.6.9)
       DISABLED: begin
         if (!all_sent) begin
           tx_sel = TX_TS1;
@@ -412,7 +410,7 @@ module ltssm
     endcase
   end
 
-  // PAD until we have the number: the Link number is sent back from
+  // PAD until we have the number. We send the Link number back from
   // Linkwidth.Accept on, the Lane number from Lanenum.Accept on (4.2.6.3)
   always_comb begin
     unique case (state)
@@ -435,8 +433,8 @@ module ltssm
     tx_num.dis_link  = (state == DISABLED);  // 4.2.6.9
   end
 
-  // The host sends packets as soon as it is in L0, which can be before we are:
-  // the Idle states take them (#37). Recovery.RcvrLock takes what was on its way
+  // The host sends packets as soon as it is in L0, maybe before we are. So the
+  // Idle states take them (#37). Recovery.RcvrLock takes what was on its way
   // when we left L0 (4.2.6.4.1, note b)
   always_comb begin
     unique case (state)
@@ -446,8 +444,8 @@ module ltssm
   end
 
   // ---- The states ---------------------------------------------------------------------------
-  // Upstream lanes of a x1 link at 2.5 GT/s (4.2.6). Not there: Polling.Compliance,
-  // Loopback, L0s, L1, L2, Recovery.Speed (our choice: a minimal endpoint)
+  // Upstream lanes of a x1 link at 2.5 GT/s (4.2.6). Left out, for a minimal
+  // endpoint: Polling.Compliance, Loopback, L0s, L1, L2, Recovery.Speed
   always_comb begin
     next = state;
     if (!fresh) begin
@@ -500,8 +498,7 @@ module ltssm
             next = DETECT_QUIET;
           end
         end
-        // Configuration.Lanenum.Wait is not needed: there is one Lane, and its
-        // number is taken as it is. Its 2 ms timeout is Lanenum.Accept's here
+        // No Lanenum.Wait (x1): its 2 ms timeout is Lanenum.Accept's
         CONFIG_LINKWIDTH_ACCEPT: begin
           if (got) begin
             next = CONFIG_LANENUM_ACCEPT;
@@ -526,7 +523,6 @@ module ltssm
             next = DETECT_QUIET;
           end
         end
-        // From both Idle states, a timeout goes to Recovery.RcvrLock once
         CONFIG_IDLE, RECOVERY_IDLE: begin
           // Recovery.Idle, required of an Upstream Port (4.2.6.4.4)
           if (dl2 & (state == RECOVERY_IDLE)) begin
@@ -548,10 +544,10 @@ module ltssm
             next = RECOVERY_RCVRLOCK;
           end
         end
-        // 4.2.6.5. Required: a TS1 or TS2 from the host; we take two. "If directed
-        // to this state": REPLAY_NUM rolled over in the DLL (3.5.2.1). Optional
-        // (#48): no symbol lock (4.2.4.6), or no SKP Ordered Set for 128 us
-        // (Electrical Idle inferred, Table 4-6)
+        // 4.2.6.5. Required: a TS1 or TS2 from the host; we take two.
+        // "If directed to this state": REPLAY_NUM rolled over in the DLL (3.5.2.1).
+        // Optional (#48, README.md#a-receiver-gone-deaf-in-l0): no symbol lock for
+        // 2 us, or no SKP Ordered Set for 128 us
         L0:
         if (got | retrain | short_over | timeout) begin
           next = RECOVERY_RCVRLOCK;
@@ -580,14 +576,14 @@ module ltssm
             next = DETECT_QUIET;
           end
         end
-        // Not directed, an Upstream Port stays while the host's TS1 with Hot
-        // Reset come, then 2 ms; then, its EIOS sent, Detect (4.2.6.11)
+        // Not directed (4.2.6.11): held while the host's TS1 with Hot Reset come,
+        // then 2 ms; Detect once our EIOS went
         HOT_RESET:
         if (timeout & eidle) begin
           next = DETECT_QUIET;
         end
-        // Detect "when directed" (4.2.6.9): our choice, when the host leaves
-        // electrical idle after both sides went idle, i.e. it left Disabled
+        // Detect "when directed" (4.2.6.9). Our choice: when the host leaves
+        // electrical idle after both sides went idle
         DISABLED:
         if (rx_quiet & ~rx_elec_idle) begin
           next = DETECT_QUIET;

@@ -36,7 +36,7 @@ module tb_dma_tags
 ;
 
   localparam int CLK_PERIOD = 10;
-  localparam int TAGS = 4;
+  localparam int TAGS = DMA_TAGS;  // top_pkg's
   localparam int MAX_DW = 128;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int TO_W = 11;

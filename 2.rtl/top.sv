@@ -11,14 +11,13 @@
 //
 //     SerDes pins <-> phy_top <-- pipe_mac --> pcie_top
 //
-//   Either block can be replaced in simulation by pcieVHost: the RC model in
-//   place of phy_top, or the EP model in place of pcie_top (5.sim).
+//   In simulation pcieVHost can replace either block (5.sim). The RC model
+//   takes the place of phy_top, or the EP model that of pcie_top.
 //
-//   On the chip, the SerDes serial pins and its 100 MHz reference clock are
-//   dedicated pins that CC_SERDES connects by itself: a GateMate netlist
-//   cannot reach them, so they are not ports of this module (on a Xilinx
-//   part they would be). They stay nets here, which the test bench drives
-//   and reads by hierarchy in simulation.
+//   SerDes pins: on the chip, the serial pins and the 100 MHz reference
+//   clock are dedicated pins that CC_SERDES connects by itself. A GateMate
+//   netlist cannot reach them, so they are not ports of this module (on a
+//   Xilinx part they would be). They stay nets here (below).
 //==========================================================================
 
 module top (
@@ -30,20 +29,16 @@ module top (
     output logic fw_pass    // for an LED: the firmware has reported PASS
 );
 
-  // An M.2 card asserts CLKREQ# to have the host drive REFCLK; no power
-  // states that release it (L1 PM substates), so always low
+  // An M.2 card asserts CLKREQ# to have the host drive REFCLK. We have no
+  // power states that release it (L1 PM substates), so it is always low
   assign clkreq_n = 1'b0;
 
   logic phy_rdy;
   logic clk_aon;
   logic rst_pipe_n;
 
-  // The serial pins and the reference clock: CC_SERDES has none. The chip's
-  // SerDes drives and senses its own dedicated pads and takes its own REFCLK,
-  // which no netlist reaches, so on the chip these stay unconnected: no level
-  // on a pin the chip does not have. In simulation the test bench drives
-  // refclk and ser_rx* and reads ser_tx* by hierarchy (5.sim/tb.sv), for the
-  // SerDes BFM in phy_top (ccfpga_serdes.SYNTH.sv, ccfpga_serdes.BFM.sv)
+  // The SerDes pins: unconnected on the chip. In simulation 5.sim/tb.sv drives
+  // refclk and ser_rx* and reads ser_tx* by hierarchy, for the model in phy_top
   logic refclk, ser_rxp, ser_rxn, ser_txp, ser_txn;
 
   pipe_if pipe_mac ();

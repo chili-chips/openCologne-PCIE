@@ -6,22 +6,20 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   retry_buffer: the TLPs sent, each kept until the host's Ack, and all that
-//   decides when they go out again (PCIe 2.1, 3.5.2.1). One block RAM with
-//   SLOTS places of SLOT_WORDS words each, used in turn.
+//   retry_buffer: keeps each TLP sent until the host Acks it, and decides
+//   when TLPs go out again (PCIe 2.1, 3.5.2.1; README, Retry Buffer). One
+//   block RAM holds SLOTS slots of SLOT_WORDS words, used in turn.
 //
-//   - Store: a TLP comes from the TL word by word. STP and its sequence number
-//     go ahead, the LCRC and END behind, so the RAM holds the bytes as they go
-//     out. A word's last and half marks (where END is) use the RAM's spare bits.
-//   - Send: from the RAM, a word a PCLK, the next TLP right behind if it is
-//     stored and dll_tx has nothing else to send.
-//   - Ack, Nak: ackd_seq is the last TLP Acked; its slot and those before it are
-//     free. A Nak asks for a replay too.
-//   - Replay: sending goes back to the TLP behind ackd_seq, once the one under
-//     way is out. An Ack that overtakes a replay moves it on the same way: a TLP
-//     already Acked is not sent again.
-//   - REPLAY_TIMER, REPLAY_NUM: no Ack in time is a replay too; the fourth in a
-//     row with nothing Acked first asks the LTSSM to retrain.
+//   Store: the RAM holds a TLP's bytes as they go out, STP and sequence
+//   number ahead, LCRC and END behind; last and half (where END is) use
+//   its spare bits.
+//
+//   Send: a word a PCLK; the next TLP follows right behind.
+//
+//   Replay, on a Nak or REPLAY_TIMER: once the TLP under way is out, back to
+//   the TLP behind ackd_seq. An Ack that overtakes a replay moves it on, so
+//   a TLP already Acked is not sent again. The fourth in a row with nothing
+//   Acked first asks the LTSSM to retrain.
 //==========================================================================
 
 module retry_buffer
@@ -48,17 +46,16 @@ module retry_buffer
     output pipe_sym_t   tlp_sym,
     output pipe_flags_t tlp_bad,          // ... a symbol of it to send as an invalid code
 
-    // error injection (top_pkg PLUS_ERR_INJ): the host's control word, and a
-    // pulse as a TLP goes out corrupted
+    // error injection (PLUS_ERR_INJ, dll_if)
     input  err_inj_t    inj,
     output logic        inj_made,
 
     output logic        retrain,          // to the LTSSM, until it leaves L0
 
-    // pulses, for the error log and the link counters
+    // pulses, for the error log and the link counters (dll_pkg)
     output logic        replay_timeout,
     output logic        replay_rollover,
-    output logic        protocol_err,     // an Ack or Nak for a TLP never sent
+    output logic        protocol_err,
     output logic        nak_rcvd
 );
 
@@ -128,9 +125,9 @@ module retry_buffer
   logic [31:0] lcrc;  // on the wire, byte 0 in [7:0]
   assign       lcrc = lcrc_on_wire(crc);
 
-  // A word a PCLK into the RAM. STP and the sequence number come first, so a
-  // TLP word straddles two RAM words: its last 3 bytes wait in carry for the
-  // next one. The words with the LCRC go in once crc has the last TLP word
+  // A word a PCLK goes into the RAM. Behind STP and the number, a TLP word
+  // straddles two RAM words: its last 3 bytes wait in carry for the next.
+  // The words with the LCRC go in once crc has the last TLP word.
   logic  we;
   word_t wdata;
   always_comb begin
@@ -242,11 +239,11 @@ module retry_buffer
         ackd_seq <= rx_dllp.cred.data;
         rel_slot <= slot_add(rel_slot, slot_t'(ahead));
       end
-      // ((NEXT_TRANSMIT_SEQ - 1) - AckNak_Seq_Num) mod 4096 > 2048: a Data Link
-      // Protocol Error (3.5.2.1, Figure 3-16). One before ackd_seq is old: no error
+      // ((NEXT_TRANSMIT_SEQ - 1) - AckNak_Seq_Num) mod 4096 > 2048 is a Data Link
+      // Protocol Error (3.5.2.1, Figure 3-16). One before ackd_seq is old, not an error.
       protocol_err <= acknak & active & left[11] & (left[10:0] != '0);
       nak_rcvd     <= acknak & nak & active;
-      // a count a PCLK old, so one more TLP can come in: the last slot
+      // The count is a PCLK old, so one more TLP can come in: the last slot.
       room         <= (store_seq - rel_seq) < seq_num_t'(SLOTS - 1);
       tlp_ready    <= room & active & ~(tlp_beat ? ~tlp.last : in_tlp);
       if (inactive) begin
@@ -257,11 +254,11 @@ module retry_buffer
   end
 
   // ---- When to replay ------------------------------------------------------------------
-  // REPLAY_TIMER, Table 3-4, x1, 2.5 GT/s, from a TLP's last Symbol: 711 Symbol
-  // Times at Max_Payload_Size 128, 1248 at 256, -0%/+100%. We take nearly twice
-  // that, so that a host with slow Acks (a Raspberry Pi CM5: about 1000) causes no
-  // replays. It runs while a TLP sent is not Acked, in L0 only, and starts over with
-  // a replay and with an Ack that frees a TLP
+  // REPLAY_TIMER (Table 3-4, x1, 2.5 GT/s) counts from a TLP's last Symbol.
+  // It is 711 Symbol Times at Max_Payload_Size 128, 1248 at 256, -0%/+100%.
+  // We take nearly twice that, so a host with slow Acks (a Raspberry Pi CM5:
+  // about 1000) causes no replays. It runs in L0 only, while a TLP sent is
+  // not Acked; a replay or an Ack that frees a TLP restarts it.
   localparam int TIMER_128 = 1400 / DATA_BYTES;
   localparam int TIMER_256 = 2480 / DATA_BYTES;
   localparam int TIMER_W   = $clog2(TIMER_256 + 1);
@@ -296,8 +293,8 @@ module retry_buffer
         replay_timeout <= timer_end;
       end
 
-      // The fourth replay in a row first asks the LTSSM to retrain, held until it
-      // has left L0. One asked outside L0, the host retraining, waits the same way
+      // retrain is held until the LTSSM has left L0; the replay waits for L0,
+      // as does one asked outside L0 (the host retraining).
       if (!l0) begin
         retrain <= 1'b0;
       end
@@ -355,9 +352,9 @@ module retry_buffer
   assign tlp_last  = rdata.last;
   assign tlp_next  = ~replay & ~replay_wait & ~overtaken & ((tx_seq + 1'b1) != store_seq);
 
-  // GateMate block RAM has no read-first mode: a read that meets a write of the
-  // same word reads X here, as it does in the RAM. They meet only where the
-  // word read is not used yet (a_buffer_rw)
+  // GateMate block RAM has no read-first mode. A read that meets a write of
+  // the same word reads X here, as in the RAM. They meet only where the word
+  // read is not used yet (a_buffer_rw).
   word_t buffer[DEPTH];
   always_ff @(posedge clk) begin
     if (we) begin
@@ -367,13 +364,13 @@ module retry_buffer
   end
 
   // ---- Error injection (PLUS_ERR_INJ) ----------------------------------------------------
-  // One new TLP in inj.every corrupted on its first transmission: the RAM keeps
-  // it whole, so its replay is good. The corrupted symbol is an LCRC byte of
-  // the last word (the low one in it: byte 3, or byte 0 when END is in the
-  // middle), so the TLP's header and data still arrive as sent. INJ_LCRC flips
-  // its bit 0; INJ_CODE has the PHY send it as an invalid code (tlp_bad). Not
-  // another until the host has Acked it: each one corrupted is then one Nak,
-  // whatever N, as TLPs sent behind it before the Nak are dropped unNaked
+  // One new TLP in inj.every is corrupted on its first transmission. The RAM
+  // keeps it whole, so its replay is good.
+  // The corrupted symbol is the lowest LCRC byte in the last word: byte 3, or
+  // byte 0 when END is in the middle (half), so header and data arrive as
+  // sent. INJ_LCRC flips its bit 0; INJ_CODE sends it as an invalid code.
+  // The next one waits until the host has Acked it: each one corrupted is one
+  // Nak, whatever N, as TLPs sent behind it before the Nak are dropped unNaked.
   pipe_data_t inj_flip;  // XORed into the word sent
 
   if (PLUS_ERR_INJ) begin : g_inj
@@ -437,7 +434,6 @@ module retry_buffer
     always_comb begin
       inj_flip = '0;
       tlp_bad  = '0;
-      // the LCRC byte: byte 0 when END is in the middle (half), else byte 3
       if (inj_word && (inj_mode == INJ_LCRC)) begin
         inj_flip[0]  = rdata.half;
         inj_flip[24] = ~rdata.half;
@@ -457,8 +453,8 @@ module retry_buffer
     assign unused = ^inj;
   end
 
-  // K flags: STP in byte 0 of the first word, END in the last byte of the last
-  // word, or in the middle of it when its upper half is empty
+  // K flags: STP in byte 0 of the first word. END in the last byte of the
+  // last word, or in its middle when its upper half is empty.
   always_comb begin
     tlp_sym.data     = rdata.data ^ inj_flip;
     tlp_sym.kcode    = '0;

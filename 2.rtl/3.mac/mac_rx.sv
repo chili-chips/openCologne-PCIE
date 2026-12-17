@@ -8,12 +8,14 @@
 // Description:
 //   mac_rx: the receive side of the MAC, symbol by symbol. It knows no states.
 //
-//   The word goes to the DLL descrambled, a PCLK after it was taken in, all of
-//   it: the DLL finds the packets itself (rx_framer). To the LTSSM go the Ordered
-//   Sets, each with what matters of it, and Idle data.
+//   To the DLL: the whole word, descrambled, two PCLKs after it came in. The
+//   DLL finds the packets itself (rx_framer).
 //
-//   COM, and with it everything else, can be at any symbol of a word: phy_top sets
-//   ALIGN_COMMA_WORD 0, so the SerDes may put it in any of the eight.
+//   To the LTSSM: the Ordered Sets, each with the fields that matter, and Idle
+//   data.
+//
+//   Alignment: COM, and so everything else, can be at any symbol of a word
+//   (phy_top ALIGN_COMMA_WORD 0).
 //==========================================================================
 
 module mac_rx
@@ -30,7 +32,7 @@ module mac_rx
     input  logic       pkt_en,      // packets may come
 
     output pipe_sym_t  rx,          // to the DLL: the word, descrambled
-    output logic       rx_err,      // ... a symbol of it did not decode (4.2.1.3)
+    output logic       rx_err,      // ... with a Receiver Error (mac_if)
 
     // to the LTSSM, pulses
     output rx_os_t     os,          // an Ordered Set, but SKP
@@ -71,10 +73,9 @@ module mac_rx
   end
 
   // ---- Descrambler (4.2.3) -----------------------------------------------------------
-  // COM sets the LFSR to its seed, and SKP does not move it. SKPs come right
-  // behind a COM, so there it still is the seed: a SKP may set it as well, and
-  // nothing has to be counted. Behind the last COM or SKP the key is a constant
-  // for its distance; before the first one it comes from the LFSR
+  // COM seeds the LFSR and SKP does not move it. SKPs follow a COM, so a SKP may
+  // seed it too, and nothing is counted. Behind the last COM or SKP the key is a
+  // constant for its distance; before the first, it comes from the LFSR
   lfsr_t       lfsr;
   lfsr_t       lfsr_next;
   pipe_data_t  key_lfsr;
@@ -118,7 +119,7 @@ module mac_rx
 
   // ---- Idle data: 00 (4.2.4.2) ---------------------------------------------------------
   // Eight in a row: a whole word, or the last t of one and the first 8 - t of
-  // the next. No K symbol is 00, so the K flags need not be looked at
+  // the next. No K symbol is 00, so the K flags are ignored
   localparam pipe_flags_t ALL = '1;
   pipe_data_t  rx_d;
   pipe_flags_t idle_sym;
@@ -148,16 +149,16 @@ module mac_rx
   end
 
   // ---- Ordered Sets --------------------------------------------------------------------
-  // They are not scrambled (4.2.3), and looked for in every state, L0 too. One
-  // starts at any symbol of a word, p, and a TS has 16 symbols (Tables 4-2, 4-3):
+  // Not scrambled (4.2.3). Looked for in every state, L0 too. One starts at any
+  // symbol p of a word. A TS has 16 symbols (Tables 4-2, 4-3):
   //
   //   word 0, from p on     COM, Link, Lane, N_FTS, rate, control
-  //   word 1 and word 2     the last of those, and ten equal identifiers, from
-  //                         symbol 6 to 15
+  //   word 1 and word 2     the last of those, and ten equal identifiers
+  //                         (symbols 6 to 15)
   //
-  // So nothing has to be aligned: the three fields that matter are picked one by
-  // one, the identifiers are compared each with the one before, and symbol 8,
-  // which is in place p of word 1, tells which one they are
+  // Nothing is aligned: the three fields that matter are picked one by one, each
+  // identifier is compared with the one before, and symbol 8 (place p of word 1)
+  // tells which one they are
   pipe_flags_t os0, os1, os2;  // p, one-hot, as words 0, 1 and 2 are here
   logic        [7:0] last_sym;  // the last symbol of the word before
   pipe_flags_t       same;  // the symbol equals the one before it

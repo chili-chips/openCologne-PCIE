@@ -6,27 +6,29 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_reader: host memory to a stream, a port of LitePCIe's
+//   dma_reader: host memory to a stream. A port of LitePCIe's
 //   LitePCIeDMAReader (frontend/dma.py, BSD-2).
 //
-//   - dma_table cuts the descriptor at its head into pieces of at most
-//     MRRS (at most dma_tags' 512-byte buffer); each piece goes to dma_tags
-//     as a read, with a note of what it is: the descriptor's last piece or
-//     not, its irq_disable and first flag.
-//   - dma_tags returns the data in request order. It goes out on the
-//     stream, data only: LitePCIe's stream also marks a descriptor's first
-//     and last beat, which nothing here uses (dma_writer ignores them).
-//   - A failed read (dma_tags' error beat) stops the Reader, until it is
-//     disabled: the buffer is neither retired nor reported done, the other
-//     reads out are drained, and bus_errors (dma_csr) says why.
-//   - When a descriptor's last read is done, the table retires it, and an
-//     IRQ pulses unless irq_disable.
-//   - LitePCIe's Reader keeps an 8 KB data FIFO and a credit check against
-//     it. Here dma_tags gives each tag its own buffer, so a stalled stream
-//     only holds the tags: nothing can overflow, and no FIFO is needed.
-//   - Disable: no new read; the reads still out are drained, their data
-//     dropped and nothing retired, before a new enable sends any. idle:
-//     no read out (the driver reads it in reader_enable bit 1).
+//   Reads: each piece from dma_table (at most MRRS) goes to dma_tags as a
+//   read, with a note: last piece or not, irq_disable, first flag.
+//
+//   Data: from dma_tags in request order, out on the stream, data only (no
+//   first/last beat marks: dma_writer).
+//
+//   No FIFO: LitePCIe's Reader keeps an 8 KB data FIFO and a credit check.
+//   Here each tag has its own buffer in dma_tags; a stalled stream only
+//   holds the tags, so nothing can overflow.
+//
+//   Done: after a descriptor's last read, the table retires it. An IRQ
+//   pulses unless irq_disable.
+//
+//   Errors: a failed read (dma_tags' error beat) stops the Reader until it
+//   is disabled: no retirement, no IRQ. The other reads out are drained;
+//   bus_errors (dma_csr) says why.
+//
+//   Disable: no new read. The reads still out are drained before a new
+//   enable sends any; their data is dropped and nothing retired.
+//   idle: no read out (the driver reads it in reader_enable bit 1).
 //==========================================================================
 
 module dma_reader
@@ -136,8 +138,7 @@ module dma_reader
       end
       m_cnt <= m_cnt + MW'(issue) - MW'(done);
       halt  <= enable & (halt | fail);
-      // drain the reads out when disabled; done when none is left. After a
-      // failed read halt drops them
+      // disabled: drain the reads out (after a failed read, halt drops them)
       if (!enable && (m_cnt != '0)) begin
         draining <= 1'b1;
       end

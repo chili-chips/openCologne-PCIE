@@ -6,17 +6,16 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tlp_tx: the transmit side of the TL. It keeps the host's credit limits and
-//   what we have used of them (2.6.1.1), chooses between cpl_gen and the user's
-//   TLPs, lets one through the credit gate, and streams it to the DLL.
+//   tlp_tx: the TL's transmit side. It tracks the host's credit limits and
+//   our use of them (2.6.1.1), picks cpl_gen's or the user's next TLP, gates
+//   it on credits and streams it to the DLL.
 //==========================================================================
 
 module tlp_tx
   import tl_pkg::*;
   import dll_pkg::*;
 #(
-    // Simulation only, 0 in every build: 1 plants pci_eerie's arbiter race
-    // (below), for the host's cfg race to catch (5.sim, TX_RACE=1)
+    // Simulation only: 1 plants pci_eerie's arbiter race (below, 5.sim TX_RACE=1)
 `ifdef TLP_TX_SIM_RACE
     parameter bit SIM_RACE = 1'b1
 `else
@@ -40,7 +39,7 @@ module tlp_tx
     output logic           tx_half,
     input  logic           tx_ready,           // the retry buffer has room; low inside a TLP
 
-    output logic           rd_sent,            // a MemRd of the user's went to the DLL ...
+    output logic           rd_sent,            // a user's non-posted request went out ...
     output logic     [7:0] rd_tag              // ... with this Tag: its Completion Timeout starts
 );
 
@@ -52,8 +51,8 @@ module tlp_tx
   logic            start;  // a TLP passes the gate
 
   // ---- The host's credits, per class (2.6.1.1) --------------------------------------------
-  // CREDIT_LIMIT is set by the first InitFC1 or InitFC2, and by each UpdateFC; 0 in
-  // InitFC is infinite (2.6.1). CREDITS_CONSUMED is 0 at initialization
+  // The first InitFC1/2 and each UpdateFC set CREDIT_LIMIT; 0 in InitFC is
+  // infinite (2.6.1). CREDITS_CONSUMED starts at 0.
   fc_tx_t    [2:0] fc;
   fc_data_t  [2:0] data_left;  // CREDIT_LIMIT - CREDITS_CONSUMED, a clock late
   logic      [2:0] hdr_ok;  // room for one more header, a clock late
@@ -65,8 +64,8 @@ module tlp_tx
   assign fc_init   = (rx_dllp.packet_type == DLLP_INITFC1) | (rx_dllp.packet_type == DLLP_INITFC2);
   assign fc_update = (rx_dllp.packet_type == DLLP_UPDATEFC);
 
-  // One block per class: a member of fc[i] is written only at a constant i on
-  // Icarus 14 (iverilog#1895)
+  // One block per class: Icarus 14 writes a member of fc[i] only at a
+  // constant i (iverilog#1895)
   for (genvar i = 0; i < 3; i++) begin : g_fc
     logic  dllp_hit, start_hit;  // the DLLP is for this class; the TLP at the gate is
     assign dllp_hit  = fc_dllp & (rx_dllp.update_type == fc_class_e'(i));
@@ -89,8 +88,8 @@ module tlp_tx
         else if (dllp_hit && fc_update) begin  // an infinite one's limit is not looked at
           fc[i].limit <= rx_dllp.cred;
         end
-        // CREDITS_CONSUMED := (CREDITS_CONSUMED + Increment) mod 2^[Field Size], for
-        // each TLP let through the gate
+        // For each TLP through the gate:
+        // CREDITS_CONSUMED := (CREDITS_CONSUMED + Increment) mod 2^[Field Size]
         if (start_hit) begin
           fc[i].consumed.hdr  <= fc[i].consumed.hdr + 8'd1;
           fc[i].consumed.data <= fc[i].consumed.data + c_need;
@@ -100,8 +99,7 @@ module tlp_tx
   end
 
   // The gate (2.6.1.1): (CREDIT_LIMIT - (CREDITS_CONSUMED + required)) mod 2^[Field Size]
-  // <= 2^[Field Size] / 2, unless infinite. Before InitFC, limit and consumed are 0:
-  // no room for a header
+  // <= 2^[Field Size] / 2, unless infinite. Before InitFC: no room for a header.
   always_ff @(posedge clk) begin
     for (int c = 0; c < 3; c++) begin
       data_left[c] <= fc[c].limit.data - fc[c].consumed.data;
@@ -110,10 +108,9 @@ module tlp_tx
   end
 
   // ---- One candidate at a time, at the gate -------------------------------------------------
-  // Its verdict is registered (ok_q). It is safe a clock late: a limit only grows,
-  // and consumed moves only at our own start; that is in data_left 2 clocks later,
-  // while the TLP is still being sent. A head, once there, stays until it is taken:
-  // both sources hold it
+  // Its verdict (ok_q) is safe a clock late: a limit only grows, and consumed
+  // moves only at our own start, reaching data_left 2 clocks later, while
+  // that TLP is still being sent. Both sources hold a head until taken.
   src_e cand;
   logic app_go, int_go;  // a TLP's first word is there, and may go
   logic dropping;  // the user's TLP at the head is dropped (below)
@@ -121,8 +118,8 @@ module tlp_tx
   logic v_q, ok_q;  // last clock's verdict on cand, and it is about cand
   logic flip;  // try the other source next
 
-  // D2a: a Completion must not pass a Posted Request (2.4.1). Ours: none passes
-  // the user's posted one at the head, sent or not
+  // D2a: a Completion must not pass a Posted Request (2.4.1). Our rule: none
+  // passes the user's posted one at the head, sent or not.
   assign app_go = app_valid & app_head.first & (~app_head.req | bus_master_enable) & ~dropping;
   assign int_go   = int_src.valid
                   & int_src.first
@@ -142,8 +139,8 @@ module tlp_tx
                   & hdr_ok[c_class]
                   & (fc[c_class].inf_data | (data_left[c_class] - c_need <= FC_DATA_HALF));
 
-  // to the other source when it has a TLP and this one cannot go: it has none
-  // (also once its TLP is under way), or it waits for credits
+  // Switch to the other source when it has a TLP and this one cannot go
+  // (none, its TLP under way, or no credits)
   assign flip = ((cand == SRC_APP) ? int_go : app_go) & v_q & ~ok_q;
 
   always_ff @(posedge clk or negedge dl_up) begin
@@ -165,21 +162,17 @@ module tlp_tx
   end
 
   // ---- The TLP, word by word -----------------------------------------------------------------
-  // The next starts once tx_ready is back: the DLL drops it from the clock after a
-  // TLP's first word to the clock after its last
+  // The next TLP starts once tx_ready is back; the DLL drops it from the clock
+  // after a TLP's first word to the clock after its last.
   logic sending;
   src_e sel;
   logic half;  // the last word has one DW
   logic src_valid, src_last, src_take;
 
-  // A user's Posted Request (MemWr) at the head while Bus Master Enable is 0
-  // is dropped, word by word, not sent: with it clear the Function must not
-  // issue Memory Requests (Base 2.1, 7.5.1.1; required). Dropping, not
-  // holding, is our choice: held, it would hold every Completion behind it
-  // (2.4.1, D2a: none passes it), and msi_doorbell's marker with them, so
-  // BAR0 reads went unanswered until the host set Bus Master Enable again.
-  // A Non-Posted one (the DMA's MRd) waits: it is not outstanding until sent
-  // (2.8, dma_tags)
+  // Bus Master Enable 0 forbids Memory Requests (7.5.1.1). Our choice: a
+  // user's MemWr at the head is dropped word by word, as a held one would
+  // hold every Completion behind it (D2a) and BAR0 reads would go unanswered.
+  // A non-posted one (the DMA's MRd) waits; it is not outstanding until sent.
   logic drop_go;  // its first word is at the head: dropping from the next clock
   logic drop_take;
   assign drop_go   = ~dropping
@@ -190,8 +183,8 @@ module tlp_tx
                    & ~bus_master_enable
                    & ~(sending & (sel == SRC_APP))
                    & ~(start & (cand == SRC_APP));
-  // the words are taken from the next clock on, by a flop: the head (RAM, no
-  // reset) does not decide its own pop
+  // A flop takes the words from the next clock on: the head (RAM, no reset)
+  // must not decide its own pop.
   assign drop_take = dropping & app_valid;
 
   assign start = ~sending & tx_ready & v_q & ok_q;
@@ -200,12 +193,11 @@ module tlp_tx
   assign src_take = sending & src_valid;
   assign int_ready = src_take & (sel == SRC_INT);
 
-  // SIM_RACE, simulation only: the bug of pci_eerie's TX arbiter, planted. It
-  // took the user's beat on the source's ready alone, so in the clock its own
-  // Completion (for a CfgRd) got the slot, a user's CplD starting then lost
-  // its first beat, and the arbiter waited for ever. Here: the user's first
-  // word popped when cpl_gen's TLP passes the gate; its head is then no first
-  // word, which never goes, and no user TLP after it (5.sim, TX_RACE=1)
+  // SIM_RACE: pci_eerie's TX arbiter bug, planted. It took the user's beat on
+  // the source's ready alone: when its own CfgRd Completion got the slot, a
+  // user's CplD starting in the same clock lost its first beat, and the
+  // arbiter waited forever. Here the user's first word pops as cpl_gen's TLP
+  // passes the gate, so no user TLP goes again.
   logic  race_take;
   assign race_take    = SIM_RACE & start & (cand == SRC_INT) & app_go;
   assign app_tx_ready = (src_take & (sel == SRC_APP)) | drop_take | race_take;
@@ -256,10 +248,9 @@ module tlp_tx
     end
   end
 
-  // A user's MemRd is transmitted: the Requester's Completion Timeout timer
-  // starts now (Base 2.8, "when the Request is transmitted"; required), not
-  // while the TLP waits here, e.g. for Bus Master Enable. Its first word:
-  // DW0 and DW1, whose Tag is the MRd's (2.2.6.2)
+  // A user's non-posted request goes out: its Completion Timeout starts now
+  // (2.8, "when the Request is transmitted"), not while it waits here, e.g.
+  // for Bus Master Enable. The first word holds DW1 with the Tag (2.2.6.2).
   logic [7:0] app_tag;  // hdr_dw01_t: DW1 in [63:32], its Tag in [15:8]
   assign      app_tag = app_head.data[47:40];
 

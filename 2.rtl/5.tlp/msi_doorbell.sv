@@ -6,22 +6,22 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   msi_doorbell: what the EP firmware (3.sw/EP/main.c) does for the host
-//   besides its PIO memory, in hardware, for an endpoint without a CPU
-//   (top_pkg PLUS_EDUBOS5 0). It sits on TRN RX just above the hw_pio of
-//   BAR0, and sends its MWr into that hw_pio's TX in trn_bridge's place
-//   (pcie_core). With the CPU (ON 0) it is a wire.
+//   msi_doorbell: for an endpoint without a CPU (top_pkg PLUS_EDUBOS5 0),
+//   in hardware what the EP firmware (3.sw/EP/main.c) does besides its PIO
+//   memory. On TRN RX just above BAR0's hw_pio; its MWr goes into that
+//   hw_pio's TX in trn_bridge's place (pcie_core). With the CPU: a wire.
 //
-//     - The MSI doorbell (openPCIE_BFM ep_msi.h, our choice): a 1-DW MemWr, First DW BE 1111, to
-//       BAR0 0xF80-0xFFF, with MSI Enable and Bus Master Enable on, writes that
-//       DW to the host's memory at BAR0_MSI_MARKER, then raises one MSI (6.1.4).
-//       The TL sends the MSI after the marker (2.4.1). Meanwhile no request is
-//       taken, as the firmware handles one at a time. Bus Master Enable or MSI
-//       Enable cleared meanwhile: the TL drops the MSI request (cpl_gen), and
-//       with Bus Master Enable the marker too if it waits (tlp_tx); so the
-//       doorbell is idle again, and BAR0 answered. The MemWr itself goes on
-//       to the PIO memory, as with the firmware.
-//     - pass: the first MemRd to BAR0, the firmware's PASS (an LED).
+//   Doorbell (openPCIE_BFM ep_msi.h, our choice):
+//   - A 1-DW MemWr to BAR0 0xF80-0xFFF, First DW BE 1111, with MSI Enable and
+//     Bus Master Enable, rings it. The MemWr goes on to the PIO memory too.
+//   - It writes that DW to host memory at BAR0_MSI_MARKER, then raises one
+//     MSI (6.1.4), which the TL sends after the marker (2.4.1).
+//   - No request is taken meanwhile, as in the firmware.
+//   - If either enable is cleared meanwhile, the TL drops the MSI request
+//     (cpl_gen), and without Bus Master Enable a waiting marker (tlp_tx): the
+//     doorbell goes idle and BAR0 is answered.
+//
+//   pass: the first MemRd to BAR0, the firmware's PASS (an LED).
 //==========================================================================
 
 module msi_doorbell
@@ -54,7 +54,7 @@ module msi_doorbell
 
   if (ON) begin : g_on
     db_state_e        db_st;
-    logic             busy;  // the doorbell's MWr and MSI: no request taken meanwhile
+    logic             busy;  // the doorbell's MWr and MSI
     logic             take;  // a BAR0 beat moves
     logic      [ 1:0] pos;  // its beat in the TLP: 0, 1, 2 and on
     trn_dat_t         beat;  // first DW in [31:0]
@@ -90,7 +90,7 @@ module msi_doorbell
     assign rx_tl.rdy = rx_pio.rdy & ~busy;
 
     // ---- The doorbell: a 1-DW MemWr to BAR0 0xF80-0xFFF -------------------------
-    // (the hw_pio of BAR1 and BAR2 above have taken theirs: a request here is BAR0's)
+    // BAR1 and BAR2 above took theirs: a request here is BAR0's
     assign take = rx_tl.vld & rx_tl.rdy & ~rx_tl.cpl;
     assign beat = trn_dw_swap(rx_tl.dat);
     assign fmt = beat[30:29];
@@ -129,8 +129,8 @@ module msi_doorbell
       end
     end
 
-    // The MWr to BAR0_MSI_MARKER, as 3.sw/common send_mwr32: 3-DW header, Tag 0,
-    // First DW BE 1111 (2.2.7)
+    // The MWr to BAR0_MSI_MARKER, as 3.sw/common send_mwr32 builds it:
+    // 3-DW header, Tag 0, First DW BE 1111 (2.2.7).
     always_comb begin
       mwr_h0              = '0;
       mwr_h0.fmt          = TLP_FMT_3DW_DATA;

@@ -7,11 +7,14 @@
 //--------------------------------------------------------------------------
 // Description:
 //   pipe_if: the PIPE interface between the MAC (in pcie_core) and the PHY
-//   (phy_top), one lane, DATA_BYTES symbols per PCLK. PIPE ("PHY Interface
-//   for PCI Express", Intel) splits the Physical Layer in two: the MAC above
-//   does link training (LTSSM), scrambling and framing; the PHY below does
-//   8b/10b, serialization and clock recovery. The PHY also makes the clock:
-//   PCLK is a PHY output, and the MAC side runs on it.
+//   (phy_top). One lane, DATA_BYTES symbols per PCLK.
+//
+//   PIPE ("PHY Interface for PCI Express", Intel) splits the Physical Layer
+//   in two. The MAC above does link training (LTSSM) and scrambling (our
+//   DLL frames the packets). The PHY below does 8b/10b, serialization and
+//   clock recovery.
+//   The PHY also makes the clock: PCLK is a PHY output, and the MAC side
+//   runs on it.
 //==========================================================================
 
 interface pipe_if
@@ -33,11 +36,10 @@ interface pipe_if
   rx_status_e   rx_status;
   logic         rx_elec_idle;
   pipe_sym_t    rx;  // RxData and RxDataK
-  // Not PIPE, which has it in RxStatus: the RX elastic buffer over- or
-  // underflowed, held until its reset. For the link counters
+  // Not PIPE, which has it in RxStatus. The RX elastic buffer over- or
+  // underflowed; held until its reset. For the link counters
   logic         rx_buf_err;
-  // Not PIPE either: with tx, a symbol to send as an invalid 8b/10b code (error
-  // injection, top_pkg PLUS_ERR_INJ; else 0)
+  // Not PIPE either. A tx symbol to send as an invalid code (pipe_pkg INJ_CODE10)
   pipe_flags_t  tx_bad;
 
   modport mac(

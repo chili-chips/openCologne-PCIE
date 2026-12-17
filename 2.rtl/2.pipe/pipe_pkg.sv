@@ -6,9 +6,9 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   pipe_pkg: the datapath width, the PIPE and SerDes word types, the K
-//   codes, and the coded fields of the PIPE (pipe_if), named, so a waveform
-//   viewer shows them: the PowerDown states and the RxStatus codes.
+//   pipe_pkg: the datapath width, the PIPE and SerDes word types and the K
+//   codes. It also names the coded PIPE fields (pipe_if), the PowerDown
+//   states and RxStatus codes, so a waveform viewer shows them.
 //==========================================================================
 
 package pipe_pkg;
@@ -44,13 +44,14 @@ package pipe_pkg;
     logic        detect_rx;  // [0]    receiver detection
   } serdes_tx_t;
 
-  // Error injection (top_pkg PLUS_ERR_INJ): the code group a symbol marked bad
-  // goes out as, the SerDes's 8b/10b encoder bypassed for it (DS1001 Fig. 2.34:
-  // bit 9 DISPMODE, bit 8 DISPVAL, [7:0] TX_DATA). 1100001110 in line order (bit 0
-  // first), as pcieVHost's FAULT_TX_BAD_CODE: in neither column for any byte or K
-  // symbol, five ones (the running disparity stays), no comma with any symbol
-  // around it. Its [7:0] are D3.6, a neutral code: a SerDes that moves its
-  // running disparity over a bypassed byte as if it had coded it keeps it too
+  // Error injection (top_pkg PLUS_ERR_INJ; else 0): a symbol marked bad goes
+  // out as this code group, the SerDes's 8b/10b encoder bypassed for it.
+  // DS1001 Fig. 2.34: bit 9 DISPMODE, bit 8 DISPVAL, [7:0] TX_DATA.
+  // 1100001110 in line order (bit 0 first), as pcieVHost's FAULT_TX_BAD_CODE:
+  // - in neither column for any byte or K symbol;
+  // - five ones keep the running disparity; no comma with its neighbours;
+  // - [7:0] are D3.6, neutral, so a SerDes that tracks disparity over a
+  //   bypassed byte keeps it too
   localparam logic [9:0] INJ_CODE10 = 10'h1C3;
 
   // PowerDown[1:0]; we use P0 and P1

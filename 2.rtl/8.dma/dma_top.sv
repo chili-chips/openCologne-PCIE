@@ -6,7 +6,7 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_top: LitePCIe's DMA, one channel, as PLUS_DMA puts it into pcie_core,
+//   dma_top: LitePCIe's DMA, one channel. PLUS_DMA puts it into pcie_core,
 //   on TRN between the TL and the hw_pio blocks:
 //
 //     TL --rx_tl--+--rx_dn--> hw_pio --> trn_bridge
@@ -15,20 +15,23 @@
 //     TL <--tx_tl-- dma_tx <--tx_dn-- hw_pio <-- trn_bridge
 //                    ^-- MRd (dma_tags), MemWr (Writer), CplD (dma_csr)
 //
-//   - Reader: descriptor table -> MRds through dma_tags -> stream.
-//   - Writer: stream -> MemWr, split at Max_Payload_Size.
-//   - Loopback (pcie_dma0 loopback = 1, as litepcie_util dma_test sets it):
-//     the Reader's stream into the Writer. With 0 the Reader's data is
-//     dropped and the Writer gets none: no user streams here yet.
-//   - Host addresses: 32 bits, or 64 with PLUS_DMA_ADDR64 (dma_addr_t), as
-//     LitePCIe's address_width; then a request at 4 GB or above has a 4-DW
-//     header (dma_tx).
-//   - MPS and MRRS from Device Control, clamped to what the buffers hold:
-//     MPS PCIE_MPS_BYTES (the Writer), MRRS 512 bytes (a dma_tags buffer).
-//   - MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
-//     cfg_if.int_req. While it waits (MSI and Bus Master Enable on), dma_tx
-//     starts no new MRd or MemWr: the TL sends an MSI only once its user TX
-//     queue is empty, which a running DMA never leaves it.
+//   Reader: descriptor table -> MRds through dma_tags -> stream.
+//   Writer: stream -> MemWr, split at Max_Payload_Size.
+//
+//   Loopback (pcie_dma0 loopback = 1, as dma_test sets it): the Reader's
+//   stream feeds the Writer. With 0, the Reader's data is dropped and the
+//   Writer gets none. No user streams yet.
+//
+//   Host addresses: 32 bits, or 64 with PLUS_DMA_ADDR64 (dma_addr_t), as
+//   LitePCIe's address_width.
+//
+//   Sizes: MPS and MRRS from Device Control, clamped to the buffers: MPS to
+//   PCIE_MPS_BYTES (the Writer), MRRS to 512 bytes (a dma_tags buffer).
+//
+//   MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
+//   cfg_if.int_req. The TL sends an MSI only when its user TX queue is
+//   empty, and a running DMA never empties it. So while the MSI waits (MSI
+//   and Bus Master Enable on), dma_tx starts no new MRd or MemWr (pause).
 //==========================================================================
 
 module dma_top
@@ -85,10 +88,9 @@ module dma_top
   trn_rx_if rx_csr ();
   trn_tx_if tx_csr ();
 
-  // The TL marks each TLP on all its beats (rx_tl.cpl, rx_tl.dma_csr, decoded
-  // in tlp_rx), so the way is known on the first beat: no beat waits here, as
-  // hw_pio splits off its BAR. rx_tl.rdy is the chosen way's rdy, in the same
-  // clock
+  // The TL marks every beat of a TLP (rx_tl.cpl, rx_tl.dma_csr, from
+  // tlp_rx), so no beat waits here, as in hw_pio. rx_tl.rdy is the chosen
+  // way's rdy, in the same clock.
   assign rx_cpl.dat     = rx_tl.dat;
   assign rx_cpl.eof     = rx_tl.eof;
   assign rx_cpl.vld     = rx_tl.vld & rx_tl.cpl;
@@ -261,9 +263,8 @@ module dma_top
       .src_dat      (s_dat)
   );
 
-  // The Completion Timeout runs unless disabled, also while Bus Master Enable
-  // is 0: it is for requests outstanding (2.8). A read the TL still holds is
-  // not: its timer starts when it is sent (rd_sent, dma_tags)
+  // The Completion Timeout runs unless disabled, even with Bus Master Enable
+  // 0: it covers requests outstanding (2.8; timer start: dma_tags)
   logic  to_en;
   assign to_en = ~cto_dis;
 

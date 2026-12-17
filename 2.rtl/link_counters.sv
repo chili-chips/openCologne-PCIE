@@ -6,14 +6,18 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   link_counters: what goes wrong on the link, counted. One 32-bit counter an
-//   event, which wraps: the host takes differences mod 2^32 and need not clear
-//   them (at an event every clock, 31.25 MHz, a counter wraps in 137 s). Reset
-//   only by mac_rst_n (PERST#, and until phy_rdy: the SerDes out of reset,
-//   pcie_top): a link that drops takes the DLL, TL and SOC with it, not these,
-//   so the host can read afterwards what happened. It reads them in
-//   configuration space, the Vendor-Specific Capability at A0h, revision 2
-//   (config_space), a DW each; a write to a counter's DW clears it:
+//   link_counters: what goes wrong on the link, counted.
+//
+//   Counters: one 32-bit counter per event. It wraps, so the host takes
+//   differences mod 2^32 and need not clear them. At an event every clock
+//   (31.25 MHz) a counter wraps in 137 s.
+//
+//   Reset: only by mac_rst_n (PERST#, and until phy_rdy; clk_rst_gen). A
+//   link that drops resets the DLL, TL and SOC, not these, so the host can
+//   read afterwards what happened.
+//
+//   Access: in configuration space, the Vendor-Specific Capability at A0h,
+//   revision 2 (config_space). A DW each; a write to a counter's DW clears it:
 //
 //     A4h  L0 left for Recovery          BCh  Naks sent
 //     A8h  link downs                    C0h  duplicate TLPs
@@ -22,13 +26,12 @@
 //     B4h  Bad TLPs                      CCh  REPLAY_NUM rollovers
 //     B8h  Bad DLLPs                     D0h  RX buffer errors
 //
-//   A code error is an 8b/10b symbol in no column. Both 8b/10b errors count
-//   only in L0: while the link trains, errors are normal. A word is 8 symbols,
-//   so several errors in one count once.
+//   8b/10b errors: a code error is a symbol in no column. Both kinds count
+//   only in L0, since errors are normal while the link trains. A word is 8
+//   symbols, so several errors in one count once.
 //
-//   The events and the clears are registered first, so a counter's 32-bit
-//   incrementer has a clock to itself. An event in the clock of a clear is not
-//   lost: the counter starts at 1.
+//   Timing: events and clears are registered first, so a counter's 32-bit
+//   incrementer has a clock to itself.
 //==========================================================================
 
 module link_counters

@@ -6,16 +6,13 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dll_top: the Data Link Layer, virtual channel 0. It has the state of the
-//   link (DLCMSM, PCIe 2.1, 3.2.1, with Flow Control Initialization, 3.3.1),
-//   and three blocks. What goes to the MAC and the TL comes from registers or a RAM:
+//   dll_top: the Data Link Layer, virtual channel 0. It holds the link state
+//   (DLCMSM, PCIe 2.1, 3.2.1, with Flow Control Initialization, 3.3.1) and
+//   dll_rx, retry_buffer and dll_tx (README, Architecture). Outputs to the
+//   MAC and the TL come from registers or a RAM.
 //
-//     dll_rx        what comes in: DLLPs and TLPs checked, TLPs to the TL
-//     retry_buffer  the TLPs to send, kept until Acked; when to replay them
-//     dll_tx        what goes out next
-//
-//   An Ack or Nak goes from dll_rx to dll_tx (to send one), and as a received
-//   DLLP from dll_rx to retry_buffer (to act on one).
+//   An Ack or Nak to send goes from dll_rx to dll_tx; a received one from
+//   dll_rx to retry_buffer.
 //==========================================================================
 
 module dll_top
@@ -30,9 +27,8 @@ module dll_top
     dll_if.dll   tl          // to and from the Transaction Layer
 );
 
-  // The DLL's link up: set on reaching L0, held through Recovery, cleared when
-  // the MAC drops its own (back to Detect). In a first
-  // training the MAC raises it with L0; the DLL starts only in L0
+  // The DLL's link up: set in L0, held through Recovery, cleared when the
+  // MAC drops its own (back to Detect).
   logic linkup;
   logic l0;
   always_ff @(posedge phy_clk or posedge phy_reset) begin
@@ -61,10 +57,10 @@ module dll_top
   assign fc_init2      = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_INITFC2);
   assign fc_upd        = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_UPDATEFC);
 
-  // A state is left when all three came and a set of ours is out whole (3.3.1).
-  // FC_INIT1 takes InitFC2 too; FC_INIT2 also ends with an UpdateFC or a TLP.
-  // 3.3.1 sets FI2 on any one InitFC2; ours waits for all three, which the
-  // partner sends as one set: at most two DLLPs later (our choice, U4)
+  // A state is left when all three came and a whole set of ours is out (3.3.1).
+  // FC_INIT1 takes InitFC2 too. FC_INIT2 also ends on an UpdateFC or a TLP.
+  // 3.3.1 sets FI2 on any one InitFC2; ours waits for all three, at most two
+  // DLLPs later, as the partner sends them as one set (our choice, U4).
   always_ff @(posedge phy_clk or posedge phy_reset) begin
     if (phy_reset) begin
       dl_state <= DL_INACTIVE;
