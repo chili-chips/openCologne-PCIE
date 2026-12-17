@@ -248,6 +248,7 @@ make EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 run     # config reads among BAR r
 make EP=rtl TX_RACE=1 A7RC_CASE=cfg-race run          # ... with pci_eerie's TX arbiter race planted: must fail, silent (rtl-txrace-bug, known)
 make EP=rtl LITEPCIE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 run  # config reads during the DMA, both ways (rtl-cfg-dma; in the DMA copy)
 make EP=rtl LITEPCIE=1 TX_RACE=1 A7RC_CASE=cfg-dma run   # ... with the race planted: must fail (rtl-dmarace-bug, known)
+make EP=rtl LITEPCIE=1 A7RC_CASE=dma-frame run        # the DMA test, both ways, each fault kind (PLUS_DMA_TEST = 1; 2.rtl/8.dma/test; needs openPCIE_BFM's A7RC_EP_CASES hook)
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
 make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
 make EP=rtl HOT_RESET=1 run                           # the RC's Hot Reset: our EP resets and is enumerated again (regression: rtl-tester, cpu-rtl-tester)
