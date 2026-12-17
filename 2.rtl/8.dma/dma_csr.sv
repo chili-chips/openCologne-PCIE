@@ -23,6 +23,7 @@
 //     0x9800  pcie_msi     enable 0x00, clear 0x04, vector 0x08
 //     0xB800  identifier   one byte a word, a NUL-ended string
 //     0xC000  pcie_dma0    writer_* 0x00-0x1C, reader_* 0x20-0x3C, loopback 0x40
+//     0xC800  frame test   dma_frame_test (PLUS_DMA_TEST), else 0
 //
 //   table_we (0x0C, 0x2C): a write pushes the descriptor. With
 //   PLUS_DMA_ADDR64, its value is the descriptor's address [63:32]
@@ -81,6 +82,13 @@ module dma_csr
     input  dma_level_t        r_level,
     input  logic              r_idle,
     output logic              loopback,
+
+    // the DMA test's registers (dma_frame_test): a DW's offset in its bank
+    output logic              ft_we,
+    output logic       [ 8:0] ft_waddr,
+    output logic       [31:0] ft_wdata,
+    output logic       [ 8:0] ft_raddr,
+    input  logic       [31:0] ft_rdata,
     input  cpl_err_t          cpl_err,        // a pulse an error, into bus_errors
     input  logic              unexpected,
 
@@ -173,6 +181,11 @@ module dma_csr
           9'd16:   v = {31'd0, loopback};
           default: v = 32'h0;
         endcase
+      end
+      4'd9: begin  // the DMA test, at ft_raddr = off[10:2]
+        if (PLUS_DMA_TEST) begin
+          v = ft_rdata;
+        end
       end
       default: v = 32'h0;
     endcase
@@ -489,6 +502,13 @@ module dma_csr
     assign w_addr_msb = '0;
     assign r_addr_msb = '0;
   end
+
+  // ---- The DMA test's bank --------------------------------------------------------
+
+  assign ft_we    = wr_en & (wr_off[14:11] == 4'd9);
+  assign ft_waddr = wr_off[10:2];
+  assign ft_wdata = wr_val;
+  assign ft_raddr = q_off[10:2];
 
   // ---- bus_errors --------------------------------------------------------------
 

@@ -53,6 +53,11 @@ verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/6\.trn_bridge/axis_if\.sv:[0-9]+:[0-9]+
 # view a_desc reads value_hi[2:0], so only [31:25] are left
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/(dma_tx|dma_csr)\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '(mrd_addr|wr_addr|off|wr_off)'\[1:0\]$
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_table\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(value_hi'\[31:25(,2:0)?\]|value_lo'\[2:0\]|max_bytes'\[2:0\])$
+# The DMA test's formulas (dma_frame_pkg) take whole settings, coordinates and
+# words; each uses the bits it needs
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_frame_pkg\.sv:[0-9]+:[0-9]+: Bits of function variable are not used: '(c|seq|turn|r|g|b|sx|sy|sx0|w0|a|l)'\[[0-9:,]+\]$
+# The DMA benches without the DMA test (PLUS_DMA_TEST) leave its constants unused
+bench ^%Warning-UNUSEDPARAM: 2\.rtl/8\.dma/dma_frame_pkg\.sv:[0-9]+:[0-9]+: Parameter is not used: '[A-Z_]+'$
 # CC_FIFO_40K moves 80 bits (SDP); dma_fifo uses the W it is given (64, 52)
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_fifo\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'f_do'\[79:(64|52)\]$
 

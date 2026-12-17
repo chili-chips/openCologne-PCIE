@@ -133,9 +133,9 @@ module phy_top
       .PLL_CI               (5'h1),
       .PLL_CP               (10'h50),
       .PLL_BISC_MODE        (3'h5),
-      // The start stays 4. START counts in 32s (4 = CP 128), MIN in 8s
-      // (8 = CP 64), so the start is above the floor. Goran's reading, to be
-      // confirmed by his runs with START 8 and 12 (#58)
+      // START no longer matters while MIN = MAX: the calibration has one
+      // value left (CP 64). START 4 (CP 128) sits above it. A CP readout
+      // on the board is to confirm CP 64 on every load (#58)
       .PLL_BISC_CP_MIN      (PLL_BISC_CP_MIN),
       .PLL_BISC_CP_START    (5'h4),
       .PLL_BISC_TIMER_MAX   (4'hC),

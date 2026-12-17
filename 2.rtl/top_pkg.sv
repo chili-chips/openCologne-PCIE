@@ -37,6 +37,16 @@ package top_pkg;
   // fill the line. 0: 32-bit addresses, 3-DW headers only
   localparam bit PLUS_DMA_ADDR64 = 1'b0;
 
+  // DMA test, with PLUS_DMA (#58): a generator of moving pictures in front of
+  // the DMA Writer, a checker behind the Reader, every pixel checked, both
+  // ways at full rate (8.dma/dma_frame_test.sv; 6.test dma-frame-test).
+  // After Goran Mahovlic's PLUS_DMA_FRAMESRC (Intergalaktik). 0: no logic
+  localparam bit PLUS_DMA_TEST = 1'b0;
+
+  // ... with five logos in its pictures: a ROM of 7,680 bytes (4 RAM_HALF),
+  // shared by generator and checker. 0: the plain test, no ROM
+  localparam bit DMA_TEST_LOGOS = 1'b1;
+
   // FIFOs in GateMate's block RAM FIFO controller (CC_FIFO_40K, DS1001
   // 2.4.9), no fabric logic for pointers and flags. 0: the FIFO logic in the
   // fabric, around a plain block RAM. 1 is tried on hardware (#58); 0 only

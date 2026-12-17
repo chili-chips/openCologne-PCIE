@@ -20,7 +20,6 @@
 
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextpnr-himbaechel](https://github.com/YosysHQ/nextpnr) and [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn) tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
 
-> [!IMPORTANT]
 > **To our knowledge, the only open-source soft PCIE EndPoint stack for GateMate that's built from scratch.**
 
 <div align="center">
@@ -110,6 +109,8 @@ On the board: [Load the bitstream](4.build/README.md#load-the-bitstream).
 ### References:
 
 - **[PCIE Primer](http://www.anita-simulators.org.uk/wyvernsemi/articles/pci_express.pdf) by Simon Southwell**
+- **[openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM)**, our PCIe RC/EP model on Simon's pcieVHost, with openPCIE's A7RC driver + checker: the test bench's host
+- **[openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM)**, our open model of the GateMate SerDes, for simulation with the serial line
 - **[eduBOS5](https://github.com/chili-chips/eduBOS5)**, our open-source RISC-V CPU (RV32I here, M optional), the SOC's CPU with `PLUS_EDUBOS5`
 
 --------------------
@@ -187,7 +188,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | Data | 🎁 Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | ✅ | the default build; 4 KB, aliased over the BAR |
 | Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | 🎁 [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; `PLUS_DMA`, run on a board |
-| Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | ⬜ | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST` |
+| Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | 🟠 | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST`; simulated, board run pending; built from @goran-mahovlic's seed |
 | Test | 🎁 [IBERT in ngscopeclient](6.test/README.md#eye-scan-jitter-and-protocol-analysis): the SerDes eye scan | ⬜ | a 2-D eye at the receiver, swept over JTAG on a live link, no logic in the FPGA |
 | SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe PHY wrapper for GateMate | 🟠 | in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)) |
 | SoC | 🎁 Artix-7 `PCIE_2_1` HM compatibility wrapper ([`trn_compat`](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)) | ✅ | user logic written for the AMD hard macro's TRN runs on our core; the gaps are listed |
@@ -210,7 +211,7 @@ The original scope was a minimal EndPoint with PIO. Everything below goes beyond
 <tr><td><sub>Performance</sub></td><td><sub>Max_Payload_Size 256, Max_Read_Request_Size up to 512, a retry buffer of 14 TLPs (EP → host 3 times faster)</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub>Robust error handling</sub></td><td><sub>a bad symbol becomes EDB, the DLL Naks the TLP, the host replays it. No data lost at a bit error rate of 3.6e-9 on a board (<a href="6.test/README.md#board-campaign-2026-12-10">board campaign</a>). <a href="6.test/README.md#link-counters">Link counters</a> for errors, retrains and replays</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub><a href="6.test/README.md#error-injection">Error injection</a></sub></td><td><sub>the EP corrupts one TLP in N it sends (an LCRC bit or a bad 8b/10b code), never the replay. The host must Nak and count each, so a clean count from it is a real EP → host error bound (<code>PLUS_ERR_INJ</code>; <a href="6.test/README.md#test-and-debug-features">all test and debug features</a>)</sub></td><td><sub>🟠 simulated; board run pending</sub></td></tr>
-<tr><td><sub><a href="6.test/README.md#dma-test-plus_dma_test">DMA test</a></sub></td><td><sub>a picture generator before the DMA writer, a checker after the reader: every pixel checked, both ways, at full rate, and shown on a screen (<code>PLUS_DMA_TEST</code>)</sub></td><td><sub>⬜ planned (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#dma-test-plus_dma_test">DMA test</a></sub></td><td><sub>a picture generator before the DMA writer, a checker after the reader: every pixel checked, both ways, at full rate, and shown on a screen (<code>PLUS_DMA_TEST</code>)</sub></td><td><sub>🟠 simulated, board run pending; built from @goran-mahovlic's seed (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
 <tr><td><sub><a href="6.test/README.md#eye-scan-jitter-and-protocol-analysis">IBERT in ngscopeclient</a></sub></td><td><sub>the SerDes eye, swept over JTAG on a live link (phase × threshold), shown in ngscopeclient as a BERT: a step toward a GateMate PCIe protocol analyzer</sub></td><td><sub>⬜ planned (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
 </table>
 

@@ -184,7 +184,8 @@ The model also caught a credit mismatch. Our DLL's InitFC advertised P 32/1008 a
 | `MIX` | `64` (default), any | the tester's random mix of N writes and reads; *run time*. Sustained load, like the hardware BAR0 test | `MIX=1000` passes with the EP model |
 | `SOAK` | `0` (default, off), any | the tester's read soak: N 1-DW reads at the highest rate, each one checked; *run time*. 5000 runs past the 4096 sequence-number wrap, in about 4 min | |
 | `CFG_RACE` | `0` (default, off), any | the silent-endpoint trigger (openPCIE_BFM `CfgRace()`), which silenced pci_eerie on the board (TX arbiter race, 2026-12-15): N checked reads of BAR0 and BAR2, 1-16 DW (`CFG_RACE_DW`), all 32 tags busy, config reads of 00h-FFh among them, at random gaps (`CFG_RACE_GAP`, default 8), then densely. The EP must still answer at the end. `A7RC_CASE=cfg-race` runs it alone (4000 reads); *run time* | passes ([below](#sanity-and-regression)): also 4,000 reads and 398 config reads on the serial line, 4,000 on 3 hw_pio. `ep_sva` saw the race window 91 times at the PIPE, never with `CFG_RACE_DW=1` |
-| `TX_RACE` | `0` (default), `1` | `EP=rtl`, Verilator: pci_eerie's race planted in `tlp_tx` (`SIM_RACE`, simulation only, a build of its own): the user's first word popped in the clock cpl_gen's TLP takes the slot | caught by `CFG_RACE`: silent after 346 reads, 32 without a Completion |
+| `CFG_DMA` | `0` (default, off), any | config reads while our DMA runs both ways (openPCIE_BFM `CfgDma()`, `LITEPCIE=1`): the Reader's MRd and the host's CplDs, the Writer's MWr. N reads of 00h-FFh, steady, then in bursts of 8; each must complete within 50 us, the DMA data checked. `A7RC_CASE=cfg-dma` runs it alone (1000); *run time* | passes: 2000 reads, Completions in 2.6-20.0 us (mean 5.3), behind the DMA's writes |
+| `TX_RACE` | `0` (default), `1` | `EP=rtl`, Verilator: pci_eerie's race planted in `tlp_tx` (`SIM_RACE`, simulation only, a build of its own): the user's first word popped in the clock cpl_gen's TLP takes the slot | caught by `CFG_RACE`: silent after 346 reads, 32 without a Completion; by `CFG_DMA`: the DMA and BAR reads stop |
 | `IDLE_TO` | `0` (default), `1` | the RC sends no Idle data in Recovery.Idle; our EP must time out to Recovery.RcvrLock (`PL.IDLE-TO`, [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34)); *run time* | passes, `EP=rtl` and `EP=model` |
 | `LOCK_TO` | `0` (default), `1` | a disturbed link: in a Recovery the RC never sends 8 good TS1 in a row, for 24 ms. Our EP must go from Recovery.RcvrLock to Configuration with the link up, not to Detect ([#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)). Needs `USRSIMFLAGS=-GRUN_SIM_US=40000`; *run time* | passes, `EP=rtl` |
 | `PERST` | `0` (default), `1` | the host asserts PERST# mid-run (a Fundamental Reset, 6.6.1; openPCIE_BFM `Perst()`). Our EP stays silent through it, then trains from Detect at 2.5 GT/s and is enumerated again, its configuration at the defaults (`PL.PERST`); *run time* | passes, `EP=rtl` and `EP=model` |
@@ -245,6 +246,8 @@ bash run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1     # ... with 64-bit addresse
 make EP=rtl LITEPCIE=1 CPL_TO=1 run                   # ... the host never answers its Reader: its Completion Timeout, 50 us to 50 ms (rtl-cto)
 make EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 run     # config reads among BAR reads: our EP must not go silent (rtl-cfg-race, 3bar-cfg-race)
 make EP=rtl TX_RACE=1 A7RC_CASE=cfg-race run          # ... with pci_eerie's TX arbiter race planted: must fail, silent (rtl-txrace-bug, known)
+make EP=rtl LITEPCIE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 run  # config reads during the DMA, both ways (rtl-cfg-dma; in the DMA copy)
+make EP=rtl LITEPCIE=1 TX_RACE=1 A7RC_CASE=cfg-dma run   # ... with the race planted: must fail (rtl-dmarace-bug, known)
 make EP=rtl IDLE_TO=1 run                             # our EP times out of Recovery.Idle (#34)
 make EP=rtl NO_SKP=1 run                              # the RC stops its SKPs: our EP goes to Recovery (#48)
 make EP=rtl HOT_RESET=1 run                           # the RC's Hot Reset: our EP resets and is enumerated again (regression: rtl-tester, cpu-rtl-tester)
@@ -283,6 +286,8 @@ make -C vip/openPCIE_BFM/5.sim-regression cocotb OC_RTL=$PWD/..   # cocotbext-pc
 | `run-cnt.sh` | 3 s | PASS (2026-12-03): the link counters against a model |
 | `make EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 run` | 76 s | PASS (2026-12-15): 20,000 reads of 1-16 DW and 1,983 config reads, 7.9 ms of link time, none lost; the race window 91 times. `IFACE=serial`, 4,000 reads: PASS, 220 s |
 | `make EP=rtl TX_RACE=1 A7RC_CASE=cfg-race run` | 60 s | caught (2026-12-15): the planted race silences our EP after 346 reads; without it the same run passes |
+| `make EP=rtl LITEPCIE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 run` | 7 s | PASS (2026-12-17): 2,000 config reads during the DMA both ways, 5.2 ms of link time, 1,766 buffers of 512 bytes each way; Completions in 2.6-20.0 us |
+| `make EP=rtl LITEPCIE=1 TX_RACE=1 A7RC_CASE=cfg-dma run` | 31 s | caught (2026-12-17): the planted race stops the DMA and the BAR reads; config reads are still answered |
 | `make MIX=1000 run` | 2 s | PASS (2026-11-23): 1000 mix requests, 0 violations |
 | `make TL=1 run` | 45 s | PASS (2026-11-24): our TL's 156 Configuration completions match the EP model's; 115 UR for memory reads outside its BAR0 (4 KB then, 64 KB now) |
 | `make SIM_FAULT=crs`, `late`, `nocpl` run | 5 s each | `crs`, `late` PASS; `nocpl` FAIL on its request alone (`TL.CPL-ALL`), as designed (2026-11-23) |

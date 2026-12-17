@@ -28,6 +28,7 @@ The TL flags each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 | [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | `DMA_TAGS` tags (4), a 512-byte buffer each. CplDs split at 64 or 128 bytes and interleaved across tags. Data out in request order and host byte order, straight from the buffer RAM's read register. Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start, because the driver's stop resets the table under it |
 | [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 4 TLPs a turn. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
+| [`dma_frame_test`](dma_frame_test.sv) | (Goran Mahovlic's `PLUS_DMA_FRAMESRC`) | the [DMA test](#dma-test): a frame generator before the Writer, a checker after the Reader, their registers (`PLUS_DMA_TEST`) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, it is GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`), with no fabric logic for pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. Like `hw_pio`, `dma_tx` shows the blocks below no Tx room, then waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
@@ -53,6 +54,7 @@ The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
 | pcie_msi | `0x9800` | enable, clear, vector |
 | identifier | `0xB800` | the ID string, one byte per word: "openCologne-PCIE: LitePCIe DMA on GateMate" |
 | pcie_dma0 | `0xC000` | Writer `0x00`-`0x1C`, Reader `0x20`-`0x3C`, loopback `0x40` |
+| frame test | `0xC800` | the [DMA test](#dma-test)'s, with `PLUS_DMA_TEST`; else reads 0 |
 
 IRQs: Reader bit 0, Writer bit 1.
 
@@ -91,6 +93,8 @@ The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its
 | `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 4 | reads outstanding: a power of 2, 2 to 16 (`dma_tags` checks). The TL's completion queue follows (`tl_pkg` `TL_P_ADDR_W`): 8 tags take one more block RAM |
 | `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
 | `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size |
+| `PLUS_DMA_TEST` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the [DMA test](#dma-test), with `PLUS_DMA`; 0: no logic |
+| `DMA_TEST_LOGOS` | [`top_pkg`](../top_pkg.sv) | `1'b1` | its five logos, 4 `RAM_HALF`; 0: the plain test |
 | `DMA_TO_W` | [`top_pkg`](../top_pkg.sv) | 18 | Completion Timeout: 2 to 3 times 2^`DMA_TO_W` PCLK, 17 to 25 ms |
 
 Addresses are 8-byte aligned: 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 32`), 64-bit with `PLUS_DMA_ADDR64` ([below](#64-bit-addresses)).
@@ -124,6 +128,41 @@ Addresses are 8-byte aligned: 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 | DMA on a board, MPS 256 (`dma_rate`, CM5, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) | 176.2 | 176.2 | none |
 
 On the line, a 4-DW header adds 4 bytes per MemWr and per MRd. The line limit drops 1.4% at MPS 256 (256 of 284 bytes instead of 280) and 2.6% at 128. The DMA does not reach that limit (170 of about 228 MB/s at 256), so its rates stay the same. The data needs no realigning either: behind a 4-DW header it stays 8-byte aligned, as it comes from the FIFO.
+
+## DMA test
+A frame generator in front of the Writer (EP → host) and a checker behind the Reader (host → EP), each at full rate, alone or both at once (`PLUS_DMA_TEST`). The idea and the first seed are Goran Mahovlic's (Intergalaktik): `PLUS_DMA_FRAMESRC` and his host checker. How to run it, the frame and the faults: [6.test](../../6.test/README.md#dma-test-plus_dma_test).
+
+| Block | What it does |
+|---|---|
+| [`dma_frame_pkg`](dma_frame_pkg.sv) | the frame: header, text, pixels, trailer; the scenes, the slide, the overlay's font. Bit for bit as the host's model, [`dma_frame.h`](../../6.test/1.sw/host/dma_frame.h) |
+| [`dma_frame_src`](dma_frame_src.sv) | walks a frame word by word and works out its 4 pixels. The slide moves across a word a step, so one source counter serves all 4; what depends on the row only is worked out once a row |
+| [`dma_frame_gen`](dma_frame_gen.sv) | the generator: one word a clock while the Writer takes it; the trailer's sums; one fault in N frames |
+| [`dma_frame_chk`](dma_frame_chk.sv) | the checker, two stages: follow the frame and resync after a lost one; compare and count. Never stalls the Reader |
+| [`dma_frame_rom`](dma_frame_rom.sv) | the logos, 7,680 bytes, read-only block RAM with two read ports: one for the generator, one for the checker |
+| [`make-logos.py`](make-logos.py) | the logos from [`0.doc/artwork`](../../0.doc/artwork) to 4 colours, 128 x 48: `dma_frame_logo_pkg.sv` and the host's `dma_frame_logos.h` |
+
+Its registers, BAR0 `0xC800` (LitePCIe offset `0x4800`):
+
+| Offset | Register | Bits |
+|---|---|---|
+| `0x00` | id | `0x46540001`; [8] logos built in |
+| `0x04` | ctrl | [0] generator on, [1] checker on (0 → 1 restarts that side), [4:2] scene, [5] overlay, [10:8] pace, [15:11] demo |
+| `0x08` | size | [11:0] width, a multiple of 4; [27:16] height (320 x 240) |
+| `0x0C` | limit | frames to send; 0: no end |
+| `0x10` | sent | frames sent |
+| `0x14` | fault | [2:0] kind, [31:16] one frame in N |
+| `0x18` | planted | faults planted |
+| `0x20` | frames | frames checked |
+| `0x24` | errs | [7:0] sync, [15:8] seq, [23:16] geom, [31:24] sum; each stops at 255 |
+| `0x28` | pix | pixel words wrong |
+| `0x2C`, `0x30` | first_seq, first_pos | the first bad word: its frame, its word ([31] valid) |
+| `0x40`-`0x4C` | text | the overlay's characters 16-31, the host's |
+
+`dma_top` puts the generator in front of the Writer while it is on, in place of the loopback. It waits while the Writer is off, which would drop its words. The checker takes the Reader's stream while it is on. With `PLUS_DMA_TEST = 0` the logic is the same as before.
+
+**Size** (Yosys, seed 1, ULX5M-M2 pins):
+
+XXSIZEXX
 
 ## Performance: the numbers behind the chart
 What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Access Performance](../../README.md#access-performance-for-our-core). Here are the exact numbers, how we measured them, and what limits them.
@@ -249,13 +288,16 @@ Each block bench runs on Verilator from its script in [`sim/`](sim): `bash sim/r
 | [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`rdy` low only between TLPs, while a largest TLP would not fit) and a `trn_bridge` model (a TLP whole once started, whatever `rdy` says). Random MRds and MemWrs, and CplDs as `dma_csr` sends them. Every TLP on the Tx side checked whole, in each source's order, no beat from below lost. It also pauses at random: no MRd or MemWr may start under `pause`. `--addr64`: half of them at 4 GB or above, with 4-DW headers |
 | [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512. Each piece, the level and the loop status checked every clock. `--addr64`: address [63:32] with `table_we`, some descriptors across 4 GB; without, a random `table_we` value must be ignored |
 | [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved). Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence. Checks TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean. `--addr64`: buffers below 4 GB, above it (`0x10_1000_0000`), or across it (4 to 8 KB, one starting a page below 4 GB, on the Writer's side below 8 GB); each TLP's header size against its address (2.2.4.1) |
+| [`run-frame.sh`](sim/run-frame.sh) | the [DMA test](#dma-test) against the host's own model, [`dma_frame.h`](../../6.test/1.sw/host/dma_frame.h), through DPI: random sizes, scenes, pace, demo and text; the Writer taking words in random gaps, the Reader giving them in random gaps. Every generator word as the model's; the model's checker finds each fault the generator plants; the EP checker's registers equal the model's on the same words. Each fault kind both ways. `--nologos`: without the ROM |
 | [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped. `table_we`: address [63:32] with `--addr64`, read back; ignored without |
 
-Mutants caught (a bug put in by hand; the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads. Each Completion check left out, a tag reused unchanged after a timeout, a timeout too soon, never, or in the middle of a CplD, a Reader that goes on after a failed read or reports its buffer done. With 64-bit addresses: always 3 DWs, always 4 DWs, DW2 and DW3 swapped, no carry into address [63:32] in the table's cut, the Reader's `table_we` value not kept, the Writer's address [63:32] dropped.
+Mutants caught (a bug put in by hand; the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads. Each Completion check left out, a tag reused unchanged after a timeout, a timeout too soon, never, or in the middle of a CplD, a Reader that goes on after a failed read or reports its buffer done. With 64-bit addresses: always 3 DWs, always 4 DWs, DW2 and DW3 swapped, no carry into address [63:32] in the table's cut, the Reader's `table_we` value not kept, the Writer's address [63:32] dropped. DMA test (`run-frame.sh --mutant N`, 8 of 8): the lanes' wrap off by one, the generator's sum, no seq errors, a pixel unchecked, the demo's turns, the logos' bounce, the trailer before its sums, a resync that keeps the old step.
 
 **Co-simulation** ([5.sim](../../5.sim/README.md)). With `PLUS_DMA = 1`, `make EP=rtl run` (tester and `A7RC=1`) passes, with the PIO going through `dma_top`. `make EP=rtl LITEPCIE=1 run` adds the tester's LitePCIe stage ([openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM), `litepcie_host.h`): what the driver and `dma_test` do, on the RC's memory. It covers the probe (identifier, scratch, PHY registers), Prog mode (the n-th MSI must find its buffers in memory), Loop mode with the driver's interrupt handler and stop, and every RX buffer against its TX buffer. It passes with 0 violations: 128 buffers of 512 bytes in Prog mode, then 384 each way in Loop mode, 24 MSIs; with 8 KB buffers ([`run-perf.sh`](../../5.sim/run-perf.sh)) 8 and 24. The RC model keeps a table of at least 64 KB, because in Loop mode the Reader runs on alone: a table of 8 small buffers was read again before the handler refilled it. This stage found the MSI starvation [above](#architecture).
 
 With [64-bit addresses](#64-bit-addresses) the stage takes its buffers where `A7RC_LP_BASE` says. It passes with 8 KB buffers above 4 GB (`0x10_0100_0000`, the MSI at `0xF_FFFF_FFFC`: `run-perf.sh PLUS_DMA_ADDR64=1`, regression `perf-a64`), and across 4 GB (`A7RC_LP_BASE=0xFFFFF000`: the Reader's first buffer crosses it, the Writer's lie above it). The 64-bit build also passes the tester and `A7RC=1`, with its buffers below 4 GB.
+
+**DMA test in the co-simulation.** With `PLUS_DMA_TEST = 1`, `make EP=rtl LITEPCIE=1 A7RC_CASE=dma-frame run` runs [`usercode/a7rc_dma_test.h`](../../5.sim/usercode/a7rc_dma_test.h): each way clean, each fault kind each way, both at once; every word checked by `dma_frame.h`. It passes with 0 violations; at MPS 256, 165 MB/s EP → host and 187 MB/s host → EP (16 buffers of 512 bytes).
 
 ## References
 - LitePCIe: [github.com/enjoy-digital/litepcie](https://github.com/enjoy-digital/litepcie), `frontend/dma.py`, `core/msi.py`, `software/kernel`

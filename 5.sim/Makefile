@@ -34,7 +34,7 @@
 #   janushdl   JanusHDL (jhdl, 0.31 or later); the models talk DPI-C, as with
 #              Verilator (openPCIE_BFM_pkg imports VProc by DPI-C on every
 #              simulator but Icarus): VProc.so, loaded with --sv-lib. EP=rtl
-#              stops on a JanusHDL issue (openCologne-PCIE#24)
+#              runs too, since 0.34.0 (openCologne-PCIE#59)
 SIM           ?= verilator
 
 # ---- EP and IFACE: what the endpoint is, and where the host meets it ---------
@@ -193,9 +193,15 @@ export A7RC_CFG_RACE_GAP = $(CFG_RACE_GAP)
 # 1: 1-DW reads only)
 CFG_RACE_DW   ?=
 export A7RC_CFG_RACE_DW = $(CFG_RACE_DW)
+# CFG_DMA: config reads while the EP's DMA runs both ways (openPCIE_BFM
+# CfgDma()): N reads, steady, then in bursts; read at run time (A7RC_CFG_DMA);
+# 0 (default): off; with A7RC_CASE=cfg-dma alone, 1000. Needs LITEPCIE=1 or
+# DMA=1
+CFG_DMA       ?= 0
+export A7RC_CFG_DMA = $(CFG_DMA)
 # TX_RACE: 1, EP=rtl on Verilator: tlp_tx with pci_eerie's arbiter race planted
-# (its SIM_RACE, simulation only; a build of its own), which CFG_RACE must
-# catch; 0 (default): off
+# (its SIM_RACE, simulation only; a build of its own), which CFG_RACE and
+# CFG_DMA must catch; 0 (default): off
 TX_RACE       ?= 0
 ifeq ($(TX_RACE),1)
   ifneq ($(EP)/$(SIM),rtl/verilator)

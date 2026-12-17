@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// The DMA, LitePCIe's ported (top_pkg PLUS_DMA). dma_fifo takes the GateMate
+// The DMA, LitePCIe's ported (top_pkg PLUS_DMA), and its test
+// (dma_frame_*, PLUS_DMA_TEST). dma_fifo takes the GateMate
 // CC_FIFO_40K: in simulation, Yosys's cells_sim.v on the command line.
 
 dma_top.sv
@@ -13,3 +14,10 @@ dma_tags.sv
 dma_writer.sv
 dma_fifo.sv
 dma_tx.sv
+dma_frame_logo_pkg.sv
+dma_frame_pkg.sv
+dma_frame_src.sv
+dma_frame_gen.sv
+dma_frame_chk.sv
+dma_frame_rom.sv
+dma_frame_test.sv

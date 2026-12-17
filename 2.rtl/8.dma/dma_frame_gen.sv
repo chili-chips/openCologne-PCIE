@@ -1,0 +1,295 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+//==========================================================================
+// openCologne-PCIE * NLnet-sponsored open-source implementation
+//--------------------------------------------------------------------------
+// Description:
+//   dma_frame_gen: the DMA test's frame generator, EP -> host. It sends
+//   frames of moving pictures (dma_frame_pkg) to the DMA Writer, one 64-bit
+//   word a clock while the Writer takes them.
+//
+//   Idea and first seed: Goran Mahovlic (Intergalaktik), PLUS_DMA_FRAMESRC:
+//   a frame source in front of the DMA Writer.
+//
+//   Start: en from 0 to 1 starts at frame 0. limit, if not 0, ends it after
+//   that many frames. The overlay's host characters are taken at each
+//   frame's start, so a frame's text and pixels agree.
+//
+//   Faults: one frame in f_every gets fault f_kind (dma_frame_pkg fault_e),
+//   so the host's checker can show it finds each kind. planted counts them.
+//
+//   Trailer: Fletcher sums of the words taken, words 2 on. It is loaded once
+//   the last pixel word has gone, so the sums include it.
+//==========================================================================
+
+module dma_frame_gen
+  import dma_frame_pkg::*;
+(
+    input  logic           clk,
+    input  logic           rst_n,
+    input  logic           en,
+    input  cfg_t           cfg,
+    input  logic   [ 31:0] limit,      // frames to send, 0: no end
+    input  fault_e         f_kind,
+    input  logic   [ 15:0] f_every,    // one frame in f_every; 0: none
+    input  logic   [127:0] host_text,  // the overlay's characters 16-31
+    output logic   [ 31:0] sent,       // frames sent
+    output logic   [ 31:0] planted,    // faults planted
+    // the logos' ROM, port a
+    output logic           rom_en,
+    output logic   [ 12:0] rom_addr,
+    input  logic   [  7:0] rom_q,
+    // to the DMA Writer
+    output logic           out_vld,
+    input  logic           out_rdy,
+    output logic   [ 63:0] out_dat
+);
+
+  // ---- The frame source -----------------------------------------------------------
+
+  logic             en_q;
+  logic             start;
+  logic             next;
+  logic             ld_seq;
+  logic     [ 31:0] seq_f;  // this frame's seq: one more with F_SEQ
+  fpos_e            pos;
+  logic     [ 31:0] seq;
+  slide_t           k;
+  logic     [ 23:0] widx;
+  logic     [  1:0] tidx;
+  logic             pix_first;
+  logic             pix_last;
+  fword_t           pix;
+  logo_rd_t         logo;
+  logic     [255:0] text;
+  logic     [127:0] host_q;  // host_text at the frame's start
+  logic     [127:0] gen_q;  // ... and ours
+
+  assign start = en & ~en_q;
+
+  logic  unused;  // the word's place: the checker's
+  assign unused = ^widx;
+
+  // the generator's 16 characters: scene name, '#', seq in hex, a space
+  function automatic logic [127:0] gen_text(input scene_e sc, input logic [31:0] s);
+    logic [  7:0] t [16];
+    logic [  3:0] d;
+    logic [127:0] v;
+    unique case (sc)
+      SC_BARS:  {t[0], t[1], t[2], t[3], t[4]} = "BARS ";
+      SC_FOCUS: {t[0], t[1], t[2], t[3], t[4]} = "FOCUS";
+      SC_BALL:  {t[0], t[1], t[2], t[3], t[4]} = "BALL ";
+      SC_BIRD:  {t[0], t[1], t[2], t[3], t[4]} = "BIRD ";
+      default:  {t[0], t[1], t[2], t[3], t[4]} = "LOGOS";
+    endcase
+    t[5] = " ";
+    t[6] = "#";
+    for (int i = 0; i < 8; i++) begin
+      d      = s[28-4*i+:4];
+      t[7+i] = (d < 4'd10) ? 8'h30 + 8'(d) : 8'h37 + 8'(d);  // '0', 'A' - 10
+    end
+    t[15] = " ";
+    for (int i = 0; i < 16; i++) begin
+      v[8*i+:8] = t[i];
+    end
+    return v;
+  endfunction
+
+  assign text = {host_q, gen_q};
+
+  dma_frame_src u_src (
+      .clk       (clk),
+      .rst_n     (rst_n),
+      .cfg       (cfg),
+      .start     (start),
+      .next      (next),
+      .ld_seq    (ld_seq),
+      .seq_in    (seq_f),
+      .ld_k      (1'b0),
+      .k_in      ('0),
+      .rehunt    (1'b0),
+      .text      (text),
+      .pos       (pos),
+      .seq       (seq),
+      .k         (k),
+      .widx      (widx),
+      .tidx      (tidx),
+      .pix_first (pix_first),
+      .pix_last  (pix_last),
+      .pix       (pix),
+      .logo      (logo)
+  );
+
+  // ---- Faults -------------------------------------------------------------------------
+
+  logic          plant;  // this frame gets the fault: decided at its header
+  logic          f_on;  // ... kept for the frame
+  fault_e        f_k;
+  logic   [15:0] f_cnt;  // frames to the next fault
+  logic          dup_done;
+
+  assign plant = (f_kind != F_OFF) & (f_every != '0) & (f_cnt == '0);
+  assign seq_f = seq + 32'(plant & (f_kind == F_SEQ));
+
+  // ---- The output register ----------------------------------------------------------
+
+  fword_t          o_base;  // the word, without the logos
+  logo_rd_t        o_logo;
+  logic     [63:0] o_xor;  // a fault's flipped bit
+  logic            o_vld;
+  logic            o_sum;  // it counts in the trailer
+  logic            o_go;  // the register is free, or is taken now
+  logic            take;
+  logic            done;  // the limit reached
+  logic            load;
+  fword_t          w;  // what loads
+  logic     [63:0] w_xor;
+  logic            w_sum;
+  logic     [31:0] s1;
+  logic     [31:0] s2;
+
+  assign out_vld  = o_vld;
+  assign out_dat  = logo_word(o_base, o_logo, rom_q) ^ o_xor;
+  assign take     = o_vld & out_rdy;
+  assign o_go     = ~o_vld | out_rdy;
+  assign done     = (limit != '0) & (sent == limit);
+  assign rom_addr = logo.addr;
+  assign rom_en   = load & (pos == P_PIX);
+
+  // what the next word is, and whether the source moves on
+  always_comb begin
+    load   = 1'b0;
+    next   = 1'b0;
+    ld_seq = 1'b0;
+    w      = pix;
+    w_xor  = '0;
+    w_sum  = 1'b0;
+    if (en && !start) begin
+      unique case (pos)
+        P_HDR0: begin
+          load   = o_go & ~done;
+          next   = load;
+          ld_seq = load;
+          w.h0   = '{seq: seq_f, magic: FT_MAGIC};
+          w_xor  = 64'(plant & (f_kind == F_MAGIC));
+        end
+        P_HDR1: begin
+          load  = o_go;
+          next  = load;
+          w.h1  = hdr1(cfg, seq, k);
+          w_xor = (f_on & (f_k == F_GEOM)) ? 64'h1_0000_0000 : '0;
+        end
+        P_TXT: begin
+          load  = o_go;
+          next  = load;
+          w     = text[{tidx, 6'd0}+:64];
+          w_sum = 1'b1;
+        end
+        P_PIX: begin
+          w_sum = 1'b1;
+          if (f_on && (f_k == F_DROP) && pix_last) begin  // left out
+            next = 1'b1;
+          end
+          else begin
+            load  = o_go;
+            next  = load & ~(f_on & (f_k == F_DUP) & pix_first & ~dup_done);  // sent twice
+            w_xor = (f_on & (f_k == F_PIX) & pix_first) ? (64'd1 << 6'(seq[5:0] * 6'd13)) : '0;
+          end
+        end
+        default: begin  // P_TRL, once the last pixel word has gone into the sums
+          load  = ~o_vld;
+          next  = load;
+          w.t   = '{s2: s2, s1: s1};
+          w_xor = 64'(f_on & (f_k == F_SUM));
+        end
+      endcase
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      en_q     <= 1'b0;
+      o_base   <= '0;
+      o_logo   <= '0;
+      o_xor    <= '0;
+      o_vld    <= 1'b0;
+      o_sum    <= 1'b0;
+      s1       <= '0;
+      s2       <= '0;
+      sent     <= '0;
+      planted  <= '0;
+      f_on     <= 1'b0;
+      f_k      <= F_OFF;
+      f_cnt    <= '0;
+      dup_done <= 1'b0;
+      host_q   <= '0;
+      gen_q    <= '0;
+    end
+    else begin
+      en_q <= en;
+      if (!en || start) begin
+        o_vld    <= 1'b0;
+        dup_done <= 1'b0;
+        if (start) begin
+          sent    <= '0;
+          planted <= '0;
+          f_cnt   <= f_every - 16'd1;
+        end
+      end
+      else begin
+        if (take && o_sum) begin  // the trailer's sums, of the words as they went out
+          s2 <= s2 + s1;
+          s1 <= s1 + out_dat[31:0] + out_dat[63:32];
+        end
+        if (take) begin
+          o_vld <= 1'b0;
+        end
+        if (load) begin
+          o_base <= w;
+          o_logo <= (pos == P_PIX) ? logo : '0;
+          o_xor  <= w_xor;
+          o_sum  <= w_sum;
+          o_vld  <= 1'b1;
+        end
+        unique case (pos)
+          P_HDR0: begin
+            if (load) begin  // a new frame: its fault, its text, fresh sums
+              f_on    <= plant;
+              f_k     <= f_kind;
+              planted <= planted + 32'(plant);
+              host_q  <= host_text;
+              gen_q   <= gen_text(scene_of(cfg, seq_f), seq_f);
+              s1      <= '0;
+              s2      <= '0;
+              if (f_every != '0) begin
+                f_cnt <= plant ? f_every - 16'd1 : f_cnt - 16'd1;
+              end
+            end
+          end
+          P_PIX: begin
+            if (load && pix_first && f_on && (f_k == F_DUP)) begin
+              dup_done <= 1'b1;
+            end
+          end
+          P_TRL: begin
+            if (load) begin
+              sent     <= sent + 32'd1;
+              dup_done <= 1'b0;
+            end
+          end
+          default: ;
+        endcase
+      end
+    end
+  end
+
+endmodule : dma_frame_gen
+
+// -----------------------------------------------------------------------------
+// Project:     openCologne-PCIE
+// Description: NLnet-sponsored open-source implementation
+// Version:     1.0
+// Date:        Dec 17, 2026
+// -----------------------------------------------------------------------------

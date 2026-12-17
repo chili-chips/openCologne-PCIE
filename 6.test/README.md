@@ -6,6 +6,7 @@ Tests of our EndPoint on a board, run from the Linux host it plugs into (a Raspb
 |---|---|
 | [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) |
 | [`1.sw/host/test-ep-link-test.sh`](1.sw/host/test-ep-link-test.sh) | `ep-link-test` against a mock sysfs tree, no board needed: each fault (a dead EP, a retrain, an uncorrectable error, ...) must fail it |
+| [`1.sw/host/dma-frame-test.c`](1.sw/host/dma-frame-test.c) | the [DMA test](#dma-test-plus_dma_test): frames both ways over LitePCIe's DMA, every pixel checked; a live picture for ffplay |
 
 ## Test and debug features
 
@@ -18,7 +19,7 @@ What finds a fault, and what proves there is none. ✅ done, 🟠 partly, ⬜ pl
 | [Link counters](#link-counters) | the EP's view of the link: 12 counters of errors, retrains, replays | always in: Vendor-Specific Capability (`CAP_VNDR`), revision 2 (3 with error injection). `ep-link-test -c` prints them; every run reads them each second | which side fails: the host → EP signal, the EP → host signal, or our logic | ✅ |
 | [Bit error rate](#bit-error-rate) | the line against the spec's 1e-12 | `ep-link-test -i 1200 -t 60` (20 min of link time) | host → EP from our counters; EP → host from the root port's errors, once error injection shows it counts them | ✅ host → EP, both cards below 1e-12; 🟠 EP → host |
 | [Error injection](#error-injection) | errors on purpose, EP → host | build with `PLUS_ERR_INJ = 1` ([`top_pkg`](../2.rtl/top_pkg.sv)); run `ep-link-test -e MODE[:N]` | the root port Naks and counts each corrupted TLP, so its count can be trusted | 🟠 simulated; board run pending |
-| [DMA test](#dma-test-plus_dma_test) | a frame generator and checker in the EP, both ways over the DMA: a picture sliding top to bottom, then left to right in negative | build with `PLUS_DMA_TEST = 1` | the DMA path end to end, every pixel, seen on a screen | ⬜ planned, asked of @goran-mahovlic ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
+| [DMA test](#dma-test-plus_dma_test) | a frame generator and checker in the EP, both ways over the DMA: a picture sliding top to bottom, then left to right in negative | build with `PLUS_DMA = 1`, `PLUS_DMA_TEST = 1`; run `dma-frame-test` | the DMA path end to end, every pixel, seen on a screen | 🟠 simulated, board run pending; built from @goran-mahovlic's seed ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 | [Eye scan](#eye-scan-jitter-and-protocol-analysis) | the eye at the SerDes receiver, and the jitter behind it | JTAG only, any build: SerDes register file, instructions `0x25`/`0x26` | why a setting gives clean loads, not only that it does | ⬜ planned, with Goran Mahovlic and Cologne Chip ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 
 **In simulation**
@@ -233,16 +234,69 @@ In simulation, the same steps run in the co-simulation's LitePCIe stage ([8.dma,
 
 ### DMA test (`PLUS_DMA_TEST`)
 
-⬜ Planned: asked of @goran-mahovlic, from his frame source ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)). `dma_test` checks a loop. This checks each direction alone, at its full rate, with data that is easy to see.
+🟠 Simulated; board run pending. `dma_test` checks a loop. This checks each direction alone or both at once, at full rate, every pixel, with pictures worth showing.
 
-| Direction | Source | Checker | Result |
-|---|---|---|---|
-| EP → host | a picture generator in front of the DMA writer | the host, frame by frame; shown live | bad frames, MB/s |
-| host → EP | the host sends the same frames | in the EP, behind the DMA reader | error count in registers |
+**Credit.** The idea and the first seed are Goran Mahovlic's (Intergalaktik): `PLUS_DMA_FRAMESRC`, a frame source in front of the DMA Writer, and his host checker. On a Raspberry Pi CM5, EP → host, it held 181.71 MB/s for 30 minutes: 327 GB, 0 bad frames, for +1,621 CPE. We built ours from that seed. The scenes come from eduBOS5's HDMI labs ([02.HDMI123](https://github.com/chili-chips/eduBOS5), BSD-3, same owner).
 
-The picture moves: frame k is a base picture shifted by (dx, dy). It slides top to bottom first, then left to right with every bit inverted. So each row crosses the buffer boundaries at every offset, and every bit is seen as 0 and as 1. The base picture is a formula (colour bars, a grid, low bits from a hash of x and y), so both checkers compute each expected pixel from the frame number alone.
+<table>
+<tr><th><sub>Direction</sub></th><th><sub>Source</sub></th><th><sub>Checker</sub></th><th><sub>Result</sub></th></tr>
+<tr><td><sub>EP → host</sub></td><td><sub>the generator, in front of the DMA Writer</sub></td><td><sub><code>dma-frame-test</code>, every word</sub></td><td><sub>errors by kind, MB/s, a live picture</sub></td></tr>
+<tr><td><sub>host → EP</sub></td><td><sub><code>dma-frame-test</code>, the same frames</sub></td><td><sub>in the EP, behind the DMA Reader</sub></td><td><sub>errors by kind in registers</sub></td></tr>
+</table>
 
-On a Raspberry Pi CM5, EP → host, Goran's generator held 181.71 MB/s for 30 minutes: 327 GB, 0 bad frames.
+**The frame.** A header (magic, sequence number, size and settings), 32 characters of text, the pixels in RGB565, and a trailer of two Fletcher sums. No CRC-32: each pixel is checked against its formula, so the sums only need to catch lost, doubled or swapped words and bad text. They take 64 flip-flops; a CRC-32 over 64 bits a clock takes a large XOR network.
+
+**The picture.** Every pixel is a formula of the scene, the frame number and x, y, so nothing is stored but the logos.
+
+<table>
+<tr><th><sub>Layer</sub></th><th><sub>What</sub></th></tr>
+<tr><td><sub>overlay</sub></td><td><sub>the top 10 rows: scene, frame number, then the host's 16 characters (MB/s, errors), written into the EP each second</sub></td></tr>
+<tr><td><sub>logos</sub></td><td><sub>scene LOGOS: openCologne-PCIE, Chili.CHIPS, NLnet, Intergalaktik, Cologne Chip, bouncing (<code>DMA_TEST_LOGOS</code>)</sub></td></tr>
+<tr><td><sub>scene</sub></td><td><sub>colour bars, a focus chart, a bouncing ball, a bird in flight; the low colour bits from x XOR y</sub></td></tr>
+</table>
+
+The scene slides top to bottom, then left to right a word (4 pixels) a step with every bit inverted. So rows cross the DMA buffers at every offset, and every bit is seen as 0 and 1. Demo mode shows the scenes in turn, the logos every other turn. Both checkers take the overlay's text as received (the trailer guards it) and draw its pixels exactly; no region is masked.
+
+**Faults.** `-f KIND[:N]` has the EP plant one fault in one frame in N; `-F` has the host plant it in what it sends. Each must show in its checker.
+
+<table>
+<tr><th><sub>Kind</sub></th><th><sub>Planted</sub></th><th><sub>Counted as</sub></th></tr>
+<tr><td><sub><code>pix</code></sub></td><td><sub>one bit of the first pixel word</sub></td><td><sub>pixel words</sub></td></tr>
+<tr><td><sub><code>magic</code></sub></td><td><sub>a header without its magic</sub></td><td><sub>sync</sub></td></tr>
+<tr><td><sub><code>seq</code></sub></td><td><sub>a frame number skipped</sub></td><td><sub>seq</sub></td></tr>
+<tr><td><sub><code>geom</code></sub></td><td><sub>a wrong slide step in the header</sub></td><td><sub>geom</sub></td></tr>
+<tr><td><sub><code>sum</code></sub></td><td><sub>a wrong trailer</sub></td><td><sub>sum</sub></td></tr>
+<tr><td><sub><code>drop</code></sub></td><td><sub>the last pixel word lost</sub></td><td><sub>sync, sum</sub></td></tr>
+<tr><td><sub><code>dup</code></sub></td><td><sub>the first pixel word sent twice</sub></td><td><sub>sum, pixel words</sub></td></tr>
+</table>
+
+**Run it.** Build with `PLUS_DMA = 1` and `PLUS_DMA_TEST = 1` in [`top_pkg`](../2.rtl/top_pkg.sv), and set up the driver as for [`dma_test`](#dma-litepcie). Build the tool in LitePCIe's `software/user`, with [`dma-frame-test.c`](1.sw/host/dma-frame-test.c), [`dma_frame.h`](1.sw/host/dma_frame.h) and [`dma_frame_logos.h`](1.sw/host/dma_frame_logos.h) copied in:
+
+```sh
+gcc -O2 -I../kernel -Iliblitepcie -o dma-frame-test dma-frame-test.c liblitepcie/liblitepcie.a
+sudo ./dma-frame-test -d both -t 60          # both ways; PASS: 0 errors, frames > 0
+sudo ./dma-frame-test -f drop:16 -F pix:16   # planted faults: each must be caught
+./dma-frame-test -S                          # no board: the checker against the generator
+```
+
+**Demo,** on the Pi, one line:
+
+```sh
+sudo ./dma-frame-test -D 12 -p 4 -t 3600 -o - | ffplay -f rawvideo -pixel_format rgb565le -video_size 320x240 -framerate 30 -
+```
+
+At 180 MB/s the EP sends some 1,100 frames of 320 x 240 a second; the tool shows 30 of them. `-D 12` keeps each scene for 4,096 frames (about 4 s), `-p 4` steps the motion every 16 frames.
+
+It prints MPS, MRRS, MB/s and the counts; it exits 0 only with 0 errors and frames in each direction run. Registers and sizes: [8.dma](../2.rtl/8.dma/README.md#dma-test).
+
+**In simulation.** One model, [`dma_frame.h`](1.sw/host/dma_frame.h), serves the tool, the block bench and the co-simulation, so the EP matches the host bit for bit.
+
+<table>
+<tr><th><sub>Run</sub></th><th><sub>What</sub></th><th><sub>Result</sub></th></tr>
+<tr><td><sub><code>dma-frame-test -S</code></sub></td><td><sub>the host's checker against its generator: 5 scenes, clean and each fault kind</sub></td><td><sub>✅ 40 of 40</sub></td></tr>
+<tr><td><sub><a href="../2.rtl/8.dma/sim/run-frame.sh"><code>run-frame.sh</code></a></sub></td><td><sub>generator and checker RTL against the model: random sizes, scenes, pace, demo, gaps; each fault kind both ways</sub></td><td><sub>✅; 8 of 8 mutants caught</sub></td></tr>
+<tr><td><sub>co-simulation, case <code>dma-frame</code></sub></td><td><sub>through the whole stack, the RC model as host: each way clean, each fault kind each way, both at once</sub></td><td><sub>✅ 0 violations; MPS 256: 165 MB/s EP → host, 187 MB/s host → EP</sub></td></tr>
+</table>
 
 ## Eye scan, jitter and protocol analysis
 

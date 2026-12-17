@@ -20,7 +20,11 @@
 //
 //   Loopback (pcie_dma0 loopback = 1, as dma_test sets it): the Reader's
 //   stream feeds the Writer. With 0, the Reader's data is dropped and the
-//   Writer gets none. No user streams yet.
+//   Writer gets none.
+//
+//   DMA test (PLUS_DMA_TEST, dma_frame_test): its generator, when on, feeds
+//   the Writer instead, and waits while the Writer is off; its checker, when
+//   on, takes the Reader's stream.
 //
 //   Host addresses: 32 bits, or 64 with PLUS_DMA_ADDR64 (dma_addr_t), as
 //   LitePCIe's address_width.
@@ -121,6 +125,9 @@ module dma_top
   dma_level_t r_level, w_level;
   logic r_idle, w_idle, r_irq, w_irq, loopback;
   logic unexpected;  // an Unexpected Completion
+  logic ft_we;  // the DMA test's registers
+  logic [8:0] ft_waddr, ft_raddr;
+  logic [31:0] ft_wdata, ft_rdata;
 
   dma_csr u_csr (
       .clk           (clk),
@@ -154,6 +161,11 @@ module dma_top
       .r_level       (r_level),
       .r_idle        (r_idle),
       .loopback      (loopback),
+      .ft_we         (ft_we),
+      .ft_waddr      (ft_waddr),
+      .ft_wdata      (ft_wdata),
+      .ft_raddr      (ft_raddr),
+      .ft_rdata      (ft_rdata),
       .cpl_err       (cpl_err),
       .unexpected    (unexpected),
       .irqs          ({w_irq, r_irq}),
@@ -302,13 +314,52 @@ module dma_top
   // ---- Loopback, Writer ------------------------------------------------------
 
   logic k_vld, k_rdy;
+  logic [63:0] k_dat;
   logic wr_vld, wr_rdy, wd_vld, wd_rdy;
   dma_addr_t          wr_addr;
   logic      [CW-1:0] wr_dw;
   logic      [  63:0] wd_dat;
 
-  assign k_vld = s_vld & loopback;
-  assign s_rdy = loopback ? k_rdy : 1'b1;  // no loopback: the Reader's data dropped
+  // the DMA test: its generator before the Writer, its checker after the Reader
+  logic gen_on, gen_vld, gen_rdy, chk_on, chk_vld;
+  logic [63:0] gen_dat;
+
+  if (PLUS_DMA_TEST) begin : g_test
+    dma_frame_test u_test (
+        .clk     (clk),
+        .rst_n   (rst_n),
+        .we      (ft_we),
+        .waddr   (ft_waddr),
+        .wdata   (ft_wdata),
+        .raddr   (ft_raddr),
+        .rdata   (ft_rdata),
+        .gen_on  (gen_on),
+        .gen_vld (gen_vld),
+        .gen_rdy (gen_rdy),
+        .gen_dat (gen_dat),
+        .chk_on  (chk_on),
+        .chk_vld (chk_vld),
+        .chk_dat (s_dat)
+    );
+  end
+  else begin : g_no_test
+    logic  unused;  // the bank's writes: nothing there
+    assign unused   = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen_rdy};
+    assign ft_rdata = '0;
+    assign gen_on   = 1'b0;
+    assign gen_vld  = 1'b0;
+    assign gen_dat  = '0;
+    assign chk_on   = 1'b0;
+  end
+
+  // The Writer's stream: the generator, while it is on (it waits while the
+  // Writer is off, which would drop its words), else the loopback. The
+  // Reader's: to the checker, or the loopback, or dropped
+  assign chk_vld = s_vld & chk_on;
+  assign gen_rdy = k_rdy & w_enable;
+  assign k_vld   = gen_on ? gen_vld : (s_vld & loopback);
+  assign k_dat   = gen_on ? gen_dat : s_dat;
+  assign s_rdy   = chk_on ? 1'b1 : (loopback & ~gen_on) ? k_rdy : 1'b1;
 
   dma_writer #(
       .FIFO_DEPTH (DMA_FIFO_DEPTH),
@@ -331,7 +382,7 @@ module dma_top
       .irq          (w_irq),
       .snk_vld      (k_vld),
       .snk_rdy      (k_rdy),
-      .snk_dat      (s_dat),
+      .snk_dat      (k_dat),
       .wr_vld       (wr_vld),
       .wr_rdy       (wr_rdy),
       .wr_addr      (wr_addr),

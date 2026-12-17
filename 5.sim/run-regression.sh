@@ -19,7 +19,8 @@
 #   stage runs on the EP model at the PIPE (DMA=1 in the seeds); our EP's DMA
 #   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU,
 #   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64); its
-#   Completion Timeout, the Reader's reads never answered (rtl-cto). The DMA
+#   Completion Timeout, the Reader's reads never answered (rtl-cto); config
+#   reads while it runs both ways (rtl-cfg-dma). The DMA
 #   benches also run with 64-bit addresses (dma-*64).
 #   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
 #   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh);
@@ -54,12 +55,14 @@ fails=0
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
     [rtl-txrace-bug]="by design"             # TX_RACE=1: pci_eerie's race planted, the cfg race must catch it
+    [rtl-dmarace-bug]="by design"            # ... and the config reads during DMA must catch it too
     [perf]="#67"                             # the CPU build: BAR0 writes held over 10 us at MPS 128
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
     [rtl-txrace-bug]="cfg race: the endpoint went silent"
+    [rtl-dmarace-bug]="the endpoint answers no more"
     [perf]="perf: 1 failed (MPS 128: FC.RETURN-10US)"
 )
 # ... and design assertions a known issue explains, tagged with another
@@ -385,6 +388,12 @@ job cto rtl-case-lp do_cto rtl-case-lp EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1
     USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=csr-rd,lp-short,lp-stop "$@"
 job cto rtl-case-d3 do_cto rtl-case-d3 EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
     USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto PROFILE=full A7RC_CASE=d3-dma "$@"
+# ... config reads while the DMA runs both ways (openPCIE_BFM CfgDma()): the
+# host's lspci during C2H and H2C. Then with TX_RACE=1: the race must show
+job cto rtl-cfg-dma do_cto rtl-cfg-dma EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=cfg-dma CFG_DMA=2000 "$@"
+job cto rtl-dmarace-bug do_cto rtl-dmarace-bug EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto TX_RACE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # The EP model through line noise and PERST# (the BFM's own endpoint: the
