@@ -211,6 +211,10 @@ C2H_SRC       ?=
 export A7RC_C2H_SRC = $(C2H_SRC)
 C2H_SRC_OFF   ?=
 export A7RC_C2H_SRC_OFF = $(C2H_SRC_OFF)
+# FC_RATE: a slow host, the RC frees a credit every N symbol times (default 4;
+# 24: about 167 MB/s of the EP's writes); read at run time (openPCIE_BFM)
+FC_RATE       ?=
+export A7RC_FC_RATE = $(FC_RATE)
 # TX_RACE: 1, EP=rtl on Verilator: tlp_tx with pci_eerie's arbiter race planted
 # (its SIM_RACE, simulation only; a build of its own), which CFG_RACE and
 # CFG_DMA must catch; 0 (default): off

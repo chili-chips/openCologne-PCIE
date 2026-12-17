@@ -35,7 +35,20 @@ BAR0 `0xC800` (LitePCIe offset `0x4800`), bank 9 of [`dma_csr`](../dma_csr.sv):
 
 ## Size
 
-XXSIZEXX
+Seed 1, Yosys 0.71+220, nextpnr-himbaechel 0.11.1-144, ULX5M-M2 pins; PCLK target 31.25 MHz.
+
+<table>
+<tr><th><sub>Build</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>PCLK</sub></th></tr>
+<tr><td><sub><code>PLUS_DMA</code></sub></td><td align="right"><sub>15,903</sub></td><td align="right"><sub>4,625</sub></td><td align="right"><sub>18</sub></td><td align="right"><sub>36.0 MHz</sub></td></tr>
+<tr><td><sub>+ <code>PLUS_DMA_TEST</code>, no logos</sub></td><td align="right"><sub>+9,868</sub></td><td align="right"><sub>+2,148</sub></td><td align="right"><sub>+0</sub></td><td align="right"><sub>36.6 MHz</sub></td></tr>
+<tr><td><sub>+ <code>PLUS_DMA_TEST</code> with logos (<code>DMA_TEST_LOGOS</code>)</sub></td><td align="right"><sub>+13,044</sub></td><td align="right"><sub>+2,428</sub></td><td align="right"><sub>+4</sub></td><td align="right"><sub>34.7 MHz</sub></td></tr>
+<tr><td><sub>all options</sub></td><td align="right"><sub>21,023</sub></td><td align="right"><sub>5,973</sub></td><td align="right"><sub>56</sub></td><td align="right"><sub>33.3 MHz</sub></td></tr>
+<tr><td><sub>all options + <code>PLUS_DMA_TEST</code> with logos</sub></td><td align="right"><sub>34,007 (83%)</sub></td><td align="right"><sub>8,401</sub></td><td align="right"><sub>60</sub></td><td align="right"><sub>29.0 MHz ❌; seeds 2-4: 31.3-32.6</sub></td></tr>
+</table>
+
+- **Logos:** 4 `RAM_HALF` and about 3,200 `CPE_LT` (their counters and palettes, twice).
+- **Two of everything:** the generator and the checker each walk the frame, so the pixel logic is there twice.
+- **All options:** fits, but at 83% the router misses 31.25 MHz with seed 1 (the failing path is in the LTSSM, not the test). Seeds 2-4 meet it.
 
 ## Simulation
 `bash sim/run-frame.sh [--seed N] [--phases N] [--nologos] [--mutant N] [--dump]` prints `TEST PASSED` or `TEST FAILED`. [`run-lint.sh`](../../../4.build/hw_build/run-lint.sh) lints it (bench phase).
@@ -46,7 +59,16 @@ XXSIZEXX
 
 Mutants caught (`--mutant N`, 8 of 8): the source word's wrap off by one, the generator's sum, no seq errors, a pixel unchecked, the demo's turns, the logos' bounce, the trailer before its sums, a resync that keeps the old step.
 
-**DMA test in the co-simulation.** With `PLUS_DMA_TEST = 1`, `make EP=rtl LITEPCIE=1 A7RC_CASE=dma-frame run` runs [`usercode/a7rc_dma_test.h`](../../../5.sim/usercode/a7rc_dma_test.h): each way clean, each fault kind each way, both at once; every word checked by `dma_frame.h`. It passes with 0 violations; at MPS 256, 165 MB/s EP → host and 187 MB/s host → EP (16 buffers of 512 bytes).
+**DMA test in the co-simulation.** With `PLUS_DMA_TEST = 1`, `make EP=rtl LITEPCIE=1 A7RC_CASE=dma-frame run` runs [`usercode/a7rc_dma_test.h`](../../../5.sim/usercode/a7rc_dma_test.h): each way clean, each fault kind each way, both at once; every word checked by `dma_frame.h`. It passes with 0 violations. Rates at MPS 256, 64 KB a run in buffers of 512 bytes, steady state only (the window and its rules: the file's header):
+
+<table>
+<tr><th><sub>Run</sub></th><th><sub>EP → host, MB/s</sub></th><th><sub>host → EP, MB/s</sub></th></tr>
+<tr><td><sub>one way at a time</sub></td><td><sub>211</sub></td><td><sub>208</sub></td></tr>
+<tr><td><sub>both at once</sub></td><td><sub>198</sub></td><td><sub>204</sub></td></tr>
+<tr><td><sub>the line's limit, Gen1 x1</sub></td><td><sub>229: 256 of 280 bytes</sub></td><td><sub>239: the model answers each 512-byte read with one CplD, 512 of 536 bytes</sub></td></tr>
+</table>
+
+Both at once, each way gives up a little: the EP sends its reads and Acks on the same lane as its writes. At MPS 128, 182 MB/s EP → host (limit 211).
 
 --------------------
 #### End of Document

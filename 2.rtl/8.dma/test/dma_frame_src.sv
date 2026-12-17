@@ -132,31 +132,27 @@ module dma_frame_src
   assign r_sy   = (pos == P_TXT) ? sy : sy_n;
 
   // ---- The overlay's glyph row for the next word ---------------------------------------
-  // A character covers 2 words. On an odd word: the next character, fetched
-  // on the even word before (gn). At a row's end: character 0, a row down.
-  // Kept as glyph numbers, and the row below as rn1
+  // A character covers 2 words. On an odd word: the next character's row,
+  // fetched on the even word before (gn). At a row's end: character 0, a row
+  // down (g0 holds its glyph, rn1 the row)
 
-  logic   [ 9:0] g_col;  // the next word
-  logic   [ 5:0] gn;
-  logic   [ 5:0] g0;  // character 0's glyph
-  coord_t        rn1;  // row + 1
-  logic   [ 5:0] g_g;
-  coord_t        g_row;
-  logic   [34:0] g_glyph;
-  logic   [ 4:0] g_bits;
-
-  always_comb begin
-    g_col   = row_end ? '0 : col + 10'd1;
-    g_row   = row_end ? rn1 : row;
-    g_g     = row_end ? g0 : gn;
-    g_glyph = font(g_g);
-    g_bits  = '0;
-    for (int r = 1; r <= 7; r++) begin
-      if (g_row == 12'(r)) begin
-        g_bits = g_glyph[34-5*(r-1)-:5];
+  function automatic logic [4:0] glyph_row(input logic [34:0] g, input coord_t r);
+    glyph_row = '0;
+    for (int i = 1; i <= 7; i++) begin
+      if (r == 12'(i)) begin
+        glyph_row = g[34-5*(i-1)-:5];
       end
     end
-  end
+  endfunction
+
+  logic   [ 9:0] g_col;  // the next word
+  logic   [ 4:0] gn;
+  logic   [34:0] g0;  // character 0's glyph
+  coord_t        rn1;  // row + 1
+  logic   [ 4:0] g_bits;
+
+  assign g_col  = row_end ? '0 : col + 10'd1;
+  assign g_bits = row_end ? glyph_row(g0, rn1) : gn;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -272,7 +268,7 @@ module dma_frame_src
             gq <= g_bits;
           end
           if (!col[0]) begin
-            gn <= glyph_of(text[{col[5:1]+5'd1, 3'b000}+:8]);
+            gn <= glyph_row(font(glyph_of(text[{col[5:1]+5'd1, 3'b000}+:8])), row);
           end
           row_end <= row_end ? (cols_m1 == '0) : (col + 10'd1 == cols_m1);
           if (row_end) begin
@@ -308,7 +304,7 @@ module dma_frame_src
       g0 <= '0;
     end
     else begin
-      g0 <= glyph_of(text[7:0]);
+      g0 <= font(glyph_of(text[7:0]));
     end
   end
 

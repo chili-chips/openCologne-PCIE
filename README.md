@@ -330,7 +330,7 @@ See [4.build/README.md](4.build/README.md)
 
 ### Build options: size and utilization
 
-Four options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has none**: it is the smallest, with BAR0 already at hardware speed.
+Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has none**: it is the smallest, with BAR0 already at hardware speed.
 
 | Option | What it adds | Default |
 |---|---|---|
@@ -338,6 +338,7 @@ Four options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 | `PLUS_BAR2_BURSTPIO` | BAR2, Burst PIO in hardware | 0 |
 | `PLUS_DMA` | LitePCIe's DMA | 0 |
 | `PLUS_DMA_ADDR64` | 64-bit host addresses for the DMA, for hosts with RAM above 4 GB, such as a Raspberry Pi CM5 ([the cost](2.rtl/8.dma/README.md#64-bit-addresses)) | 0 |
+| `PLUS_DMA_TEST` | the [DMA test](6.test/README.md#dma-test-plus_dma_test): a picture generator and checker on the DMA, with `PLUS_DMA` ([the cost](2.rtl/8.dma/test/README.md#size)) | 0 |
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
@@ -350,9 +351,11 @@ A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 c
 | +BAR2 (`PLUS_BAR2_BURSTPIO`) | +2,336 to 2,650 | +387 | +26 |
 | +DMA (`PLUS_DMA`) | +3,965 to 4,124 | +974 | +8 |
 | +DMA64 (`PLUS_DMA_ADDR64`, with +DMA) | +690 to 955 | +193 | +4 |
+| +DMA test (`PLUS_DMA_TEST`, with +DMA) | +9,868; +13,044 with logos | +2,148; +2,428 | +0; +4 |
 | **all options** | **20,016 (49%)** | **5,553** | **56** |
 
 - **PCLK:** every build meets its 31.25 MHz target, at 31.6 to 40.0 MHz with seed 1. Other seeds land a few MHz either way.
+- **DMA test:** all options plus `PLUS_DMA_TEST` fit (83% `CPE_LT`), but miss 31.25 MHz with seed 1 (29.0 MHz); seeds 2-4 meet it ([size](2.rtl/8.dma/test/README.md#size)). The **all options** row leaves it out.
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **`DMA_TAGS` 8** instead of 4 (the full build): +2 `RAM_HALF`, +162 `CPE_FF`, PCLK 35.0 instead of 37.4 MHz (seed 1). No gain in DMA throughput against our host model, so 4 stays.
 

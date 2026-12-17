@@ -31,6 +31,8 @@
 //   no Tx room (free_words 0), and waits 3 clocks for a TLP they may just
 //   have started and for the one in flight to end. Then it sends up to
 //   BURST TLPs, and gives the Tx side back for at least WINDOW clocks.
+//   Between two MemWrs the Writer is idle for 2 clocks, so the DMA keeps
+//   its turn for 3 idle clocks before it gives the Tx side back.
 //==========================================================================
 
 module dma_tx
@@ -80,6 +82,7 @@ module dma_tx
 
   own_e       st;
   logic [1:0] hold_cnt;
+  logic [1:0] gap;  // idle clocks in the DMA's turn
   typedef logic [$clog2(WINDOW + 1)-1:0] win_t;
   typedef logic [$clog2(BURST + 1)-1:0] ntlp_t;
   localparam win_t  WIN_SET  = win_t'(WINDOW);
@@ -220,6 +223,7 @@ module dma_tx
     if (!rst_n) begin
       st       <= S_DN;
       hold_cnt <= '0;
+      gap      <= '0;
       win      <= '0;
       n_tlp    <= '0;
       dn_mid   <= 1'b0;
@@ -256,12 +260,18 @@ module dma_tx
           end
         end
         S_DMA: begin
-          if (b == B_IDLE && !pend) begin  // nothing more to send
-            st  <= S_DN;
-            win <= WIN_SET;
+          gap <= '0;
+          if (b == B_IDLE && !pend) begin  // nothing more to send, for now
+            if (gap == 2'd2) begin
+              st  <= S_DN;
+              win <= WIN_SET;
+            end
+            else begin
+              gap <= gap + 2'd1;
+            end
           end
           else if (b_go && b_eof) begin
-            if ((n_tlp < TLP_LAST) && pend) begin
+            if (n_tlp < TLP_LAST) begin
               n_tlp <= n_tlp + 1'b1;
             end
             else begin

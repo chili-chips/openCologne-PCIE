@@ -22,6 +22,14 @@
 //     both   both ways at once
 //   Frames of 64 x 16, the logos scene with the overlay: logo 0 sits at
 //   0, 0 in frame 0, so the ROM is read too.
+//
+//   Rates: the clean runs move DFT_RATE_BYTES (DFT_BUFS buffers at
+//   least). Both engines are set up first; the clock starts at the
+//   trigger: the generator's enable (c2h), the Reader's enable (h2c), back
+//   to back for both. The rate is taken in steady state, from the first
+//   poll with DFT_SKIP_BYTES done to the last, from the buffers done
+//   between them. Polls are DFT_POLL_NS apart, so their reads take little
+//   of the link.
 //==========================================================================
 
 #ifndef A7RC_DMA_TEST_H
@@ -29,7 +37,10 @@
 
 #include "../../6.test/1.sw/host/dma_frame.h"
 
-#define DFT_BUFS              16            // buffers a run, lp_bytes each
+#define DFT_BUFS              16            // buffers a fault run, lp_bytes each
+#define DFT_RATE_BYTES        65536         // ... a clean run: the rates
+#define DFT_SKIP_BYTES        4096          // before the rate's window
+#define DFT_POLL_NS           4000          // between polls of the engines
 #define DFT_WAIT_NS           5000000       // a run's time limit
 
 static uint32_t DftRd(pcieModelClass *pcie, const uint32_t r)
@@ -42,30 +53,78 @@ static void DftWr(pcieModelClass *pcie, const uint32_t r, const uint32_t v)
     LpWr(pcie, DFT_BANK + r, v);
 }
 
-// The engines' buffers done (Prog mode), up to DFT_WAIT_NS for n each; the
-// time each took, from the same start
-static void DftWait(pcieModelClass *pcie, const bool c2h, const bool h2c, const unsigned n, unsigned *w,
-                    unsigned *r, uint64_t *ns_w, uint64_t *ns_r)
+// An engine set up as LpStart() does, but left disabled: LpWr(ENABLE, 1)
+// starts it
+static void DftArm(pcieModelClass *pcie, const uint32_t eng, const uint64_t base, const unsigned bufs)
+{
+    const uint32_t b = LP_DMA0 + eng;
+    LpWr(pcie, b + LP_DMA_ENABLE, 0);
+    LpWr(pcie, b + LP_DMA_FLUSH, 1);
+    LpWr(pcie, b + LP_DMA_LOOP_PROG_N, 0);
+    for (unsigned i = 0; i < bufs; i++)
+    {
+        uint64_t a = base + (uint64_t)i * lp_bytes;
+        LpWr(pcie, b + LP_DMA_TABLE_VALUE_HI, LP_DMA_LAST_DISABLE | LP_DMA_IRQ_DISABLE | lp_bytes);
+        LpWr(pcie, b + LP_DMA_TABLE_VALUE_LO, (uint32_t)a);
+        LpWr(pcie, b + LP_DMA_TABLE_WE, (uint32_t)(a >> 32));
+    }
+}
+
+// One engine's progress: buffers done at two polls, and when
+typedef struct
+{
+    unsigned n;             // buffers done, last poll
+    unsigned n0;            // ... at the window's first poll
+    uint64_t t0, t1;        // the window, link time
+} dft_prog_t;
+
+static double DftRate(const dft_prog_t *p)
+{
+    return p->t1 > p->t0 ? (double)(p->n - p->n0) * lp_bytes * 1e3 / (double)(p->t1 - p->t0) : 0.0;
+}
+
+static void DftPoll(pcieModelClass *pcie, const uint32_t eng, const unsigned n, dft_prog_t *p)
+{
+    if (p->n >= n)
+    {
+        return;
+    }
+    p->n       = LpProgCount(LpRd(pcie, LP_DMA0 + eng + LP_DMA_LOOP_STATUS));
+    uint64_t t = GetLinkTimeNs(rc_node);
+    const unsigned skip = lp_bytes < DFT_SKIP_BYTES ? DFT_SKIP_BYTES / lp_bytes : 1;
+    if (p->n0 == 0 && p->n >= skip)
+    {
+        p->n0 = p->n;
+        p->t0 = t;
+    }
+    p->t1 = t;
+}
+
+// The engines' buffers done (Prog mode), up to DFT_WAIT_NS for n each
+static void DftWait(pcieModelClass *pcie, const bool c2h, const bool h2c, const unsigned n, dft_prog_t *w,
+                    dft_prog_t *r)
 {
     const uint64_t t0 = GetLinkTimeNs(rc_node);
-    *w = *r = 0;
-    *ns_w = *ns_r = 0;
-    while ((c2h && *w < n) || (h2c && *r < n))
+    *w = *r = (dft_prog_t){0, 0, 0, 0};
+    while ((c2h && w->n < n) || (h2c && r->n < n))
     {
-        uint64_t t = GetLinkTimeNs(rc_node);
-        if (t >= t0 + DFT_WAIT_NS)
+        if (GetLinkTimeNs(rc_node) >= t0 + DFT_WAIT_NS)
         {
             break;
         }
-        if (c2h && *w < n && (*w = LpProgCount(LpRd(pcie, LP_DMA0 + LP_DMA_WRITER + LP_DMA_LOOP_STATUS))) >= n)
+        uint64_t next = GetLinkTimeNs(rc_node) + DFT_POLL_NS;
+        while (GetLinkTimeNs(rc_node) < next)
         {
-            *ns_w = GetLinkTimeNs(rc_node) - t0;
+            LinkIdle(20, rc_node);
         }
-        if (h2c && *r < n && (*r = LpProgCount(LpRd(pcie, LP_DMA0 + LP_DMA_READER + LP_DMA_LOOP_STATUS))) >= n)
+        if (c2h)
         {
-            *ns_r = GetLinkTimeNs(rc_node) - t0;
+            DftPoll(pcie, LP_DMA_WRITER, n, w);
         }
-        LinkIdle(20, rc_node);
+        if (h2c)
+        {
+            DftPoll(pcie, LP_DMA_READER, n, r);
+        }
     }
 }
 
@@ -74,7 +133,9 @@ static void DftWait(pcieModelClass *pcie, const bool c2h, const bool h2c, const 
 static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, const bool h2c,
                    const unsigned ep_fault, const unsigned host_fault)
 {
-    const unsigned words = DFT_BUFS * lp_bytes / 8;
+    const unsigned rate  = lp_bytes < DFT_RATE_BYTES / DFT_BUFS ? DFT_RATE_BYTES / lp_bytes : DFT_BUFS;
+    const unsigned bufs  = (ep_fault || host_fault) ? DFT_BUFS : rate;
+    const unsigned words = bufs * lp_bytes / 8;
     const uint32_t ctrl  = dft_ctrl(g);
     char           what[160];
 
@@ -106,19 +167,27 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
         free(f);
     }
 
-    // the engines, then the test's sides: a 0 -> 1 starts each at frame 0
+    // the engines set up: the Writer waits for words, the Reader for its
+    // enable. Then the trigger: the test's sides on (0 -> 1: frame 0), the
+    // Reader on
     if (c2h)
     {
-        LpStart(pcie, LP_DMA_WRITER, lp_rx_base, false, false, DFT_BUFS);
+        DftArm(pcie, LP_DMA_WRITER, lp_rx_base, bufs);
+        LpWr(pcie, LP_DMA0 + LP_DMA_WRITER + LP_DMA_ENABLE, 1);
     }
+    if (h2c)
+    {
+        DftArm(pcie, LP_DMA_READER, lp_tx_base, bufs);
+    }
+    LinkIdle(200, rc_node);   // the set-up writes landed
     DftWr(pcie, DFT_CTRL, ctrl | (c2h ? DFT_CTRL_GEN : 0) | (h2c ? DFT_CTRL_CHK : 0));
     if (h2c)
     {
-        LpStart(pcie, LP_DMA_READER, lp_tx_base, false, false, DFT_BUFS);
+        LpWr(pcie, LP_DMA0 + LP_DMA_READER + LP_DMA_ENABLE, 1);
     }
-    uint64_t ns_w, ns_r;
-    unsigned w, r;
-    DftWait(pcie, c2h, h2c, DFT_BUFS, &w, &r, &ns_w, &ns_r);
+    dft_prog_t pw, pr;
+    DftWait(pcie, c2h, h2c, bufs, &pw, &pr);
+    const unsigned w = pw.n, r = pr.n;
     LinkIdle(200, rc_node);   // the checker's last words
     DftWr(pcie, DFT_CTRL, ctrl);
     if (c2h)
@@ -133,7 +202,7 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
     if (c2h)
     {
         snprintf(what, sizeof what, "DMA test, EP to host (fault %s): Writer buffers", dft_fault_name[ep_fault]);
-        Check(what, w, DFT_BUFS);
+        Check(what, w, bufs);
         static dft_chk_t chk;
         dft_chk_start(&chk, g);
         for (unsigned i = 0; i < words; i++)
@@ -145,7 +214,7 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
         uint32_t planted = DftRd(pcie, DFT_PLANTED);
         VPrint("===> DMA test, EP to host: %llu frames, %.1f MB/s; errors sync %llu, seq %llu, geom %llu, sum %llu, pixel "
                "words %llu; %s faults planted %u\n",
-               (unsigned long long)chk.frames, ns_w ? words * 8 * 1e3 / ns_w : 0.0, (unsigned long long)chk.sync,
+               (unsigned long long)chk.frames, DftRate(&pw), (unsigned long long)chk.sync,
                (unsigned long long)chk.seqe, (unsigned long long)chk.geom, (unsigned long long)chk.sum,
                (unsigned long long)chk.pixe, dft_fault_name[ep_fault], planted);
         if (ep_fault)
@@ -162,7 +231,7 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
     if (h2c)
     {
         snprintf(what, sizeof what, "DMA test, host to EP (fault %s): Reader buffers", dft_fault_name[host_fault]);
-        Check(what, r, DFT_BUFS);
+        Check(what, r, bufs);
         uint32_t e = DftRd(pcie, DFT_ERRS), fr = DftRd(pcie, DFT_FRAMES), pix = DftRd(pcie, DFT_PIX);
         uint32_t fs = DftRd(pcie, DFT_FIRST_SEQ), fp = DftRd(pcie, DFT_FIRST_POS);
         uint32_t ee = 0;
@@ -173,7 +242,7 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
         }
         VPrint("===> DMA test, host to EP: %u frames, %.1f MB/s; errors 0x%08x (sync, seq, geom, sum), pixel words %u; "
                "%s faults planted %llu\n",
-               fr, ns_r ? words * 8 * 1e3 / ns_r : 0.0, e, pix, dft_fault_name[host_fault],
+               fr, DftRate(&pr), e, pix, dft_fault_name[host_fault],
                (unsigned long long)gen.planted);
         Check("DMA test, host to EP: frames checked", fr, (uint32_t)ref.frames);
         Check("DMA test, host to EP: errors sync, seq, geom, sum", e, ee);

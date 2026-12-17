@@ -162,6 +162,8 @@ module dma_frame_gen
   logic            w_sum;
   logic     [31:0] s1;
   logic     [31:0] s2;
+  logic     [63:0] a_dat;  // a word gone out, into the sums a clock later
+  logic            a_vld;
 
   assign out_vld  = o_vld;
   assign out_dat  = logo_word(o_base, o_logo, rom_q) ^ o_xor;
@@ -212,7 +214,7 @@ module dma_frame_gen
           end
         end
         default: begin  // P_TRL, once the last pixel word has gone into the sums
-          load  = ~o_vld;
+          load  = ~o_vld & ~a_vld;
           next  = load;
           w.t   = '{s2: s2, s1: s1};
           w_xor = 64'(f_on & (f_k == F_SUM));
@@ -231,6 +233,8 @@ module dma_frame_gen
       o_sum    <= 1'b0;
       s1       <= '0;
       s2       <= '0;
+      a_dat    <= '0;
+      a_vld    <= 1'b0;
       sent     <= '0;
       planted  <= '0;
       f_on     <= 1'b0;
@@ -244,6 +248,7 @@ module dma_frame_gen
       en_q <= en;
       if (!en || start) begin
         o_vld    <= 1'b0;
+        a_vld    <= 1'b0;
         dup_done <= 1'b0;
         if (start) begin
           sent    <= '0;
@@ -252,9 +257,13 @@ module dma_frame_gen
         end
       end
       else begin
-        if (take && o_sum) begin  // the trailer's sums, of the words as they went out
+        a_vld <= take & o_sum;  // the trailer's sums, of the words as they went out
+        if (take) begin
+          a_dat <= out_dat;
+        end
+        if (a_vld) begin
           s2 <= s2 + s1;
-          s1 <= s1 + out_dat[31:0] + out_dat[63:32];
+          s1 <= s1 + a_dat[31:0] + a_dat[63:32];
         end
         if (take) begin
           o_vld <= 1'b0;
