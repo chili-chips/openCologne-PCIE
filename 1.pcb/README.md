@@ -91,7 +91,7 @@ To get the ball rolling, here is an earlier attempt at a slot EndPoint card.
   <img alt="Earlier ULX4M PCIe slot edge card prototype" width="45%" src="../0.doc/1.pcb/PCIe_1X.png">
 </div>
 
-The ULX5-PCIe v0.1 boards: bare, assembled (GateMate, SDRAM, a Raspberry Pi Pico as programmer, USB-C), and in a slot of the openPCIE backplane. As built, v0.1 does not route PCIE REFCLK to the SerDes ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)). In the lab's Raspberry Pi CM5, the card takes its REFCLK from the host. That common clock keeps both ends synchronous, so no SKP clock correction is needed ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)).
+The ULX5-PCIe v0.1 boards: bare, assembled (GateMate, SDRAM, a Raspberry Pi Pico as programmer, USB-C), and in a slot of the openPCIE backplane. v0.1 as built did not route PCIE REFCLK to the SerDes; the corrected board does ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)), and `BOARD=pcie` builds for it. In the lab's Raspberry Pi CM5, the card takes its REFCLK from the host. That common clock keeps both ends synchronous, so no SKP clock correction is needed ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26)).
 
 This card ran the board tests of [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58) on the CM5: PIO and DMA, 15 loads, no data corruption. Under DMA, its bit error rate stayed below 9.8e-14 on one 4.2 h load and below 9.8e-13 on each 25-minute load ([6.test](../6.test/README.md#bit-error-rate)).
 

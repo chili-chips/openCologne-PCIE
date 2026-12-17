@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Pins for top (2.rtl/top.sv) on the Intergalaktik ULX5-PCIe-1x card
+#   (https://github.com/intergalaktik/ulx5-PCIe-1x), from the v0.1 netlist.
+#   The host's REFCLK must reach SER_CLK (C136/C137 fitted, X2 off): our core
+#   needs the common clock. The SerDes pins and REFCLK are fixed by the chip.
+#   Use: BOARD=pcie bash run-pnr.sh (with top.PCIE.sdc: board clock 25 MHz)
+#
+#   TODO: check the LED polarity on the board (taken as active high here).
+#==========================================================================
+
+Pin_in  "clk_brd"  Loc = "IO_SB_A8" | SCHMITT_TRIGGER=true;  # board clock, 25 MHz
+Pin_in  "perst_n"  Loc = "IO_SB_A1" | PULLUP=true;           # PERST#
+Pin_out "clkreq_n" Loc = "IO_SB_B3";                         # CLKREQ#: low, REFCLK requested
+Pin_out "link_up"  Loc = "IO_EB_A7" | DRIVE=12;              # LED0
+Pin_out "fw_pass"  Loc = "IO_EB_B6" | DRIVE=12;              # LED1
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 17, 2026
+# -----------------------------------------------------------------------------

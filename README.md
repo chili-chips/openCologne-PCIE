@@ -13,7 +13,7 @@
 [![8b10b-Formal:Pass](https://badgen.net/badge/8b10b%20Formal/Pass/green)](https://github.com/chili-chips/openSERDES_BFM/tree/main/1.gatemate/2.formal)
 [![DLL+PHY-Sim:Pass](https://badgen.net/badge/DLL%2BPHY%20Sim/Pass/green)](2.rtl/4.dll/sim)
 [![TopSim:Pass](https://badgen.net/badge/TopSim/Pass/green)](5.sim)
-[![PCIE:Gen1x1](https://badgen.net/badge/PCIE/Gen1%20x1%20on%20board/orange)](#project-status)
+[![PCIE:Gen1x1](https://badgen.net/badge/PCIE/Gen1%20x1%20on%20board/green)](#project-status)
 [![BurstPIO:YES](https://badgen.net/badge/BurstPIO/YES/green)](2.rtl/README.md#burst-pio-bar2-in-hardware)
 [![DMA:YES](https://badgen.net/badge/DMA/YES/green)](2.rtl/8.dma/README.md)
 [![LiteX:WIP](https://badgen.net/badge/LiteX/WIP/orange)](https://github.com/chili-chips/openCologne-PCIE/pull/60)
@@ -474,13 +474,13 @@ See [7.litex/README.md](7.litex/README.md)
 >- ✅ SW
 >- ✅ TB, Sim, VIP
 
-- 🟠 Design, debug and manufacture two flavors of EP cards
+- ✅ Design, debug and manufacture two flavors of EP cards
 > High speed needs two iterations:
 >- ✅ M.2  **RevA**
 >- ✅ "Slot" RevA: ULX5-PCIe-1x
 
 >- ✅ M.2  **RevB**
->- 🟠 "Slot" RevB
+>- ✅ "Slot" RevB: REFCLK routed to the SerDes ([#36](https://github.com/chili-chips/openCologne-PCIE/issues/36)), `BOARD=pcie`
 
 - ✅ Develop opensource PHY with PIPE interface for GateMate SerDes
 >- ✅ x1, **Gen1**

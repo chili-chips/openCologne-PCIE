@@ -13,6 +13,8 @@
 #   Peppercorn) writes the bitstream. BOARD picks them:
 #     m2   (default) top.M2.ccf, top.M2.sdc: the Intergalaktik ULX5M-M2 card (v002),
 #          the board the RTL runs on (Goran Mahovlic's pinout, 25 MHz CLK0)
+#     pcie top.PCIE.ccf, top.PCIE.sdc: the Intergalaktik ULX5-PCIe-1x card, with
+#          the host REFCLK routed to the SerDes
 #     evb  top.EVB.ccf, top.EVB.sdc: a mock on the GateMate A1 EVB
 #
 #   usage:  bash run-synth.sh && bash run-pnr.sh
@@ -57,7 +59,8 @@ esac
 case "$BOARD" in
   evb) CCF=top.EVB.ccf; SDC=top.EVB.sdc ;;
   m2)  CCF=top.M2.ccf;  SDC=top.M2.sdc ;;
-  *)   echo "run-pnr: BOARD must be evb or m2 (got \"$BOARD\")" >&2; exit 2 ;;
+  pcie) CCF=top.PCIE.ccf; SDC=top.PCIE.sdc ;;
+  *)   echo "run-pnr: BOARD must be evb, m2 or pcie (got \"$BOARD\")" >&2; exit 2 ;;
 esac
 
 for t in "$NEXTPNR" "$GMPACK"; do
