@@ -56,6 +56,7 @@ module dma_frame_gen
   logic     [ 31:0] seq_f;  // this frame's seq: one more with F_SEQ
   fpos_e            pos;
   logic     [ 31:0] seq;
+  scene_e           scene;
   slide_t           k;
   logic     [ 23:0] widx;
   logic     [  1:0] tidx;
@@ -72,11 +73,11 @@ module dma_frame_gen
   logic  unused;  // the word's place: the checker's
   assign unused = ^widx;
 
-  // the generator's 16 characters: scene name, '#', seq in hex, a space
-  function automatic logic [127:0] gen_text(input scene_e sc, input logic [31:0] s);
-    logic [  7:0] t [16];
-    logic [  3:0] d;
-    logic [127:0] v;
+  // the generator's 16 characters: scene name, '#', seq in hex, a space.
+  // The name comes a word later, at word 1, from the source's scene
+  function automatic logic [39:0] scene_name(input scene_e sc);
+    logic [ 7:0] t [5];
+    logic [39:0] v;
     unique case (sc)
       SC_BARS:  {t[0], t[1], t[2], t[3], t[4]} = "BARS ";
       SC_FOCUS: {t[0], t[1], t[2], t[3], t[4]} = "FOCUS";
@@ -84,8 +85,19 @@ module dma_frame_gen
       SC_BIRD:  {t[0], t[1], t[2], t[3], t[4]} = "BIRD ";
       default:  {t[0], t[1], t[2], t[3], t[4]} = "LOGOS";
     endcase
-    t[5] = " ";
-    t[6] = "#";
+    for (int i = 0; i < 5; i++) begin
+      v[8*i+:8] = t[i];
+    end
+    return v;
+  endfunction
+
+  function automatic logic [127:0] gen_text(input logic [31:0] s);
+    logic [  7:0] t [16];
+    logic [  3:0] d;
+    logic [127:0] v;
+    {t[0], t[1], t[2], t[3], t[4]} = "     ";
+    t[5]                           = " ";
+    t[6]                           = "#";
     for (int i = 0; i < 8; i++) begin
       d      = s[28-4*i+:4];
       t[7+i] = (d < 4'd10) ? 8'h30 + 8'(d) : 8'h37 + 8'(d);  // '0', 'A' - 10
@@ -113,6 +125,7 @@ module dma_frame_gen
       .text      (text),
       .pos       (pos),
       .seq       (seq),
+      .scene     (scene),
       .k         (k),
       .widx      (widx),
       .tidx      (tidx),
@@ -178,7 +191,7 @@ module dma_frame_gen
         P_HDR1: begin
           load  = o_go;
           next  = load;
-          w.h1  = hdr1(cfg, seq, k);
+          w.h1  = hdr1(cfg, scene, k);
           w_xor = (f_on & (f_k == F_GEOM)) ? 64'h1_0000_0000 : '0;
         end
         P_TXT: begin
@@ -260,12 +273,17 @@ module dma_frame_gen
               f_k     <= f_kind;
               planted <= planted + 32'(plant);
               host_q  <= host_text;
-              gen_q   <= gen_text(scene_of(cfg, seq_f), seq_f);
+              gen_q   <= gen_text(seq_f);
               s1      <= '0;
               s2      <= '0;
               if (f_every != '0) begin
                 f_cnt <= plant ? f_every - 16'd1 : f_cnt - 16'd1;
               end
+            end
+          end
+          P_HDR1: begin
+            if (load) begin
+              gen_q[39:0] <= scene_name(scene);
             end
           end
           P_PIX: begin

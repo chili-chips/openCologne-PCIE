@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The DMA test (top_pkg PLUS_DMA_TEST), in dma.filelist.
+
+dma_frame_logo_pkg.sv
+dma_frame_pkg.sv
+dma_frame_src.sv
+dma_frame_gen.sv
+dma_frame_chk.sv
+dma_frame_rom.sv
+dma_frame_test.sv

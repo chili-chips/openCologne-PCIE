@@ -21,9 +21,9 @@
 //   Resync: after a lost frame, the next magic gives the seq, and its word
 //   1 the k, if that word is plausible; else it hunts on.
 //
-//   Two stages. Stage 1 follows the frame and decides from the raw word
-//   (magic, resync). Stage 2 compares with the expected word, with the
-//   logos read from the ROM in between, and counts.
+//   The Reader's words are registered first. Then 3 stages: stage 1
+//   follows the frame and decides from the raw word (magic, resync); stage 2
+//   puts in the logos, read from the ROM; stage 3 compares and counts.
 //==========================================================================
 
 module dma_frame_chk
@@ -55,6 +55,7 @@ module dma_frame_chk
   logic             rehunt;
   fpos_e            pos;
   logic     [ 31:0] seq;
+  scene_e           scene;
   slide_t           k;
   logic     [ 23:0] widx;
   logic     [  1:0] tidx;
@@ -65,11 +66,26 @@ module dma_frame_chk
   logic     [255:0] text;  // the overlay's text, as received
   fword_t           w;
 
-  assign start = en & ~en_q;
-  assign off   = ~en;
-  assign k_w   = slide_t'(w.h1.k);
-  assign take  = en & in_vld;  // from en's first clock: the Reader's words never wait
-  assign w     = fword_t'(in_dat);
+  assign       start = en & ~en_q;
+  assign       off   = ~en;
+  assign       k_w   = slide_t'(w.h1.k);
+  // the Reader's words, registered: they never wait
+  logic        i_vld;
+  logic [63:0] i_dat;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      i_vld <= 1'b0;
+      i_dat <= '0;
+    end
+    else begin
+      i_vld <= en & in_vld;
+      i_dat <= in_dat;
+    end
+  end
+
+  assign take = en & i_vld;
+  assign w    = fword_t'(i_dat);
 
   dma_frame_src u_src (
       .clk       (clk),
@@ -85,6 +101,7 @@ module dma_frame_chk
       .text      (text),
       .pos       (pos),
       .seq       (seq),
+      .scene     (scene),
       .k         (k),
       .widx      (widx),
       .tidx      (tidx),
@@ -127,7 +144,7 @@ module dma_frame_chk
   stage_t        d;  // ... registered: stage 2
 
   assign magic = (w.h0.magic == FT_MAGIC);
-  assign plausible = (w.h1 == (hdr1(cfg, seq, '0) | {16'd0, w.h1.k, 32'd0}))
+  assign plausible = (w.h1 == (hdr1(cfg, scene, '0) | {16'd0, w.h1.k, 32'd0}))
                    & (w.h1.k < 16'(k_n(cfg)));
   assign rom_en = take & (pos == P_PIX);
   assign rom_addr = logo.addr;
@@ -140,7 +157,7 @@ module dma_frame_chk
     ld_seq = 1'b0;
     ld_k   = 1'b0;
     rehunt = 1'b0;
-    s1st   = '{vld: take, kind: K_NONE, dat: in_dat, exp: pix, seq: seq, widx: widx, default: '0};
+    s1st   = '{vld: take, kind: K_NONE, dat: i_dat, exp: pix, seq: seq, widx: widx, default: '0};
     if (take) begin
       unique case (pos)
         P_HDR0: begin
@@ -159,7 +176,7 @@ module dma_frame_chk
           end
         end
         P_HDR1: begin
-          s1st.exp.h1 = hdr1(cfg, seq, k);
+          s1st.exp.h1 = hdr1(cfg, scene, k);
           if (!resync) begin
             next      = 1'b1;
             s1st.kind = K_HDR1;
@@ -199,8 +216,9 @@ module dma_frame_chk
       d      <= '0;
     end
     else begin
-      en_q <= en;
-      d    <= s1st;
+      en_q  <= en;
+      d     <= s1st;
+      d.vld <= s1st.vld & en;
       if (!en) begin
         hunt   <= 1'b0;
         resync <= 1'b0;
@@ -223,7 +241,7 @@ module dma_frame_chk
             hunt   <= resync & ~plausible;
           end
           P_TXT: begin
-            text[{tidx, 6'd0}+:64] <= in_dat;
+            text[{tidx, 6'd0}+:64] <= i_dat;
           end
           P_TRL: begin
             e <= seq + 32'd1;
@@ -234,21 +252,34 @@ module dma_frame_chk
     end
   end
 
-  // ---- Stage 2: compare and count -----------------------------------------------------
+  // ---- Stage 2: the logos in ----------------------------------------------------------
 
-  fword_t        exp;  // with the logos
-  logic   [31:0] s1;  // the received words' sums
-  logic   [31:0] s2;
-  logic          err_geom;
-  logic          err_pix;
-  logic          err_sum;
-  logic          err_any;
+  stage_t d3;  // ... registered: stage 3
 
-  assign exp      = logo_word(d.exp, d.logo, rom_q);
-  assign err_geom = d.vld & (d.kind == K_HDR1) & (d.dat != exp);
-  assign err_pix  = d.vld & (d.kind == K_PIX) & (d.dat != exp);
-  assign err_sum  = d.vld & (d.kind == K_TRL) & (d.dat != {s2, s1});
-  assign err_any  = d.vld & (d.sync_err | d.seq_err) | err_geom | err_pix | err_sum;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      d3 <= '0;
+    end
+    else begin
+      d3     <= d;
+      d3.vld <= d.vld & en;  // en off: every stage empty a clock later
+      d3.exp <= logo_word(d.exp, d.logo, rom_q);
+    end
+  end
+
+  // ---- Stage 3: compare and count -----------------------------------------------------
+
+  logic [31:0] s1;  // the received words' sums
+  logic [31:0] s2;
+  logic        err_geom;
+  logic        err_pix;
+  logic        err_sum;
+  logic        err_any;
+
+  assign err_geom = d3.vld & (d3.kind == K_HDR1) & (d3.dat != d3.exp);
+  assign err_pix  = d3.vld & (d3.kind == K_PIX) & (d3.dat != d3.exp);
+  assign err_sum  = d3.vld & (d3.kind == K_TRL) & (d3.dat != {s2, s1});
+  assign err_any  = d3.vld & (d3.sync_err | d3.seq_err) | err_geom | err_pix | err_sum;
 
   function automatic logic [7:0] inc8(input logic [7:0] c, input logic up);  // stops at 255
     return (up & (c != '1)) ? c + 8'd1 : c;
@@ -260,32 +291,32 @@ module dma_frame_chk
       s1  <= '0;
       s2  <= '0;
     end
-    else if (start) begin  // stage 2 is empty then: en was 0 a clock ago
+    else if (start) begin  // stages 2 and 3 are empty then: en was 0 a clock ago
       cnt <= '0;
     end
-    else if (d.vld) begin
-      if (d.fstart) begin
+    else if (d3.vld) begin
+      if (d3.fstart) begin
         s1 <= '0;
         s2 <= '0;
       end
-      if ((d.kind == K_TXT) || (d.kind == K_PIX)) begin
+      if ((d3.kind == K_TXT) || (d3.kind == K_PIX)) begin
         s2 <= s2 + s1;
-        s1 <= s1 + d.dat[31:0] + d.dat[63:32];
+        s1 <= s1 + d3.dat[31:0] + d3.dat[63:32];
       end
-      cnt.sync <= inc8(cnt.sync, d.sync_err);
-      cnt.seq  <= inc8(cnt.seq, d.seq_err);
+      cnt.sync <= inc8(cnt.sync, d3.sync_err);
+      cnt.seq  <= inc8(cnt.seq, d3.seq_err);
       cnt.geom <= inc8(cnt.geom, err_geom);
       cnt.csum <= inc8(cnt.csum, err_sum);
       if (err_pix && (cnt.pix != '1)) begin
         cnt.pix <= cnt.pix + 32'd1;
       end
-      if (d.kind == K_TRL) begin
+      if (d3.kind == K_TRL) begin
         cnt.frames <= cnt.frames + 32'd1;
       end
       if (err_any && !cnt.first_vld) begin
         cnt.first_vld <= 1'b1;
-        cnt.first_seq <= d.seq;
-        cnt.first_pos <= d.widx;
+        cnt.first_seq <= d3.seq;
+        cnt.first_pos <= d3.widx;
       end
     end
   end

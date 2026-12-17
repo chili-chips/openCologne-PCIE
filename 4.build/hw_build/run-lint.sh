@@ -40,7 +40,7 @@
 #     verible    Verible style rules (run-lint.verible) on all RTL (not the BFM, csr.sv, eduBOS5): our case
 #                rule -- signals and ports lower case, constants UPPER case --
 #                and Verible's defaults
-#     bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim),
+#     bench      Verilator --lint-only -Wall on each block bench (2.rtl/*/sim, 2.rtl/8.dma/test/sim),
 #                with the defines it runs with: signals of the
 #                bench declared or written but never read (UNUSED*, not single
 #                bits), and errors. The benches build with -Wno-lint, so only
@@ -556,7 +556,7 @@ run_bench() {
   [ -n "$sv_sim" ] && [ -n "$shared" ] || { failed bench "the file lists do not render"; return; }
   : > bench.log
   while IFS=: read -r top defs; do
-    tb=$(ls 2.rtl/*/sim/$top.sv 2>/dev/null | head -1)
+    tb=$(ls 2.rtl/*/sim/$top.sv 2.rtl/*/*/sim/$top.sv 2>/dev/null | head -1)
     [ -n "$tb" ] || { failed bench "$top.sv not found"; return; }
     dir=$(dirname "$tb")
     n=$((n + 1))
@@ -566,7 +566,7 @@ run_bench() {
       $(ls "$dir"/*.sv | grep -v '/tb_') "$tb" >> bench.log 2>&1 || rc=1
   done <<< "$BENCHES"
   # the benches' own files only: the RTL's findings are the verilator phase's
-  found bench < <(grep -E '^%Error|^%Warning-UNUSED[A-Z]*: 2\.rtl/([^/]+/)?(sim|3\.sim)/|^%Warning-[A-Z]+: 2\.rtl/8\.dma/[^/]+\.sv' bench.log |
+  found bench < <(grep -E '^%Error|^%Warning-UNUSED[A-Z]*: 2\.rtl/([^/]+/){0,2}(sim|3\.sim)/|^%Warning-[A-Z]+: 2\.rtl/8\.dma/(test/)?[^/]+\.sv' bench.log |
                   grep -v -E ': Bits of [a-z ]*are not used:')
   exit_check bench $rc
   [[ ${RESULT[bench]} == FAILED* ]] || RESULT[bench]="${RESULT[bench]} ($n bench builds)"

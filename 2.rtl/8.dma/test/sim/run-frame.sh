@@ -18,7 +18,7 @@
 set -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-RTL="$(cd "${HERE}/../.." && pwd)"
+RTL="$(cd "${HERE}/../../.." && pwd)"
 HOST="$(cd "${RTL}/../6.test/1.sw/host" && pwd)"
 
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/dma_frame"
@@ -62,14 +62,14 @@ bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_dma_frame.filelist" > 
 [ $LOGOS = 0 ] && swap top_pkg.sv "s/\(localparam bit DMA_TEST_LOGOS = \)[^;]*;/\11'b0;/"
 case "$MUTANT" in
   0) ;;
-  1) swap 8.dma/dma_frame_src.sv "s/(sx4 + 10'd1 == cfg.w\[11:2\])/(sx4 + 10'd1 > cfg.w[11:2])/" ;;  # the source word's wrap
-  2) swap 8.dma/dma_frame_gen.sv "s/s2 <= s2 + s1;/s2 <= s2;/" ;;  # the generator's sum
-  3) swap 8.dma/dma_frame_chk.sv "s/s1st.seq_err = ~hunt \& (w.h0.seq != e);/s1st.seq_err = 1'b0;/" ;;  # no seq errors
-  4) swap 8.dma/dma_frame_chk.sv "s/(d.kind == K_PIX) \& (d.dat != exp)/(d.kind == K_PIX) \& (d.dat[47:0] != exp[47:0])/" ;;  # a pixel unchecked
-  5) swap 8.dma/dma_frame_pkg.sv "s/sc = turn\[0\] ? SC_LOGOS/sc = turn[1] ? SC_LOGOS/" ;;  # the demo's turns
-  6) swap 8.dma/dma_frame_pkg.sv "s/return u\[6\] ? ~u\[5:0\] : u\[5:0\];/return u[5:0];/" ;;  # the logos' bounce
-  7) swap 8.dma/dma_frame_gen.sv "s/load  = ~o_vld;/load  = o_go;/" ;;  # the trailer before the sums are in
-  8) swap 8.dma/dma_frame_chk.sv "s/            ld_k = 1'b1;/            ld_k = 1'b0;/" ;;  # a resync keeps the old k
+  1) swap 8.dma/test/dma_frame_src.sv "s/(sx4 + 10'd1 == cfg.w\[11:2\])/(sx4 + 10'd1 > cfg.w[11:2])/" ;;  # the source word's wrap
+  2) swap 8.dma/test/dma_frame_gen.sv "s/s2 <= s2 + s1;/s2 <= s2;/" ;;  # the generator's sum
+  3) swap 8.dma/test/dma_frame_chk.sv "s/s1st.seq_err = ~hunt \& (w.h0.seq != e);/s1st.seq_err = 1'b0;/" ;;  # no seq errors
+  4) swap 8.dma/test/dma_frame_chk.sv "s/(d3.kind == K_PIX) \& (d3.dat != d3.exp)/(d3.kind == K_PIX) \& (d3.dat[47:0] != d3.exp[47:0])/" ;;  # a pixel unchecked
+  5) swap 8.dma/test/dma_frame_pkg.sv "s/sc = turn\[0\] ? SC_LOGOS/sc = turn[1] ? SC_LOGOS/" ;;  # the demo's turns
+  6) swap 8.dma/test/dma_frame_pkg.sv "s/return u\[6\] ? ~u\[5:0\] : u\[5:0\];/return u[5:0];/" ;;  # the logos' bounce
+  7) swap 8.dma/test/dma_frame_gen.sv "s/load  = ~o_vld;/load  = o_go;/" ;;  # the trailer before the sums are in
+  8) swap 8.dma/test/dma_frame_chk.sv "s/            ld_k = 1'b1;/            ld_k = 1'b0;/" ;;  # a resync keeps the old k
   *) echo "no mutant $MUTANT"; exit 1 ;;
 esac
 
@@ -77,7 +77,7 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     --top-module tb_dma_frame -Mdir obj -o tb_dma_frame -CFLAGS "-I${HOST}" \
     -f sources.f "${CELLS_SIM}" "${HERE}/tb_dma_frame_dpi.c" > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
-. "${HERE}/../../init-seed.sh"
+. "${RTL}/init-seed.sh"
 ./obj/tb_dma_frame +seed="${SEED}" +phases="${PHASES}" "${INIT_ARGS[@]}"
 
 # -----------------------------------------------------------------------------

@@ -93,9 +93,9 @@ path = [
   "2.rtl/1.phy/0.doc/SerDes-BlockDiagram.png",
   "2.rtl/3.mac/0.doc/MAC_LTSSM_full.png",
   "2.rtl/4.dll/0.doc/opensource-PCIE-Controller.applsci-*.pdf",
-  # the DMA test's logos as data (2.rtl/8.dma/make-logos.py): NLnet's,
+  # the DMA test's logos as data (2.rtl/8.dma/test/make-logos.py): NLnet's,
   # Intergalaktik's and Cologne Chip's among ours
-  "2.rtl/8.dma/dma_frame_logo_pkg.sv",
+  "2.rtl/8.dma/test/dma_frame_logo_pkg.sv",
   "6.test/1.sw/host/dma_frame_logos.h",
 ]
 precedence = "override"

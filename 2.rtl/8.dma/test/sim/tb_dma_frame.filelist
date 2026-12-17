@@ -6,11 +6,11 @@
 // dma_frame_*), then the bench. The model, tb_dma_frame_dpi.c, is on the
 // command line.
 
--F ../../top_pkg.filelist
--F ../../2.pipe/pipe.filelist
--F ../../3.mac/mac.filelist
--F ../../4.dll/dll.filelist
--F ../../5.tlp/tlp.filelist
--F ../dma.filelist
--F ../../sim/sim.filelist
+-F ../../../top_pkg.filelist
+-F ../../../2.pipe/pipe.filelist
+-F ../../../3.mac/mac.filelist
+-F ../../../4.dll/dll.filelist
+-F ../../../5.tlp/tlp.filelist
+-F ../../dma.filelist
+-F ../../../sim/sim.filelist
 tb_dma_frame.sv

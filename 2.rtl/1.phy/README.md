@@ -9,7 +9,7 @@ Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), which is our PI
 | `2.openSERDES_BFM` | git submodule: [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM), the SerDes BFM (simulation) and `ccfpga_serdes.SYNTH.sv` (chip), in `1.gatemate/1.model` |
 
 #### References:
-- [gatemate-pipe](https://github.com/colognechip/gatemate-pipe) by Cologne Chip (`dll_test`): where our PIPE, MAC and DLL started. We forked them and maintain them here
+- [gatemate-pipe](https://github.com/colognechip/gatemate-pipe) (`dll_test`), a repo Cologne Chip hosts: where our PIPE and MAC started. We rewrote both in December 2026.
 - [GateMate datasheet, DS1001](https://colognechip.com/docs/ds1001-gatemate1-datasheet-latest.pdf) (copy: [November 2026](../../0.doc/0.Cologne-Chip/ds1001-GateMate-datasheet.Nov2026.pdf))
 - Cologne Chip: [PHY/PIPE overview](0.doc/PIPE_overview.pdf), [PHY block diagram](0.doc/Physical_layer_block_diagram.pdf), [MAC overview](0.doc/MAC_Overview.pdf)
 - [Unified PIPE Spec, Sept.2025, v7.1](0.doc/Intel.643108_PIPE_Arch_Spec_Rev_7_1.pdf)

@@ -1,6 +1,8 @@
 # PCIe Data Link Layer (DLL)
 
 ## Description
+Written in this NLnet-funded project, and rewritten in December 2026.
+
 The **Data Link Layer (DLL)** sits between the **Transaction Layer (TL)** above and the **Physical Layer (MAC + PIPE + PCS)** below. Its job is to make the link *reliable*:
 
 - it wraps every outgoing TLP with a sequence number and a 32-bit LCRC;
@@ -186,7 +188,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 | No PM DLLPs: D3hot does not take the link to L1 | 3.4, 5.3.2.1 | |
 
 ## Sources and testbench
-The DLL sources are in this folder. Cologne Chip's block testbench, `sim/tb_dll_logic.sv` in [gatemate-pipe](https://github.com/colognechip/gatemate-pipe), loops the DLL's `phy_tx_data` back into `phy_rx_data`:
+The DLL sources are in this folder. The first block testbench, `tb_dll_logic.sv`, written by Hai Luong ([@HaiLuong01](https://github.com/HaiLuong01)) in this NLnet-funded project, loops the DLL's `phy_tx_data` back into `phy_rx_data`:
 
 | Step | Exercises |
 |---|---|
@@ -199,7 +201,7 @@ It injects no out-of-sequence or duplicate TLPs and checks no timers. Our own be
 
 ## Viewing the DLL in WaveCrux
 
-Ferrite's [PCIe PIPE and Data Link Layer decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders) (`wcx-pcie` 0.1.0 or later) in [WaveCrux](https://wavecrux.app) decode the DLL's PHY-side stream. The source is `sim/tb_dll_wavecrux.sv`: gatemate-pipe's `tb_dll_logic.sv` with the same steps, but with real TLP headers (MWr32, MWr64, CplD) so the decoders can name them.
+Ferrite's [PCIe PIPE and Data Link Layer decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders) (`wcx-pcie` 0.1.0 or later) in [WaveCrux](https://wavecrux.app) decode the DLL's PHY-side stream. The source is `sim/tb_dll_wavecrux.sv`: Hai's first bench, `tb_dll_logic.sv`, with the same steps, but with real TLP headers (MWr32, MWr64, CplD) so the decoders can name them.
 
 To reproduce, from `2.rtl/4.dll`:
 
@@ -239,7 +241,7 @@ Once per machine, add the unzipped `wcx-pcie` release under **Settings -> Extens
 
 > **pcieVHost is a Root Complex model written in C.** Its **PIPE interface** connects straight to our **MAC**, so the MAC and the DLL are **both** tested against an independent link partner.
 
-These pictures come from Cologne Chip's test in the [`dll_test` branch of gatemate-pipe](https://github.com/colognechip/gatemate-pipe/tree/dll_test) (`sim/pcievhost_test`), scrambling off, decoded as above. Our own pcieVHost runs are in [`5.sim`](../../5.sim). Signals:
+These pictures come from Hai's first pcieVHost test (`pcievhost_test`), scrambling off, decoded as above. The current pcieVHost runs are in [`5.sim`](../../5.sim). Signals:
 - `LinkDownData`/`LinkDownDataK`: pcieVHost (Root Complex) -> our MAC.
 - `LinkUpData`/`LinkUpDataK`: our MAC -> pcieVHost.
 

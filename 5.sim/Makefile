@@ -199,6 +199,18 @@ export A7RC_CFG_RACE_DW = $(CFG_RACE_DW)
 # DMA=1
 CFG_DMA       ?= 0
 export A7RC_CFG_DMA = $(CFG_DMA)
+# CFG_DMA_C2H: 1, the EP streams posted writes only, without pause: the
+# LitePCIe Writer alone, fed by the source that C2H_SRC starts (BAR0 writes,
+# "offset=value,..."; C2H_SRC_OFF stops it). Each read must complete within
+# CFG_DMA_LIMIT_US (default 50; TL.CPL-WAIT)
+CFG_DMA_C2H   ?= 0
+export A7RC_CFG_DMA_C2H = $(CFG_DMA_C2H)
+CFG_DMA_LIMIT_US ?=
+export A7RC_CFG_DMA_LIMIT_US = $(CFG_DMA_LIMIT_US)
+C2H_SRC       ?=
+export A7RC_C2H_SRC = $(C2H_SRC)
+C2H_SRC_OFF   ?=
+export A7RC_C2H_SRC_OFF = $(C2H_SRC_OFF)
 # TX_RACE: 1, EP=rtl on Verilator: tlp_tx with pci_eerie's arbiter race planted
 # (its SIM_RACE, simulation only; a build of its own), which CFG_RACE and
 # CFG_DMA must catch; 0 (default): off
@@ -382,6 +394,7 @@ else ifneq ($(TL),0)
 endif
 HOST_DEFS      = -DRC_GEN=2 -DA7RC_LITERAL=$(A7RC) $(A7RC_EXPECT) $(if $(filter serial phy,$(IFACE)),-DSIM_SERIAL) \
                  $(if $(filter 0,$(DMA)),-DA7RC_NO_DMA) $(if $(filter 1,$(BAR_HI)),-DA7RC_BAR64_HI) $(if $(filter 1,$(LITEPCIE)),-DEP_LITEPCIE_CSR=$(LITEPCIE_CSR)u) $(IFACE_DEFS) \
+                 $(if $(filter 11,$(LITEPCIE)$(call TOP_OPT,PLUS_DMA_TEST)),-DA7RC_EP_CASES='"a7rc_dma_test.h"') \
                  $(if $(filter-out none,$(SIM_FAULT)),-DSIM_FAULT_$(shell echo $(SIM_FAULT) | tr a-z A-Z))
 VIP_ENV        = VIP_PATCH=$(BFM)/1.upstream/patches/pcievhost-speed.patch \
                  VPROC_PATCH=$(BFM)/1.upstream/patches/vproc-coroutine.patch \

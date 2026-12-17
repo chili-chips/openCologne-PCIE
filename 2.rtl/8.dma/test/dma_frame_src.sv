@@ -13,11 +13,13 @@
 //   Position: pos and widx say which word is due; next moves on. After the
 //   trailer, seq counts on and k steps (dma_frame_pkg steps).
 //
-//   Per frame: at word 1, the slide (dx, dy, inverted) comes from k, and
-//   the motion from seq. Across, it moves a word a step, so a word's 4
-//   source pixels lie side by side: one source word counter, wrapped at the
-//   width, no divider. Once a row, the scenes' row values (row_of) and the
-//   logos' rows are registered; the overlay's glyph row a word ahead.
+//   Per frame: k is set at word 1; at word 2 the slide (dx, dy, inverted)
+//   follows from k, and the motion from seq. Across, the slide moves a
+//   word a step, so a word's 4 source pixels lie side by side: one source
+//   word counter, wrapped at the width, no divider. Once a row, the
+//   scenes' row values (row_of) and the logos' rows are registered. The
+//   overlay's next character is fetched a word ahead, its glyph row on
+//   the word before it is due.
 //
 //   Logos: their ROM answers a clock later. So pix leaves them out, and
 //   logo says where to read; dma_frame_pkg logo_word puts them in.
@@ -42,6 +44,7 @@ module dma_frame_src
     input  logic     [255:0] text,       // the overlay's 32 characters, used from P_PIX on
     output fpos_e            pos,
     output logic     [ 31:0] seq,
+    output scene_e           scene,      // seq's, set with seq: used from word 1 on
     output slide_t           k,
     output logic     [ 23:0] widx,       // the word's place in its frame
     output logic     [  1:0] tidx,       // at P_TXT: which text word
@@ -56,15 +59,26 @@ module dma_frame_src
   logic   [9:0] col;  // pixel word in the row
   coord_t       row;
   logic   [9:0] cols_m1;  // the row's last pixel word
-  logic         row_end;
+  coord_t       rows_m1;  // the frame's last row
 
-  assign cols_m1   = cfg.w[11:2] - 10'd1;
+  always_ff @(posedge clk or negedge rst_n) begin  // off the paths that use them
+    if (!rst_n) begin
+      cols_m1 <= '0;
+      rows_m1 <= '0;
+    end
+    else begin
+      cols_m1 <= cfg.w[11:2] - 10'd1;
+      rows_m1 <= cfg.h - 12'd1;
+    end
+  end
+  logic row_end;  // the row's last word: col == cols_m1, kept along
+
   assign pix_first = (row == '0) & (col == '0);
-  assign pix_last  = (row == cfg.h - 12'd1) & (col == cols_m1);
-  assign row_end   = (col == cols_m1);
+  assign pix_last  = (row == rows_m1) & (col == cols_m1);
 
   // ---- The slide of this frame, from k ----------------------------------------------
-  // Across in steps of a word: each word's 4 source pixels lie side by side
+  // Across in steps of a word: each word's 4 source pixels lie side by side.
+  // k is set at word 1, the slide follows at word 2
 
   slide_t       k_eff;  // k as word 1 sets it
   logic         in_x;  // the second half: across, inverted
@@ -72,14 +86,21 @@ module dma_frame_src
   coord_t       dy;
   logic   [9:0] sx4_0;  // the source word at a row's start
   coord_t       sy0;
+  coord_t       sy0_n;  // ... and the row after it
 
   always_comb begin
     k_eff = ld_k ? k_in : k;
-    in_x  = (k_eff >= {1'b0, cfg.h});
-    dx4   = in_x ? 10'(k_eff - {1'b0, cfg.h}) : '0;
-    dy    = in_x ? '0 : 12'(k_eff);
+    in_x  = (k >= {1'b0, cfg.h});
+    dx4   = in_x ? 10'(k - {1'b0, cfg.h}) : '0;
+    dy    = in_x ? '0 : 12'(k);
     sx4_0 = (dx4 == '0) ? '0 : cfg.w[11:2] - dx4;
     sy0   = (dy == '0) ? '0 : cfg.h - dy;
+    if ((dy == 12'd1) | ((dy == '0) & (cfg.h == 12'd1))) begin
+      sy0_n = '0;
+    end
+    else begin
+      sy0_n = (dy == '0) ? 12'd1 : cfg.h - dy + 12'd1;
+    end
   end
 
   // ---- State --------------------------------------------------------------------
@@ -87,20 +108,19 @@ module dma_frame_src
   logic   [ 9:0] sx4;  // the source word
   logic   [ 9:0] sx4_r;  // ... at a row's start
   coord_t        sy;  // the source row
-  coord_t        sy_n;  // ... the next
+  coord_t        sy_n;  // ... the next, kept along
   logic          inv;
   anim_t         an;
-  scene_e        sc;
   logic   [31:0] t;  // the motion's step: seq >> pace
+  logic   [ 8:0] t_q;  // ... at word 1; the motion follows at word 2
   row_t          rv;  // what the row gives the scenes
   logic   [ 4:0] lv;  // the logos that cross the row
-  logic   [ 5:0] lr                                                 [FT_LOGO_N];  // ... their row
+  logic   [ 5:0] lr                                                  [FT_LOGO_N];  // ... their row
   logic   [ 4:0] lh;  // the logos that cover the word
-  logic   [ 4:0] lu                                                 [FT_LOGO_N];  // ... their word
+  logic   [ 4:0] lu                                                  [FT_LOGO_N];  // ... their word
   logic   [ 4:0] gq;  // the overlay: the glyph's row over this word
 
-  assign t    = seq >> cfg.pace;
-  assign sy_n = (sy + 12'd1 == cfg.h) ? '0 : sy + 12'd1;
+  assign t = seq >> cfg.pace;
 
   // ---- Once a row: the scenes' row ------------------------------------------------------
   // For the first row during the text words, then for the next at each row's end
@@ -111,19 +131,25 @@ module dma_frame_src
   assign ld_row = next & ((pos == P_TXT) | ((pos == P_PIX) & row_end));
   assign r_sy   = (pos == P_TXT) ? sy : sy_n;
 
-  // ---- The overlay's glyph row, a word ahead: the next word's character -------------
+  // ---- The overlay's glyph row for the next word ---------------------------------------
+  // A character covers 2 words. On an odd word: the next character, fetched
+  // on the even word before (gn). At a row's end: character 0, a row down.
+  // Kept as glyph numbers, and the row below as rn1
 
-  logic   [ 9:0] g_col;
+  logic   [ 9:0] g_col;  // the next word
+  logic   [ 5:0] gn;
+  logic   [ 5:0] g0;  // character 0's glyph
+  coord_t        rn1;  // row + 1
+  logic   [ 5:0] g_g;
   coord_t        g_row;
-  logic   [ 7:0] g_ch;
   logic   [34:0] g_glyph;
   logic   [ 4:0] g_bits;
 
   always_comb begin
     g_col   = row_end ? '0 : col + 10'd1;
-    g_row   = row_end ? row + 12'd1 : row;
-    g_ch    = text[{g_col[5:1], 3'b000}+:8];
-    g_glyph = font(glyph_of(g_ch));
+    g_row   = row_end ? rn1 : row;
+    g_g     = row_end ? g0 : gn;
+    g_glyph = font(g_g);
     g_bits  = '0;
     for (int r = 1; r <= 7; r++) begin
       if (g_row == 12'(r)) begin
@@ -134,33 +160,39 @@ module dma_frame_src
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      pos   <= P_HDR0;
-      seq   <= '0;
-      k     <= '0;
-      widx  <= '0;
-      tidx  <= '0;
-      col   <= '0;
-      row   <= '0;
-      sy    <= '0;
-      sx4   <= '0;
-      sx4_r <= '0;
-      inv   <= 1'b0;
-      an    <= '0;
-      sc    <= SC_BARS;
-      rv    <= '0;
-      lv    <= '0;
-      lh    <= '0;
-      gq    <= '0;
+      pos     <= P_HDR0;
+      seq     <= '0;
+      k       <= '0;
+      widx    <= '0;
+      tidx    <= '0;
+      col     <= '0;
+      row     <= '0;
+      sy      <= '0;
+      sy_n    <= '0;
+      rn1     <= '0;
+      sx4     <= '0;
+      sx4_r   <= '0;
+      inv     <= 1'b0;
+      an      <= '0;
+      t_q     <= '0;
+      scene   <= SC_BARS;
+      rv      <= '0;
+      lv      <= '0;
+      lh      <= '0;
+      gq      <= '0;
+      gn      <= '0;
+      row_end <= 1'b0;
       for (int i = 0; i < FT_LOGO_N; i++) begin
         lr[i] <= '0;
         lu[i] <= '0;
       end
     end
     else if (start) begin
-      pos  <= P_HDR0;
-      seq  <= '0;
-      k    <= '0;
-      widx <= '0;
+      pos   <= P_HDR0;
+      seq   <= '0;
+      scene <= scene_of(cfg, '0);
+      k     <= '0;
+      widx  <= '0;
     end
     else if (rehunt) begin
       pos  <= P_HDR0;
@@ -205,38 +237,52 @@ module dma_frame_src
       unique case (pos)
         P_HDR0: begin
           if (ld_seq) begin
-            seq <= seq_in;
+            seq   <= seq_in;
+            scene <= scene_of(cfg, seq_in);
           end
           pos <= P_HDR1;
         end
-        P_HDR1: begin  // the frame's slide and motion
-          k     <= k_eff;
-          inv   <= in_x;
-          an    <= anim(t[8:0]);
-          sc    <= scene_of(cfg, seq);
-          sy    <= sy0;
-          sx4   <= sx4_0;
-          sx4_r <= sx4_0;
-          tidx  <= '0;
-          pos   <= P_TXT;
+        P_HDR1: begin  // the frame's step and motion
+          k    <= k_eff;
+          t_q  <= t[8:0];
+          tidx <= '0;
+          pos  <= P_TXT;
         end
         P_TXT: begin
-          tidx <= tidx + 2'd1;
-          col  <= '0;
-          row  <= '0;
-          gq   <= '0;  // row 0 of the overlay is blank
+          if (tidx == 2'd0) begin  // its slide and motion
+            an    <= anim(t_q);
+            inv   <= in_x;
+            sy    <= sy0;
+            sy_n  <= sy0_n;
+            sx4   <= sx4_0;
+            sx4_r <= sx4_0;
+          end
+          tidx    <= tidx + 2'd1;
+          col     <= '0;
+          row     <= '0;
+          gq      <= '0;  // row 0 of the overlay is blank
+          rn1     <= 12'd1;
+          row_end <= (cols_m1 == '0);
           if (tidx == 2'd3) begin
             pos <= P_PIX;
           end
         end
         P_PIX: begin
-          gq <= g_bits;
+          if (row_end | col[0]) begin
+            gq <= g_bits;
+          end
+          if (!col[0]) begin
+            gn <= glyph_of(text[{col[5:1]+5'd1, 3'b000}+:8]);
+          end
+          row_end <= row_end ? (cols_m1 == '0) : (col + 10'd1 == cols_m1);
           if (row_end) begin
-            col <= '0;
-            row <= row + 12'd1;
-            sx4 <= sx4_r;
-            sy  <= sy_n;
-            if (row == cfg.h - 12'd1) begin
+            col  <= '0;
+            row  <= row + 12'd1;
+            sx4  <= sx4_r;
+            sy   <= sy_n;
+            sy_n <= (sy_n == rows_m1) ? '0 : sy_n + 12'd1;
+            rn1  <= rn1 + 12'd1;
+            if (row == rows_m1) begin
               pos <= P_TRL;
             end
           end
@@ -254,6 +300,15 @@ module dma_frame_src
           pos <= P_HDR0;
         end
       endcase
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin  // character 0: the text holds still in a frame
+    if (!rst_n) begin
+      g0 <= '0;
+    end
+    else begin
+      g0 <= glyph_of(text[7:0]);
     end
   end
 
@@ -276,7 +331,7 @@ module dma_frame_src
         pix.pix[i] = ((px < 3'd5) & gq[3'd4-px]) ? C_WHITE : C_BLACK;
       end
       else begin
-        pix.pix[i] = scene_pix(sc, rv, sx0, 2'(i), sy, e0, w0);
+        pix.pix[i] = scene_pix(scene, rv, sx0, 2'(i), sy, e0, w0);
       end
       pix.pix[i] = pix.pix[i] ^ {16{inv}};
     end
@@ -289,7 +344,7 @@ module dma_frame_src
     logo.inv = inv;
     for (int i = FT_LOGO_N - 1; i >= 0; i--) begin
       if (lv[i] & lh[i]) begin
-        logo.hit  = cfg.logos & (sc == SC_LOGOS) & ~ovl;
+        logo.hit  = cfg.logos & (scene == SC_LOGOS) & ~ovl;
         logo.id   = 3'(i);
         logo.addr = 13'(i * FT_LOGO_BYTES) + {2'd0, lr[i], lu[i]};
       end

@@ -7,7 +7,7 @@
 //--------------------------------------------------------------------------
 // Description:
 //   dma_frame.h: the DMA test's frames (PLUS_DMA_TEST), the reference model.
-//   The EP's generator and checker (2.rtl/8.dma/dma_frame_*.sv) match it bit
+//   The EP's generator and checker (2.rtl/8.dma/test/dma_frame_*.sv) match it bit
 //   for bit. dma-frame-test, the co-simulation case and the block bench all
 //   use this one file.
 //

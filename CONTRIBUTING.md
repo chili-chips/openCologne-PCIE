@@ -18,7 +18,7 @@ Open an [Issue](https://github.com/chili-chips/openCologne-PCIE/issues). For bug
 
 4. Open a Pull Request against `main`.
 
-RTL changes go to [2.rtl](2.rtl). That includes the PIPE, MAC and DLL (`2.rtl/2.pipe`, `2.rtl/3.mac`, `2.rtl/4.dll`): they started as Cologne Chip's gatemate-pipe, and we forked them and maintain them here. Observe our [RTL coding guidelines](2.rtl/README.md#rtl-coding-guidelines).
+RTL changes go to [2.rtl](2.rtl). That includes the PIPE, MAC and DLL (`2.rtl/2.pipe`, `2.rtl/3.mac`, `2.rtl/4.dll`), all rewritten in December 2026. Observe our [RTL coding guidelines](2.rtl/README.md#rtl-coding-guidelines).
 
 ## License
 

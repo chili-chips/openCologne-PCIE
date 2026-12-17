@@ -143,7 +143,7 @@ Nobody had used the GateMate SerDes for PCIE before us, so expect PHY issues (si
 
 Two major parts:
 - **PCIE-capable SerDes:** Cologne Chip's **proprietary** mixed-signal hard IP, in a thin soft wrapper (_phy_top_) with a standard PIPE interface. In simulation, our open [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM) stands in for it, and runs faster.
-- **PCIE protocol stack:** soft RTL. PIPE, MAC/LTSSM and DLL started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe); we forked them and maintain them here. Everything above is ours: TL, `trn_bridge`, SOC, firmware, tests. The eduBOS5 RISC-V SOC is optional (`PLUS_EDUBOS5`); by default, BAR0 is answered in hardware (`hw_pio`).
+- **PCIE protocol stack:** soft RTL. PIPE and MAC/LTSSM started in [gatemate-pipe](https://github.com/colognechip/gatemate-pipe), a repo Cologne Chip hosts; we rewrote both in December 2026. The eduBOS5 RISC-V SOC is optional (`PLUS_EDUBOS5`); by default, BAR0 is answered in hardware (`hw_pio`).
 
 > **TRN-compatible:** the TL's user interface (`trn_tx_if` / `trn_rx_if`) is the TRN interface of AMD's Artix-7 `PCIE_2_1` in EndPoint mode, cut to the signals we use. `trn_compat` maps it back for user logic written for that hard macro, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
 
@@ -302,7 +302,7 @@ Waveforms decode as transactions in the [WaveCrux PCIE decoders](https://github.
 | View | Where |
 |---|---|
 | PIPE and DLL, block level | [DLL in WaveCrux](2.rtl/4.dll/README.md#viewing-the-dll-in-wavecrux) |
-| Cologne Chip's MAC + DLL bench with pcieVHost (in gatemate-pipe) | [pictures](2.rtl/4.dll/README.md#simulation-with-pcievhost) |
+| Hai Luong's first MAC + DLL bench with pcieVHost | [pictures](2.rtl/4.dll/README.md#simulation-with-pcievhost) |
 | Top level, every layer from PIPE to firmware | [EP in WaveCrux](5.sim/README.md#viewing-the-ep-in-wavecrux), [TL in WaveCrux](2.rtl/5.tlp/README.md#viewing-the-tl-in-wavecrux) |
 
 * In place of the RTL CPU, [`soc_cpu.VPROC`](5.sim/models/README.md#soc_cpuvproc), built on the [_VProc_](https://github.com/wyvernSemi/vproc) virtual processor, runs native test code, the firmware itself (through the same [HAL](5.sim/README.md#hal)), or RISC-V code on the [rv32 ISS](5.sim/models/rv32/README.md).

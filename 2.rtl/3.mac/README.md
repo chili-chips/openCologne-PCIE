@@ -1,6 +1,6 @@
 # PCIe MAC Layer
 
-Like [2.pipe](../2.pipe) and [4.dll](../4.dll), the MAC started as Cologne Chip's [gatemate-pipe](https://github.com/colognechip/gatemate-pipe). We wrote it anew in December 2026.
+Like [2.pipe](../2.pipe), the MAC started in [gatemate-pipe](https://github.com/colognechip/gatemate-pipe). We wrote it anew in December 2026.
 
 ## Description
 The **Media Access Control (MAC)** is the logical half of the PCIe **Physical Layer**. Above it is the **Data Link Layer (DLL)**, below it the **PIPE interface** and the SerDes.
@@ -260,7 +260,7 @@ If the host is heard again, the link is back in a few microseconds and nothing i
 ## References
 - [PIPE Specs, Sept. 2025, v7.1](https://cdrdv2-public.intel.com/643108/643108_PIPE_Arch_Spec_Rev_7_1.pdf)
 - [Simon Southwell's Primer](https://www.linkedin.com/pulse/pci-express-primer-1-overview-physical-layer-simon-southwell/)
-- [MAC Overview](./0.doc/MAC_Overview.pdf) (Cologne Chip's, of the MAC this one started from)
+- [MAC Overview](./0.doc/MAC_Overview.pdf) (from gatemate-pipe, of the MAC this one started from)
 
 --------------------
 #### End of Document

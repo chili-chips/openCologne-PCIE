@@ -104,9 +104,9 @@ package dma_frame_pkg;
   // The scene of frame seq. Demo mode: 8 turns of 2^demo frames, the logos
   // every other turn: bars, logos, focus, logos, ball, logos, bird, logos
   function automatic scene_e scene_of(input cfg_t c, input logic [31:0] seq);
-    logic   [31:0] turn;
-    scene_e        sc;
-    turn = seq >> c.demo;
+    logic   [2:0] turn;
+    scene_e       sc;
+    turn = 3'(seq >> c.demo);
     if (c.demo == '0) begin
       sc = c.scene;
     end
@@ -128,7 +128,7 @@ package dma_frame_pkg;
     return slide_t'(c.h) + slide_t'(c.w[11:2]);
   endfunction
 
-  function automatic hdr1_t hdr1(input cfg_t c, input logic [31:0] seq, input slide_t k);
+  function automatic hdr1_t hdr1(input cfg_t c, input scene_e sc, input slide_t k);
     return
     '{
         version: FT_VERSION,
@@ -136,7 +136,7 @@ package dma_frame_pkg;
         demo: c.demo,
         pace: c.pace,
         overlay: c.overlay,
-        scene: scene_of(c, seq),
+        scene: sc,
         k: 16'(k),
         h: 16'(c.h),
         w: 16'(c.w)
@@ -315,11 +315,12 @@ package dma_frame_pkg;
   endfunction
 
   function automatic row_t row_of(input anim_t a, input coord_t sy);
+    logic   [8:0] q;  // gap j spans rows 24 + 8 q, q = g .. g + 8, g = j ^ j >> 1
+    logic   [8:0] g;
     logic   [6:0] dy;
     logic   [6:0] ady;
     logic   [4:0] hw;
     coord_t       br;  // the row in the bird's sprite
-    coord_t       gt;  // gap j's top row
     row_t         r;
     dy         = sy[6:0] - a.ball_cy;
     ady        = dy[6] ? -dy : dy;
@@ -331,9 +332,10 @@ package dma_frame_pkg;
     br         = sy - {5'd0, a.bird_by};
     r.bird_in  = (br < 12'd12);
     r.bird_spr = bird_row(a.wing, br[3:0]);
+    q          = 9'((sy - 12'd24) >> 3);
     for (int j = 0; j < 8; j++) begin
-      gt            = 12'd24 + 12'(8 * (j ^ (j >> 1)));
-      r.pipe_out[j] = (sy < gt) | (sy >= gt + 12'd72);
+      g             = 9'(j ^ (j >> 1));
+      r.pipe_out[j] = (sy < 12'd24) | (q < g) | (q > g + 9'd8);
     end
     return r;
   endfunction

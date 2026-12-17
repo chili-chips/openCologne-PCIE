@@ -39,7 +39,7 @@ package top_pkg;
 
   // DMA test, with PLUS_DMA (#58): a generator of moving pictures in front of
   // the DMA Writer, a checker behind the Reader, every pixel checked, both
-  // ways at full rate (8.dma/dma_frame_test.sv; 6.test dma-frame-test).
+  // ways at full rate (8.dma/test/dma_frame_test.sv; 6.test dma-frame-test).
   // After Goran Mahovlic's PLUS_DMA_FRAMESRC (Intergalaktik). 0: no logic
   localparam bit PLUS_DMA_TEST = 1'b0;
 

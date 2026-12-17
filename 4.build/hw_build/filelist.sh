@@ -18,7 +18,8 @@
 #                             top.sv); the SerDes from openSERDES_BFM is the
 #                             flow's: synth.filelist (chip) or bfm.filelist
 #   2.rtl/*/<layer>.filelist  one layer, for a block bench
-#   2.rtl/*/sim/tb_*.filelist the block benches; 5.sim/*.f the co-simulation
+#   2.rtl/*/sim/tb_*.filelist the block benches (2.rtl/8.dma/test/sim too);
+#                             5.sim/*.f the co-simulation
 set -euo pipefail
 die() { echo "filelist.sh: $*" >&2; exit 1; }
 

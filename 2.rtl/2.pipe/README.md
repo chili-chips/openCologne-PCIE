@@ -1,7 +1,7 @@
 # PIPE
 
 ## Sources
-One module, [`pipe_top`](pipe_top.sv), with its types in [`pipe_pkg`](pipe_pkg.sv) and its interface to the MAC in [`pipe_if`](pipe_if.sv). Like [`3.mac`](../3.mac) and [`4.dll`](../4.dll), it started as [Cologne Chip's gatemate-pipe](https://github.com/colognechip/gatemate-pipe) (`dll_test`). We wrote it anew in December 2026.
+One module, [`pipe_top`](pipe_top.sv), with its types in [`pipe_pkg`](pipe_pkg.sv) and its interface to the MAC in [`pipe_if`](pipe_if.sv). Like [`3.mac`](../3.mac), it started in [gatemate-pipe](https://github.com/colognechip/gatemate-pipe) (`dll_test`). We wrote it anew in December 2026.
 
 ## Description
 The **PHY Interface for the PCI Express Architecture (PIPE)** sits inside the physical layer, between the Media Access Control (MAC) and the Physical Coding Sublayer (PCS). It keeps the soft-core RTL apart from the FPGA's SerDes, so a port to another FPGA touches only what is below it.
