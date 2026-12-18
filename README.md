@@ -365,9 +365,9 @@ Measured 2026-12-08 with [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utiliz
 
 --------------------
 
-# Bringup, Debug, Lab Validation and Measurements
+# Lab Bringup, Debug, Validation
 
-## Lab setup
+## Setup
 
 ### Hosts
 
@@ -396,9 +396,7 @@ The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measure
 
 How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-10: [6.test](6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream). Loading alone: [4.build](4.build/README.md#load-the-bitstream).
 
-## DMA testing on the board
-
-### Video DMA over our PCIE
+## DMA testing: Video over our PCIE. Perf is limited by RPi
 
 https://github.com/user-attachments/assets/0b3a61e7-79f8-4700-b701-1464db311722
 
@@ -416,7 +414,8 @@ A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the hos
 - **EP to host,** a frame generator before the DMA writer held **181.71 MB/s** for 30 minutes: 327 GB, 0 bad frames ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 - **`dma_rate`: 176 MB/s,** measured before `2d63b41`, which took the simulation from 173 to 191. To be measured again.
 
-## Access Performance for our core
+--------------------
+# Performance Metrics
 
 <div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.49 and 0.25 with 4 bytes, 0.66 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 172 and 169; with 256 bytes: 191 and 188" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
 
@@ -425,9 +424,9 @@ A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the hos
 - **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
 - **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
 
-#### Speed of each way in
+#### Speed of our Access Methods
 
-MB/s of data. Each way in keeps its speed whatever else the build has (within 1.5 %).
+Expressed in user-visible MByte/s of data. Each way in/out keeps its speed within 1.5%, regardless of other build options.
 
 <table>
 <tr><th rowspan="2">Way in</th><th rowspan="2">Build option</th><th rowspan="2">Direction</th><th colspan="3">A Linux CPU's access</th><th colspan="2">Full packets</th></tr>
@@ -447,9 +446,9 @@ MB/s of data. Each way in keeps its speed whatever else the build has (within 1.
 
 Measured 2026-12-17 in co-simulation, our RTL against openPCIE_BFM's Root Complex, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size per build: [Build options](#build-options-size-and-utilization).
 
-#### On a board
+#### In tandem with CM5 RPi host
 
-A Raspberry Pi CM5 host (Cortex-A76), build +BAR2 +DMA, on BAR2.
+A RaspberryPi CM5 host (Cortex-A76), build +BAR2 +DMA, on BAR2.
 
 - **PIO writes hit the host's ceiling, not ours.** The CM5 issues about 4.9 million writes a second at any size. So 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62.
 - **64-byte write-combined writes match the table within 3 %.** DMA on the board: [above](#dma-testing-on-the-board).
@@ -457,7 +456,7 @@ A Raspberry Pi CM5 host (Cortex-A76), build +BAR2 +DMA, on BAR2.
 
 **Write-combined from user space.** On that board BAR2 was not yet prefetchable. Its 64-byte write-combined writes (182 MB/s) needed a kernel `ioremap_wc()` mapping. Now a BAR that is only RAM is prefetchable (BAR2, 64-bit), and Linux gives user space `resource2_wc`, no driver needed ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
 
-#### What 1 MB takes
+#### Time it takes to transfer 1 MByte 
 
 Worked out from the rates above.
 
