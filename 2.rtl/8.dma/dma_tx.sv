@@ -33,6 +33,11 @@
 //   BURST TLPs, and gives the Tx side back for at least WINDOW clocks.
 //   Between two MemWrs the Writer is idle for 2 clocks, so the DMA keeps
 //   its turn for 3 idle clocks before it gives the Tx side back.
+//
+//   Pacing: a MemWr waits while the TL's TX queue holds WR_AHEAD largest
+//   TLPs. The line stays busy, and the queue stays short. So an MRd waits
+//   behind 2 writes at most, and a TLP from below behind one turn and 2
+//   writes. While a MemWr waits, the turn may pass to the blocks below.
 //==========================================================================
 
 module dma_tx
@@ -100,7 +105,15 @@ module dma_tx
   // dma_csr's CplDs still go.
   logic  hold;  // no new MRd or MemWr
   assign hold = pause | ~bme;
-  assign pend = (~hold & (mrd_vld | wr_vld)) | tx_csr.vld;
+
+  // Pacing: a MemWr starts only while the TL's TX queue holds less than
+  // WR_AHEAD largest TLPs. That keeps the line busy, and an MRd queued
+  // behind the writes (it may not pass them, 2.4.1) still goes out soon.
+  localparam int         WR_AHEAD = 2;
+  localparam trn_words_t FREE_WR  = trn_words_t'('1) - trn_words_t'(WR_AHEAD * TRN_TLP_MAX_BEATS);
+  logic  wr_room;
+  assign wr_room = (tx_tl.free_words >= FREE_WR);
+  assign pend    = (~hold & (mrd_vld | (wr_vld & wr_room))) | tx_csr.vld;
 
   // ---- The DMA's TLPs ---------------------------------------------------------
 
@@ -137,9 +150,9 @@ module dma_tx
                   & (b == B_IDLE)
                   & ~hold
                   & mrd_vld
-                  & (~wr_vld | last_wr)
+                  & (~(wr_vld & wr_room) | last_wr)
                   & ~pick_csr;
-  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_vld & ~pick_mrd & ~pick_csr;
+  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_vld & wr_room & ~pick_mrd & ~pick_csr;
   assign mrd_rdy = pick_mrd;
   assign wr_rdy = pick_wr;
 

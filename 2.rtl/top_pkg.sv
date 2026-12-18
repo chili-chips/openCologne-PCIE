@@ -145,7 +145,7 @@ package top_pkg;
   localparam int DMA_TO_W = 18;
   localparam int DMA_TABLE_DEPTH = 256;  // descriptors a table, as LitePCIe's
   localparam int DMA_FIFO_DEPTH = 256;  // the Writer's data FIFO, 64-bit words
-  localparam int DMA_TX_BURST = 4;  // dma_tx: DMA TLPs a turn on TX
+  localparam int DMA_TX_BURST = 16;  // dma_tx: DMA TLPs a turn on TX
   localparam int DMA_TX_WINDOW = 4;  // ... clocks the TX side is back below
 
   typedef logic [$clog2(DMA_TABLE_DEPTH + 1)-1:0] dma_level_t;  // a table level, 0 .. DEPTH

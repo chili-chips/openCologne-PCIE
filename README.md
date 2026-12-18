@@ -401,7 +401,7 @@ How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-1
 ### Video DMA over our PCIE
 
 <div align="center">
-  <a href="0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.mp4"><img width="70%" alt="Video DMA over our PCIE, 2026-12-17 (click to watch): 1080p camera video, EP to host by DMA, 148 MB/s, 0 errors" src="0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.png"></a>
+  <a href="https://github.com/chili-chips/openCologne-PCIE/raw/main/0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.mp4" target="_blank" rel="noopener"><img width="70%" alt="Video DMA over our PCIE, 2026-12-17 (click to watch): 1080p camera video, EP to host by DMA, 148 MB/s, 0 errors" src="0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.play.jpg"></a>
   <br><em>Video DMA over our PCIE, 2026-12-17 (click to watch)</em>
 </div>
 
