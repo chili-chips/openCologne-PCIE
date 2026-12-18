@@ -400,10 +400,9 @@ How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-1
 
 ### Video DMA over our PCIE
 
-<div align="center">
-  <a href="https://github.com/chili-chips/openCologne-PCIE/raw/main/0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.mp4" target="_blank" rel="noopener"><img width="70%" alt="Video DMA over our PCIE, 2026-12-17 (click to watch): 1080p camera video, EP to host by DMA, 148 MB/s, 0 errors" src="0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.play.jpg"></a>
-  <br><em>Video DMA over our PCIE, 2026-12-17 (click to watch)</em>
-</div>
+https://github.com/user-attachments/assets/0b3a61e7-79f8-4700-b701-1464db311722
+
+<div align="center"><em>Video DMA over our PCIE, 2026-12-17: 1080p camera video, EP to host by DMA, 148 MB/s, 0 errors</em></div>
 
 A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the host by DMA (EP to host), Gen1 x1. The host's overlay, 13 minutes in:
 
