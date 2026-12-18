@@ -14,7 +14,8 @@
 //     - every TLP goes out whole, once, in order per source, its last DW marked
 //     - the credit gate (2.6.1.1): no TLP without the host's credits, and our count
 //       of the credits used is exact
-//     - a Completion of ours does not pass the user's posted TLP (2.4.1, D2a); a
+//     - a Completion of ours does not pass the user's posted TLPs made before
+//       its request came (2.4.1, D2a), and later ones do not hold it; a
 //       request of the user is not sent without Bus Master Enable (7.5.1.1): a
 //       Non-Posted one waits for it, a Posted one at the head is dropped
 //     - neither source waits for ever, nor is passed more than twice in a row
@@ -40,12 +41,15 @@ module tb_tlp_tx
   assign app_head = '{fc_class: app_info.fc_class, req: app_info.req, half: app_info.half, credits: app_info.credits,
                       first: app_tx.first, last: app_tx.last, data: app_tx.data};
   logic int_ready, app_tx_ready, tx_half, bme = 1'b1, tx_ready = 1'b0;
+  logic app_p_in = 1'b0;  // a posted TLP of the user enters the queue
+  logic np_in = 1'b0, np_take = 1'b0, np_cpl = 1'b0;  // the host's non-posted requests
   tl_beat_t tx;
 
   tlp_tx u_dut (
       .clk(clk), .rst_n(rst_n), .dl_up(dl_up), .dl_inactive(dl_inactive), .rx_dllp(rx_dllp),
       .int_src(int_src), .int_ready(int_ready), .app_valid(app_valid), .app_head(app_head),
-      .app_tx_ready(app_tx_ready), .bus_master_enable(bme), .tx(tx), .tx_half(tx_half),
+      .app_tx_ready(app_tx_ready), .app_p_in(app_p_in), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
+      .bus_master_enable(bme), .tx(tx), .tx_half(tx_half),
       .tx_ready(tx_ready)
   );
 
@@ -71,6 +75,10 @@ module tb_tlp_tx
     bit          req;      // waits for Bus Master Enable
     int          credits;  // data credits
     bit          half;     // the last word has one DW
+    int          at;       // made in this clock; a Completion: its request came
+    int          show;     // cpl_gen's: shown from this clock
+    int          bar;      // a Completion: the latest request before it was taken came; it waits for what is older
+    bit          gone;     // a user's: it started, or is being dropped
     logic [63:0] w[$];
   } tlp_t;
 
@@ -78,6 +86,9 @@ module tb_tlp_tx
   tlp_t exp_app[$], exp_int[$];  // ... not out on tx yet
   int app_pos = 0, int_pos = 0;  // the head's next word
   int no = 0, n_app = 0, n_int = 0, made = 0, n_drop = 0;
+  int now = 0;  // clocks
+  int req_at[$];  // the host's non-posted requests waiting: when each came
+  int req_last = 0;  // the latest request came
   bit making = 1'b0;  // the sources make TLPs
   int n_cls[3] = '{default: 0};
 
@@ -86,6 +97,9 @@ module tb_tlp_tx
     int hdr, dws, k;
     t.no  = no++;
     t.app = app;
+    t.at  = now;
+    t.show = now;
+    t.gone = 1'b0;
     k     = rnd(100);
     hdr   = 3 + rnd(2);
     if (app) begin
@@ -121,7 +135,6 @@ module tb_tlp_tx
     int d;
   } held_t;
   held_t held[$];
-  int now = 0;
 
   task automatic dllp(input dllp_type_e ty, input fc_class_e c, input int h, input int d);
     rx_dllp <= '{valid: 1'b1, packet_type: ty, update_type: c, cred: '{hdr: 8'(h), data: 12'(d)}};
@@ -131,7 +144,8 @@ module tb_tlp_tx
   logic room = 1'b1, in_tlp = 1'b0;
 
   // ---- What the DUT saw last clock, and what is checked at each start ------------------------
-  bit app_p_prev = 1'b0, bme_prev = 1'b1;
+  bit bme_prev = 1'b1;
+  int n_cpl_pass = 0;  // Completions that went before later posted TLPs
   bit [1:0] elig_prev = '0;  // [1] app, [0] int: a head that may go, by the model
   int passed[2] = '{0, 0};  // TLPs of the other source since this one could go
   int stuck = 0, n_dllp_junk = 0;
@@ -144,9 +158,11 @@ module tb_tlp_tx
          && (inf_d[t.cls] || used_d[t.cls] + t.credits <= adv_d[t.cls]);
   endfunction
 
-  function automatic bit app_p_head();
-    // not one being dropped: it never goes, nothing passes it
-    return app_tx.valid && app_tx.first && app_info.fc_class == FC_P && (!app_info.req || bme) && !u_dut.dropping;
+  // D2a: the user's posted TLPs made before clock t (later = 1: at t or after),
+  // not yet started or dropped
+  function automatic bit p_pending(input int t, input bit later);
+    foreach (app_q[i]) if (app_q[i].cls == FC_P && !app_q[i].gone && ((app_q[i].at < t) != later)) return 1'b1;
+    return 1'b0;
   endfunction
 
   always @(posedge clk) begin : world
@@ -170,7 +186,9 @@ module tb_tlp_tx
                                        t.no, t.cls, t.credits, adv_h[t.cls], adv_d[t.cls], used_h[t.cls], used_d[t.cls]));
           used_h[t.cls]++;
           used_d[t.cls] += t.credits;
-          if (!a && t.cls == FC_CPL && app_p_prev) fail($sformatf("Completion %0d passed a posted TLP", t.no));
+          if (!a && t.cls == FC_CPL && p_pending(t.at, 1'b0)) fail($sformatf("Completion %0d passed an earlier posted TLP", t.no));
+          if (!a && t.cls == FC_CPL && p_pending(t.at, 1'b1)) n_cpl_pass++;
+          if (a) app_q[0].gone = 1'b1;
           if (a && t.req && !bme_prev) fail($sformatf("request %0d without Bus Master Enable", t.no));
           if (elig_prev[!a] && ++passed[!a] > 2) fail($sformatf("the %s source passed %0d times", a ? "int" : "app", passed[!a]));
           passed[a] = 0;
@@ -217,6 +235,7 @@ module tb_tlp_tx
         else begin
           void'(exp_app.pop_front());
           n_drop++;
+          app_q[0].gone = 1'b1;
         end
       end
       if (app_tx_ready) begin
@@ -233,19 +252,50 @@ module tb_tlp_tx
           int_pos = 0;
         end
       end
+      app_p_in <= 1'b0;
+      np_in    <= 1'b0;
+      np_take  <= 1'b0;
+      np_cpl   <= 1'b0;
       if (making && made < n_tlps) begin
+        automatic bit taken = 1'b0;
+        automatic int bar = req_last;
         if (app_q.size() < 4 && rnd(3) == 0) begin
           app_q.push_back(make(1));
+          app_p_in <= (app_q[$].cls == FC_P);
           exp_app.push_back(app_q[$]);
           made++;
           n_app++;
         end
-        // cpl_gen: idle a clock between TLPs
+        // the host's non-posted requests: up to 8 waiting (INIT_NPH)
+        if (req_at.size() < 8 && rnd(6) == 0) begin
+          np_in <= 1'b1;
+          req_at.push_back(now);
+          req_last = now;
+        end
+        // cpl_gen: idle a clock between TLPs. A Completion answers the oldest
+        // request, taken a clock before it shows
         if (int_q.size() == 0 && !int_src.valid && rnd(4) == 0) begin
-          int_q.push_back(make(0));
-          exp_int.push_back(int_q[$]);
-          made++;
-          n_int++;
+          automatic tlp_t t = make(0);
+          if (t.cls != FC_CPL || (req_at.size() != 0 && req_at[0] < now)) begin
+            if (t.cls == FC_CPL) begin
+              t.at    = req_at.pop_front();
+              t.show  = now + 1;
+              t.bar   = bar;
+              np_take <= 1'b1;
+              np_cpl  <= 1'b1;
+              taken   = 1'b1;
+            end
+            int_q.push_back(t);
+            exp_int.push_back(t);
+            made++;
+            n_int++;
+          end
+          else n_cls[FC_CPL]--;  // no request to answer
+        end
+        // ... or the user's: a memory read
+        if (!taken && req_at.size() != 0 && req_at[0] < now && rnd(8) == 0) begin
+          void'(req_at.pop_front());
+          np_take <= 1'b1;
         end
       end
       // a gap now and then, but a first word stays until it is taken (the TX queue)
@@ -257,7 +307,7 @@ module tb_tlp_tx
         else app_info <= '{fc_class: fc_class_e'(rnd(3)), req: 1'(urnd()), half: 1'(urnd()), credits: 9'(urnd()), first: 1'b0, last: 1'b0, data: '0};
       end
       else app_tx <= '0;
-      if (int_q.size() != 0) begin
+      if (int_q.size() != 0 && int_q[0].show <= now) begin
         automatic tlp_t t = int_q[0];
         int_src <= '{valid: 1'b1, first: int_pos == 0, last: int_pos == t.w.size() - 1, half: t.half,
                      fc_class: t.cls, data_credits: 12'(t.credits), data: t.w[int_pos]};
@@ -267,11 +317,10 @@ module tb_tlp_tx
       if (!bme && rnd(50) == 0) bme <= 1'b1;
 
       // ---- what the DUT sees this clock, for the next one's checks ----
-      app_p_prev = app_p_head();
       bme_prev   = bme;
       elig_prev  = '0;
       if (app_tx.valid && app_tx.first && app_pos == 0 && app_q.size() != 0 && (!app_q[0].req || bme) && fits(app_q[0])) elig_prev[1] = 1'b1;
-      if (int_src.valid && int_src.first && int_q.size() != 0 && !(int_q[0].cls == FC_CPL && app_p_prev) && fits(int_q[0])) elig_prev[0] = 1'b1;
+      if (int_src.valid && int_src.first && int_q.size() != 0 && !(int_q[0].cls == FC_CPL && p_pending(int_q[0].bar, 1'b0)) && fits(int_q[0])) elig_prev[0] = 1'b1;
       for (int s = 0; s < 2; s++) if (!elig_prev[s]) passed[s] = 0;
 
       // ---- the DLL ----
@@ -359,6 +408,11 @@ module tb_tlp_tx
     if (exp_app.size() + exp_int.size() != 0) fail($sformatf("%0d TLPs taken but never on tx", exp_app.size() + exp_int.size()));
     // DL_Down
     dl_up       <= 1'b0;
+    app_p_in    <= 1'b0;
+    np_in       <= 1'b0;
+    np_take     <= 1'b0;
+    np_cpl      <= 1'b0;
+    req_at.delete();
     dl_inactive <= 1'b1;
     repeat (3) @(posedge clk);
     held.delete();
@@ -379,6 +433,8 @@ module tb_tlp_tx
     $display("tb_tlp_tx: seed %0d, %0d TLPs: %0d of the user, %0d of cpl_gen; %0d P, %0d NP, %0d Cpl; %0d DLLPs to ignore",
              seed, n_app + n_int, n_app, n_int, n_cls[FC_P], n_cls[FC_NP], n_cls[FC_CPL], n_dllp_junk);
     $display("tb_tlp_tx: %0d Posted Requests of the user dropped without Bus Master Enable", n_drop);
+    $display("tb_tlp_tx: %0d Completions went before later posted TLPs (D2a lets them)", n_cpl_pass);
+    if (n_cpl_pass == 0) fail("no Completion went before a later posted TLP");
     if (n_drop == 0) fail("no Posted Request dropped: Bus Master Enable never off with one at the head");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

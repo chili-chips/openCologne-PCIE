@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Formal gate: 2.rtl/5.tlp/formal/run-formal.sh, SymbiYosys with ABC.
+#   - order, wait: tlp_tx with tlp_queue, bmc from reset (a few minutes): the
+#     user's words leave once and in order, D2a holds, a Completion's wait is
+#     bounded
+#   - old: tlp_tx before the D2a fix (2d63b41) must fail: the check of the
+#     check. It reads git history, so the checkout fetches it all.
+
+name: formal
+
+on:
+  push:
+  pull_request:
+
+env:
+  OSS_CAD_SUITE_VERSION: '2026-12-09'
+
+jobs:
+  tlp-tx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install OSS CAD Suite ${{ env.OSS_CAD_SUITE_VERSION }}
+        uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ env.OSS_CAD_SUITE_VERSION }}
+
+      - name: Tool versions
+        run: yosys -V
+
+      - name: tlp_tx holds, the old one fails
+        env:
+          SERDES_BUILD_DIR: ${{ runner.temp }}
+        run: bash 2.rtl/5.tlp/formal/run-formal.sh order wait old

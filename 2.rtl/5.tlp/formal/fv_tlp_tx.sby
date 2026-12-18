@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# fv_tlp_tx (run-formal.sh), ABC bmc3 from reset: order and D2a (order), the
+# bounded wait of a Completion (wait). old: the wait check on the RTL before
+# the fix: it must find the starvation. ABC pdr did not prove order or wait
+# in an hour (2026-12-17), so these are bounded checks.
+
+[tasks]
+order
+wait
+old
+
+[options]
+order: mode bmc
+order: depth 25
+wait: mode bmc
+wait: depth 28
+old: mode bmc
+old: depth 30
+
+[engines]
+order: abc bmc3
+wait: abc bmc3
+old: abc bmc3
+
+[script]
+plugin -i slang
+order: read_slang --top fv_tlp_tx top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+wait:  read_slang --top fv_tlp_tx -G WAIT=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+old:   read_slang --top fv_tlp_tx -G WAIT=1 -G D2A=0 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+prep -top fv_tlp_tx
+
+[files]
+src/top_pkg.sv
+src/pipe_pkg.sv
+src/dll_pkg.sv
+src/trn_pkg.sv
+src/tl_pkg.sv
+src/tlp_queue.sv
+src/tlp_tx.sv
+src/fv_tlp_tx.sv

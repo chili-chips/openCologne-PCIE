@@ -68,7 +68,7 @@ case "$MUTANT" in
   4) swap 8.dma/test/dma_frame_chk.sv "s/(d3.kind == K_PIX) \& (d3.dat != d3.exp)/(d3.kind == K_PIX) \& (d3.dat[47:0] != d3.exp[47:0])/" ;;  # a pixel unchecked
   5) swap 8.dma/test/dma_frame_pkg.sv "s/sc = turn\[0\] ? SC_LOGOS/sc = turn[1] ? SC_LOGOS/" ;;  # the demo's turns
   6) swap 8.dma/test/dma_frame_pkg.sv "s/return u\[6\] ? ~u\[5:0\] : u\[5:0\];/return u[5:0];/" ;;  # the logos' bounce
-  7) swap 8.dma/test/dma_frame_gen.sv "s/load  = ~o_vld;/load  = o_go;/" ;;  # the trailer before the sums are in
+  7) swap 8.dma/test/dma_frame_gen.sv "s/load  = ~o_vld & ~a_vld;/load  = ~o_vld;/" ;;  # the trailer before the sums are in
   8) swap 8.dma/test/dma_frame_chk.sv "s/            ld_k = 1'b1;/            ld_k = 1'b0;/" ;;  # a resync keeps the old k
   *) echo "no mutant $MUTANT"; exit 1 ;;
 esac

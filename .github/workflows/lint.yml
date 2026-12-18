@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # RTL lint gate: 4.build/hw_build/run-lint.sh on top. Chip view: phases tags,
-# verilator, yosys, reset, ram, iob, checkrtl, slang and bench (the block
+# verilator, yosys, reset, init, ram, iob, checkrtl, slang and bench (the block
 # benches, always on the sim view); simulation view: tags and verilator. Both
 # views again on the full build (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA =
 # 1; the default has none), so the CPU, BAR2 and the DMA are linted too. The
@@ -23,7 +23,7 @@ on:
 env:
   VERILATOR_REV: v5.054-519-gaf83d9f1   # git describe; built from its hash
   VERILATOR_SHA: af83d9f1
-  CHECKRTL_SHA: 805c2dcf                # chipsalliance/uhdm2rtlil, 2026-12-10
+  CHECKRTL_SHA: e5d9d06f                # chipsalliance/uhdm2rtlil, 2026-12-11
   OSS_CAD_SUITE_VERSION: '2026-12-09'
 
 jobs:
@@ -109,7 +109,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset ram iob checkrtl slang bench
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang bench
 
       - name: run-lint (simulation view)
         if: always()
@@ -134,7 +134,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip-full
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
 
       - name: run-lint (simulation view, the full build)
         if: always()

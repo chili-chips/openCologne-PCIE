@@ -38,6 +38,8 @@ module tlp_rx_dispatch
     output logic               cpl_hold,       // one is on its way: keep the place free
     output logic               cpl_req,
     output tl_cpl_t            cpl,
+    output logic               np_take,        // a non-posted TLP taken, a clock late (D2a) ...
+    output logic               np_cpl,         // ... and cpl_gen answers it
 
     output fc_rel_t            rel,            // the TLP has left the queue: its credits
     output logic               ev_ur,          // a posted UR, dropped
@@ -271,8 +273,20 @@ module tlp_rx_dispatch
   assign len       = tlp_length_dw(dw01.dw0);
   assign addr      = tlp_4dw(dw01.dw0) ? dw23.dw3.addr_lo.addr[4:0] : dw23.dw2.addr_lo.addr[4:0];
 
-  assign cpl_hold  = (state != IDLE) & needs_cpl(act);
-  assign cpl_req   = done & needs_cpl(act);
+  // tlp_tx counts the posted TLPs a Completion waits for from its request
+  // (D2a): the request taken, from flops
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      np_take <= 1'b0;
+    end
+    else begin
+      np_take <= (state == IDLE) & go[1];
+    end
+  end
+  assign np_cpl   = needs_cpl(act);
+
+  assign cpl_hold = (state != IDLE) & needs_cpl(act);
+  assign cpl_req  = done & needs_cpl(act);
 
   always_comb begin
     cpl              = '0;

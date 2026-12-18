@@ -111,7 +111,7 @@ module dma_frame_src
   coord_t        sy_n;  // ... the next, kept along
   logic          inv;
   anim_t         an;
-  logic   [31:0] t;  // the motion's step: seq >> pace
+  logic   [ 8:0] t;  // the motion's step: seq >> pace, the bits it uses
   logic   [ 8:0] t_q;  // ... at word 1; the motion follows at word 2
   row_t          rv;  // what the row gives the scenes
   logic   [ 4:0] lv;  // the logos that cross the row
@@ -120,7 +120,7 @@ module dma_frame_src
   logic   [ 4:0] lu                                                  [FT_LOGO_N];  // ... their word
   logic   [ 4:0] gq;  // the overlay: the glyph's row over this word
 
-  assign t = seq >> cfg.pace;
+  assign t = 9'(seq >> cfg.pace);
 
   // ---- Once a row: the scenes' row ------------------------------------------------------
   // For the first row during the text words, then for the next at each row's end
@@ -132,9 +132,9 @@ module dma_frame_src
   assign r_sy   = (pos == P_TXT) ? sy : sy_n;
 
   // ---- The overlay's glyph row for the next word ---------------------------------------
-  // A character covers 2 words. On an odd word: the next character's row,
-  // fetched on the even word before (gn). At a row's end: character 0, a row
-  // down (g0 holds its glyph, rn1 the row)
+  // A character covers 2 words. On an odd word: the next character, fetched
+  // on the even word before (gn). At a row's end: character 0, a row down
+  // (rn1). Both rows are looked up, then picked
 
   function automatic logic [4:0] glyph_row(input logic [34:0] g, input coord_t r);
     glyph_row = '0;
@@ -145,14 +145,14 @@ module dma_frame_src
     end
   endfunction
 
-  logic   [ 9:0] g_col;  // the next word
-  logic   [ 4:0] gn;
-  logic   [34:0] g0;  // character 0's glyph
-  coord_t        rn1;  // row + 1
-  logic   [ 4:0] g_bits;
+  logic   [9:0] g_col;  // the next word
+  logic   [5:0] gn;
+  logic   [5:0] g0;  // character 0's glyph
+  coord_t       rn1;  // row + 1
+  logic   [4:0] g_bits;
 
-  assign g_col  = row_end ? '0 : col + 10'd1;
-  assign g_bits = row_end ? glyph_row(g0, rn1) : gn;
+  assign g_col  = row_end ? '0                       : col + 10'd1;
+  assign g_bits = row_end ? glyph_row(font(g0), rn1) : glyph_row(font(gn), row);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -240,7 +240,7 @@ module dma_frame_src
         end
         P_HDR1: begin  // the frame's step and motion
           k    <= k_eff;
-          t_q  <= t[8:0];
+          t_q  <= t;
           tidx <= '0;
           pos  <= P_TXT;
         end
@@ -268,7 +268,7 @@ module dma_frame_src
             gq <= g_bits;
           end
           if (!col[0]) begin
-            gn <= glyph_row(font(glyph_of(text[{col[5:1]+5'd1, 3'b000}+:8])), row);
+            gn <= glyph_of(text[{col[5:1]+5'd1, 3'b000}+:8]);
           end
           row_end <= row_end ? (cols_m1 == '0) : (col + 10'd1 == cols_m1);
           if (row_end) begin
@@ -304,7 +304,7 @@ module dma_frame_src
       g0 <= '0;
     end
     else begin
-      g0 <= font(glyph_of(text[7:0]));
+      g0 <= glyph_of(text[7:0]);
     end
   end
 

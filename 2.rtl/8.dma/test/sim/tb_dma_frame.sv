@@ -217,7 +217,8 @@ module tb_dma_frame
       check((fault != F_OFF) || (v == 32'(ref_hchk_frames())) || (v == 32'(ref_hchk_frames()) + 1),  // one in flight
             $sformatf("sent %0d, the model checked %0d", v, ref_hchk_frames()));
       rd(32'h18, v);
-      check(v == 32'(ref_gen_planted()), $sformatf("planted %0d, the model %0d", v, ref_gen_planted()));
+      check((v == 32'(ref_gen_planted())) || (v == 32'(ref_gen_planted()) + 1),  // one in flight
+            $sformatf("planted %0d, the model %0d", v, ref_gen_planted()));
       if (fault == F_OFF) begin
         for (int f = 1; f < 8; f++) begin
           check(ref_hchk_count(f) == 0, $sformatf("generator: %0d errors of kind %0d", ref_hchk_count(f), f));

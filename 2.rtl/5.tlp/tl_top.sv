@@ -74,7 +74,9 @@ module tl_top
   // the transmit queue
   logic               app_in;
   logic               app_we;
-  hdr_dw01_t          app_q_dw01;  // the beat, a clock later
+  // checkrtl: data, the beat, a clock later; its kind counts only with app_we
+  (* checkrtl_data *)
+  hdr_dw01_t          app_q_dw01;
   logic               app_q_first;
   // checkrtl: data, the beat's eof; taken only with app_we
   (* checkrtl_data *)
@@ -82,6 +84,9 @@ module tl_top
   tlp_kind_e          app_kind;
   tl_txq_t            app_word;
   logic               app_commit;
+  logic               app_p_in;  // a posted TLP's first word goes in: tlp_tx counts it (D2a)
+  logic               np_take;  // the RX dispatcher takes a non-posted TLP ...
+  logic               np_cpl;  // ... and cpl_gen answers it
   tl_txq_t            app_head;
   logic               app_valid;
   trn_words_t         app_free;  // words there is room for
@@ -168,6 +173,7 @@ module tl_top
   // room for a whole TLP at its first beat: free after this clock's write,
   // without the beats the queue reads out (an underestimate, never over)
   assign app_commit     = app_we & app_q_last;
+  assign app_p_in       = app_we & app_q_first & (app_word.fc_class == FC_P);
   assign app_q_mid_next = app_in ? ~trn_tx.eof : app_q_mid;
   assign app_free_next  = app_free - trn_words_t'(app_in);
   assign tx_room        = app_q_mid_next | (app_free_next >= trn_words_t'(TRN_TLP_MAX_BEATS));
@@ -345,6 +351,8 @@ module tl_top
       .cpl_hold      (cpl_hold),
       .cpl_req       (cpl_req),
       .cpl           (cpl),
+      .np_take       (np_take),
+      .np_cpl        (np_cpl),
       .rel           (dp_rel),
       .ev_ur         (err.ur),
       .ev_ur_np      (err.ur_np),
@@ -406,6 +414,10 @@ module tl_top
       .app_valid         (app_valid),
       .app_head          (app_head),
       .app_tx_ready      (app_tx_ready),
+      .app_p_in          (app_p_in),
+      .np_in             (np_kept),
+      .np_take           (np_take),
+      .np_cpl            (np_cpl),
       .bus_master_enable (tl_cfg.bus_master_enable),
       .tx                (tx),
       .tx_half           (dll.tx_tlp.half),

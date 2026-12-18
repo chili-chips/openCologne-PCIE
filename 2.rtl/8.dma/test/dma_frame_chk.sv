@@ -135,6 +135,18 @@ module dma_frame_chk
     logic [23:0] widx;      // [23:0]
   } stage_t;
 
+  typedef struct packed {  // stage 3: the logos are in exp
+    logic        vld;
+    kind_e       kind;
+    logic        sync_err;
+    logic        seq_err;
+    logic        fstart;
+    logic [63:0] dat;
+    fword_t      exp;
+    logic [31:0] seq;
+    logic [23:0] widx;
+  } stage3_t;
+
   logic          hunt;  // lost: looking for a magic
   logic          resync;  // found one: take k from word 1
   logic          magic;
@@ -254,16 +266,24 @@ module dma_frame_chk
 
   // ---- Stage 2: the logos in ----------------------------------------------------------
 
-  stage_t d3;  // ... registered: stage 3
+  stage3_t d3;  // ... registered: stage 3
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       d3 <= '0;
     end
     else begin
-      d3     <= d;
-      d3.vld <= d.vld & en;  // en off: every stage empty a clock later
-      d3.exp <= logo_word(d.exp, d.logo, rom_q);
+      d3 <= '{
+          vld: d.vld & en,  // en off: every stage empty a clock later
+          kind: d.kind,
+          sync_err: d.sync_err,
+          seq_err: d.seq_err,
+          fstart: d.fstart,
+          dat: d.dat,
+          exp: logo_word(d.exp, d.logo, rom_q),
+          seq: d.seq,
+          widx: d.widx
+      };
     end
   end
 

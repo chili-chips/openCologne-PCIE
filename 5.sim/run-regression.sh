@@ -59,7 +59,6 @@ declare -A KNOWN=(
     [rtl-txrace-bug]="by design"             # TX_RACE=1: pci_eerie's race planted, the cfg race must catch it
     [rtl-dmarace-bug]="by design"            # ... and the config reads during DMA must catch it too
     [perf]="#67"                             # the CPU build: BAR0 writes held over 10 us at MPS 128
-    [rtl-cfg-c2h-slow]="tlp_tx D2a"          # no Completion passes a posted head: starved behind a full write queue
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
@@ -67,7 +66,6 @@ declare -A KNOWN_SIG=(
     [rtl-txrace-bug]="cfg race: the endpoint went silent"
     [rtl-dmarace-bug]="the endpoint answers no more"
     [perf]="perf: 1 failed (MPS 128: FC.RETURN-10US)"
-    [rtl-cfg-c2h-slow]="CHECK TL.CPL-WAIT"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -410,14 +408,14 @@ job cto rtl-dmarace-bug do_cto rtl-dmarace-bug EP=rtl LITEPCIE=1 STREAM=0 MPS=25
     USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto TX_RACE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 "$@"
 # ... config reads while the EP streams C2H writes alone, without pause: the
 # LitePCIe Writer fed by the DMA test's generator (PLUS_DMA_TEST, BAR0
-# 0xC800), in a copy. Each within 25 us (measured: 12.1 us at most, a burst's
-# eighth). Then a slow host, credits back at about 167 MB/s (FC_RATE=24): the
-# write queue never empties, and tlp_tx lets no Completion pass a posted head
-# (TL.CPL-WAIT; fails today)
+# 0xC800), in a copy. Each within 50 us (TL.CPL-WAIT). A Completion waits
+# for the writes queued before its request (tlp_tx, D2a): at most one TX
+# queue, 4 KB (measured: 27.2 us). Then a slow host, credits back at about
+# 167 MB/s (FC_RATE=24): the write queue never empties (measured: 29.9 us)
 C2H_DIR=$(bash top-copy.sh regress-c2h PLUS_EDUBOS5=0 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=1 PLUS_DMA_TEST=1) || exit 1
 C2H_RUN=(EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=c2h
          A7RC_CASE=cfg-dma CFG_DMA=1000 CFG_DMA_C2H=1 C2H_SRC=0xc808=0x01e00280,0xc804=1 C2H_SRC_OFF=0xc804=0)
-job c2h rtl-cfg-c2h do_c2h rtl-cfg-c2h "${C2H_RUN[@]}" CFG_DMA_LIMIT_US=25 "$@"
+job c2h rtl-cfg-c2h do_c2h rtl-cfg-c2h "${C2H_RUN[@]}" "$@"
 job c2h rtl-cfg-c2h-slow do_c2h rtl-cfg-c2h-slow "${C2H_RUN[@]}" FC_RATE=24 "$@"
 # ... the DMA test itself there (5.sim/usercode/a7rc_dma_test.h): frames each
 # way, every pixel checked, then with faults planted
@@ -463,6 +461,7 @@ bench retry   ../2.rtl/4.dll/sim   "run-retry.sh"      'TEST PASSED'  # several 
 bench tl      ../2.rtl/5.tlp/sim   "run-tl.sh"         'TEST PASSED'
 bench tlp-rx  ../2.rtl/5.tlp/sim   "run-tlp-rx.sh"     'TEST PASSED'  # the TL's receive side, random TLPs
 bench tlp-tx  ../2.rtl/5.tlp/sim   "run-tlp-tx.sh"     'TEST PASSED'  # the TL's transmit side, random TLPs and credits
+bench tlp-tx-formal ../2.rtl/5.tlp/formal "run-formal.sh order wait old" 'TEST PASSED'  # bmc from reset: order, D2a, a Completion's wait; the old tlp_tx must fail
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: RAM, RAM + soc_if, soc_if
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it

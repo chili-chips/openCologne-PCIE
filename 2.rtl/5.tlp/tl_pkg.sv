@@ -451,6 +451,9 @@ package tl_pkg;
     logic [TRN_DATA_W-1:0] data;      // [63:0]
   } tl_txq_t;
 
+  // a count of TLPs in the transmit queue: each has a word at least
+  typedef logic [TRN_TX_ADDR_W-1:0] p_cnt_t;
+
   typedef struct packed {
     logic      valid;     // [14]
     fc_class_e fc_class;  // [13:12]

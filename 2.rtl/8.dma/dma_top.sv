@@ -344,7 +344,7 @@ module dma_top
   end
   else begin : g_no_test
     logic  unused;  // the bank's writes: nothing there
-    assign unused   = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen_rdy};
+    assign unused   = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen_rdy, chk_vld};
     assign ft_rdata = '0;
     assign gen_on   = 1'b0;
     assign gen_vld  = 1'b0;

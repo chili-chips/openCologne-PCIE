@@ -33,6 +33,10 @@ module tlp_tx
     input  logic           app_valid,          // the user's, from the TX queue
     input  tl_txq_t        app_head,           // ... its head word
     output logic           app_tx_ready,
+    input  logic           app_p_in,           // a user's posted TLP enters the TX queue
+    input  logic           np_in,              // a non-posted request enters the RX queue
+    input  logic           np_take,            // the oldest one is taken ...
+    input  logic           np_cpl,             // ... and cpl_gen will answer it
     input  logic           bus_master_enable,
 
     output tl_beat_t       tx,                 // to the DLL
@@ -116,14 +120,18 @@ module tlp_tx
   logic dropping;  // the user's TLP at the head is dropped (below)
   logic c_ok;
   logic v_q, ok_q;  // last clock's verdict on cand, and it is about cand
-  logic flip;  // try the other source next
+  logic   flip;  // try the other source next
 
-  // D2a: a Completion must not pass a Posted Request (2.4.1). Our rule: none
-  // passes the user's posted one at the head, sent or not.
+  // D2a: a Completion must not pass a Posted Request (2.4.1). It waits for the
+  // user's posted TLPs queued before its request came (counted below), at
+  // most a TX queue of them. Those queued after it was taken never hold it:
+  // a busy write stream would starve it into the Completion Timeout (2.8).
+  p_cnt_t cpl_ahead;  // posted TLPs still ahead of cpl_gen's Completion
+
   assign app_go = app_valid & app_head.first & (~app_head.req | bus_master_enable) & ~dropping;
   assign int_go   = int_src.valid
                   & int_src.first
-                  & ~((int_src.fc_class == FC_CPL) & app_go & (app_head.fc_class == FC_P));
+                  & ~((int_src.fc_class == FC_CPL) & (cpl_ahead != '0));
 
   // if/else here and below: Icarus takes no ?: of enum values (#18)
   always_comb begin
@@ -245,6 +253,45 @@ module tlp_tx
     else begin
       tx      <= '0;
       tx_half <= 1'b0;
+    end
+  end
+
+  // ---- The posted TLPs ahead of a Completion (D2a, above) -------------------------------------
+  // p_queued: the user's posted TLPs in the TX queue, not yet through the gate.
+  // One counts in at its first word written, out as it starts or is dropped.
+  // np_ahead: that count as the latest non-posted request came (np_in),
+  // counted down as they go. When the TL takes a request for its own
+  // Completion, the count moves to cpl_ahead. The TX queue keeps order, so
+  // those go first. The latest request's count is never below an older
+  // one's, so D2a holds for every request waiting.
+  // Taken at the request, not at the Completion: a burst of 8 config reads
+  // then waits for one queue of writes, 4 KB, not one each.
+  p_cnt_t p_queued, np_ahead;
+  logic p_gone;  // a posted TLP of the user leaves the count
+
+  assign p_gone = ((start & (cand == SRC_APP)) | drop_go | race_take) & (app_head.fc_class == FC_P);
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      p_queued  <= '0;
+      np_ahead  <= '0;
+      cpl_ahead <= '0;
+    end
+    else begin
+      p_queued <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(p_gone);
+      if (np_in) begin
+        np_ahead <= p_queued - p_cnt_t'(p_gone);
+      end
+      else if (p_gone && (np_ahead != '0)) begin
+        np_ahead <= np_ahead - 1'b1;
+      end
+      // np_ahead is a request's at least: it came at least a clock before
+      if (np_take && np_cpl) begin
+        cpl_ahead <= np_ahead - p_cnt_t'(p_gone & (np_ahead != '0));
+      end
+      else if (p_gone && (cpl_ahead != '0)) begin
+        cpl_ahead <= cpl_ahead - 1'b1;
+      end
     end
   end
 

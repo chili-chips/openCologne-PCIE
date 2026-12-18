@@ -52,3 +52,7 @@ lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "S
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_rw'"
 lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_combo'"
 lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_storage'"
+
+// The DMA test's formulas take whole settings and coordinates and use some
+// of their bits (run-lint-waivers.txt)
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/8.dma/test/dma_frame_pkg.sv" -match "Bits of function variable are not used: *"

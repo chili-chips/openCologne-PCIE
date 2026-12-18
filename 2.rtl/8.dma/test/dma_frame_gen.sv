@@ -54,6 +54,7 @@ module dma_frame_gen
   logic             next;
   logic             ld_seq;
   logic     [ 31:0] seq_f;  // this frame's seq: one more with F_SEQ
+  logic     [ 31:0] seq_p1;
   fpos_e            pos;
   logic     [ 31:0] seq;
   scene_e           scene;
@@ -143,8 +144,9 @@ module dma_frame_gen
   logic   [15:0] f_cnt;  // frames to the next fault
   logic          dup_done;
 
-  assign plant = (f_kind != F_OFF) & (f_every != '0) & (f_cnt == '0);
-  assign seq_f = seq + 32'(plant & (f_kind == F_SEQ));
+  assign plant  = (f_kind != F_OFF) & (f_every != '0) & (f_cnt == '0);
+  assign seq_p1 = seq + 32'd1;  // from the register: plant only picks
+  assign seq_f  = (plant & (f_kind == F_SEQ)) ? seq_p1 : seq;
 
   // ---- The output register ----------------------------------------------------------
 
@@ -210,7 +212,7 @@ module dma_frame_gen
           else begin
             load  = o_go;
             next  = load & ~(f_on & (f_k == F_DUP) & pix_first & ~dup_done);  // sent twice
-            w_xor = (f_on & (f_k == F_PIX) & pix_first) ? (64'd1 << 6'(seq[5:0] * 6'd13)) : '0;
+            w_xor = (f_on & (f_k == F_PIX) & pix_first) ? (64'd1 << (seq[5:0] * 6'd13)) : '0;
           end
         end
         default: begin  // P_TRL, once the last pixel word has gone into the sums
@@ -282,7 +284,8 @@ module dma_frame_gen
               f_k     <= f_kind;
               planted <= planted + 32'(plant);
               host_q  <= host_text;
-              gen_q   <= gen_text(seq_f);
+              // both converted, so plant only picks one
+              gen_q   <= (plant & (f_kind == F_SEQ)) ? gen_text(seq_p1) : gen_text(seq);
               s1      <= '0;
               s2      <= '0;
               if (f_every != '0) begin

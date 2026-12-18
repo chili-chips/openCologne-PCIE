@@ -20,9 +20,13 @@
 #     reset      Yosys netlist and run-lint-reset.py: a control flop or flag with
 #                no reset (data and address flops need none: waived by name);
 #                top, then eduBOS5 alone with RV32M and the counters
+#     init       Yosys netlist after proc and run-lint-init.py: an initial value
+#                on an output port or a signal (initializer or initial block);
+#                start values come from the reset. Memory contents are allowed
 #     ram        Yosys memory_libmap and run-lint-ram.py: a memory mapped to block
 #                RAM with read-first or transparency logic built in fabric
-#                (GateMate block RAM has neither: write, else read)
+#                (GateMate block RAM has neither: write, else read); a deep
+#                memory in LUT RAM (GateMate has none: block RAM is fine)
 #     iob        the reset phase's netlist and run-lint-iob.py: every data pin of
 #                top reaches its flop directly (input: pin to D; output: Q to pin
 #                and nothing else), so the flop can sit in the I/O cell; the
@@ -119,8 +123,8 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset ram iob checkrtl slang verible bench}
-PHASE_NAMES="tags verilator yosys reset ram iob checkrtl slang verible bench"
+PHASES=${*:-tags verilator yosys reset init ram iob checkrtl slang verible bench}
+PHASE_NAMES="tags verilator yosys reset init ram iob checkrtl slang verible bench"
 for ph in $PHASES; do  # every name first, before any phase runs
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -141,7 +145,7 @@ mkdir -p "$W"
 # reset's netlist when both run)
 # (the lists with them: 2.rtl/top.filelist and its sub-lists, the generated
 # CSRs where top.filelist names them, 4.build/csr_build/generated-files)
-rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/ram*.json "$W"/checkrtl.*
+rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/init*.json "$W"/ram*.json "$W"/checkrtl.*
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/*.filelist 2.rtl/*/*.filelist 2.rtl/sim 2.rtl/1.phy/phy_top.sv \
    2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
    2.rtl/2.pipe/*.sv 2.rtl/2.pipe/sim/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
@@ -345,7 +349,7 @@ run_reset() {
   have "$YOSYS" || { skip reset "$YOSYS not found"; return; }
   bb || { skip reset "no GateMate stubs"; return; }
   "$YOSYS" $YOSYS_ARGS -q -l reset.log -p "read_slang $SL_DEFS --top $TOP bb.v $SV; \
-      hierarchy -check -top $TOP; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
+      hierarchy -check -top $TOP; proc; write_json init.json; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
       write_json reset.json" >/dev/null 2>&1
   local rc=$?
   [ $rc -eq 0 ] && [ -s reset.json ] || { failed reset "exit $rc, no netlist"; return; }
@@ -363,21 +367,45 @@ run_reset() {
   found reset < <(sort -u reset.out)
 }
 
+# Our rule: no initial value on an output port or a signal; a flop starts from
+# its reset. Gowin drops an output port's initial value (EX2478), and a
+# GateMate build must not lean on one either. Uses the netlist after proc that
+# the reset phase writes when this run made one; the rules are in
+# run-lint-init.py.
+run_init() {
+  [ -z "$SIM" ] || { skip init "sim view: the SerDes BFM is behavioural, not for synthesis tools"; return; }
+  have "$YOSYS" || { skip init "$YOSYS not found"; return; }
+  bb || { skip init "no GateMate stubs"; return; }
+  if [[ " $PHASES " != *" reset "* ]] || [ ! -s init.json ]; then
+    "$YOSYS" $YOSYS_ARGS -q -l init.log -p "read_slang $SL_DEFS --top $TOP bb.v $SV; \
+        hierarchy -check -top $TOP; proc; write_json init.json" >/dev/null 2>&1
+    local rc=$?
+    [ $rc -eq 0 ] && [ -s init.json ] || { failed init "exit $rc, no netlist"; return; }
+  fi
+  "$PYTHON" "$HERE/run-lint-init.py" init.json > init.out 2>> init.log ||
+    { failed init "netlist check failed"; return; }
+  found init < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' init.out | sort -u)
+}
+
 # A memory mapped to block RAM must need no read-first or transparency logic:
 # GateMate block RAM has neither, and Yosys builds them in fabric, saying so
-# only in its debug log. One finding per memory, at its source line; the
-# rules are in run-lint-ram.py.
+# only in its debug log. synth_gatemate up to its memory mapping, then that
+# step under debug. One finding per memory, at its source line; the rules are
+# in run-lint-ram.py.
+# Also the size of each memory, from a dump just before the mapping: a deep
+# one never in LUT RAM. GateMate has no LUT RAM, so this only guards the rule
 run_ram() {
   [ -z "$SIM" ] || { skip ram "sim view: the SerDes BFM is behavioural, not for synthesis tools"; return; }
   have "$YOSYS" || { skip ram "$YOSYS not found"; return; }
   bb || { skip ram "no GateMate stubs"; return; }
   "$YOSYS" $YOSYS_ARGS -q -l ram.log -p "read_slang $SL_DEFS --top $TOP bb.v $SV; \
       synth_gatemate -top $TOP -noiopad -run begin:map_bram; write_json ram.json; \
-      debug memory_libmap -lib +/gatemate/brams.txt" >/dev/null 2>&1
+      tee -q -o ram.mem dump t:\$mem_v2; \
+      debug synth_gatemate -top $TOP -noiopad -run map_bram:map_ffram" >/dev/null 2>&1
   local rc=$?
-  [ $rc -eq 0 ] && [ -s ram.json ] && grep -q 'Executing MEMORY_LIBMAP' ram.log ||
+  [ $rc -eq 0 ] && [ -s ram.json ] && [ -e ram.mem ] && grep -q 'Executing MEMORY_LIBMAP' ram.log ||
     { failed ram "exit $rc, memory_libmap not reached"; return; }
-  "$PYTHON" "$HERE/run-lint-ram.py" ram.log ram.json > ram.out 2>> ram.log ||
+  "$PYTHON" "$HERE/run-lint-ram.py" ram.log ram.json ram.mem > ram.out 2>> ram.log ||
     { failed ram "log check failed"; return; }
   found ram < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' ram.out)
 }
