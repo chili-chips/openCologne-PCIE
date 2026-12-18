@@ -361,7 +361,7 @@ A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 c
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **`DMA_TAGS` 8** instead of 4 (the full build): +2 `RAM_HALF`, +162 `CPE_FF`, PCLK 35.0 instead of 37.4 MHz (seed 1). No gain in DMA throughput against our host model, so 4 stays.
 
-Measured 2026-12-08 with [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization): Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. Speed per way in: [Access Performance](#access-performance-for-our-core).
+Measured 2026-12-08 with [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization): Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
 
 --------------------
 

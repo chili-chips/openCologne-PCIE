@@ -133,7 +133,7 @@ On the line, a 4-DW header adds 4 bytes per MemWr and per MRd. The line limit dr
 A frame generator in front of the Writer (EP → host) and a checker behind the Reader (host → EP), each at full rate, alone or both at once (`PLUS_DMA_TEST`). The idea and the first seed are Goran Mahovlic's (Intergalaktik). Its RTL, registers, bench and size: [`test/`](test/README.md). How to run it: [6.test](../../6.test/README.md#dma-test-plus_dma_test).
 
 ## Performance: the numbers behind the chart
-What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Access Performance](../../README.md#access-performance-for-our-core). Here are the exact numbers, how we measured them, and what limits them.
+What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Performance Metrics](../../README.md#performance-metrics). Here are the exact numbers, how we measured them, and what limits them.
 
 | Who sends the packets | Method | Data per packet | Host → EP, MB/s | EP → host, MB/s |
 |---|---|---|---|---|
@@ -153,7 +153,7 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 | | **DMA** | 256 bytes | **195** | **191** |
 
 ### How it was measured
-Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits): [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-17, all rows. These are our core's own rates. The Linux CPU rows come from its run at 256 bytes; at 128 they differ by 2% at most. Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s count data only, without overhead. Board results: [README](../../README.md#access-performance-for-our-core).
+Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits): [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-17, all rows. These are our core's own rates. The Linux CPU rows come from its run at 256 bytes; at 128 they differ by 2% at most. Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s count data only, without overhead. Board results: [README](../../README.md#rates).
 
 - **Simulated host and real host.** `max_perf` shows what our core can do. A real host takes some away: its memory answers later, and in smaller Completions. Both are set by the RC model's host profiles (`RC_HOST`, [openPCIE_BFM](../../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)):
 
