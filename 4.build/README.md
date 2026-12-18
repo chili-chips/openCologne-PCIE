@@ -55,22 +55,22 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | PeakRDL | 1.5.0 | CSR RTL, headers, docs (`MakefileCSR`) | generates |
 | xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,800 bytes of code (with the MSI doorbell and the unrolled PIO copies), 4,120 at `-O0` (measured before both) | builds |
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
-| Yosys | 0.71+220 (main `0717fcba`, OSS CAD Suite 2026-12-09; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
+| Yosys | 0.72+25 (main `6655329b`, OSS CAD Suite 2026-12-17; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
-| checkrtl | chipsalliance/uhdm2rtlil `e5d9d06f`, built for the OSS CAD Suite 2026-12-09 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
+| checkrtl | chipsalliance/uhdm2rtlil `e5d9d06f`, built for the OSS CAD Suite 2026-12-17 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
 | Icarus Verilog | 14.0 (devel, master `837b0c0e5`, 2026-11-30) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
 | Verilator | 5.055 (devel, master `v5.054-519-gaf83d9f1`, 2026-12-04; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.34.0 | co-sim (`make SIM=janushdl run`): `EP=model`, and `EP=rtl` since 0.34.0 ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
-| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-09 (`nextpnr-0.11.1-147-g4a262a28`). Our timing numbers: master `2b23279` (`-144`, 2026-12-01), built from source; the 3 commits since do not touch GateMate | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | meets 31.25 MHz on every seed tried, the DMA in |
-| gmpack | OSS CAD Suite 2026-12-09 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
-| OSS CAD Suite | 2026-12-09 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
+| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`), re-timed with it 2026-12-17 | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | meets 31.25 MHz on seeds 1-4: default 40-44 MHz, all options 34-42, DMA + test 33-37. All options + DMA test: 35-37 MHz on seeds 2 and 3, 29.7 on seed 6; seeds 1, 4 and 5 stall in "Strict legalising" |
+| gmpack | OSS CAD Suite 2026-12-17 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
+| OSS CAD Suite | 2026-12-17 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
 | openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
 | WaveCrux Pro | 1.2.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
 | Python | 3.14 | build scripts, `run-format.sh` | runs |
 
 ## nextpnr, built from master
 
-Optional. Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework ([nextpnr#1956](https://github.com/YosysHQ/nextpnr/pull/1956), commit `55126b2`) is worth 3 MHz on the same netlist. OSS CAD Suite 2026-12-09 has it, so you need no build. Suites of 2026-11-26 and before do not.
+Optional. Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework ([nextpnr#1956](https://github.com/YosysHQ/nextpnr/pull/1956), commit `55126b2`) is worth 3 MHz on the same netlist. OSS CAD Suite 2026-12-17 has it, so you need no build. Suites of 2026-11-26 and before do not.
 
 Our timing numbers come from master `2b23279` (2026-12-01), which gives the same results as `55126b2`, seed by seed. To build it:
 

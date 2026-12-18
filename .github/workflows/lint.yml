@@ -8,7 +8,7 @@
 # views again on the full build (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA =
 # 1; the default has none), so the CPU, BAR2 and the DMA are linted too. The
 # verible phase is gated in verible.yml. Tools: OSS CAD Suite
-# 2026-12-09 for Yosys with the yosys-slang plugin, Verilator built from
+# 2026-12-17 for Yosys with the yosys-slang plugin, Verilator built from
 # master at VERILATOR_REV (cached), the revision of the local runs
 # (4.build/README.md, Tool versions), as its newer checks are not in the
 # suite yet, and checkrtl, a Yosys plugin, built for the suite's Yosys at
@@ -21,10 +21,10 @@ on:
   pull_request:
 
 env:
-  VERILATOR_REV: v5.054-519-gaf83d9f1   # git describe; built from its hash
-  VERILATOR_SHA: af83d9f1
+  VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
+  VERILATOR_SHA: 929d7281
   CHECKRTL_SHA: e5d9d06f                # chipsalliance/uhdm2rtlil, 2026-12-11
-  OSS_CAD_SUITE_VERSION: '2026-12-09'
+  OSS_CAD_SUITE_VERSION: '2026-12-17'
 
 jobs:
   run-lint:

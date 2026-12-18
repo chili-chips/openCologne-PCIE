@@ -21,8 +21,11 @@
 #   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64); its
 #   Completion Timeout, the Reader's reads never answered (rtl-cto); config
 #   reads while it runs both ways (rtl-cfg-dma), and while it streams C2H
-#   writes alone, without pause (rtl-cfg-c2h, also behind a slow host); its
-#   DMA test, frames each way, every pixel checked (rtl-dma-frame). The DMA
+#   writes alone, without pause (rtl-cfg-c2h, also behind a slow host, and
+#   the host's pace swept: rtl-rate-sweep); its buffers' order seen from the
+#   host (rtl-order-pc, rtl-order-pc-lb); its
+#   DMA test, frames each way, every pixel checked (rtl-dma-frame); the
+#   host writing into the firmware's BAR0 while it reads (rtl-bar-dma). The DMA
 #   benches also run with 64-bit addresses (dma-*64).
 #   Our EP's runs go twice: as top_pkg has it (the default build: no CPU, no
 #   BAR2, no DMA), and with the CPU and BAR2 (cpu-*, a copy: top-copy.sh);
@@ -59,6 +62,7 @@ declare -A KNOWN=(
     [rtl-txrace-bug]="by design"             # TX_RACE=1: pci_eerie's race planted, the cfg race must catch it
     [rtl-dmarace-bug]="by design"            # ... and the config reads during DMA must catch it too
     [perf]="#67"                             # the CPU build: BAR0 writes held over 10 us at MPS 128
+    [rtl-bar-dma-128]="#67"                  # ... and with the DMA running
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
@@ -66,6 +70,7 @@ declare -A KNOWN_SIG=(
     [rtl-txrace-bug]="cfg race: the endpoint went silent"
     [rtl-dmarace-bug]="the endpoint answers no more"
     [perf]="perf: 1 failed (MPS 128: FC.RETURN-10US)"
+    [rtl-bar-dma-128]="CHECK FC.RETURN-10US"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
@@ -164,6 +169,26 @@ do_c2h() {  # name, make variables: make run as do_run, in the copy with the DMA
     r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
     case "$r" in *"RESULT: PASS"*) ok=1;; esac
     result $n $((SECONDS - t0)) $ok "make $* (DMA, PLUS_DMA_TEST)" "${r:-no result}"
+}
+
+do_bardma() {  # name, make variables: make run as do_run, in the copy with the CPU and the DMA (BARDMA_DIR); the H2C MB/s
+    local n=$1 t0=$SECONDS r ok=0 h
+    shift
+    rm -rf $LOG/$n
+    make -C "$BARDMA_DIR/5.sim" run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 'RC MODEL RESULT\|time limit' $LOG/$n.log)
+    case "$r" in *"RESULT: PASS"*) ok=1;; esac
+    h=$(grep -a -o 'bar dma: [^:]*: H2C [0-9.]*' $LOG/$n.log | sed 's/.* H2C //' | paste -sd/ -)
+    result $n $((SECONDS - t0)) $ok "make $* (CPU, DMA)" "${r:-no result}; H2C ${h:-?} MB/s: alone/passing/D2a"
+}
+
+do_sweep() {  # name, make variables: openPCIE_BFM's rate sweep of rtl-cfg-c2h in C2H_DIR, the bound checked
+    local n=$1 t0=$SECONDS ok=0
+    shift
+    rm -rf $LOG/$n
+    bash vip/openPCIE_BFM/4.build/rate-sweep.sh --bound --out $LOG/$n -- \
+        make -C "$C2H_DIR/5.sim" run DMA=0 RUN_DIR=$LOG/$n/run-%R "$@" > $LOG/$n.log 2>&1 && ok=1
+    result $n $((SECONDS - t0)) $ok "rate-sweep.sh --bound $* (DMA, PLUS_DMA_TEST)" "$(tail -1 $LOG/$n.log)"
 }
 
 do_3bar() {  # name, make variables: make run as do_run, in the 3-BAR copy (BAR3_DIR)
@@ -417,10 +442,30 @@ C2H_RUN=(EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off USRSIMFLAGS=-GR
          A7RC_CASE=cfg-dma CFG_DMA=1000 CFG_DMA_C2H=1 C2H_SRC=0xc808=0x01e00280,0xc804=1 C2H_SRC_OFF=0xc804=0)
 job c2h rtl-cfg-c2h do_c2h rtl-cfg-c2h "${C2H_RUN[@]}" "$@"
 job c2h rtl-cfg-c2h-slow do_c2h rtl-cfg-c2h-slow "${C2H_RUN[@]}" FC_RATE=24 "$@"
+# ... the host ever slower, FC_RATE 4 to 70 (211 to 58 MB/s): each wait
+# within 3.4 us + 4 KB / R + 30%, and 50 us while R > 88 MB/s; below that
+# over 50 us is D2a's limit with a 4 KB queue, an unbounded one fails
+job c2h rtl-rate-sweep do_sweep rtl-rate-sweep "${C2H_RUN[@]}" CFG_DMA=300 USRSIMFLAGS=-GRUN_SIM_US=40000 "$@"
+# ... producer and consumer (openPCIE_BFM OrderPc()): the Writer's buffers,
+# its loop status read all along; each buffer it counts in memory at the
+# Completion (TL.ORDER-PC). Fed by the generator, then by the Reader
+C2H_OPC=(EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=c2h
+         A7RC_CASE=order-pc ORDER_PC=400)
+job c2h rtl-order-pc do_c2h rtl-order-pc "${C2H_OPC[@]}" C2H_SRC=0xc808=0x01e00280,0xc804=1 C2H_SRC_OFF=0xc804=0 "$@"
+job c2h rtl-order-pc-lb do_c2h rtl-order-pc-lb "${C2H_OPC[@]}" "$@"
 # ... the DMA test itself there (5.sim/usercode/a7rc_dma_test.h): frames each
 # way, every pixel checked, then with faults planted
 job c2h rtl-dma-frame do_c2h rtl-dma-frame EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
     USRSIMFLAGS=-GRUN_SIM_US=20000 A7RC_CASE=dma-frame "$@"
+# ... host writes into BAR0 while the DMA reads host memory (openPCIE_BFM
+# BarDma()), in a copy with the CPU: BAR0 is firmware, about 30 us a write.
+# The DMA's CplDs wait behind each write, in our P queue and, by D2a, in the
+# host. H2C MB/s alone, with the writes, with D2a kept. MPS 256 with
+# 256-byte writes; at MPS 128 the writes run out of header credits (#67)
+BARDMA_DIR=$(bash top-copy.sh regress-bardma PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=1) || exit 1
+BARDMA_RUN=(EP=rtl LITEPCIE=1 STREAM=0 SEED=1 INIT_SEED=off USRSIMFLAGS=-GRUN_SIM_US=20000 A7RC_CASE=bar-dma)
+job bardma rtl-bar-dma do_bardma rtl-bar-dma "${BARDMA_RUN[@]}" MPS=256 BAR_DMA_TLP=256 "$@"
+job bardma rtl-bar-dma-128 do_bardma rtl-bar-dma-128 "${BARDMA_RUN[@]}" MPS=128 "$@"
 # Sustained load, as the hardware BAR0 test: 1000 mix requests to the EP model
 run load           MIX=1000 "$@"
 # The EP model through line noise and PERST# (the BFM's own endpoint: the

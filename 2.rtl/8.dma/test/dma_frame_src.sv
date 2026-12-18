@@ -105,20 +105,20 @@ module dma_frame_src
 
   // ---- State --------------------------------------------------------------------
 
-  logic   [ 9:0] sx4;  // the source word
-  logic   [ 9:0] sx4_r;  // ... at a row's start
-  coord_t        sy;  // the source row
-  coord_t        sy_n;  // ... the next, kept along
-  logic          inv;
-  anim_t         an;
-  logic   [ 8:0] t;  // the motion's step: seq >> pace, the bits it uses
-  logic   [ 8:0] t_q;  // ... at word 1; the motion follows at word 2
-  row_t          rv;  // what the row gives the scenes
-  logic   [ 4:0] lv;  // the logos that cross the row
-  logic   [ 5:0] lr                                                  [FT_LOGO_N];  // ... their row
-  logic   [ 4:0] lh;  // the logos that cover the word
-  logic   [ 4:0] lu                                                  [FT_LOGO_N];  // ... their word
-  logic   [ 4:0] gq;  // the overlay: the glyph's row over this word
+  logic [9:0] sx4;  // the source word
+  logic [9:0] sx4_r;  // ... at a row's start
+  coord_t sy;  // the source row
+  coord_t sy_n;  // ... the next, kept along
+  logic inv;
+  anim_t an;
+  logic [8:0] t;  // the motion's step: seq >> pace, the bits it uses
+  logic [8:0] t_q;  // ... at word 1; the motion follows at word 2
+  row_t rv;  // what the row gives the scenes
+  logic [4:0] lv;  // the logos that cross the row
+  logic [5:0] lr[FT_LOGO_N];  // ... their row
+  logic [4:0] lh;  // the logos that cover the word
+  logic [4:0] lu[FT_LOGO_N];  // ... their word
+  logic [4:0] gq;  // the overlay: the glyph's row over this word
 
   assign t = 9'(seq >> cfg.pace);
 

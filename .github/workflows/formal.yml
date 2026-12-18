@@ -16,7 +16,7 @@ on:
   pull_request:
 
 env:
-  OSS_CAD_SUITE_VERSION: '2026-12-09'
+  OSS_CAD_SUITE_VERSION: '2026-12-17'
 
 jobs:
   tlp-tx:

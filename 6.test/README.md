@@ -295,7 +295,7 @@ It prints MPS, MRRS, MB/s and the counts; it exits 0 only with 0 errors and fram
 <tr><th><sub>Run</sub></th><th><sub>What</sub></th><th><sub>Result</sub></th></tr>
 <tr><td><sub><code>dma-frame-test -S</code></sub></td><td><sub>the host's checker against its generator: 5 scenes, clean and each fault kind</sub></td><td><sub>✅ 40 of 40</sub></td></tr>
 <tr><td><sub><a href="../2.rtl/8.dma/test/sim/run-frame.sh"><code>run-frame.sh</code></a></sub></td><td><sub>generator and checker RTL against the model: random sizes, scenes, pace, demo, gaps; each fault kind both ways</sub></td><td><sub>✅; 8 of 8 mutants caught</sub></td></tr>
-<tr><td><sub>co-simulation, case <code>dma-frame</code></sub></td><td><sub>through the whole stack, the RC model as host: each way clean, each fault kind each way, both at once</sub></td><td><sub>✅ 0 violations; MPS 256: 211 MB/s EP → host, 208 MB/s host → EP</sub></td></tr>
+<tr><td><sub>co-simulation, case <code>dma-frame</code></sub></td><td><sub>through the whole stack, the RC model as host: each way clean, each fault kind each way, both at once</sub></td><td><sub>✅ 0 violations; MPS 256: 210 MB/s EP → host, 209 MB/s host → EP</sub></td></tr>
 </table>
 
 ## Eye scan, jitter and protocol analysis
@@ -372,7 +372,7 @@ This is @goran-mahovlic's routine ([#58](https://github.com/chili-chips/openColo
 44 loads on a Raspberry Pi CM5 host, main `1762a03`, 2.5 GT/s x1, PIO and DMA in each. Two builds (32-bit DMA, and `PLUS_DMA_ADDR64`), three placement seeds each, 132 `lspci -vvv` snapshots of both ends. By @goran-mahovlic ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 - 💪 **The error handling holds under real line errors.** On one bitstream our receiver saw up to 902 code errors in a load, a bit error rate up to 3.6e-9: over 3,000 times what the spec allows. The data still came through whole: `dma_test` 0 errors, 176.2 MB/s, the link at 2.5 GT/s x1 in every snapshot, and the host's AER clean. Each bad symbol becomes EDB (8.15.1), the DLL drops the TLP and Naks it, and the host replays it. The line errors cost a few replays, nothing more.
-- **64-bit DMA addresses cost no throughput** on the board either: 176.2 MB/s with `PLUS_DMA_ADDR64` and without, as in simulation ([the cost](../2.rtl/8.dma/README.md#64-bit-addresses)).
+- **64-bit DMA addresses cost no throughput** on the board: 176.2 MB/s with `PLUS_DMA_ADDR64` and without. In simulation, since `2d63b41`, the longer headers cost 1.5 % ([the cost](../2.rtl/8.dma/README.md#64-bit-addresses)).
 - **The errors come during traffic,** not only at link training: in one load right after link-up, otherwise only once traffic ran.
 - **The host's receiver is near clean.** Its AER error status was clear in all 132 snapshots; sampled every 0.2 s during traffic, one sample in 44 loads showed a bit.
 - **The bit error rate was not yet shown to meet the spec.** A clean load proved below 1.5e-11; 1e-12 takes about 20 minutes of link time ([Bit error rate](#bit-error-rate)). Shown since: both cards below 1e-12.

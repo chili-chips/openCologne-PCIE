@@ -62,6 +62,11 @@ package top_pkg;
 
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0. 0: no CPU or
   // SOC; a hw_pio on BAR0 and msi_doorbell do what the firmware does
+  // With the CPU, BAR0 is slow: about 30 us a 128-byte write. Host block
+  // writes into it during DMA hold the posted credits, and by D2a the host's
+  // Completions for our DMA reads wait behind them: H2C fell from 210 to
+  // 9 MB/s in simulation (5.sim rtl-bar-dma). Bulk writes go to BAR2; BAR0
+  // takes control writes only while DMA runs
   localparam bit PLUS_EDUBOS5 = 1'b0;
   localparam bit PLUS_BAR0_PIO = ~PLUS_EDUBOS5;  // the hw_pio of BAR0: without the CPU
 

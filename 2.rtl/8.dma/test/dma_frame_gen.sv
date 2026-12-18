@@ -138,15 +138,31 @@ module dma_frame_gen
 
   // ---- Faults -------------------------------------------------------------------------
 
-  logic          plant;  // this frame gets the fault: decided at its header
+  logic          plant;  // this frame gets the fault: decided before its header
+  logic          plant_seq;  // ... and it is a seq fault
   logic          f_on;  // ... kept for the frame
   fault_e        f_k;
   logic   [15:0] f_cnt;  // frames to the next fault
   logic          dup_done;
 
-  assign plant  = (f_kind != F_OFF) & (f_every != '0) & (f_cnt == '0);
+  // A clock ahead, off the header's paths. A header is 7 words or more after
+  // the last one, so f_cnt has settled; at start f_cnt becomes f_every - 1
+  logic  p_nx;
+  assign p_nx = (f_kind != F_OFF) & (start ? (f_every == 16'd1) : (f_every != '0) & (f_cnt == '0));
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      plant     <= 1'b0;
+      plant_seq <= 1'b0;
+    end
+    else begin
+      plant     <= p_nx;
+      plant_seq <= p_nx & (f_kind == F_SEQ);
+    end
+  end
+
   assign seq_p1 = seq + 32'd1;  // from the register: plant only picks
-  assign seq_f  = (plant & (f_kind == F_SEQ)) ? seq_p1 : seq;
+  assign seq_f  = plant_seq ? seq_p1 : seq;
 
   // ---- The output register ----------------------------------------------------------
 
@@ -285,7 +301,7 @@ module dma_frame_gen
               planted <= planted + 32'(plant);
               host_q  <= host_text;
               // both converted, so plant only picks one
-              gen_q   <= (plant & (f_kind == F_SEQ)) ? gen_text(seq_p1) : gen_text(seq);
+              gen_q   <= plant_seq ? gen_text(seq_p1) : gen_text(seq);
               s1      <= '0;
               s2      <= '0;
               if (f_every != '0) begin

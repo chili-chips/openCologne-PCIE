@@ -120,14 +120,21 @@ module tl_top
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      dl_up       <= 1'b0;
-      dl_inactive <= 1'b1;
-      trn_tx.rdy  <= 1'b0;
+      dl_up        <= 1'b0;
+      dl_inactive  <= 1'b1;
+      trn_tx.rdy   <= 1'b0;
+      dll.mps_256  <= 1'b0;
+      cfg.dcommand <= '0;
     end
     else begin
-      dl_up       <= (dll.dl_state == DL_INITFC2) | (dll.dl_state == DL_ACTIVE);
-      dl_inactive <= (dll.dl_state == DL_INACTIVE);
-      trn_tx.rdy  <= (dll.dl_state == DL_ACTIVE) & tx_room;
+      dl_up        <= (dll.dl_state == DL_INITFC2) | (dll.dl_state == DL_ACTIVE);
+      dl_inactive  <= (dll.dl_state == DL_INACTIVE);
+      trn_tx.rdy   <= (dll.dl_state == DL_ACTIVE) & tx_room;
+      // Max_Payload_Size from flops: the config space is far from the DLL
+      // and from the user's blocks. Only a config write changes it, so a
+      // clock late makes no difference
+      dll.mps_256  <= (tl_cfg.dev_control.max_payload != SZ_128B);
+      cfg.dcommand <= tl_cfg.dev_control;
     end
   end
 
@@ -135,7 +142,6 @@ module tl_top
   assign dll.tx_tlp.valid = tx.valid;
   assign dll.tx_tlp.first = tx.first;
   assign dll.tx_tlp.last = tx.last;
-  assign dll.mps_256 = (tl_cfg.dev_control.max_payload != SZ_128B);
   assign dll.ext_synch = tl_cfg.ext_synch;
 
   // The transmit queue's word: what tlp_tx needs of the TLP, decoded from flops on
@@ -219,7 +225,6 @@ module tl_top
   assign cfg.msi_en = msi.enable;
   assign cfg.bme = tl_cfg.bus_master_enable;
   assign cfg.command = tl_cfg.command;
-  assign cfg.dcommand = tl_cfg.dev_control;
 
   // no user TLP in the TX queue (one is in whole before its first word goes):
   // an MSI may go without passing earlier data (2.4.1)

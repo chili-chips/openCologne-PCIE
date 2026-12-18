@@ -215,6 +215,27 @@ export A7RC_C2H_SRC_OFF = $(C2H_SRC_OFF)
 # 24: about 167 MB/s of the EP's writes); read at run time (openPCIE_BFM)
 FC_RATE       ?=
 export A7RC_FC_RATE = $(FC_RATE)
+# ORDER_PC: producer and consumer (openPCIE_BFM OrderPc()): the EP's DMA
+# writes buffers, the host reads its count all along; each counted buffer in
+# memory at the Completion (TL.ORDER-PC). About N reads; read at run time
+# (A7RC_ORDER_PC); 0 (default): off; with A7RC_CASE=order-pc alone, 400.
+# Needs LITEPCIE=1 or the EP model
+ORDER_PC      ?= 0
+export A7RC_ORDER_PC = $(ORDER_PC)
+# BAR_DMA: host writes into BAR0 while the EP's DMA reads host memory
+# (openPCIE_BFM BarDma()): N KB a phase, then again with D2a kept; the DMA's
+# MB/s each time. Read at run time (A7RC_BAR_DMA); 0 (default): off; with
+# A7RC_CASE=bar-dma alone, 16. BAR_DMA_TLP bytes a write (128),
+# BAR_DMA_BURST bytes a burst (4096), BAR_DMA_GAP_NS between bursts (0).
+# Needs LITEPCIE=1 or the EP model
+BAR_DMA       ?= 0
+export A7RC_BAR_DMA = $(BAR_DMA)
+BAR_DMA_TLP   ?=
+export A7RC_BAR_DMA_TLP = $(BAR_DMA_TLP)
+BAR_DMA_BURST ?=
+export A7RC_BAR_DMA_BURST = $(BAR_DMA_BURST)
+BAR_DMA_GAP_NS ?=
+export A7RC_BAR_DMA_GAP_NS = $(BAR_DMA_GAP_NS)
 # TX_RACE: 1, EP=rtl on Verilator: tlp_tx with pci_eerie's arbiter race planted
 # (its SIM_RACE, simulation only; a build of its own), which CFG_RACE and
 # CFG_DMA must catch; 0 (default): off

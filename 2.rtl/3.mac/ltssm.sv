@@ -86,7 +86,10 @@ module ltssm
   logic [7:0] link_num;  // the host's numbers
   logic [7:0] lane_num;
 
-  assign ours = (os.link == tx_num.link) & (os.lane == tx_num.lane);
+  // The same as comparing with tx_num, but the state picks between two
+  // compares at the end: a shorter path to next
+  assign ours = (tx_num.link_pad ? (os.link == K_PAD) : (os.link == link_num))
+              & (tx_num.lane_pad ? (os.lane == K_PAD) : (os.lane == lane_num));
 
   always_comb begin
     good   = 1'b0;
@@ -333,10 +336,14 @@ module ltssm
       link_up       <= 1'b0;
     end
     else begin
+      // Set on an Idle state's timeout, without next (a long path). Where
+      // the timeout goes elsewhere it changes nothing: to Detect it is set
+      // already; L0, Disabled and Hot Reset reach an Idle state only
+      // through L0 or Detect, which clear it. got_bad goes to Configuration
       if ((state == L0) || (state == DETECT_QUIET)) begin
         idle_to_rlock <= 1'b0;
       end
-      else if (in_idle && (next == RECOVERY_RCVRLOCK)) begin
+      else if (in_idle && !fresh && timeout && !got_bad) begin
         idle_to_rlock <= 1'b1;
       end
 
@@ -593,14 +600,19 @@ module ltssm
     end
   end
 
+  // fresh compares two flops, not next with state: next is a long path.
+  // last_state's reset value differs from state's, so the first clock is fresh
+  ltssm_state_e last_state;  // the state a clock ago
+  assign fresh = (state != last_state);
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state <= DETECT_QUIET;
-      fresh <= 1'b1;
+      state      <= DETECT_QUIET;
+      last_state <= DISABLED;
     end
     else begin
-      state <= next;
-      fresh <= (next != state);
+      state      <= next;
+      last_state <= state;
     end
   end
 

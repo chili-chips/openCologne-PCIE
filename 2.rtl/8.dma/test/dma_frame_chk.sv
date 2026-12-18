@@ -136,15 +136,15 @@ module dma_frame_chk
   } stage_t;
 
   typedef struct packed {  // stage 3: the logos are in exp
-    logic        vld;
-    kind_e       kind;
-    logic        sync_err;
-    logic        seq_err;
-    logic        fstart;
-    logic [63:0] dat;
-    fword_t      exp;
-    logic [31:0] seq;
-    logic [23:0] widx;
+    logic        vld;       // [190]
+    kind_e       kind;      // [189:187]
+    logic        sync_err;  // [186]
+    logic        seq_err;   // [185]
+    logic        fstart;    // [184]
+    logic [63:0] dat;       // [183:120]
+    fword_t      exp;       // [119:56]
+    logic [31:0] seq;       // [55:24]
+    logic [23:0] widx;      // [23:0]
   } stage3_t;
 
   logic          hunt;  // lost: looking for a magic

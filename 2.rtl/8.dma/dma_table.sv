@@ -97,20 +97,24 @@ module dma_table
     logic [AW-1:0] addr;     // [28:0] address / 8
   } desc_t;
 
-  // The table is a dma_fifo; its head is the descriptor being cut. 52 bits,
-  // or 84 with 64-bit addresses (two CC_FIFO_40K side by side).
+  // The table is a dma_fifo, and the descriptor being cut (cur) leaves it
+  // into registers. 52 bits, or 84 with 64-bit addresses (two CC_FIFO_40K
+  // side by side).
   // Room for DEPTH + 1: Prog pushes stop at DEPTH, and Loop mode puts back
   // only what it takes, so a Loop push always fits. A Prog push while the
   // FIFO is not ready (CC_FIFO_40K: a few clocks after table_reset) is dropped
   // (a_push); the driver's next table_we comes far later.
   localparam int FW = $clog2(DEPTH + 1 + 3);
 
-  desc_t          head;
+  desc_t          head;  // the FIFO's: the next descriptor
   logic           head_vld;
+  desc_t          cur;  // the descriptor being cut
+  logic           loaded;  // cur, left and addr hold it
+  logic           load;  // the head moves into them
   logic           push;
   logic           push_rdy;
   desc_t          wdata;
-  logic           take;  // the head leaves: its last piece is taken
+  logic           take;  // cur is done: its last piece is taken
   logic  [FW-1:0] f_level;
   logic           loop_first;  // no retirement since the reset
   logic  [  15:0] idx;
@@ -126,13 +130,15 @@ module dma_table
     assign we_addr = value_lo[31:3];
   end
 
-  assign level = f_level;  // every descriptor held, the head too
-  assign take  = head_vld & pc_rdy & pc_last;
+  assign level = f_level + FW'(loaded);  // every descriptor held, cur too
+  assign take  = pc_vld & pc_rdy & pc_last;
+  // as cur is done, so the next one follows in the next clock
+  assign load  = head_vld & (~loaded | take);
 
   // a push: the CSR one in Prog mode, the taken one back in Loop mode
   always_comb begin
     push  = 1'b0;
-    wdata = head;
+    wdata = cur;
     if (loop_prog_n) begin
       push = take;
     end
@@ -157,48 +163,53 @@ module dma_table
       .in_rdy  (push_rdy),
       .in_dat  (wdata),
       .out_vld (head_vld),
-      .out_rdy (take),
+      .out_rdy (load),
       .out_dat (head),
       .level   (f_level)
   );
 
-  // ---- The head, in pieces ------------------------------------------------------
-  // What the head has left, and its next address, are in registers: no
-  // subtraction ahead of pc_words and pc_last (#15).
+  // ---- cur, in pieces -------------------------------------------------------------
+  // What cur has left, and its next address, are in registers: no
+  // subtraction ahead of pc_words and pc_last (#15), no mux after the
+  // FIFO's slow output. Into an empty table, a descriptor's first piece
+  // comes a clock after it is in the FIFO's output.
   logic [   9:0] max_w;  // max_bytes in 64-bit words
-  logic          fresh;  // no piece of the head is out yet
-  logic [  20:0] left_q;
-  logic [AW-1:0] addr_q;
   logic [  20:0] left;
   logic [AW-1:0] addr;
 
   assign max_w      = max_bytes[12:3];
-  assign left       = fresh ? head.len  : left_q;
-  assign addr       = fresh ? head.addr : addr_q;
-  assign pc_vld     = head_vld;
+  assign pc_vld     = loaded;
   assign pc_addr    = {addr, 3'b000};
   assign pc_last    = (left <= 21'(max_w));
   assign pc_words   = pc_last ? 10'(left) : max_w;
-  assign pc_irq_dis = head.irq_dis;
-  assign pc_first   = head.first;
+  assign pc_irq_dis = cur.irq_dis;
+  assign pc_first   = cur.first;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      fresh  <= 1'b1;
-      left_q <= '0;
+      loaded <= 1'b0;
+      left   <= '0;
     end
     else if (reset_stb) begin
-      fresh <= 1'b1;
+      loaded <= 1'b0;
+    end
+    else if (load) begin
+      loaded <= 1'b1;
+      left   <= head.len;
     end
     else if (pc_vld && pc_rdy) begin
-      fresh  <= pc_last;
-      left_q <= left - 21'(max_w);
+      loaded <= ~pc_last;
+      left   <= left - 21'(max_w);
     end
   end
 
   always_ff @(posedge clk) begin
-    if (pc_vld && pc_rdy) begin
-      addr_q <= addr + AW'(max_w);
+    if (load) begin
+      cur  <= head;
+      addr <= head.addr;
+    end
+    else if (pc_vld && pc_rdy) begin
+      addr <= addr + AW'(max_w);
     end
   end
 

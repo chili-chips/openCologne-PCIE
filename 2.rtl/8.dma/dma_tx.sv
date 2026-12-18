@@ -165,11 +165,16 @@ module dma_tx
   // MemWr, 3-DW header: beats 1 .. n_dw/2 take a word; the last one
   // (n_dw/2 + 1) takes the carry.
   // 4-DW header: beat 1 is DW2 and DW3; beats 2 .. n_dw/2 + 1 take a word.
-  assign b_word = (b == B_WR) & (j != '0) & (a4 ? (j != cnt_t'(1)) : (j <= (n_dw >> 1)));
+  // MRd: beats 0 and 1.
+  // Both flags are set a beat ahead, from flops: TRN TX valid comes quick.
+  logic word_q;  // this beat takes a word
+  logic end_q;  // this beat is the MRd's or MemWr's last
+
+  assign b_word = word_q;
   always_comb begin
     unique case (b)
-      B_MRD:   b_eof = (j == cnt_t'(1));
-      B_WR:    b_eof = (j == (n_dw >> 1) + cnt_t'(1));
+      B_MRD:   b_eof = end_q;
+      B_WR:    b_eof = end_q;
       B_CSR:   b_eof = tx_csr.eof;
       default: b_eof = 1'b0;
     endcase
@@ -230,6 +235,8 @@ module dma_tx
       b        <= B_IDLE;
       last_wr  <= 1'b0;
       j        <= '0;
+      word_q   <= 1'b0;
+      end_q    <= 1'b0;
       n_dw     <= '0;
       tag      <= '0;
       addr     <= '0;
@@ -285,19 +292,26 @@ module dma_tx
 
       // the TLP being built
       if (pick_csr) begin
-        b <= B_CSR;
-        j <= '0;
+        b      <= B_CSR;
+        j      <= '0;
+        word_q <= 1'b0;
+        end_q  <= 1'b0;
       end
       else if (pick_mrd || pick_wr) begin
         b       <= pick_mrd ? B_MRD : B_WR;
         last_wr <= pick_wr;
         j       <= '0;
+        word_q  <= 1'b0;
+        end_q   <= 1'b0;
         n_dw    <= pick_mrd ? mrd_dw : wr_dw;
         tag     <= mrd_tag;
         addr    <= pick_mrd ? mrd_addr[31:2] : wr_addr[31:2];
       end
       else if (b_go) begin
-        j <= j + cnt_t'(1);
+        j      <= j + cnt_t'(1);
+        // the flags of beat j + 1
+        word_q <= ~b_eof & (b == B_WR) & (a4 ? (j != '0) : (j < (n_dw >> 1)));
+        end_q  <= (b == B_MRD) ? (j == '0) : (j == (n_dw >> 1));
         if (b_word) begin
           carry <= dw_byte_swap(wd_dat[63:32]);
         end

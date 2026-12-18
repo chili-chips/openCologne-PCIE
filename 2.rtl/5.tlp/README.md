@@ -209,6 +209,21 @@ The cost: a Completion behind a C2H stream waits for at most one TX buffer of wr
 
 Both within the shortest Completion Timeout, 50 us (2.8). Before, a Completion waited only while a posted TLP sat idle at the head. So it passed the writes queued behind the one being sent, and behind a slow host, where the head always waits for credits, it starved.
 
+The host ever slower (5.sim `rtl-rate-sweep`: openPCIE_BFM's `rate-sweep.sh --bound`, 300 config reads at each pace). The longest wait follows 3.4 us + 4 KB / R, R the rate the host takes the writes. It stays under 50 us down to 83.8 MB/s. Below about 88 MB/s a full 4 KB queue alone takes longer than 50 us to drain: that is D2a's own limit, not a stall.
+
+| `FC_RATE` | R, MB/s | Wait, us: min / mean / max | Bound, us | |
+|---|---|---|---|---|
+| 4 | 210.7 | 3.4 / 9.4 / 23.6 | 22.8 | ✅ |
+| 24 | 167.7 | 3.4 / 23.2 / 29.9 | 27.8 | ✅ |
+| 36 | 112.4 | 3.4 / 33.8 / 38.7 | 39.8 | ✅ |
+| 48 | 83.8 | 3.4 / 44.3 / 48.4 | 52.3 | ✅ |
+| 56 | 71.9 | 3.4 / 51.3 / 53.9 | 60.4 | over 50 us: below the limit |
+| 70 | 57.5 | 3.4 / 64.4 / 67.5 | 74.6 | over 50 us: below the limit |
+
+The old `tlp_tx` waited until the stream stopped, 2.2 ms, at every pace, also at the link's rate.
+
+The host also sees the order (5.sim `rtl-order-pc`, `rtl-order-pc-lb`: openPCIE_BFM `OrderPc()`, `TL.ORDER-PC`). The DMA Writer fills buffers; the host reads its loop status at random, and every buffer it counts must be in memory. A quarter of those reads, if still unanswered 4 us later, get a config read then: by then the status was read, so the config Completion must come behind every buffer it names. Fed by the Reader, the old `tlp_tx` fails this 12 times in 32 pairs: an MRd at the head let the Completion pass. The new one: 0.
+
 ## Flow control
 - **Transmit**: the credit limits come from the first InitFC1 or InitFC2 of each credit type, then from UpdateFC. They are kept during DL_Init and cleared while the DLL is in DL_Inactive.
 - **Receive**: `CREDITS_ALLOCATED` starts at `INIT_*` and grows as TLPs leave the queue, consumed by the TL or taken by `trn_bridge` on TRN RX. Every release of posted or non-posted credits sends an UpdateFC with the new value. The DLL also sends the last value every 30 µs.

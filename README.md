@@ -87,7 +87,7 @@ PCIE is complex, and most users need little of it. So we build a barebones EP th
 ### Quick Start
 
 Linux or WSL. You need:
-- **to simulate:** Verilator 5.055 devel (with `liblz4-dev`), Icarus Verilog 14.0 devel, a C/C++ compiler, and the OSS CAD Suite 2026-12-09 (its `yosys-config` supplies the GateMate cell models)
+- **to simulate:** Verilator 5.055 devel (with `liblz4-dev`), Icarus Verilog 14.0 devel, a C/C++ compiler, and the OSS CAD Suite 2026-12-17 (its `yosys-config` supplies the GateMate cell models)
 - **to lint:** Verible too
 - **for a bitstream:** the OSS CAD Suite (Yosys + slang, nextpnr-himbaechel, gmpack)
 
@@ -184,7 +184,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | Config | 🎁 Power Management | 🟠 | D0, D3hot |
 | Config | AER | ❌ | errors reported as ERR_* messages |
 | Config | 🎁 Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
-| Data | Singular PIO: BAR0, firmware on eduBOS5 (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR |
+| Data | Singular PIO: BAR0, firmware on eduBOS5 (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR; control only while DMA runs ([why](#access-types)) |
 | Data | 🎁 Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | ✅ | the default build; 4 KB, aliased over the BAR |
 | Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | 🎁 [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; `PLUS_DMA`, run on a board |
@@ -202,7 +202,7 @@ The original scope was a minimal EndPoint with PIO. Everything below goes beyond
 <table>
 <tr><th><sub>Bonus</sub></th><th><sub>What it gives</sub></th><th><sub>Status</sub></th></tr>
 <tr><td><sub><a href="2.rtl/README.md#burst-pio-bar2-in-hardware">Burst PIO</a></sub></td><td><sub>BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU</sub></td><td><sub>✅ simulation and Raspberry Pi CM5; openPCIE RC to come</sub></td></tr>
-<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 173/170 MB/s</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
+<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 191/188 MB/s in simulation</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
 <tr><td><sub>Singular PIO in hardware (<a href="2.rtl/README.md#without-the-cpu-plus_edubos5--0"><code>hw_pio</code></a>)</sub></td><td><sub>BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub>Spec extras</sub></td><td><sub>MSI (one vector, 64-bit) ✅, requests only with Bus Master Enable ✅, Messages 🟠, Completion Timeout 🟠, Power Management 🟠: details in the <a href="#feature-matrix">Feature Matrix</a></sub></td><td><sub>✅ / 🟠</sub></td></tr>
 <tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>the LitePCIe PHY wrapper for GateMate</sub></td><td><sub>🟠 in review (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/60">PR #60</a>)</sub></td></tr>
@@ -232,6 +232,8 @@ Our core has two kinds of PIO, so three access types in all:
 <tr><td><sub><b>Burst PIO</b> (BAR2)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware, a 64 KB block RAM</sub></td><td><sub>small blocks; large ones if the host can send full packets</sub></td></tr>
 <tr><td><sub><b>DMA</b></sub></td><td><sub>our EP</sub></td><td><sub>hardware</sub></td><td><sub>large blocks, with any host</sub></td></tr>
 </table>
+
+**Firmware PIO and DMA: no bulk writes to BAR0.** The firmware takes about 30 µs for a 128-byte write. Block writes into BAR0 during DMA use up our posted credits, and the host must hold the Completions for our DMA reads behind them (PCIe ordering, D2a). In simulation H2C DMA fell from 210 to 9 MB/s ([`rtl-bar-dma`](5.sim/README.md)). Send bulk writes to BAR2 (Burst PIO), or build without the CPU (`hw_pio` on BAR0). Control writes are fine: 4-byte writes 20 µs apart cost 4%.
 
 **Full packets make an access fast.** A PCIE packet (TLP) carries up to 256 bytes of data here, or 128 if the host [says so](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes). Each also costs 20 to 24 bytes of overhead, however little it carries. Who builds the packet decides how full it is:
 
@@ -351,11 +353,11 @@ A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 c
 | +BAR2 (`PLUS_BAR2_BURSTPIO`) | +2,336 to 2,650 | +387 | +26 |
 | +DMA (`PLUS_DMA`) | +3,965 to 4,124 | +974 | +8 |
 | +DMA64 (`PLUS_DMA_ADDR64`, with +DMA) | +690 to 955 | +193 | +4 |
-| +DMA test (`PLUS_DMA_TEST`, with +DMA) | +9,868; +13,044 with logos | +2,148; +2,428 | +0; +4 |
+| +DMA test (`PLUS_DMA_TEST`, with +DMA) | +9,868; +13,588 with logos | +2,148; +2,525 | +0; +4 |
 | **all options** | **20,016 (49%)** | **5,553** | **56** |
 
 - **PCLK:** every build meets its 31.25 MHz target, at 31.6 to 40.0 MHz with seed 1. Other seeds land a few MHz either way.
-- **DMA test:** all options plus `PLUS_DMA_TEST` fit (83% `CPE_LT`), but miss 31.25 MHz with seed 1 (29.0 MHz); seeds 2-4 meet it ([size](2.rtl/8.dma/test/README.md#size)). The **all options** row leaves it out.
+- **DMA test:** all options plus `PLUS_DMA_TEST` fit (85% `CPE_LT`) and meet 31.25 MHz with seeds 1-4 (33.1 MHz with seed 1) ([size](2.rtl/8.dma/test/README.md#size)). The **all options** row leaves it out.
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **`DMA_TAGS` 8** instead of 4 (the full build): +2 `RAM_HALF`, +162 `CPE_FF`, PCLK 35.0 instead of 37.4 MHz (seed 1). No gain in DMA throughput against our host model, so 4 stays.
 
@@ -364,6 +366,8 @@ Measured 2026-12-08 with [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utiliz
 --------------------
 
 # Bringup, Debug, Lab Validation and Measurements
+
+## Lab setup
 
 ### Hosts
 
@@ -375,6 +379,8 @@ We test against four hosts, in this order:
 4. **Artix-7, Behind Switch:** the same, through the backplane's PCIE switch. Planned.
 
 > Why both Artix-7 topologies? The EP learns its bus and device number from the Type 0 configuration writes. It must return them in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes it passes Direct and fails Behind Switch.
+
+### Jigs
 
 The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measures and how: [6.test](6.test/README.md).
 
@@ -390,9 +396,30 @@ The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measure
 
 How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-10: [6.test](6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream). Loading alone: [4.build](4.build/README.md#load-the-bitstream).
 
-### Access Performance for our core
+## DMA testing on the board
 
-<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.50 and 0.25 with 4 bytes, 0.68 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 139 and 138; with 256 bytes: 173 and 170" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
+### Video DMA over our PCIE
+
+<div align="center">
+  <a href="0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.mp4"><img width="70%" alt="Video DMA over our PCIE, 2026-12-17 (click to watch): 1080p camera video, EP to host by DMA, 148 MB/s, 0 errors" src="0.doc/1.pcb/test-results/Intergalaktik---2026-12-17/video-over-PCIE--2026-12-17.png"></a>
+  <br><em>Video DMA over our PCIE, 2026-12-17 (click to watch)</em>
+</div>
+
+A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the host by DMA (EP to host), Gen1 x1. The host's overlay, 13 minutes in:
+
+- **148 MB/s,** 35 frames a second, 117.75 GB moved.
+- **0 errors:** CRC 0, sequence gaps 0, buffers lost 0, frames dropped 0, 28,312 frames checked.
+
+> **The camera and the Raspberry Pi set this rate, not our core.** 1080p YUYV at 35 frames a second is 145 MB/s, all the camera sends. Our DMA writer does about 210 MB/s toward the host in simulation, and held 181.71 MB/s on this board (below).
+
+### Rates
+
+- **EP to host,** a frame generator before the DMA writer held **181.71 MB/s** for 30 minutes: 327 GB, 0 bad frames ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+- **`dma_rate`: 176 MB/s,** measured before `2d63b41`, which took the simulation from 173 to 191. To be measured again.
+
+## Access Performance for our core
+
+<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.49 and 0.25 with 4 bytes, 0.66 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 172 and 169; with 256 bytes: 191 and 188" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
 
 - **On Linux, DMA beats 8-byte PIO almost 3 times toward the EP, and 30 times toward the host.** And the CPU is free.
 - **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
@@ -408,27 +435,26 @@ MB/s of data. Each way in keeps its speed whatever else the build has (within 1.
 <tr><th>4 B</th><th>8 B</th><th>64 B</th><th>128 B</th><th>256 B</th></tr>
 <tr><td rowspan="2">⚡ <b>BAR0 in hardware</b><br><sub>or BAR2, Burst PIO</sub></td><td rowspan="2"><b>default</b><br><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td>host → EP</td><td align="right">40.6</td><td align="right">62</td><td align="right">178</td><td align="right"><b>205</b></td><td align="right"><b>220</b></td></tr>
 <tr><td>EP → host</td><td align="right">3.2</td><td align="right">5.8</td><td align="right">31</td><td align="right"><b>182</b></td><td align="right"><b>197</b></td></tr>
-<tr><td rowspan="2">🧠 <b>BAR0, eduBOS5 firmware</b></td><td rowspan="2"><code>PLUS_EDUBOS5</code></td><td>host → EP</td><td align="right">0.50</td><td align="right">0.68</td><td align="right">3.0</td><td align="center">–</td><td align="center">–</td></tr>
-<tr><td>EP → host</td><td align="right">0.25</td><td align="right">0.47</td><td align="right">2.9</td><td align="right">5.7</td><td align="right">5.7</td></tr>
-<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">139</td><td align="right">173</td></tr>
-<tr><td>EP → host</td><td align="right">138</td><td align="right">170</td></tr>
+<tr><td rowspan="2">🧠 <b>BAR0, eduBOS5 firmware</b></td><td rowspan="2"><code>PLUS_EDUBOS5</code></td><td>host → EP</td><td align="right">0.49</td><td align="right">0.66</td><td align="right">2.9</td><td align="center">–</td><td align="center">–</td></tr>
+<tr><td>EP → host</td><td align="right">0.25</td><td align="right">0.47</td><td align="right">2.8</td><td align="right">5.6</td><td align="right">5.6</td></tr>
+<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">172</td><td align="right">191</td></tr>
+<tr><td>EP → host</td><td align="right">169</td><td align="right">188</td></tr>
 </table>
 
 - **4, 8 and 64 B:** one load or store of a Linux CPU (64 is write-combined: on BAR2 from user space, on BAR0 with a kernel driver). **128 and 256 B:** full packets, from host hardware (bursts) or the DMA.
 - **– :** no such access. The firmware answers bursts only for reads: about 90 µs for a 512-byte read.
-- **Small differences:** BAR2 writes 4 B at 41.2. The DMA's EP → host rate at 256 B is 171 in some builds. `PLUS_DMA_ADDR64` leaves the DMA's rate alone.
+- **Small differences:** BAR2 writes 4 B at 40.8. `PLUS_DMA_ADDR64` costs the DMA 1.5 % at 256 B and about 2.3 % at 128: its headers are longer ([64-bit addresses](2.rtl/8.dma/README.md#64-bit-addresses)).
 - **eduBOS5 as the *host*** (openPCIE's Root Complex, not measured here): 3.8 / 0.8 MB/s with 4 bytes, 13.5 / 6.1 with 128.
 
-Measured 2026-12-07 in co-simulation, our RTL against openPCIE_BFM's Root Complex, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size per build: [Build options](#build-options-size-and-utilization).
+Measured 2026-12-17 in co-simulation, our RTL against openPCIE_BFM's Root Complex, Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. Size per build: [Build options](#build-options-size-and-utilization).
 
 #### On a board
 
 A Raspberry Pi CM5 host (Cortex-A76), build +BAR2 +DMA, on BAR2.
 
 - **PIO writes hit the host's ceiling, not ours.** The CM5 issues about 4.9 million writes a second at any size. So 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62.
-- **DMA and 64-byte write-combined writes match the table within 3 %.** DMA: 176 MB/s (`dma_rate`), looping both ways at once, as in simulation.
+- **64-byte write-combined writes match the table within 3 %.** DMA on the board: [above](#dma-testing-on-the-board).
 - **Reads one at a time are about 40 % slower:** the CM5 adds about 1 µs to each. A CPU reading an array keeps about 4 in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
-- **EP to host,** a frame generator before the DMA writer held **181.71 MB/s** for 30 minutes: 327 GB, 0 bad frames ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 **Write-combined from user space.** On that board BAR2 was not yet prefetchable. Its 64-byte write-combined writes (182 MB/s) needed a kernel `ioremap_wc()` mapping. Now a BAR that is only RAM is prefetchable (BAR2, 64-bit), and Linux gives user space `resource2_wc`, no driver needed ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
 
@@ -633,6 +659,7 @@ A sampler of relevant posts:
 <tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/42">prjpeppercorn#42</a></sub></td><td><sub>expose nextpnr's <code>timing_opt</code> pass on GateMate (<code>-o timing-opt</code>), as openXC7 does for Xilinx (<a href="4.build/README.md#timing-closure-difficulties">timing closure</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1954">nextpnr#1954</a></sub></td><td><sub>a post-route critical-path pass for himbaechel, GateMate included</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1968">nextpnr#1968</a></sub></td><td><sub>placement-aware register and logic replication, to replace our hand-made copies (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2015">nextpnr#2015</a></sub></td><td><sub>static placer hangs in "Strict legalising" when 20K RAM halves take every block RAM; a 40K block finds no place (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/68">#68</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6587">yosys#6587</a></sub></td><td><sub>register and logic replication by fanout, <code>max_fanout</code> (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/43">prjpeppercorn#43</a></sub></td><td><sub>no CC_SERDES port timing, so a timing PASS does not cover the SerDes ports (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/35">#35</a>, TX_NEG workaround); same gap in <a href="https://github.com/YosysHQ/nextpnr/issues/1882">nextpnr#1882</a></sub></td><td><sub>open: Cologne Chip will add the timings</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6500">yosys#6500</a></sub></td><td><sub><code>read_slang --best-effort-hierarchy</code>: a modport output the module never assigns (per-block build)</sub></td><td><sub>open</sub></td></tr>
@@ -644,7 +671,7 @@ A sampler of relevant posts:
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9519">verilator#9519</a></sub></td><td><sub>no <code>ENUMVALUE</code> when an integral output port drives an enum (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>closed (fixed, <a href="https://github.com/verilator/verilator/pull/9536">verilator#9536</a>)</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1969">iverilog#1969</a></sub></td><td><sub>a member of a struct parameter is rejected, then ivl aborts (<code>net_scope.cc:516</code>) (<code>tlp_rx</code> now takes <code>INIT_HDR</code>/<code>INIT_DATA</code>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1970">iverilog#1970</a></sub></td><td><sub>an interface port passed on to an instance: its members can no longer be read (<code>pcie_core</code>, <code>pcie_top</code>, <code>trn_top</code> read them into signals first)</sub></td><td><sub>open</sub></td></tr>
-<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1961">iverilog#1961</a></sub></td><td><sub>an integral output port drives an enum without an error (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1961">iverilog#1961</a></sub></td><td><sub>an integral output port drives an enum without an error (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>fixed upstream, not yet in our build</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1957">iverilog#1957</a></sub></td><td><sub>an instance in a generate block takes no interface instance of its module (<code>hw_pio</code> in <code>pcie_core</code>; now instantiated always, our EP RTL runs on Icarus)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1820">iverilog#1820</a></sub></td><td><sub><code>unique if</code> / <code>priority if</code>: syntax error (eduBOS5; the Makefile hands Icarus plain-<code>if</code> copies)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/266">iverilog#266</a> (comment)</sub></td><td><sub>unpacked structs (PeakRDL's <code>csr_pkg.sv</code>, which <code>4.build/MakefileCSR</code> now makes packed)</sub></td><td><sub>open</sub></td></tr>

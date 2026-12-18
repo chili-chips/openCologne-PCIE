@@ -51,7 +51,8 @@ module tlp_rx_dispatch
   typedef enum logic [1:0] {
     IDLE = 2'd0,
     XFER = 2'd1,  // its words leave the queue
-    DONE = 2'd2   // what is to be done with it is done, unless it went to the user
+    DONE = 2'd2,  // what is to be done with it is done, unless it went to the user
+    READ = 2'd3   // a CfgRd: the config space's read data into a flop, then DONE
   } state_e;
 
   state_e           state;
@@ -190,10 +191,14 @@ module tlp_rx_dispatch
           if (last && (act == A_APP)) begin
             state <= IDLE;
           end
+          else if (last && (act == A_CFG_RD)) begin
+            state <= READ;
+          end
           else if (last) begin
             state <= DONE;
           end
         end
+        READ:    state <= DONE;
         default: state <= IDLE;
       endcase
       rel.valid <= last & ~is_cpl;
@@ -259,6 +264,16 @@ module tlp_rx_dispatch
     end
   end
 
+  // A CfgRd's data, taken in READ: the config space's read mux is deep and
+  // far away. A clock more for a config read does not matter
+  logic [31:0] rdata;
+
+  always_ff @(posedge clk) begin
+    if (state == READ) begin
+      rdata <= cfg_rdata;
+    end
+  end
+
   // The Completion, or the Message PME_TO_Ack
   logic [1:0] fbe_lo, fbe_hi, lbe_hi;
   logic [10:0] len;
@@ -297,7 +312,7 @@ module tlp_rx_dispatch
     cpl.attr         = dw01.dw0.attr;
     cpl.requester_id = dw01.dw1.req.requester_id;
     cpl.tag          = dw01.dw1.req.tag;
-    cpl.data         = cfg_rdata;
+    cpl.data         = rdata;
     cpl.msg_code     = MSG_PME_TO_ACK;
     cpl.msg_route    = MSG_ROUTE_GATHER;
     cpl.status       = CPL_SC;
