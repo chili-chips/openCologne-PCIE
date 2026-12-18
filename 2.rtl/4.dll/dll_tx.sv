@@ -13,8 +13,8 @@
 //   Nothing starts outside L0: in Recovery the MAC sends Ordered Sets and
 //   would drop a packet (4.2.6.4). A packet cut as the LTSSM left L0 is made
 //   good: a TLP is replayed; an Ack and the UpdateFCs go out at once when L0
-//   is back (3.5.3.1, 2.6.1.2). Nothing starts either while the MAC needs a
-//   word for a SKP Ordered Set (4.2.7.1).
+//   is back (3.5.3.1, 2.6.1.2). When the MAC needs a word for a SKP Ordered
+//   Set (4.2.7.1), nothing starts for one clock: that word goes free.
 //
 //   InitFC (3.3.1): P, NP, Cpl, over and over, while dl_state is FC_INIT1
 //   or FC_INIT2.
@@ -78,6 +78,8 @@ module dll_tx
   assign fc_all   = (active & (fc_cnt == '0)) | l0_back;
 
   // ---- What goes next ----------------------------------------------------------
+  logic      at_end;  // no packet goes on past this clock
+  logic      skp_gap;  // a free word for the SKP is made: packets may start again
   logic      go;  // a packet may start
   logic      dllp_wants;
   logic      dllp_go;
@@ -86,7 +88,10 @@ module dll_tx
   fc_class_e init_class;  // the next InitFC
   fc_class_e fc_class;
 
-  assign go         = l0 & ~skp_due & (~tlp_sending | tlp_last);
+  // SKP: one word. While skp_due, nothing starts for one clock at a packet's
+  // end. The word behind that packet goes out free, and the MAC takes it.
+  assign at_end     = l0 & (~tlp_sending | tlp_last);
+  assign go         = at_end & (~skp_due | skp_gap);
   assign dllp_wants = want_nak | want_ack | init | (|fc_wait);
   assign dllp_go    = go & dllp_wants & ~inactive;
   assign fc_go      = dllp_go & ~want_nak & ~want_ack;
@@ -113,6 +118,7 @@ module dll_tx
       fc_cnt     <= '0;
       l0_q       <= 1'b0;
       init_class <= FC_P;
+      skp_gap    <= 1'b0;
     end
     else if (inactive) begin  // the link went down: nothing left to send
       ack_wait   <= 1'b0;
@@ -121,9 +127,11 @@ module dll_tx
       fc_cnt     <= '0;
       l0_q       <= l0;
       init_class <= FC_P;
+      skp_gap    <= skp_due & (skp_gap | at_end);
     end
     else begin
       l0_q     <= l0;
+      skp_gap  <= skp_due & (skp_gap | at_end);
       // a Nak acknowledges too, so it stands for an Ack that waits (3.5.2.1)
       nak_wait <= want_nak & ~dllp_go;
       ack_wait <= want_ack & ~dllp_go;

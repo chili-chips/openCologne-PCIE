@@ -295,7 +295,7 @@ It prints MPS, MRRS, MB/s and the counts; it exits 0 only with 0 errors and fram
 <tr><th><sub>Run</sub></th><th><sub>What</sub></th><th><sub>Result</sub></th></tr>
 <tr><td><sub><code>dma-frame-test -S</code></sub></td><td><sub>the host's checker against its generator: 5 scenes, clean and each fault kind</sub></td><td><sub>✅ 40 of 40</sub></td></tr>
 <tr><td><sub><a href="../2.rtl/8.dma/test/sim/run-frame.sh"><code>run-frame.sh</code></a></sub></td><td><sub>generator and checker RTL against the model: random sizes, scenes, pace, demo, gaps; each fault kind both ways</sub></td><td><sub>✅; 8 of 8 mutants caught</sub></td></tr>
-<tr><td><sub>co-simulation, case <code>dma-frame</code></sub></td><td><sub>through the whole stack, the RC model as host: each way clean, each fault kind each way, both at once</sub></td><td><sub>✅ 0 violations; MPS 256, no host limit (<code>max_perf</code>): 213 MB/s EP → host, 224 host → EP; behind the CM5 model (<code>cm5_rpi</code>): 213 and 178 (<a href="../2.rtl/8.dma/test/README.md#simulation">all hosts</a>)</sub></td></tr>
+<tr><td><sub>co-simulation, case <code>dma-frame</code></sub></td><td><sub>through the whole stack, the RC model as host: each way clean, each fault kind each way, both at once</sub></td><td><sub>✅ 0 violations; MPS 256, no host limit (<code>max_perf</code>): 215 MB/s EP → host, 224 host → EP; behind the CM5 model (<code>cm5_rpi</code>): 215 and 179 (<a href="../2.rtl/8.dma/test/README.md#simulation">all hosts</a>)</sub></td></tr>
 </table>
 
 ## Eye scan, jitter and protocol analysis

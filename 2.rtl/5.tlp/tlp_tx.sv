@@ -113,13 +113,15 @@ module tlp_tx
 
   // ---- One candidate at a time, at the gate -------------------------------------------------
   // Its verdict (ok_q) is safe a clock late: a limit only grows, and consumed
-  // moves only at our own start, reaching data_left 2 clocks later, while
-  // that TLP is still being sent. Both sources hold a head until taken.
+  // moves only at our own start, reaching data_left 2 clocks later. A TLP of
+  // 2 words is out by then, so ok_q skips the clock after a start
+  // (start_q). Both sources hold a head until taken.
   src_e cand;
   logic app_go, int_go;  // a TLP's first word is there, and may go
   logic dropping;  // the user's TLP at the head is dropped (below)
   logic c_ok;
   logic v_q, ok_q;  // last clock's verdict on cand, and it is about cand
+  logic   start_q;  // a TLP passed the gate last clock: its credits are not in data_left yet
   logic   flip;  // try the other source next
 
   // D2a: a Completion must not pass a Posted Request (2.4.1). It waits for the
@@ -153,9 +155,10 @@ module tlp_tx
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
-      cand <= SRC_INT;
-      v_q  <= 1'b0;
-      ok_q <= 1'b0;
+      cand    <= SRC_INT;
+      v_q     <= 1'b0;
+      ok_q    <= 1'b0;
+      start_q <= 1'b0;
     end
     else begin
       if (flip && (cand == SRC_APP)) begin
@@ -164,18 +167,34 @@ module tlp_tx
       else if (flip) begin
         cand <= SRC_APP;
       end
-      v_q  <= ~flip;
-      ok_q <= c_ok;
+      v_q     <= ~flip;
+      ok_q    <= c_ok & ~start_q;
+      start_q <= start;
     end
   end
 
   // ---- The TLP, word by word -----------------------------------------------------------------
-  // The next TLP starts once tx_ready is back; the DLL drops it from the clock
-  // after a TLP's first word to the clock after its last.
+  // A TLP's first word goes as it passes the gate, the rest one a clock. The
+  // next TLP starts once tx_ready is back; the DLL drops it from the clock
+  // after a TLP's first word to the clock after its last. So one clock goes
+  // free between two TLPs.
   logic sending;
   src_e sel;
+  src_e cur;  // the source of this clock's word
   logic half;  // the last word has one DW
+  logic half_now;
   logic src_valid, src_last, src_take;
+
+  always_comb begin
+    if (sending) begin
+      cur      = sel;
+      half_now = half;
+    end
+    else begin
+      cur      = cand;
+      half_now = (cand == SRC_APP) ? app_head.half : int_src.half;
+    end
+  end
 
   // Bus Master Enable 0 forbids Memory Requests (7.5.1.1). Our choice: a
   // user's MemWr at the head is dropped word by word, as a held one would
@@ -196,10 +215,10 @@ module tlp_tx
   assign drop_take = dropping & app_valid;
 
   assign start = ~sending & tx_ready & v_q & ok_q;
-  assign src_valid = (sel == SRC_APP) ? app_valid : int_src.valid;
-  assign src_last = (sel == SRC_APP) ? app_head.last : int_src.last;
-  assign src_take = sending & src_valid;
-  assign int_ready = src_take & (sel == SRC_INT);
+  assign src_valid = (cur == SRC_APP) ? app_valid : int_src.valid;
+  assign src_last = (cur == SRC_APP) ? app_head.last : int_src.last;
+  assign src_take = (sending | start) & src_valid;
+  assign int_ready = src_take & (cur == SRC_INT);
 
   // SIM_RACE: pci_eerie's TX arbiter bug, planted. It took the user's beat on
   // the source's ready alone: when its own CfgRd Completion got the slot, a
@@ -208,7 +227,7 @@ module tlp_tx
   // passes the gate, so no user TLP goes again.
   logic  race_take;
   assign race_take    = SIM_RACE & start & (cand == SRC_INT) & app_go;
-  assign app_tx_ready = (src_take & (sel == SRC_APP)) | drop_take | race_take;
+  assign app_tx_ready = (src_take & (cur == SRC_APP)) | drop_take | race_take;
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -229,9 +248,9 @@ module tlp_tx
       half    <= 1'b0;
     end
     else if (start) begin
-      sending <= 1'b1;
+      sending <= ~src_last;
       sel     <= cand;
-      half    <= (cand == SRC_APP) ? app_head.half : int_src.half;
+      half    <= half_now;
     end
     else if (src_take && src_last) begin
       sending <= 1'b0;
@@ -245,10 +264,10 @@ module tlp_tx
     end
     else if (src_take) begin
       tx.valid <= 1'b1;
-      tx.first <= (sel == SRC_APP) ? app_head.first : int_src.first;
+      tx.first <= (cur == SRC_APP) ? app_head.first : int_src.first;
       tx.last  <= src_last;
-      tx.data  <= (sel == SRC_APP) ? app_head.data : int_src.data;
-      tx_half  <= src_last & half;
+      tx.data  <= (cur == SRC_APP) ? app_head.data : int_src.data;
+      tx_half  <= src_last & half_now;
     end
     else begin
       tx      <= '0;
@@ -308,7 +327,7 @@ module tlp_tx
     end
     else begin
       rd_sent <= src_take
-              & (sel == SRC_APP)
+              & (cur == SRC_APP)
               & app_head.first
               & app_head.req
               & (app_head.fc_class == FC_NP);

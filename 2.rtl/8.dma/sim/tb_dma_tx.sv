@@ -11,7 +11,11 @@
 //     room for a largest one, 0 to 2 clocks after it looked, and then sends
 //     it whole, whatever rdy says: a beat it sends while rdy is low is lost.
 //   - The TL: rdy drops only between TLPs, while a largest TLP would not
-//     fit; free_words walks at random around that threshold.
+//     fit; free_words walks at random around that threshold, or around the
+//     backlog limit (DMA_TX_BACKLOG largest TLPs queued). No MemWr may start
+//     below that limit.
+//   - Reads that go below (dn_req), at random: the DMA's turn must end after
+//     the TLP under way.
 //   - The DMA: random MRds (2 to 128 DWs) and MemWrs (2 to 32 DWs, inside a
 //     4 KB page, random data, random gaps in the data). With PLUS_DMA_ADDR64
 //     (top_pkg; run-tx.sh --addr64) half of them at 4 GB or above: a 4-DW
@@ -33,6 +37,10 @@ module tb_dma_tx
   localparam int FREE_MIN = TRN_TLP_MAX_BEATS + 4;
   localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
+  localparam int Q_BEATS = (1 << TRN_TX_ADDR_W) - 1;
+  localparam int CAP = Q_BEATS - DMA_TX_BACKLOG * TRN_TLP_MAX_BEATS;  // a MemWr starts from here
+  localparam int CAP_LO = CAP - 40;  // ... the other band free_words walks in
+  localparam int CAP_HI = (CAP + 40 > Q_BEATS) ? Q_BEATS : CAP + 40;
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
 
   int unsigned seed = 1;
@@ -61,6 +69,11 @@ module tb_dma_tx
   logic          wd_vld = 1'b0;
   logic          wd_rdy;
   logic   [63:0] wd_dat = '0;
+  logic          dn_req = 1'b0;  // a read went below
+  logic          dn_wait = 1'b0;  // ... the DMA's turn must end
+  int            dn_tlps = 0;  // DMA TLPs begun since, before below's turn
+  int            n_dn_req = 0;
+  logic          hi_band = 1'b0;  // free_words walks around CAP, not a TLP
 
   trn_tx_if tx_tl ();
   trn_tx_if tx_dn ();
@@ -74,6 +87,7 @@ module tb_dma_tx
       .requester_id (REQ_ID),
       .pause        (pause),
       .bme          (bme),
+      .dn_req       (dn_req),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),
@@ -278,10 +292,45 @@ module tb_dma_tx
     end
     else begin
       // free_words: a random walk around the thresholds, a step a clock at most;
-      // once stopped, up only, so the drain sees room within about 35 clocks
-      if ((urnd() % 2) == 0) begin
-        automatic int f = int'(tx_tl.free_words) + ((stop || (urnd() % 2)) ? 1 : -1);
-        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
+      // once stopped, the queue empties: the drain sees room at once
+      // The high band: CAP_LO to CAP_HI, entered at random in it; stopped, up to the top
+      if ((urnd() % 256) == 0) hi_band <= ~hi_band;
+      if (stop) begin
+        tx_tl.free_words <= trn_words_t'(Q_BEATS);
+      end
+      else if (hi_band && tx_tl.free_words < trn_words_t'(CAP_LO)) begin
+        tx_tl.free_words <= trn_words_t'(CAP_LO + urnd() % (CAP_HI - CAP_LO + 1));
+      end
+      else if (!hi_band && tx_tl.free_words > trn_words_t'(FREE_HI)) begin
+        tx_tl.free_words <= trn_words_t'(FREE_HI);
+      end
+      else if ((urnd() % 2) == 0) begin
+        automatic int f  = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
+        automatic int lo = hi_band ? CAP_LO : FREE_LO;
+        automatic int hi = hi_band ? CAP_HI : FREE_HI;
+        tx_tl.free_words <= trn_words_t'((f < lo) ? lo : (f > hi) ? hi : f);
+      end
+      if (wr_vld && wr_rdy && DMA_TX_BACKLOG != 0 && tx_tl.free_words < trn_words_t'(CAP)) begin
+        $error("TL: a MemWr picked with %0d beats free, below the backlog limit %0d", tx_tl.free_words, CAP);
+        errors++;
+      end
+      // a read below, now and then: after it, the TLP under way ends the
+      // DMA's turn. One picked in this clock still counts as under way
+      dn_req <= ((urnd() % 512) == 0) & ~stop;
+      if (dn_req) begin
+        n_dn_req++;
+        dn_wait <= 1'b1;
+        dn_tlps <= 0;
+      end
+      else if (dn_wait && (tx_dn.free_words != '0 || (tx_dn.vld && tx_dn.sof && tx_dn.rdy))) begin
+        dn_wait <= 1'b0;  // below's turn, or a TLP of theirs
+      end
+      else if (dn_wait && tx_tl.vld && tx_tl.rdy && tx_tl.sof && dut.st == dut.S_DMA) begin
+        dn_tlps <= dn_tlps + 1;
+        if (dn_tlps >= 1) begin
+          $error("TL: a DMA TLP begun after the read below, beyond the one under way");
+          errors++;
+        end
       end
       // pause: long stretches, now and then
       if ((urnd() % 64) == 0) pause <= ~pause;

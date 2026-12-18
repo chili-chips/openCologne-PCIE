@@ -32,7 +32,7 @@ CI builds the plugin at `CHECKRTL_SHA` ([`lint.yml`](../.github/workflows/lint.y
 ```sh
 # checkrtl for the Yosys on PATH, as lint.yml builds it (CHECKRTL_SHA there)
 git clone -q --filter=blob:none --no-checkout https://github.com/chipsalliance/uhdm2rtlil.git checkrtl-src
-git -C checkrtl-src checkout -q e5d9d06f -- src/plugins/checkrtl
+git -C checkrtl-src checkout -q 80c03eb8 -- src/plugins/checkrtl
 cd checkrtl-src/src/plugins/checkrtl && mkdir -p obj ~/checkrtl
 cmake -DSRC="$PWD/models" -DOUT="$PWD/obj/models_builtin.inc" -P models_embed.cmake
 cmake -DYOSYS="$(command -v yosys)" -DOUT="$PWD/obj/yosys_built_for.inc" -P version_guard.cmake
@@ -57,8 +57,8 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
 | Yosys | 0.72+25 (main `6655329b`, OSS CAD Suite 2026-12-17; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
-| checkrtl | chipsalliance/uhdm2rtlil `e5d9d06f`, built for the OSS CAD Suite 2026-12-17 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
-| Icarus Verilog | 14.0 (devel, master `837b0c0e5`, 2026-11-30) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
+| checkrtl | chipsalliance/uhdm2rtlil `80c03eb8`, built for the OSS CAD Suite 2026-12-17 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
+| Icarus Verilog | 14.0 (devel, master `c8785cc6f`, 2026-12-18) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
 | Verilator | 5.055 (devel, master `v5.054-519-gaf83d9f1`, 2026-12-04; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.34.0 | co-sim (`make SIM=janushdl run`): `EP=model`, and `EP=rtl` since 0.34.0 ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
 | nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`), re-timed with it 2026-12-17 | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | meets 31.25 MHz on seeds 1-4: default 40-44 MHz, all options 34-42, DMA + test 33-37. All options + DMA test: 35-37 MHz on seeds 2 and 3, 29.7 on seed 6; seeds 1, 4 and 5 stall in "Strict legalising" |

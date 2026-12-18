@@ -31,8 +31,12 @@
 //   no Tx room (free_words 0), and waits 3 clocks for a TLP they may just
 //   have started and for the one in flight to end. Then it sends up to
 //   BURST TLPs, and gives the Tx side back for at least WINDOW clocks.
-//   Between two MemWrs the Writer is idle for 2 clocks, so the DMA keeps
-//   its turn for 3 idle clocks before it gives the Tx side back.
+//   The turn ends after 3 clocks with nothing to send, and after the TLP
+//   under way when a read went below (dn_req): its Completion waits there.
+//
+//   Backlog: a MemWr starts only while the TL's TX queue holds fewer than
+//   BACKLOG largest TLPs. More would only make the MRds, and every
+//   Completion behind them, wait (D2a).
 //==========================================================================
 
 module dma_tx
@@ -40,16 +44,18 @@ module dma_tx
   import tl_pkg::*;
   import trn_pkg::*;
 #(
-    parameter  int MAX_DW = DMA_MAX_DW,         // largest MRd: MRRS 512 bytes
-    parameter  int BURST  = DMA_TX_BURST,       // DMA TLPs a turn
-    parameter  int WINDOW = DMA_TX_WINDOW,      // clocks the Tx side is back below
-    localparam int CW     = $clog2(MAX_DW) + 1
+    parameter  int MAX_DW  = DMA_MAX_DW,         // largest MRd: MRRS 512 bytes
+    parameter  int BURST   = DMA_TX_BURST,       // DMA TLPs a turn
+    parameter  int WINDOW  = DMA_TX_WINDOW,      // clocks the Tx side is back below
+    parameter  int BACKLOG = DMA_TX_BACKLOG,     // largest TLPs queued in the TL; 0: no limit
+    localparam int CW      = $clog2(MAX_DW) + 1
 ) (
     input  logic               clk,
     input  logic               rst_n,
     input  pcie_id_t           requester_id,  // cfg.id
     input  logic               pause,         // an MSI waits: no new MRd or MemWr
     input  logic               bme,           // Bus Master Enable: MRd and MemWr may go
+    input  logic               dn_req,        // a read went to the blocks below
 
     input  logic               mrd_vld,
     output logic               mrd_rdy,
@@ -93,14 +99,33 @@ module dma_tx
   logic  dn_mid;  // a TLP from below is in flight
   logic  pend;
 
+  // The queue's room for BACKLOG largest TLPs gone: 511 - BACKLOG x 34 beats at MPS 256
+  localparam int Q_BEATS = (1 << TRN_TX_ADDR_W) - 1;
+  logic wr_room;  // the backlog has room
+  if (BACKLOG == 0) begin : g_no_backlog
+    assign wr_room = 1'b1;
+  end
+  else begin : g_backlog
+    localparam trn_words_t FREE_MIN = trn_words_t'(Q_BEATS - BACKLOG * TRN_TLP_MAX_BEATS);
+    assign wr_room = (tx_tl.free_words >= FREE_MIN);
+  end
+
   // Bus Master Enable clear: no Memory Requests (Base 2.1, 7.5.1.1). The TL
   // would hold one at the head of its TX queue, and every TLP behind it,
   // CplDs included: they may not pass a posted MemWr (2.4.1, D2a). So no MRd
   // or MemWr starts here while it is clear; a TLP under way ends, and
   // dma_csr's CplDs still go.
   logic  hold;  // no new MRd or MemWr
-  assign hold = pause | ~bme;
-  assign pend = (~hold & (mrd_vld | wr_vld)) | tx_csr.vld;
+  logic  wr_go;  // a MemWr may start
+  assign hold  = pause | ~bme;
+  assign wr_go = wr_vld & wr_room;
+  assign pend  = (~hold & (mrd_vld | wr_go)) | tx_csr.vld;
+
+  // A read went below: the turn ends after its TLP. Cleared when they
+  // start a TLP, or when they let a whole turn go by without one.
+  logic dn_want;
+  logic dn_armed;  // dn_want was set as their turn began
+  logic dn_sent;  // they started a TLP in their turn
 
   // ---- The DMA's TLPs ---------------------------------------------------------
 
@@ -137,9 +162,9 @@ module dma_tx
                   & (b == B_IDLE)
                   & ~hold
                   & mrd_vld
-                  & (~wr_vld | last_wr)
+                  & (~wr_go | last_wr)
                   & ~pick_csr;
-  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_vld & ~pick_mrd & ~pick_csr;
+  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_go & ~pick_mrd & ~pick_csr;
   assign mrd_rdy = pick_mrd;
   assign wr_rdy = pick_wr;
 
@@ -232,6 +257,9 @@ module dma_tx
       win      <= '0;
       n_tlp    <= '0;
       dn_mid   <= 1'b0;
+      dn_want  <= 1'b0;
+      dn_armed <= 1'b0;
+      dn_sent  <= 1'b0;
       b        <= B_IDLE;
       last_wr  <= 1'b0;
       j        <= '0;
@@ -245,6 +273,20 @@ module dma_tx
     else begin
       if (conn && tx_dn.vld && tx_tl.rdy) begin
         dn_mid <= ~tx_dn.eof;
+      end
+      if (conn && tx_dn.vld && tx_dn.sof && tx_tl.rdy) begin
+        dn_sent <= 1'b1;
+      end
+      if (dn_req) begin
+        dn_want  <= 1'b1;
+        dn_armed <= 1'b0;  // a new read: it gets a turn of its own
+      end
+      else if (conn && tx_dn.vld && tx_dn.sof) begin
+        dn_want <= 1'b0;
+      end
+      else if (st == S_HOLD && hold_cnt == 2'd3 && !dn_mid && !tx_dn.vld
+               && dn_armed && !dn_sent) begin
+        dn_want <= 1'b0;  // their turn went by without a TLP: the read was not theirs to answer
       end
 
       unique case (st)
@@ -262,28 +304,33 @@ module dma_tx
             hold_cnt <= hold_cnt + 2'd1;
           end
           else if (!dn_mid && !tx_dn.vld) begin
-            st    <= S_DMA;
-            n_tlp <= '0;
+            st       <= S_DMA;
+            n_tlp    <= '0;
+            dn_armed <= 1'b0;
           end
         end
         S_DMA: begin
           gap <= '0;
           if (b == B_IDLE && !pend) begin  // nothing more to send, for now
             if (gap == 2'd2) begin
-              st  <= S_DN;
-              win <= WIN_SET;
+              st       <= S_DN;
+              win      <= WIN_SET;
+              dn_armed <= dn_want & ~dn_req;
+              dn_sent  <= 1'b0;
             end
             else begin
               gap <= gap + 2'd1;
             end
           end
           else if (b_go && b_eof) begin
-            if (n_tlp < TLP_LAST) begin
+            if (n_tlp < TLP_LAST && !dn_want) begin
               n_tlp <= n_tlp + 1'b1;
             end
             else begin
-              st  <= S_DN;
-              win <= WIN_SET;
+              st       <= S_DN;
+              win      <= WIN_SET;
+              dn_armed <= dn_want & ~dn_req;
+              dn_sent  <= 1'b0;
             end
           end
         end

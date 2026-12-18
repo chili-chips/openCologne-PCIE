@@ -165,7 +165,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 
 ## Retry Buffer
 - **14 slots** in one block RAM, each for a largest TLP as it goes out, STP, sequence number, LCRC and END included ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). `RETRY_ADDR_WIDTH` in [`top_pkg`](../top_pkg.sv) sets the RAM's size.
-- **Sent back to back.** The next TLP follows in the clock after END, unless a DLLP or an SKP ordered set (`mac.skp_due`) is waiting. So EP → host runs near the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)).
+- **Sent back to back.** The next TLP follows in the clock after END, unless a DLLP is waiting; an SKP ordered set (`mac.skp_due`) takes one word. The TL hands over the next TLP 2 PCLKs after the last word of one, so one PCLK goes free between them. So EP → host runs near the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)).
 - **Release** follows `ACKD_SEQ` alone: an Ack frees every slot up to the TLP it names.
 - **Replay**, on a NAK or when `REPLAY_TIMER` expires (3.5.2.1), restarts from the first TLP not Acked, once the TLP in flight is out. If an Ack comes meanwhile, the replay skips what it covers (5.sim SVA `a_release`).
 - **`REPLAY_TIMER`** runs while a sent TLP is not Acked, in L0 only, from the last Symbol of the first one. An Ack that releases a TLP restarts it, and so does a replay. It expires after 1400 Symbol Times at Max_Payload_Size 128 and 2480 at 256. That is just inside Table 3-4's 711 and 1248 +100% (x1), so a host with slow Acks, like a Raspberry Pi CM5 (about 1000), causes no replays.

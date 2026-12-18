@@ -121,9 +121,18 @@ module tlp_rx_dispatch
              & (~needs_cpl(q_head[q].act) | cpl_ready);
     end
   end
-  // both: the non-posted one goes
+  // both: the non-posted one goes. One we answer here waits for the user's
+  // last beat to go: nothing new to the user meanwhile, or a stream of DMA
+  // Completions would hold a Configuration Request as long as it lasts.
+  logic hold_p;
+
+  assign hold_p = q_valid[1]
+                & ~np_waits
+                & needs_cpl(q_head[1].act)
+                & cpl_ready
+                & (q_head[0].act == A_APP);
   assign go[1] = (state == IDLE) & can[1] & ~np_waits;
-  assign go[0] = (state == IDLE) & can[0];
+  assign go[0] = (state == IDLE) & can[0] & ~hold_p;
 
   // ---- Its words ----------------------------------------------------------------------------
   logic to_app, take, last;

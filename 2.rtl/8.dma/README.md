@@ -27,7 +27,7 @@ The TL flags each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
 | [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | `DMA_TAGS` tags (4), a 512-byte buffer each. CplDs split at 64 or 128 bytes and interleaved across tags. Data out in request order and host byte order, straight from the buffer RAM's read register. Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start, because the driver's stop resets the table under it |
-| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs a turn (`DMA_TX_BURST`; 4 gave EP → host 211 MB/s, 6 gives 213, 16 gives 220 but costs host → EP 14 % when both run); it keeps the turn across the Writer's 2-clock gap between MemWrs. No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
+| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs a turn (`DMA_TX_BURST`; 6 gives EP → host 215 MB/s, 16 gives 219, 64 gives 221, but both cost host → EP 4-5 % when both run). The turn ends after 3 clocks with nothing to send, and after the TLP under way when a read for the blocks below comes in. A MemWr starts only while the TL's TX queue holds fewer than 3 largest TLPs (`DMA_TX_BACKLOG`), so a Completion waits behind few writes (D2a). No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_frame_test`](test/dma_frame_test.sv) | (Goran Mahovlic's `PLUS_DMA_FRAMESRC`) | the [DMA test](#dma-test): a frame generator before the Writer, a checker after the Reader, their registers (`PLUS_DMA_TEST`) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, it is GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`), with no fabric logic for pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
 
@@ -91,6 +91,8 @@ The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its
 | `PLUS_DMA_ADDR64` | [`top_pkg`](../top_pkg.sv) | `1'b0` | [64-bit addresses](#64-bit-addresses), for hosts with RAM above 4 GB; 0: 32-bit |
 | `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`, tried on hardware (#58); 0: in the fabric, not yet tried on hardware |
 | `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 4 | reads outstanding: a power of 2, 2 to 16 (`dma_tags` checks). The TL's completion queue follows (`tl_pkg` `TL_P_ADDR_W`): 8 tags take one more block RAM |
+| `DMA_TX_BURST` | [`top_pkg`](../top_pkg.sv) | 6 | DMA TLPs a turn on TX. 16 or 64: EP → host 2-3 % faster, host → EP 4-5 % slower when both run |
+| `DMA_TX_BACKLOG` | [`top_pkg`](../top_pkg.sv) | 3 | a MemWr starts only while the TL's TX queue holds fewer largest TLPs than this; a Completion then waits behind few writes. 0: no limit |
 | `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
 | `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size |
 | `PLUS_DMA_TEST` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the [DMA test](#dma-test), with `PLUS_DMA`; 0: no logic |
@@ -149,19 +151,19 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 | | Firmware PIO | 256 bytes | – | 5.6 |
 | | Burst PIO | 128 bytes | 205 | 182 |
 | | Burst PIO | 256 bytes | 220 | 197 |
-| **Our EP** | **DMA** | 128 bytes | **179** | **176** |
-| | **DMA** | 256 bytes | **195** | **191** |
+| **Our EP** | **DMA** | 128 bytes | **180** | **177** |
+| | **DMA** | 256 bytes | **196** | **192** |
 
 ### How it was measured
-Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits): [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-17, all rows. These are our core's own rates. The Linux CPU rows come from its run at 256 bytes; at 128 they differ by 2% at most. Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s count data only, without overhead. Board results: [README](../../README.md#rates).
+Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits): [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-17, the DMA rows 2026-12-18. These are our core's own rates. The Linux CPU rows come from its run at 256 bytes; at 128 they differ by 2% at most. Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s count data only, without overhead. Board results: [README](../../README.md#rates).
 
 - **Simulated host and real host.** `max_perf` shows what our core can do. A real host takes some away: its memory answers later, and in smaller Completions. Both are set by the RC model's host profiles (`RC_HOST`, [openPCIE_BFM](../../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)):
 
   | `RC_HOST`, MPS 256 | EP → host alone | Host → EP alone | Both at once | Loop |
   |---|---|---|---|---|
-  | `max_perf` | 213.3 | 223.8 | 205.4 / 222.8 | 195.1 / 191.2 |
-  | `cm5_rpi` | 213.2 | 177.6 | 204.5 / 181.0 | 176.9 / 176.0 |
-  | `linux_pc` (estimated) | 214.1 | 180.1 | 197.1 / 182.0 | 177.0 / 176.0 |
+  | `max_perf` | 215.0 | 223.9 | 205.4 / 223.0 | 196.0 / 192.1 |
+  | `cm5_rpi` | 215.1 | 179.3 | 204.5 / 181.8 | 177.0 / 176.0 |
+  | `linux_pc` (estimated) | 215.0 | 178.4 | 197.3 / 182.5 | 177.1 / 176.1 |
 
   Both hosts split their Completions at 64 bytes (RCB): 64 of 84 bytes on the line, so host → EP stops near 178. Their latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
 - **On a board** (Raspberry Pi CM5, MPS 256, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), on `1762a03`, before `dma_tx` kept its turn: DMA 176.2 MB/s (`dma_rate`); EP → host with a frame generator in front of the Writer, 181.71 MB/s for 30 minutes. `cm5_rpi` with that `dma_tx`: 177.3 / 176.3 and 184.6, within 1.6 %.
@@ -187,13 +189,13 @@ Time from the host's first access until it knows the data has arrived, in µs ([
 The DMA rows leave out the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
 
 ### What limits it
-- **EP → host: the line** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the roughly 210 the line carries with 128-byte packets, and 197 of about 228 with 256. Before 2026-12-03 the DLL's [retry buffer](../4.dll/README.md#retry-buffer) held one TLP, and each waited for the Ack of the one before: 78 PCLKs for 128 bytes, against about 19 on the line. That gave 51 MB/s for Burst PIO and 42 for the DMA. The DMA rows are both directions at once, the Writer fed by the Reader. Each engine alone ([DMA test](test/README.md#simulation)): EP → host 213 MB/s at 256 bytes, 190 at 128. What is left to the line: about 1 PCLK of 34 a TLP to pick the next one, and the Tx turns given back to the blocks below (`dma_tx`, 6 TLPs a turn).
+- **EP → host: the line** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the 210.5 our TX side can send with 128-byte packets, and 197 of 228.6 with 256: it sends each TLP in whole 8-byte words, 19 and 35 (the line itself: 216 and 232, [below](#max_payload_size-128-or-256-bytes)). Before 2026-12-03 the DLL's [retry buffer](../4.dll/README.md#retry-buffer) held one TLP, and each waited for the Ack of the one before: 78 PCLKs for 128 bytes, against about 19 on the line. That gave 51 MB/s for Burst PIO and 42 for the DMA. The DMA rows are both directions at once, the Writer fed by the Reader. Each engine alone ([DMA test](test/README.md#simulation)): EP → host 215 MB/s at 256 bytes, 190.6 at 128. That is 37.2 PCLKs a TLP for 35 words at 256 (256 × 31.25 / 215), 21.0 for 19 at 128: about 2 PCLKs a TLP left. One goes free between two TLPs from the TL ([4.dll](../4.dll/README.md#retry-buffer)), the rest to the Tx turns given back to the blocks below (`dma_tx`, 6 TLPs a turn; 64 a turn leaves 1.1 PCLKs), the Acks and UpdateFCs, and an SKP word every 148.
 - **Host → EP: the read size the host allows** (Max_Read_Request_Size). The Reader alone, 4 KB buffers, the lab RC (128-byte Completions): 62 MB/s at 128 bytes, 117 at 256, 169 at 512. At 512 and with no host limit, the DMA test's Reader alone reaches 224 of 232 with MPS-sized (256-byte) Completions. A host's Completion size sets it: 64-byte ones (a typical RCB) about 178, 128-byte ones about 208.
 
 ### Why Loop is slower, and both ways alike
-Loop mode is one data flow: the Reader reads the host's buffers, the loopback FIFO feeds the Writer, the Writer writes them back. The Writer gets only what the Reader read, and the Reader waits while the FIFO is full. So both run at one rate. The table's 195 / 191 differ only at the end: the Writer's last MSI comes after the Reader's.
+Loop mode is one data flow: the Reader reads the host's buffers, the loopback FIFO feeds the Writer, the Writer writes them back. The Writer gets only what the Reader read, and the Reader waits while the FIFO is full. So both run at one rate. The table's 196 / 192 differ only at the end: the Writer's last MSI comes after the Reader's.
 
-Where the EP's Tx lane goes, MPS 256 (a lane monitor in the co-simulation, 2026-12-17, `DMA_TX_BURST` 6, before: 4): Loop MemWr 85% (83), idle 7% (9), MRd 3%, Acks 3%. The DMA test both at once: MemWr 87% (85), idle 5% (7); EP → host alone: MemWr 92% (89), idle 5% (8). The gap is the MSIs. The RC model asks for one every 2 buffers each way, and while one waits `dma_tx` starts no MRd or MemWr ([Architecture](#architecture)): about 1 µs idle on the EP's Tx, then 1.2 µs on the host's, as fewer reads are in flight. Away from the MSIs, Loop keeps the lanes as busy as the DMA test. LitePCIe's driver asks for an MSI every 32 buffers, 16 times less often. At MPS 128 the EP's Tx is full either way (MemWr 80% in both): the Writer sets the pace, and the Reader waits for it.
+PCLKs a 256-byte MemWr takes on the EP's Tx, from the rates (256 × 31.25 / MB/s; 35 on the line): EP → host alone 37.2, Loop 41.6. The gap is the MSIs. The RC model asks for one every 2 buffers each way, and while one waits `dma_tx` starts no MRd or MemWr ([Architecture](#architecture)): about 1 µs idle on the EP's Tx, then 1.2 µs on the host's, as fewer reads are in flight. Away from the MSIs, Loop keeps the lanes as busy as the DMA test. LitePCIe's driver asks for an MSI every 32 buffers, 16 times less often. At MPS 128 the Writer sets the pace either way, and the Reader waits for it.
 
 ### 8-byte accesses and 32-bit BARs: data width is not address width
 PCIe uses "64-bit" for two different things:
@@ -237,15 +239,17 @@ How it got there. The first row is the DMA's own cost; the rest are the full bui
 ## Max_Payload_Size: 128 or 256 bytes
 **Our EP supports 256 (`PCIE_MPS_BYTES` in [`top_pkg`](../top_pkg.sv)); the host picks.** It reads what each side supports, then sets one size for both in Device Control, and many hosts leave it at 128. On Linux, `sudo lspci -vvs <BDF>` shows both: `DevCap: MaxPayload 256`, and the size in use under `DevCtl: MaxPayload`. The kernel option `pci=pcie_bus_perf` or `pci=pcie_bus_safe` makes Linux raise it where the root port allows. We have not tried that on a board.
 
-LitePCIe splits its writes at the MPS the host sets and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 24 bytes on the line (STP, sequence number, 4-DW header, LCRC, END). Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here. These are line limits; what we measure is [above](#performance-the-numbers-behind-the-chart):
+LitePCIe splits its writes at the MPS the host sets and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 20 bytes on the line (STP, sequence number, the 3-DW header the DMA uses below 4 GB, LCRC, END), 24 with a 4-DW header. Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here. These are line limits; what we measure is [above](#performance-the-numbers-behind-the-chart):
 
 | MPS | Line efficiency | Line limit, DMA writes | What our RX side must take |
 |---|---|---|---|
-| 128 B | 84% | ~210 MB/s | 128-byte MemWr |
-| **256 B** | **91%** | **~228 MB/s** | 256-byte MemWr |
-| 512 B | 96% | ~239 MB/s | 512-byte MemWr |
+| 128 B | 86% (4-DW: 84%) | ~216 MB/s | 128-byte MemWr |
+| **256 B** | **93% (91%)** | **~232 MB/s** | 256-byte MemWr |
+| 512 B | 96% (95%) | ~241 MB/s | 512-byte MemWr |
 
-**Why not 512?** 256 gains 7 points over 128, for half the buffer cost of 512. 512 adds only 4 more points, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `hw_pio`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
+Our TX side sends each TLP in whole 8-byte words: 210.5 MB/s at most at 128 bytes, 228.6 at 256.
+
+**Why not 512?** 256 gains 6 to 7 points over 128, for half the buffer cost of 512. 512 adds only 3 to 4 more, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `hw_pio`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
 
 ## To do
 

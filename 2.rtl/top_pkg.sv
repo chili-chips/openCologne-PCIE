@@ -147,6 +147,7 @@ package top_pkg;
   localparam int DMA_FIFO_DEPTH = 256;  // the Writer's data FIFO, 64-bit words
   localparam int DMA_TX_BURST = 6;  // dma_tx: DMA TLPs a turn on TX
   localparam int DMA_TX_WINDOW = 4;  // ... clocks the TX side is back below
+  localparam int DMA_TX_BACKLOG = 3;  // ... largest TLPs unsent in the TL's TX queue; 0: no limit
 
   typedef logic [$clog2(DMA_TABLE_DEPTH + 1)-1:0] dma_level_t;  // a table level, 0 .. DEPTH
 

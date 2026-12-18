@@ -397,16 +397,33 @@ module dma_top
   logic  pause;  // the DMA's MSI waits, and may go
   assign pause = msi_req & msi_en & bme;
 
+  // A read goes to the blocks below: they will want the Tx side for its CplDs
+  dw0_t dn_dw0;
+  logic  dn_first;  // the next beat down is a TLP's first
+  logic  dn_req;
+  assign dn_dw0 = dw0_t'(rx_dn.dat[31:0]);
+  assign dn_req = rx_dn.vld & rx_dn.rdy & dn_first & ~dn_dw0.fmt[1];
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      dn_first <= 1'b1;
+    end
+    else if (rx_dn.vld && rx_dn.rdy) begin
+      dn_first <= rx_dn.eof;
+    end
+  end
+
   dma_tx #(
-      .MAX_DW (DMA_MAX_DW),
-      .BURST  (DMA_TX_BURST),
-      .WINDOW (DMA_TX_WINDOW)
+      .MAX_DW  (DMA_MAX_DW),
+      .BURST   (DMA_TX_BURST),
+      .WINDOW  (DMA_TX_WINDOW),
+      .BACKLOG (DMA_TX_BACKLOG)
   ) u_tx (
       .clk          (clk),
       .rst_n        (rst_n),
       .requester_id (id),
       .pause        (pause),
       .bme          (bme),
+      .dn_req       (dn_req),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),
