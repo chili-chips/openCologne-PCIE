@@ -437,8 +437,8 @@ Expressed in user-visible MByte/s of data. Each way in/out keeps its speed withi
 <tr><td>EP → host</td><td align="right">3.2</td><td align="right">5.8</td><td align="right">31</td><td align="right"><b>182</b></td><td align="right"><b>197</b></td></tr>
 <tr><td rowspan="2">🧠 <b>BAR0, eduBOS5 firmware</b></td><td rowspan="2"><code>PLUS_EDUBOS5</code></td><td>host → EP</td><td align="right">0.49</td><td align="right">0.66</td><td align="right">2.9</td><td align="center">–</td><td align="center">–</td></tr>
 <tr><td>EP → host</td><td align="right">0.25</td><td align="right">0.47</td><td align="right">2.8</td><td align="right">5.6</td><td align="right">5.6</td></tr>
-<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">179</td><td align="right">195</td></tr>
-<tr><td>EP → host</td><td align="right">176</td><td align="right">191</td></tr>
+<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">180</td><td align="right">196</td></tr>
+<tr><td>EP → host</td><td align="right">177</td><td align="right">192</td></tr>
 </table>
 
 - **4, 8 and 64 B:** one load or store of a Linux CPU (64 is write-combined: on BAR2 from user space, on BAR0 with a kernel driver). **128 and 256 B:** full packets, from host hardware (bursts) or the DMA.
@@ -454,10 +454,10 @@ The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.
 
 <table>
 <tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
-<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>213.3</sub></td><td><sub>223.8</sub></td><td><sub>205.4 / 222.8</sub></td><td><sub>195.1 / 191.2</sub></td></tr>
-<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>213.2</sub></td><td><sub>177.6</sub></td><td><sub>204.5 / 181.0</sub></td><td><sub>176.9 / 176.0</sub></td></tr>
+<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>196.0 / 192.1</sub></td></tr>
+<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>179.3</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>177.0 / 176.0</sub></td></tr>
 <tr><td><sub><b>The CM5 board</b> (older <code>dma_tx</code>)</sub></td><td><sub>181.71 (frame generator)</sub></td><td><sub>–</sub></td><td><sub>–</sub></td><td><sub>176.2 (<code>dma_rate</code>)</sub></td></tr>
-<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>214.1</sub></td><td><sub>180.1</sub></td><td><sub>197.1 / 182.0</sub></td><td><sub>177.0 / 176.0</sub></td></tr>
+<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.4</sub></td><td><sub>197.3 / 182.5</sub></td><td><sub>177.1 / 176.1</sub></td></tr>
 </table>
 
 The board ran an older `dma_tx`; with it the CM5 model gives 184.6 and 177.3 / 176.3, within 1.6 % ([fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
