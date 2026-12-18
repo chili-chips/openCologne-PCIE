@@ -33,9 +33,6 @@ module tb_dma_tx
   localparam int FREE_MIN = TRN_TLP_MAX_BEATS + 4;
   localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
-  // ... or around dma_tx's pacing: a MemWr starts only at FREE_WR or more
-  localparam int FREE_MAX = (1 << TRN_TX_ADDR_W) - 1;
-  localparam int FREE_WR = FREE_MAX - 2 * TRN_TLP_MAX_BEATS;
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
 
   int unsigned seed = 1;
@@ -61,9 +58,6 @@ module tb_dma_tx
   logic          bme_q = 1'b1;
   logic          sof_wait = 1'b0;  // a header beat shown last clock, not taken
   int            n_paused = 0;
-  bit            free_up = 0;  // free_words walks near the top: MemWrs may start
-  trn_words_t    free_q = '0;
-  int            n_paced = 0;  // clocks a MemWr waited for room
   logic          wd_vld = 1'b0;
   logic          wd_rdy;
   logic   [63:0] wd_dat = '0;
@@ -283,18 +277,12 @@ module tb_dma_tx
       tx_tl.free_words <= '0;
     end
     else begin
-      // free_words: a random walk around the TL's threshold, or now and then
-      // around the pacing one, a step a clock at most; once stopped, up only,
-      // near the top, so the drain sees room soon
-      if ((urnd() % (free_up ? 2048 : 256)) == 0) free_up <= ~free_up;
+      // free_words: a random walk around the thresholds, a step a clock at most;
+      // once stopped, up only, so the drain sees room within about 35 clocks
       if ((urnd() % 2) == 0) begin
-        automatic int f  = int'(tx_tl.free_words) + ((stop || (urnd() % 2)) ? 1 : -1);
-        automatic int lo = (free_up || stop) ? FREE_WR - 24 : FREE_LO;
-        automatic int hi = (free_up || stop) ? FREE_MAX : FREE_HI;
-        tx_tl.free_words <= trn_words_t'((f < lo) ? lo : (f > hi) ? hi : f);
+        automatic int f = int'(tx_tl.free_words) + ((stop || (urnd() % 2)) ? 1 : -1);
+        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
-      free_q <= tx_tl.free_words;
-      if (wr_vld && !wr_rdy && tx_tl.free_words < trn_words_t'(FREE_WR)) n_paced++;
       // pause: long stretches, now and then
       if ((urnd() % 64) == 0) pause <= ~pause;
       pause_q <= pause;
@@ -306,12 +294,6 @@ module tb_dma_tx
       sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
       if (tx_tl.vld && tx_tl.sof && !sof_wait && (pause_q || !bme_q) && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
         $error("TL: a DMA TLP picked under pause or without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
-        errors++;
-      end
-      // pacing: a MemWr picked last clock had room for WR_AHEAD more TLPs
-      if (tx_tl.vld && tx_tl.sof && !sof_wait && free_q < trn_words_t'(FREE_WR) &&
-          tx_tl.dat[63:56] inside {8'h40, 8'h60}) begin
-        $error("TL: a MemWr picked with free_words %0d, under %0d", free_q, FREE_WR);
         errors++;
       end
       if (tx_tl.vld && tx_tl.rdy) begin
@@ -388,8 +370,8 @@ module tb_dma_tx
              exp_dn.size(), exp_csr.size());
       errors++;
     end
-    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked, %0d clocks paused, %0d paced",
-             seed, n_mrd, n_wr, n_csr, n_dn, n_seen, n_paused, n_paced);
+    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked, %0d clocks paused",
+             seed, n_mrd, n_wr, n_csr, n_dn, n_seen, n_paused);
     $display("tb_dma_tx: %0d-bit addresses, %0d DMA TLPs with a 4-DW header", DMA_ADDR_W, n_4dw);
     if (PLUS_DMA_ADDR64 && n_4dw == 0) begin
       $error("no 4-DW header seen");

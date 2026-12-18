@@ -60,16 +60,22 @@ Seed 1, Yosys 0.71+220, nextpnr-himbaechel 0.11.1-144, ULX5M-M2 pins; PCLK targe
 
 Mutants caught (`--mutant N`, 8 of 8): the source word's wrap off by one, the generator's sum, no seq errors, a pixel unchecked, the demo's turns, the logos' bounce, the trailer before its sums, a resync that keeps the old step.
 
-**DMA test in the co-simulation.** With `PLUS_DMA_TEST = 1`, `make EP=rtl LITEPCIE=1 A7RC_CASE=dma-frame run` runs [`usercode/a7rc_dma_test.h`](../../../5.sim/usercode/a7rc_dma_test.h): each way clean, each fault kind each way, both at once; every word checked by `dma_frame.h`. It passes with 0 violations. Rates at MPS 256, 64 KB a run in buffers of 512 bytes, steady state only (the window and its rules: the file's header):
+**DMA test in the co-simulation.** With `PLUS_DMA_TEST = 1`, `make EP=rtl LITEPCIE=1 A7RC_CASE=dma-frame run` runs [`usercode/a7rc_dma_test.h`](../../../5.sim/usercode/a7rc_dma_test.h): each way clean, each fault kind each way, both at once; every word checked by `dma_frame.h`. It passes with 0 violations. Rates at MPS 256, 64 KB a run in buffers of 512 bytes, steady state only (the window and its rules: the file's header). First our core's own, with no host limit (the RC model's `max_perf`), then behind a host (`RC_HOST`, [host profiles](../../../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), 2026-12-17:
 
 <table>
-<tr><th><sub>Run</sub></th><th><sub>EP → host, MB/s</sub></th><th><sub>host → EP, MB/s</sub></th></tr>
-<tr><td><sub>one way at a time</sub></td><td><sub>210</sub></td><td><sub>209</sub></td></tr>
-<tr><td><sub>both at once</sub></td><td><sub>198</sub></td><td><sub>204</sub></td></tr>
-<tr><td><sub>the line's limit, Gen1 x1</sub></td><td><sub>229: 256 of 280 bytes</sub></td><td><sub>216: the model answers in 128-byte CplDs, 128 of 148 bytes</sub></td></tr>
+<tr><th><sub>Host</sub></th><th><sub>Run</sub></th><th><sub>EP → host, MB/s</sub></th><th><sub>host → EP, MB/s</sub></th></tr>
+<tr><td rowspan="2"><sub><b>none</b> (<code>max_perf</code>)</sub></td><td><sub>one way at a time</sub></td><td><sub><b>213</b></sub></td><td><sub><b>224</b></sub></td></tr>
+<tr><td><sub>both at once</sub></td><td><sub>205</sub></td><td><sub>223</sub></td></tr>
+<tr><td rowspan="2"><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>one way at a time</sub></td><td><sub>213</sub></td><td><sub>178</sub></td></tr>
+<tr><td><sub>both at once</sub></td><td><sub>205</sub></td><td><sub>181</sub></td></tr>
+<tr><td rowspan="2"><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>one way at a time</sub></td><td><sub>214</sub></td><td><sub>180</sub></td></tr>
+<tr><td><sub>both at once</sub></td><td><sub>197</sub></td><td><sub>182</sub></td></tr>
+<tr><td colspan="2"><sub>the line's limit, Gen1 x1</sub></td><td><sub>229: 256 of 280 bytes</sub></td><td><sub>232 with 256-byte CplDs; 190 with a host's 64-byte ones (64 of 84 bytes)</sub></td></tr>
 </table>
 
-Both at once, each way gives up a little: the EP sends its reads and Acks on the same lane as its writes. At MPS 128: one way at a time 181 MB/s EP → host (limit 211) and 209 host → EP; both at once 175 / 203 (2026-12-17).
+The board, for comparison: a frame generator in front of the Writer held 181.71 MB/s EP → host on the CM5, with an older `dma_tx`; `cm5_rpi` with that `dma_tx` gives 184.6.
+
+Both at once, each way gives up a little: the EP sends its reads and Acks on the same lane as its writes. At MPS 128, no host limit: one way at a time 190 MB/s EP → host (limit 211) and 207 host → EP; both at once 181 / 201.
 
 --------------------
 #### End of Document

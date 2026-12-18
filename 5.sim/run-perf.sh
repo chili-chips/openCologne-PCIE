@@ -26,13 +26,15 @@
 #   PLUS_DMA_ADDR64=1 (default 0): the DMA with 64-bit addresses, its buffers
 #   above 4 GB (A7RC_LP_BASE, default 0x1001000000: RAM from 0x10_0000_0000,
 #   as on a Raspberry Pi CM5), so every DMA request has a 4-DW header.
-#   RC_HOST=<profile> puts a real host's CPU behind the RC (openPCIE_BFM
-#   3.sw/a7rc/README.md, Host profiles; e.g. rpi_cm5): its CPU lines then
-#   match that board.
+#   RC_HOST=<profile>: the host behind the RC (openPCIE_BFM
+#   3.sw/a7rc/README.md, Host profiles). max_perf (default): no host limit,
+#   our own rates, the headline numbers. cm5_rpi: a Raspberry Pi CM5, its
+#   CPU and memory as on our board; linux_pc: an x86 desktop (estimated).
+#   HOST_CPL_NS=, HOST_CPL_BYTES= (make variables) change its memory.
 #   Not measured here: eduBOS5 as the host (openPCIE's own figures).
 #   Logs in obj/perf-<E><B><D>[-a64][-<profile>]/, the options (e.g.
-#   obj/perf-111/; obj/perf-111-a64/ with PLUS_DMA_ADDR64=1); exits 1 if a
-#   run fails.
+#   obj/perf-111/; obj/perf-111-a64/ with PLUS_DMA_ADDR64=1; no suffix for
+#   max_perf); exits 1 if a run fails.
 #
 #   Usage: bash run-perf.sh [PLUS_EDUBOS5=0|1] [PLUS_BAR2_BURSTPIO=0|1] [PLUS_DMA=0|1]
 #                           [PLUS_DMA_ADDR64=0|1] [RC_HOST=<profile>]
@@ -43,7 +45,7 @@ set -u
 cd "$(dirname "$0")"
 HERE=$(pwd)
 declare -A OPT=([PLUS_EDUBOS5]=1 [PLUS_BAR2_BURSTPIO]=1 [PLUS_DMA]=1 [PLUS_DMA_ADDR64]=0)
-RC_HOST=
+RC_HOST=max_perf
 args=()
 for a in "$@"; do
     case $a in
@@ -66,7 +68,7 @@ if [ $A = 1 ]; then
     LOG=$LOG-a64
     LP_BASE=${A7RC_LP_BASE:-0x1001000000}
 fi
-LOG=$LOG${RC_HOST:+-$RC_HOST}
+[ "$RC_HOST" = max_perf ] || LOG=$LOG-$RC_HOST
 export A7RC_HOST=$RC_HOST
 mkdir -p "$LOG"
 COPY=$(bash top-copy.sh perf "${TOP[@]}") || exit 1

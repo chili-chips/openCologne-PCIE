@@ -176,7 +176,9 @@ The model also caught a credit mismatch. Our DLL's InitFC advertised P 32/1008 a
 | `CDR` | `FAST` (default), `ACCURATE` | the SerDes BFM's receiver on our PHY's paths; `ACCURATE` tracks a frequency offset | both pass at 0 ppm |
 | `BURST_ROUNDS` | `1` (default), any | R rounds of the burst, each but the last read back | |
 | `ACK` | profile (default), any | the host's Ack delay in symbol times (92 at x1). 1000 is a slow host past the Ack latency limit, like the CM5; past the EP's replay timer (1400; 2480 at MPS 256) the EP must replay | |
-| `RC_HOST` | `none` (default), `rpi_cm5` | the host behind the RC ([openPCIE_BFM host profiles](vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-cpu-behind-the-rc)). `rpi_cm5` is a Raspberry Pi CM5, as on our board: its CPU timing, MPS 256, Acks 1000 symbol times late. A given `MPS` or `ACK` wins; *run time* | `EP=rtl` passes |
+| `RC_HOST` | `max_perf`, `cm5_rpi`, `linux_pc`; unset: `max_perf`'s host times, the link by `SEED` | the host behind the RC ([openPCIE_BFM host profiles](vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)). `max_perf`: no host limit, our core's own rates (`run-perf.sh`'s default). `cm5_rpi`: a Raspberry Pi CM5, as on our board: its CPU, 950 ns memory latency, 64-byte Completions, MPS 256, Acks 1000 symbol times late. `linux_pc`: an x86 desktop, estimated. A given `MPS` or `ACK` wins; *run time* | `EP=rtl` passes |
+| `HOST_CPL_NS`, `HOST_CPL_BYTES` | ns; 64, 128, 256, 512 | the host's memory: from our MRd to its first CplD, and the largest CplD; over the profile's; *run time* | `EP=rtl` passes |
+
 | `MPS` | by seed: 256 odd, 128 even | the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP supports | |
 | `STREAM` | 60 | the host's long transfers (openPCIE_BFM `Stream()`): µs of link time each way on BAR2, data checked; below 150 MB/s the run fails. Then 16 reads with the host's Acks held, so our DLL replays its whole ring back to back. `0`: none | |
 | `START_US` | by seed (default), any | the host stays idle so many µs after reset before it trains, so the EP waits in Detect; by seed 0 to 100 µs, none for seed 1 | |

@@ -4,10 +4,10 @@
   <!-- The performance chart of the top README. Its numbers, and how they were measured:
        2.rtl/8.dma/README.md, "Performance". Bars: 0.85 units = 1 MB/s -->
   <title id="t">Throughput of PIO and DMA, by who sends the packets</title>
-  <desc id="d">MB/s, host to EP and EP to host. Linux CPU, Firmware PIO, 4 bytes: 0.49 and 0.25; Linux CPU, Firmware PIO, 8 bytes: 0.66 and 0.47; Linux CPU, Burst PIO, 4 bytes: 41 and 3.2; Linux CPU, Burst PIO, 8 bytes: 62 and 5.8; Linux CPU, Burst PIO, 64 bytes *: 178 and 31; Embedded CPU **, PIO, 4 bytes: 3.8 and 0.8; Embedded CPU **, PIO, 128 bytes: 13.5 and 6.1; Hardware, Burst PIO, 128 bytes: 205 and 182; Hardware, Burst PIO, 256 bytes: 220 and 197; Any host, with DMA, DMA, 128 bytes: 172 and 169; Any host, with DMA, DMA, 256 bytes: 191 and 188.</desc>
+  <desc id="d">MB/s, host to EP and EP to host. Linux CPU, Firmware PIO, 4 bytes: 0.49 and 0.25; Linux CPU, Firmware PIO, 8 bytes: 0.66 and 0.47; Linux CPU, Burst PIO, 4 bytes: 41 and 3.2; Linux CPU, Burst PIO, 8 bytes: 62 and 5.8; Linux CPU, Burst PIO, 64 bytes *: 178 and 31; Embedded CPU **, PIO, 4 bytes: 3.8 and 0.8; Embedded CPU **, PIO, 128 bytes: 13.5 and 6.1; Hardware, Burst PIO, 128 bytes: 205 and 182; Hardware, Burst PIO, 256 bytes: 220 and 197; Any host, with DMA, DMA, 128 bytes: 179 and 176; Any host, with DMA, DMA, 256 bytes: 195 and 191.</desc>
   <rect x="0.5" y="0.5" width="959" height="594" rx="8" fill="#ffffff" stroke="#e7e7e7"/>
   <text x="28" y="40" font-size="20" font-weight="600" fill="#191919">DMA gives any host burst speed, and leaves its CPU free</text>
-  <text x="28" y="64" font-size="14" fill="#666666">MB/s of data. PCIe Gen1 x1, MRRS 512, co-simulation of our RTL</text>
+  <text x="28" y="64" font-size="14" fill="#666666">MB/s of data. PCIe Gen1 x1, MRRS 512, co-simulation of our RTL, no host limit</text>
   <text x="28" y="100" font-size="15" font-weight="600" fill="#191919">Who sends the packets</text>
   <text x="232" y="100" font-size="15" font-weight="600" fill="#191919">Method, packet data</text>
   <text x="440" y="100" font-size="15" font-weight="600" fill="#191919">Host → EP</text>
@@ -70,18 +70,18 @@
   <text x="28" y="449" font-size="15" font-weight="600" fill="#191919">Any host, with DMA</text>
   <text x="28" y="468" font-size="13" fill="#666666">our EP moves the data</text>
   <text x="232" y="449" font-size="15" font-weight="600" fill="#191919">DMA, 128 bytes</text>
-  <path d="M440 435h141.9a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-141.9z" fill="#257de0"/>
-  <text x="593.9" y="449" font-size="15" font-weight="600" fill="#191919">172</text>
-  <path d="M712 435h139.7a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-139.7z" fill="#257de0"/>
-  <text x="863.7" y="449" font-size="15" font-weight="600" fill="#191919">169</text>
+  <path d="M440 435h147.7a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-147.7z" fill="#257de0"/>
+  <text x="599.7" y="449" font-size="15" font-weight="600" fill="#191919">179</text>
+  <path d="M712 435h145.2a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-145.2z" fill="#257de0"/>
+  <text x="869.2" y="449" font-size="15" font-weight="600" fill="#191919">176</text>
   <text x="232" y="481" font-size="15" font-weight="600" fill="#191919">DMA, 256 bytes</text>
-  <path d="M440 467h158.3a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-158.3z" fill="#257de0"/>
-  <text x="610.3" y="481" font-size="15" font-weight="600" fill="#191919">191</text>
-  <path d="M712 467h155.5a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-155.5z" fill="#257de0"/>
-  <text x="879.5" y="481" font-size="15" font-weight="600" fill="#191919">188</text>
+  <path d="M440 467h160.9a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-160.9z" fill="#257de0"/>
+  <text x="612.9" y="481" font-size="15" font-weight="600" fill="#191919">195</text>
+  <path d="M712 467h157.6a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-157.6z" fill="#257de0"/>
+  <text x="881.6" y="481" font-size="15" font-weight="600" fill="#191919">191</text>
   <line x1="28" y1="496" x2="932" y2="496" stroke="#e7e7e7"/>
   <text x="28" y="520" font-size="13" fill="#666666">PIO: the host sends the packets. Firmware PIO (BAR0) is answered by our EP's firmware, Burst PIO (BAR2) by hardware.</text>
   <text x="28" y="539" font-size="13" fill="#666666">* From user space: BAR2 is prefetchable, so Linux maps it write-combined (resource2_wc); reads need streaming loads too.</text>
   <text x="28" y="558" font-size="13" fill="#666666">** openPCIE's Root Complex, from its own simulation (Gen2, another endpoint). The CPU that fills the packets is the limit.</text>
-  <text x="28" y="577" font-size="13" fill="#666666">DMA: both directions at once, as dma_test (2026-12-17). 256 bytes need a host that sets Max_Payload_Size 256.</text>
+  <text x="28" y="577" font-size="13" fill="#666666">DMA: both directions at once, as dma_test; no host limit (RC model max_perf, 2026-12-17). 256 bytes need MPS 256.</text>
 </svg>

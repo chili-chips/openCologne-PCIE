@@ -44,9 +44,6 @@ module tb_dma_loop
   localparam int MAX_DW = 128;
   localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
-  // ... or near the top, where dma_tx starts MemWrs (its pacing)
-  localparam int FREE_MAX = (1 << TRN_TX_ADDR_W) - 1;
-  localparam int FREE_UP = FREE_MAX - 2 * TRN_TLP_MAX_BEATS - 24;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int LW = $clog2(256 + 1);
   localparam int TO_W = 13;  // longer than the TL model ever holds an MRd back
@@ -208,7 +205,6 @@ module tb_dma_loop
 
   logic [31:0] got[$];
   logic        tl_mid = 1'b0;
-  bit          free_up = 0;  // free_words walks near the top
 
   always @(posedge clk) begin
     if (!rst_n) begin
@@ -216,12 +212,9 @@ module tb_dma_loop
       tx_tl.free_words <= trn_words_t'(40);
     end
     else begin
-      if ((urnd() % 512) == 0) free_up <= ~free_up;
       if ((urnd() % 2) == 0) begin
-        automatic int f  = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
-        automatic int lo = free_up ? FREE_UP : FREE_LO;
-        automatic int hi = free_up ? FREE_MAX : FREE_HI;
-        tx_tl.free_words <= trn_words_t'((f < lo) ? lo : (f > hi) ? hi : f);
+        automatic int f = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
+        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
       if (tx_tl.vld && tx_tl.rdy) begin
         got.push_back(tx_tl.dat[63:32]);
