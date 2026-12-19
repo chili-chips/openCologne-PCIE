@@ -20,7 +20,7 @@
 //
 //   Loopback (pcie_dma0 loopback = 1, as dma_test sets it): the Reader's
 //   stream feeds the Writer. With 0, both streams are the user's, as in
-//   LitePCIe: the Reader's data goes out on usr_src, and the Writer takes 
+//   LitePCIe: the Reader's data goes out on usr_src, and the Writer takes
 //   usr_snk.
 //
 //   DMA test (PLUS_DMA_TEST, dma_frame_test): its generator, when on, feeds
