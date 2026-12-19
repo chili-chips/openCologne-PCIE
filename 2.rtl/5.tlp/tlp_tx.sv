@@ -449,7 +449,7 @@ module tlp_tx
   assign np_gone  = ((start & (cand == SRC_APP)) | drop_go | race_take)
                   & a_head.req
                   & (a_head.fc_class == FC_NP);
-  assign np_left  = fc[FC_NP].limit.hdr - fc[FC_NP].consumed.hdr;
+  assign np_left = fc[FC_NP].limit.hdr - fc[FC_NP].consumed.hdr;
   assign np_space = 11'(np_left) - 11'(np_queued);
 
   always_ff @(posedge clk or negedge dl_up) begin

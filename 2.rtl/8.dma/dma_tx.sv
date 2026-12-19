@@ -59,7 +59,7 @@ module dma_tx
     input  pcie_id_t           requester_id,  // cfg.id
     input  logic               bme,           // Bus Master Enable: MRd and MemWr may go
     input  logic               dn_req,        // a read went to the blocks below
-    input  logic      [   7:0] fc_nph,        // NP header credits for a request (cfg.fc_nph)
+    input  logic      [7:0]    fc_nph,        // NP header credits for a request (cfg.fc_nph)
 
     input  logic               mrd_vld,
     output logic               mrd_rdy,
@@ -185,12 +185,7 @@ module dma_tx
   logic             b_go;  // a beat moves
 
   assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.vld;
-  assign pick_mrd = (st == S_DMA)
-                  & (b == B_IDLE)
-                  & ~hold
-                  & mrd_go
-                  & (~wr_go | last_wr)
-                  & ~pick_csr;
+  assign pick_mrd = (st == S_DMA) & (b == B_IDLE) & ~hold & mrd_go & (~wr_go | last_wr) & ~pick_csr;
   assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_go & ~pick_mrd & ~pick_csr;
   assign mrd_rdy = pick_mrd;
   assign wr_rdy = pick_wr;

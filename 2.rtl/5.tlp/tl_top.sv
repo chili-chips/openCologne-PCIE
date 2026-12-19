@@ -86,7 +86,7 @@ module tl_top
   logic               app_commit;
   logic               app_p_in;  // a posted TLP's first word goes in: tlp_tx counts it (D2a)
   logic               app_p_out;  // ... and out: cpl_gen counts them for the MSI
-  logic               app_np_in;  // a non-posted request's first word goes in: tlp_tx counts it (fc_nph)
+  logic               app_np_in;  // a non-posted request's first word goes in (fc_nph)
   logic               np_take;  // the RX dispatcher takes a non-posted TLP ...
   logic               np_cpl;  // ... and cpl_gen answers it
   tl_txq_t            app_head;

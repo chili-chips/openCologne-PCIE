@@ -22,7 +22,7 @@ The user side copies the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.d
 - **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow and acts on them: configuration access, forward to the SOC, Unsupported Request, message. Its user output (`trn_rx`) is registered. A request the TL answers itself waits until that register is empty, so no read passes a write still on its way to the user (2.4.1). Meanwhile no new posted TLP or Completion goes to the user, also while the TL sends an MSI, so a stream of DMA Completions cannot hold a configuration read. A consumed TLP releases its credits.
 - **config_space**: Type 0 header, PM, MSI and PCI Express capabilities, error status and error message requests.
 - **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack and ERR_* messages, and the MSI MWr.
-- **tlp_tx**: tracks the partner's credit limits and the credits used, picks `cpl_gen` or the SOC, lets one TLP through the credit gate, and streams it to the DLL.
+- **tlp_tx**: tracks the partner's credit limits and the credits used, picks `cpl_gen` or the SOC, lets one TLP through the credit gate, and streams it to the DLL. It tells the user how many non-posted header credits are left (`fc_nph`).
 - **tl_pkg**: the TL's types, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...), the configuration registers as structs, and the header and AXI-Stream structs and TRN widths that openPCIE keeps in `pcie_pkg`.
 
 Next to the TL:
@@ -74,7 +74,7 @@ Next to the TL:
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
   - SOC memory and I/O requests need Bus Master Enable (7.5.1.1). While it is clear, a request at the head is dropped, read or write, so it cannot block the Completions behind it (2.4.1).
 - **Completions.** The SOC must answer every memory read, with Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions have infinite credits, so the TL always takes them from the link. They share the P queue with the posted credits and the DMA's reads. The queue counts each header with room for an ECRC digest, which it keeps. `RD_BUDGET_WORDS` in `tl_top` is what is left: 359 words without the DMA. Any other requester on TRN must keep its outstanding Completions within that; a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; simulation warns (`a_q_drop`). Posted and non-posted TLPs always fit: `tl_top` checks the queue sizes against the credits at elaboration.
-- **cfg**: `id` (`pcie_id_t`): bus and device come from Type 0 configuration writes; the function is 0.
+- **cfg**: `id` (`pcie_id_t`): bus and device come from Type 0 configuration writes; the function is 0. `fc_nph` is UG477's `fc_nph` with `fc_sel` 100b, Transmit Credits Available Space: the partner's non-posted header credits left, less the user's requests in the TX buffer. 80h-FFh is negative, 7Fh infinite (UG477 Table 5-14). A request written while it is above 0 never waits for a credit ([Transmit path](#transmit-path)).
 
 #### TRN mapping
 
@@ -190,7 +190,9 @@ BAR hits require Memory Space Enable and the function in D0. An Unsupported Requ
 
 Credit types advertised as 0 in InitFC are infinite and always pass. A SOC request needs Bus Master Enable: one at the head is dropped while it is clear, posted or not. That drop is our choice. Held, it would block every Completion behind it, BAR0 reads included. A D3hot write to PMCSR clears it: a DMA read held at the head once kept that write's own Completion back for good (5.sim `rtl-case-d3`). A dropped read counts as sent, so the DMA's Completion Timeout ends it.
 
-A read that finds no NP header credit steps aside, into a park of one read, and the TLPs behind it go on. A posted request must be able to pass a non-posted one, and a Completion may (Table 2-40, A3 and D3). The read goes from the park as soon as a credit comes. A second blocked read waits at the head.
+A read that finds no NP header credit steps aside, into a park of one read, and the TLPs behind it go on. A posted request must be able to pass a non-posted one, and a Completion may (Table 2-40, A3 and D3). The read goes from the park as soon as a credit comes. A second blocked read waits at the head, and the TLPs behind it with it.
+
+So the DMA queues a read only with a credit for it. `tlp_tx` counts the user's non-posted requests from their first word in the TX buffer until each passes the gate or is dropped. `fc_nph` is the credits left less that count, from flops, 3 clocks after the request's first beat on TRN. `dma_tx` starts an MRd only while `fc_nph` is above the requests it sent in the last 2 clocks ([8.dma](../8.dma/README.md#architecture)). Its reads then never wait at the head, and writes and Completions go on (openPCIE_BFM `TL.NP-PASS`). The park stays for the SOC's reads, which come through `trn_bridge` without that gate. The gate costs 237 `CPE_LT` and 19 `CPE_FF` in the full build.
 
 ### Completions and posted writes (D2a)
 
@@ -390,7 +392,7 @@ Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/
 The other benches each test one block:
 
 - [`sim/tb_tlp_rx.sv`](sim/tb_tlp_rx.sv): the receive side alone (`tlp_rx`, its queues, `tlp_rx_dispatch`). Random TLPs of every kind (good, malformed, past the credits, rejected by the DLL) go to a user that is ready or not. A spec model says what must come of each and in which order, and that every credit comes back.
-- [`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv): the transmit side alone (`tlp_tx`). Both sources send random TLPs; the host returns credits late and sends DLLPs to ignore; the DLL is ready or not; Bus Master Enable comes and goes; the link drops between runs. A model checks every TLP goes out whole, in order, within the host's credits, with an exact count. Only a parked read goes out after later TLPs. Also: our Completion never passes a posted TLP the SOC queued before its request, none queued after the TL took it holds it, a request without Bus Master Enable is dropped whole (and nothing else), and neither source starves.
+- [`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv): the transmit side alone (`tlp_tx`). Both sources send random TLPs; the host returns credits late and sends DLLPs to ignore; the DLL is ready or not; Bus Master Enable comes and goes; the link drops between runs. A model checks every TLP goes out whole, in order, within the host's credits, with an exact count, and `fc_nph` every clock. Only a parked read goes out after later TLPs. Also: our Completion never passes a posted TLP the SOC queued before its request, none queued after the TL took it holds it, a request without Bus Master Enable is dropped whole (and nothing else), and neither source starves.
 
 ```sh
 bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
@@ -417,6 +419,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 | `wait` | the Completion goes within 20 clocks once the writes queued before its request was taken have gone (DLL busy at most 2 clocks in a row) | ✅ no failure in 28 steps |
 | `flow` | as `wait`, Bus Master Enable comes and goes: the head of the SOC's queue leaves within 10 clocks | ✅ no failure in 28 steps |
 | `pass` | no NP header credit: the head leaves within 20 clocks, unless it is a read and another is parked | ✅ no failure in 28 steps |
+| `gate` | the host grants 2 NP header credits, then one more now and then for a read that went; the SOC writes a read only while `fc_nph` is above 0, as `dma_tx`. `fc_nph` is exact, no read is written beyond the credits, and the head leaves within 20 clocks | ✅ no failure in 28 steps |
 | `old` | `wait` on `tlp_tx` before the fix (2d63b41) | ❌ as it must: fails at step 28 |
 
 The old trace: the SOC writes posted TLPs without pause, and `tlp_tx` holds the Completion while a posted TLP waits at the head, so it never goes. With the D2a check on, the old RTL also fails at step 9. A posted TLP is still being written when the request comes. It is not yet at the head, so the Completion passes it.

@@ -281,6 +281,8 @@ Details: [3.sw/README.md](3.sw/README.md)
 
 # Simulation Architecture
 
+*Full end2end functional sim with multiple opensource simulators*
+
 <div align="center">
     <img alt="openCologne-PCIE test bench: the host, openPCIE's A7RC driver + checker on RCPIPEx1__pcieVHost, on top, driving our DUT at its PIPE interface below it: MAC, DLL and TL RTL, CSR registers and the SOC CPU socket" width="100%" src="0.doc/5.sim/tb-structure.drawio.png">
 </div>
@@ -353,7 +355,7 @@ Latest run, on our current RTL: 24 of 24 checks PASS. `lspci` finds `1397:cc00`.
   <img alt="Console of the QEMU guest: litepcie_util dma_test ends with 12001 RX buffers and 0 errors, the doorbell and Bus Master Enable tests pass, and /proc/interrupts counts 758 MSIs for litepcie" src="0.doc/5.sim/qemu-chili-dma-msi.png" width="80%">
 </div>
 
-To run it (Linux, no root; about 15 min for the full run under TCG):
+To run it (Linux, no root; about 15 min for the full run under TCG (Tiny Code Generators), QEMU's software CPU emulation, used when KVM is not available):
 
 ```sh
 git clone https://github.com/intergalaktik/qemu-PCIe-AI && cd qemu-PCIe-AI
@@ -393,7 +395,7 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **21,061 `CPE_LT` (51%)** and **6,206 `CPE_FF`**, and runs PCLK at **40.6 MHz**, the mean of seeds 1-5 (38.9 to 42.9), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **21,298 `CPE_LT` (52%)** and **6,225 `CPE_FF`**, and runs PCLK at **40.1 MHz**, the mean of seeds 1-5 (38.6 to 41.6), all above the 31.25 MHz target.
 
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
