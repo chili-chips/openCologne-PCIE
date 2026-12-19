@@ -47,24 +47,32 @@ module pcie_core
   import trn_pkg::*;
   import dll_pkg::*;
 (
-    input  logic   rst_pipe_n,  // PIPE Reset#
-    input  logic   mac_rst_n,   // PCLK: MAC and DLL
+    input logic rst_pipe_n,  // PIPE Reset#
+    input logic mac_rst_n,   // PCLK: MAC and DLL
 
-    pipe_if.mac    pipe,
+    pipe_if.mac pipe,
 
-    output logic   dll_up,      // PCLK
-    output logic   core_rst_n,  // PCLK
+    output logic dll_up,     // PCLK
+    output logic core_rst_n, // PCLK
 
-    axis_if.slave  s_axis_tx,   // TLPs from the SOC (tuser: tx_tuser_t)
-    axis_if.master m_axis_rx,   // TLPs to the SOC   (tuser: rx_tuser_t)
+    axis_if.slave  s_axis_tx,  // TLPs from the SOC (tuser: tx_tuser_t)
+    axis_if.master m_axis_rx,  // TLPs to the SOC   (tuser: rx_tuser_t)
 
-    cfg_if.core    cfg,         // status sideband to the SOC
+    cfg_if.core cfg,  // status sideband to the SOC
 
-    soc_if.MST     bar0_soc,    // the user's logic behind each hw_pio (BARn_SOC_IF)
-    soc_if.MST     bar1_soc,
-    soc_if.MST     bar2_soc,
+    soc_if.MST bar0_soc,  // the user's logic behind each hw_pio (BARn_SOC_IF)
+    soc_if.MST bar1_soc,
+    soc_if.MST bar2_soc,
 
-    output logic   hw_pass      // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
+    output logic hw_pass,  // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
+
+    // The DMA's user streams. Without the DMA: usr_src_vld and usr_snk_rdy 0
+    output logic        usr_src_vld,  // the Reader's data
+    input  logic        usr_src_rdy,
+    output logic [63:0] usr_src_dat,
+    input  logic        usr_snk_vld,  // the Writer's data
+    output logic        usr_snk_rdy,
+    input  logic [63:0] usr_snk_dat
 );
 
 
@@ -205,10 +213,21 @@ module pcie_core
         .rx_tl        (trn_rx),
         .rx_dn        (dm_rx),
         .tx_tl        (trn_tx),
-        .tx_dn        (dm_tx)
+        .tx_dn        (dm_tx),
+        .usr_src_vld  (usr_src_vld),
+        .usr_src_rdy  (usr_src_rdy),
+        .usr_src_dat  (usr_src_dat),
+        .usr_snk_vld  (usr_snk_vld),
+        .usr_snk_rdy  (usr_snk_rdy),
+        .usr_snk_dat  (usr_snk_dat)
     );
   end
   else begin : g_no_dma
+    assign usr_src_vld      = 1'b0;
+    assign usr_src_dat      = '0;
+    assign usr_snk_rdy      = 1'b0;
+    logic  unused_usr;  // the user's side of the streams: no DMA to take it
+    assign unused_usr       = ^{usr_src_rdy, usr_snk_vld, usr_snk_dat};
     assign dma_msi_req      = 1'b0;
     assign dma_cpl_err      = '0;
     assign dma_rd_pend      = 1'b0;

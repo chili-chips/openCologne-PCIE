@@ -19,8 +19,9 @@
 //   Writer: stream -> MemWr, split at Max_Payload_Size.
 //
 //   Loopback (pcie_dma0 loopback = 1, as dma_test sets it): the Reader's
-//   stream feeds the Writer. With 0, the Reader's data is dropped and the
-//   Writer gets none.
+//   stream feeds the Writer. With 0, both streams are the user's, as in
+//   LitePCIe: the Reader's data goes out on usr_src, and the Writer takes 
+//   usr_snk.
 //
 //   DMA test (PLUS_DMA_TEST, dma_frame_test): its generator, when on, feeds
 //   the Writer instead, and waits while the Writer is off; its checker, when
@@ -43,9 +44,10 @@ module dma_top
   import tl_pkg::*;
   import trn_pkg::*;
 (
-    input  logic             clk,
-    input  logic             rst_n,
+    input  logic              clk,
+    input  logic              rst_n,
 
+<<<<<<< HEAD
     input  pcie_id_t         id,            // cfg.id: Requester and Completer ID
     input  logic             link_up,
     input  logic             msi_en,        // cfg.msi_en
@@ -61,11 +63,34 @@ module dma_top
     input  logic       [7:0] fc_nph,        // cfg.fc_nph: NP header credits for a read
     output cpl_err_t         cpl_err,       // failed reads, to the Status registers
     output logic             rd_pend,       // reads outstanding: Transactions Pending
+=======
+    input  pcie_id_t          id,            // cfg.id: Requester and Completer ID
+    input  logic              link_up,
+    input  logic              msi_en,        // cfg.msi_en
+    input  logic              bme,           // cfg.bme
+    input  pcie_size_e        max_payload,   // cfg.dcommand: Max_Payload_Size
+    input  pcie_size_e        max_read_req,  // and Max_Read_Request_Size
+    output logic              msi_req,       // to cfg.int_req, held until msi_rdy
+    input  logic              msi_rdy,       // cfg.int_rdy
+    input  logic              cto_dis,       // Completion Timeout Disable (Device Control 2)
+    input  logic              rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
+    input  logic       [7:0]  rd_tag,        // ... with this Tag
+    output cpl_err_t          cpl_err,       // failed reads, to the Status registers
+    output logic              rd_pend,       // reads outstanding: Transactions Pending
+>>>>>>> af9d9cd (DMA now can send data to LiteX)
 
-    trn_rx_if.dst            rx_tl,         // from the TL
-    trn_rx_if.src            rx_dn,         // requests on: hw_pio / trn_bridge
-    trn_tx_if.src            tx_tl,         // to the TL
-    trn_tx_if.dst            tx_dn          // from hw_pio / trn_bridge
+    trn_rx_if.dst             rx_tl,         // from the TL
+    trn_rx_if.src             rx_dn,         // requests on: hw_pio / trn_bridge
+    trn_tx_if.src             tx_tl,         // to the TL
+    trn_tx_if.dst             tx_dn,         // from hw_pio / trn_bridge
+
+    // The user's streams (loopback 0)
+    output logic              usr_src_vld,   // the Reader's data, to the user
+    input  logic              usr_src_rdy,
+    output logic       [63:0] usr_src_dat,
+    input  logic              usr_snk_vld,   // the Writer's data, from the user
+    output logic              usr_snk_rdy,
+    input  logic       [63:0] usr_snk_dat
 );
 
   // its settings: top_pkg DMA_*, passed to its blocks here
@@ -355,14 +380,16 @@ module dma_top
     assign chk_on   = 1'b0;
   end
 
-  // The Writer's stream: the generator, while it is on (it waits while the
-  // Writer is off, which would drop its words), else the loopback. The
-  // Reader's: to the checker, or the loopback, or dropped
-  assign chk_vld = s_vld & chk_on;
-  assign gen_rdy = k_rdy & w_enable;
-  assign k_vld   = gen_on ? gen_vld : (s_vld & loopback);
-  assign k_dat   = gen_on ? gen_dat : s_dat;
-  assign s_rdy   = chk_on ? 1'b1 : (loopback & ~gen_on) ? k_rdy : 1'b1;
+  // The Writer's stream: the generator, while it is on, else the loopback, else the user's usr_snk.
+  // The Reader's: to the checker, or the loopback, or the user's usr_src
+  assign chk_vld = s_vld & chk_on;  // check on and slave stream valid
+  assign gen_rdy = k_rdy & w_enable;  // master ready for generator
+  assign k_vld = gen_on ? gen_vld : loopback ? s_vld : (usr_snk_vld & w_enable);  // master valid
+  assign k_dat = gen_on ? gen_dat : loopback ? s_dat : usr_snk_dat;  // master data
+  assign usr_snk_rdy = ~gen_on & ~loopback & k_rdy & w_enable;  // master ready for user
+  assign usr_src_vld = s_vld & ~chk_on & ~loopback;  // slave valid for user
+  assign usr_src_dat = s_dat;
+  assign s_rdy = chk_on ? 1'b1 : loopback ? (gen_on | k_rdy) : usr_src_rdy;  // slave ready
 
   dma_writer #(
       .FIFO_DEPTH (DMA_FIFO_DEPTH),

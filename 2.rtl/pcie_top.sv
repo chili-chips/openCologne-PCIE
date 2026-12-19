@@ -113,6 +113,18 @@ module pcie_top
                          bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
 `endif
 
+  // The DMA's user streams. Here a tie-off: the Reader's data dropped, the Writer
+  // gets none, as before they were ports
+  logic usr_src_vld, usr_src_rdy, usr_snk_vld, usr_snk_rdy;
+  logic [63:0] usr_src_dat, usr_snk_dat;
+
+  assign usr_src_rdy = 1'b1;
+  assign usr_snk_vld = 1'b0;
+  assign usr_snk_dat = '0;
+
+  logic  unused_dma_user;  // the Reader's data, not used by the tie-off
+  assign unused_dma_user = ^{usr_src_vld, usr_src_dat, usr_snk_rdy};
+
   clk_rst_gen u_clk_rst_gen (
       .clk_brd    (clk_brd),
       .perst_n    (perst_n),
@@ -124,18 +136,24 @@ module pcie_top
   );
 
   pcie_core u_core (
-      .rst_pipe_n (rst_pipe_n),
-      .mac_rst_n  (mac_rst_n),
-      .core_rst_n (core_rst_n),
-      .pipe       (pipe_mac),
-      .dll_up     (dll_up),
-      .s_axis_tx  (s_axis_tx),
-      .m_axis_rx  (m_axis_rx),
-      .cfg        (cfg),
-      .bar0_soc   (bar0_soc),
-      .bar1_soc   (bar1_soc),
-      .bar2_soc   (bar2_soc),
-      .hw_pass    (hw_pass)
+      .rst_pipe_n  (rst_pipe_n),
+      .mac_rst_n   (mac_rst_n),
+      .core_rst_n  (core_rst_n),
+      .pipe        (pipe_mac),
+      .dll_up      (dll_up),
+      .s_axis_tx   (s_axis_tx),
+      .m_axis_rx   (m_axis_rx),
+      .cfg         (cfg),
+      .bar0_soc    (bar0_soc),
+      .bar1_soc    (bar1_soc),
+      .bar2_soc    (bar2_soc),
+      .hw_pass     (hw_pass),
+      .usr_src_vld (usr_src_vld),
+      .usr_src_rdy (usr_src_rdy),
+      .usr_src_dat (usr_src_dat),
+      .usr_snk_vld (usr_snk_vld),
+      .usr_snk_rdy (usr_snk_rdy),
+      .usr_snk_dat (usr_snk_dat)
   );
 
   soc_top #(
