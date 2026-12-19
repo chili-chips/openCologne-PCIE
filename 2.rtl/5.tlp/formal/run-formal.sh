@@ -15,11 +15,13 @@
 #     flow   Bus Master Enable comes and goes: the queue head never sticks
 #     pass   no NP header credit: posted TLPs and Completions pass a
 #            blocked read
+#     gate   a user who writes a read only while fc_nph is above 0 (dma_tx)
+#            never has one waiting for a credit; fc_nph is exact
 #     old    the wait check on tlp_tx before the fix (git REV, default
 #            2d63b41): it must find the starvation
 #   Needs sby, yosys with the slang plugin, yosys-abc (OSS CAD Suite).
 #
-#   usage:  bash run-formal.sh [order|wait|flow|pass|old [REV]] ...   (default: order wait flow pass)
+#   usage:  bash run-formal.sh [order|wait|flow|pass|gate|old [REV]] ...   (default: order wait flow pass gate)
 #==========================================================================
 
 set -e
@@ -29,7 +31,7 @@ RTL="$(cd "${HERE}/../.." && pwd)"
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/formal-tlp-tx"
 
 tasks=("$@")
-[ ${#tasks[@]} -eq 0 ] && tasks=(order wait flow pass)
+[ ${#tasks[@]} -eq 0 ] && tasks=(order wait flow pass gate)
 
 prepare() {  # the tlp_tx to prove: "" this checkout's, else a git revision's
     rm -rf "${B}"
@@ -39,9 +41,11 @@ prepare() {  # the tlp_tx to prove: "" this checkout's, else a git revision's
        "${RTL}/5.tlp/tlp_tx.sv" "${HERE}/fv_tlp_tx.sv" "${B}/src/"
     cp "${HERE}/fv_tlp_tx.sby" "${B}/"
     if [ -n "$1" ]; then
-        # the old tlp_tx had no app_p_in, np_in, np_take, np_cpl: ports it ignores
+        # the old tlp_tx had no app_p_in, app_np_in, np_in, np_take, np_cpl:
+        # ports it ignores; nor fc_nph: 0
         git -C "${RTL}" show "$1:2.rtl/5.tlp/tlp_tx.sv" |
-            sed 's|^\(    output logic           app_tx_ready,\)$|\1\n    input  logic           app_p_in, np_in, np_take, np_cpl,|' > "${B}/src/tlp_tx.sv"
+            sed -e 's|^\(    output logic           app_tx_ready,\)$|\1\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,|' \
+                -e "s|^endmodule|  assign fc_nph = '0;\nendmodule|" > "${B}/src/tlp_tx.sv"
     fi
 }
 

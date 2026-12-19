@@ -158,11 +158,12 @@ module tb_dma_loop
       .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat)
   );
 
-  // No backlog limit: this TL model's free_words stays near one TLP (tb_dma_tx checks the limit)
+  // No backlog limit: this TL model's free_words stays near one TLP. Infinite NP
+  // credits: no read waits for one. tb_dma_tx checks both.
   dma_tx #(
       .BACKLOG(0)
   ) u_tx (
-      .clk(clk), .rst_n(rst_n), .requester_id(REQ_ID), .bme(1'b1), .dn_req(1'b0), .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy),
+      .clk(clk), .rst_n(rst_n), .requester_id(REQ_ID), .bme(1'b1), .dn_req(1'b0), .fc_nph(8'h7F), .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy),
       .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
       .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat),
       .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_dn(tx_dn)

@@ -4,7 +4,8 @@
 #
 # fv_tlp_tx (run-formal.sh), ABC bmc3 from reset: order and D2a (order), the
 # bounded wait of a Completion (wait), the queue head never stuck without Bus
-# Master Enable (flow) or behind a read without credit (pass). old: the wait
+# Master Enable (flow) or behind a read without credit (pass), reads written
+# only with a credit (gate). old: the wait
 # check on the RTL before the fix: it must find the starvation. ABC pdr did
 # not prove order or wait in an hour (2026-12-17), so these are bounded checks.
 
@@ -14,6 +15,7 @@ wait
 old
 flow
 pass
+gate
 
 [options]
 order: mode bmc
@@ -26,6 +28,8 @@ flow: mode bmc
 flow: depth 28
 pass: mode bmc
 pass: depth 28
+gate: mode bmc
+gate: depth 28
 
 [engines]
 order: abc bmc3
@@ -33,6 +37,7 @@ wait: abc bmc3
 old: abc bmc3
 flow: abc bmc3
 pass: abc bmc3
+gate: abc bmc3
 
 [script]
 plugin -i slang
@@ -41,6 +46,7 @@ wait:  read_slang --top fv_tlp_tx -G WAIT=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv tr
 old:   read_slang --top fv_tlp_tx -G WAIT=1 -G D2A=0 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 flow:  read_slang --top fv_tlp_tx -G FLOW=1 -G WAIT_N=10 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 pass:  read_slang --top fv_tlp_tx -G PASS=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+gate:  read_slang --top fv_tlp_tx -G GATE=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 prep -top fv_tlp_tx
 
 [files]

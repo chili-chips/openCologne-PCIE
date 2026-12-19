@@ -10,6 +10,7 @@
 [![Lint](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/run-lint?label=Lint)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/lint.yml)
 [![Verible](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/verible?label=Verible)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/verible.yml)
 [![Firmware](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/firmware.yml)
+[![QEMU](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/qemu?label=QEMU)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/qemu.yml)
 [![8b10b-Formal:Pass](https://badgen.net/badge/8b10b%20Formal/Pass/green)](https://github.com/chili-chips/openSERDES_BFM/tree/main/1.gatemate/2.formal)
 [![DLL+PHY-Sim:Pass](https://badgen.net/badge/DLL%2BPHY%20Sim/Pass/green)](2.rtl/4.dll/sim)
 [![TopSim:Pass](https://badgen.net/badge/TopSim/Pass/green)](5.sim)
@@ -320,6 +321,54 @@ Details: [5.sim/README.md](5.sim/README.md)
 
 One run in [WaveCrux](https://wavecrux.app), from PIPE to firmware: link training, enumeration, PIO, PASS. The [walkthrough](5.sim/README.md#viewing-the-ep-in-wavecrux) zooms in layer by layer.
 
+## QEMU for Driver Development and CI
+
+Real Linux drivers can meet our RTL before they meet the board. [qemu-PCIe-AI](https://github.com/intergalaktik/qemu-PCIe-AI) turns our EP into a PCIe card inside a QEMU Linux guest. The guest runs its usual tools and drivers; our RTL answers them under Verilator.
+
+Credits: the emulator is by Goran Mahovlic / [Intergalaktik](https://intergalaktik.eu). Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com) brought it into CI on GitHub Actions, and wrote `blink.py`, tested on a Linux PC and a Raspberry Pi.
+
+How it works: the guest's PCIE accesses travel down this chain, one process per box.
+
+```
+Debian 13 guest ──vfio-user──► card_vfu (libvfio-user) ──CMP──► openPCIE_BFM RC ──PIPE──► our EP RTL (Verilator)
+lspci, litepcie.ko,                                              (the same host as                 MAC, DLL, TL, SOC + firmware,
+ep-link-test                                                      our top-level bench)              Burst PIO, DMA, MSI
+```
+
+- A guest load or store becomes an MRd or MWr from the BFM's RC. Our DMA reads and writes guest RAM. Our MSI raises an interrupt in the guest.
+- The BFM's spec checker watches the whole run, as in our [top-level bench](5.sim/README.md#the-host-openpcies-artix-7-rc-model).
+- The build is the full one: `make prepare` turns on `PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO` and `PLUS_DMA` in the copy it builds.
+
+<table>
+  <tr><th>It gives us</th><th>It does not give</th></tr>
+  <tr><td>Linux drivers on our RTL: LitePCIe's <code>litepcie.ko</code> and <code>litepcie_util</code>, our <a href="6.test/README.md">ep-link-test</a></td><td>Speed. Timing is simulated; QEMU's wall clock is not hardware speed. Our numbers come from the <a href="#performance-metrics">BFM host profiles and the board</a></td></tr>
+  <tr><td>Driver work without a card or an FPGA build</td><td>The PHY: the run starts at the PIPE</td></tr>
+  <tr><td>A CI run of the whole chain, from <code>lspci</code> to DMA with MSI</td><td>Our config space as is: the guest sees card_vfu's header and capabilities (IDs, class, BAR sizes are ours). No FLR or hot reset</td></tr>
+</table>
+
+Latest run, on our current RTL: 24 of 24 checks PASS. `lspci` finds `1397:cc00`. ep-link-test passes on BAR0 and BAR2. `dma_test` moves 12001 buffers both ways with 0 errors and 758 MSIs. The spec checker reports 114 rules, 0 violations.
+
+<div align="center">
+  <img alt="Console of the QEMU guest: lspci -vvv shows our EP as 1397:cc00 with BAR0 and BAR2 of 64 KB, PM, MSI and PCI Express capabilities, Gen1 x1" src="0.doc/5.sim/qemu-chili-lspci.png" width="80%">
+  <img alt="Console of the QEMU guest: litepcie_util dma_test ends with 12001 RX buffers and 0 errors, the doorbell and Bus Master Enable tests pass, and /proc/interrupts counts 758 MSIs for litepcie" src="0.doc/5.sim/qemu-chili-dma-msi.png" width="80%">
+</div>
+
+To run it (Linux, no root; about 15 min for the full run under TCG):
+
+```sh
+git clone https://github.com/intergalaktik/qemu-PCIe-AI && cd qemu-PCIe-AI
+./deps.sh                                             # QEMU 11, libvfio-user, the Debian 13 guest image
+make -C rtl/chili prepare CHILI=<a copy of this repo> # edits top_pkg.sv: use a scratch copy
+make -C rtl/chili CHILI=<a copy of this repo>
+python3 tools/run_backend.py --backend chili --msi    # seconds: no QEMU, simulated time
+./emu.sh --backend chili --demo                       # the guest runs it all; log in as root to try your own driver
+./e2e_qemu.sh OUT --backend chili                     # the same, with a PASS/FAIL verdict
+```
+
+On Ubuntu, take two steps from our workflow: the guest's kernel headers from Debian, and `ep-link-test` linked with `-lm`.
+
+Our CI runs it in [qemu.yml](.github/workflows/qemu.yml). Every push or pull request that touches the RTL, firmware, bench or build runs `run_backend.py` (about 5 min, 15 with a cold Verilator cache). Every Sunday, or by hand, it runs the full QEMU chain too (about 20-45 min). qemu-PCIe-AI is fetched at a pinned commit at run time; its GPL-3.0+ parts are never kept here.
+
 --------------------
 
 # Implementation Workflow
@@ -383,6 +432,11 @@ The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measure
 </div>
 
 How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-10: [6.test](6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream). Loading alone: [4.build](4.build/README.md#load-the-bitstream).
+
+### References
+
+- [openCologne-PCIe-linux-pio-tools](https://github.com/fractaslabs/openCologne-PCIe-linux-pio-tools) (Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com)): `blink.py`, a first PIO check from a Linux host, tested on a Linux PC and a Raspberry Pi: finds the card in sysfs, maps BAR0 through `resource0`, writes and reads back one word
+- More, for the lab test: [6.test](6.test/README.md#references)
 
 ## DMA testing: Video over our PCIE. Perf is limited by RPi
 

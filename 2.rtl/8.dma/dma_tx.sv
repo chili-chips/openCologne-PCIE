@@ -35,10 +35,16 @@
 //   Backlog: a MemWr starts only while the TL's TX queue holds fewer than
 //   BACKLOG largest TLPs. More would only make the MRds, and every
 //   Completion behind them, wait (D2a).
+//
+//   Reads: an MRd starts only with a non-posted header credit for it
+//   (fc_nph). One queued in the TL without a credit would wait at its head,
+//   and so would every write and Completion behind it (2.4.1, Table 2-34
+//   A3, D3).
 //==========================================================================
 
 module dma_tx
   import top_pkg::*;
+  import dll_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
 #(
@@ -53,6 +59,7 @@ module dma_tx
     input  pcie_id_t           requester_id,  // cfg.id
     input  logic               bme,           // Bus Master Enable: MRd and MemWr may go
     input  logic               dn_req,        // a read went to the blocks below
+    input  logic      [   7:0] fc_nph,        // NP header credits for a request (cfg.fc_nph)
 
     input  logic               mrd_vld,
     output logic               mrd_rdy,
@@ -113,9 +120,33 @@ module dma_tx
   // dma_csr's CplDs still go.
   logic  hold;  // no new MRd or MemWr
   logic  wr_go;  // a MemWr may start
-  assign hold  = ~bme;
-  assign wr_go = wr_vld & wr_room;
-  assign pend  = (~hold & (mrd_vld | wr_go)) | tx_csr.vld;
+  logic  mrd_go;  // an MRd may start
+  logic  rd_ok;  // ... it has a credit (below)
+  assign hold   = ~bme;
+  assign wr_go  = wr_vld & wr_room;
+  assign mrd_go = mrd_vld & rd_ok;
+  assign pend   = (~hold & (mrd_go | wr_go)) | tx_csr.vld;
+
+  // A read's credit: fc_nph above the requests not in it yet. The TL counts
+  // a request 3 clocks after its first beat, ours or one from below; np_fly
+  // holds those of the last 2 clocks. A read that waits ends the turn, and
+  // the writes go on.
+  dw0_t       tl_dw0;  // TRN: DW0 in [63:32]
+  logic       np_sof;  // a non-posted request's first beat goes to the TL
+  logic [1:0] np_fly;  // ... 1 and 2 clocks ago
+
+  assign tl_dw0 = dw0_t'(tx_tl.dat[63:32]);
+  assign np_sof = tx_tl.vld & tx_tl.rdy & tx_tl.sof & (tlp_class(tlp_kind(tl_dw0)) == FC_NP);
+  assign rd_ok  = ~fc_nph[7] & (fc_nph > (8'(np_fly[0]) + 8'(np_fly[1])));
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      np_fly <= '0;
+    end
+    else begin
+      np_fly <= {np_fly[0], np_sof};
+    end
+  end
 
   // A read went below: the turn ends after its TLP. Cleared when they
   // start a TLP, or when they let a whole turn go by without one.
@@ -157,7 +188,7 @@ module dma_tx
   assign pick_mrd = (st == S_DMA)
                   & (b == B_IDLE)
                   & ~hold
-                  & mrd_vld
+                  & mrd_go
                   & (~wr_go | last_wr)
                   & ~pick_csr;
   assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_go & ~pick_mrd & ~pick_csr;

@@ -538,6 +538,7 @@ Two more host differences:
 - [PCIe VHost Model](https://github.com/wyvernSemi/pcievhost)
 - [rv32 RISC-V ISS](https://github.com/wyvernSemi/rv32/tree/main/iss)
 - [cocotbext-pcie](https://github.com/alexforencich/cocotbext-pcie): Alex Forencich's PCIE models for cocotb (Python)
+- [qemu-PCIe-AI](https://github.com/intergalaktik/qemu-PCIe-AI): this bench's RTL and host as a PCIe card in a QEMU Linux guest, for real drivers and CI ([how we use it](../README.md#qemu-for-driver-development-and-ci))
 - [WaveCrux PCIE decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie): PIPE and DLL traffic as transactions in the waveform
 - [WaveCrux TLP decoder](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp): our TLP plugin, every TLP named, each completion paired with its request
 - [WaveCrux RV32 ISA decoder](https://github.com/Ferrite-Engineering/wavecrux/tree/main/assets/decoders/isa/riscv): RISC-V instructions in the waveform

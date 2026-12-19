@@ -10,12 +10,18 @@
 //   - Below (trn_bridge's way): it starts a TLP only when free_words has
 //     room for a largest one, 0 to 2 clocks after it looked, and then sends
 //     it whole, whatever rdy says: a beat it sends while rdy is low is lost.
+//     One in 8 is an MRd.
 //   - The TL: rdy drops only between TLPs, while a largest TLP would not
 //     fit; free_words walks at random around that threshold, or around the
 //     backlog limit (DMA_TX_BACKLOG largest TLPs queued). No MemWr may start
 //     below that limit.
 //   - Reads that go below (dn_req), at random: the DMA's turn must end after
 //     the TLP under way.
+//   - NP header credits (fc_nph): the host grants 1 to 8, or infinite ones
+//     (seed % 4 = 3), and returns each a while after a read passed the TL's
+//     gate. The TL counts a request 3 clocks after its first beat, as
+//     tlp_tx. A DMA MRd may start only with a credit for it and for every
+//     request ahead of it; reads from below do not wait.
 //   - The DMA: random MRds (2 to 128 DWs) and MemWrs (2 to 32 DWs, inside a
 //     4 KB page, random data, random gaps in the data). With PLUS_DMA_ADDR64
 //     (top_pkg; run-tx.sh --addr64) half of them at 4 GB or above: a 4-DW
@@ -26,6 +32,7 @@
 
 module tb_dma_tx
   import top_pkg::*;
+  import dll_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -70,7 +77,9 @@ module tb_dma_tx
   logic          dn_wait = 1'b0;  // ... the DMA's turn must end
   int            dn_tlps = 0;  // DMA TLPs begun since, before below's turn
   int            n_dn_req = 0;
+  int            n_dn_rd = 0;  // MRds from below
   logic          hi_band = 1'b0;  // free_words walks around CAP, not a TLP
+  logic   [ 7:0] fc_nph = '0;  // the TL's NP header credits for us
 
   trn_tx_if tx_tl ();
   trn_tx_if tx_dn ();
@@ -84,6 +93,7 @@ module tb_dma_tx
       .requester_id (REQ_ID),
       .bme          (bme),
       .dn_req       (dn_req),
+      .fc_nph       (fc_nph),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),
@@ -251,8 +261,18 @@ module tb_dma_tx
         automatic dws_t d;
         automatic int   nb = 2 + urnd() % (TRN_TLP_MAX_BEATS - 1);  // beats
         repeat (urnd() % 3) @(posedge clk);  // it decided a moment ago
-        d.push_back(32'h7E00_0000 | 32'(n_dn));  // not a Memory TLP: tells the monitor whose it is
-        for (int k = 1; k < 2 * nb; k++) d.push_back(urnd());
+        if ((urnd() % 8) == 0) begin  // an MRd of 2 DWs, 7E7Eh in DW1 tells whose it is
+          nb = 2;
+          d.push_back(32'h0000_0002);
+          d.push_back(32'h7E7E_0000 | 32'(n_dn[15:0]));
+          d.push_back(urnd() & ~32'h7);
+          d.push_back(32'h0);
+          n_dn_rd++;
+        end
+        else begin
+          d.push_back(32'h7E00_0000 | 32'(n_dn));  // not a Memory TLP: tells the monitor whose it is
+          for (int k = 1; k < 2 * nb; k++) d.push_back(urnd());
+        end
         exp_dn.push_back(d);
         for (int k = 0; k < nb; k++) begin
           tx_dn.dat <= {d[2*k], d[2*k+1]};  // TRN: first DW in [63:32]
@@ -281,12 +301,45 @@ module tb_dma_tx
   logic tl_mid = 1'b0;
   dws_t got;
 
+  // NP header credits: the host's left (CREDIT_LIMIT - CREDITS_CONSUMED), and
+  // owed back; the requests sent to the TL not through its gate, and those
+  // of them the TL counted (np_d: first beats of the last 2 clocks)
+  bit         np_inf;
+  int         np_left = 0, np_owed = 0, np_all = 0, np_tl = 0;
+  logic [1:0] np_d = '0;
+  int         n_rd_wait = 0;  // clocks a DMA MRd waited for a credit
+
+  function automatic bit is_np(input logic [31:0] dw0);
+    return tlp_class(tlp_kind(dw0_t'(dw0))) == FC_NP;
+  endfunction
+
   always @(posedge clk) begin
     if (!rst_n) begin
       tx_tl.rdy        <= 1'b0;
       tx_tl.free_words <= '0;
+      np_inf           <= (seed % 4) == 3;
+      np_left          <= 1 + int'(seed % 8);
     end
     else begin
+      // NP header credits: a read passes the TL's gate now and then, the host
+      // returns its credit later
+      begin : np_model
+        automatic bit sof_np = tx_tl.vld && tx_tl.rdy && tx_tl.sof && is_np(tx_tl.dat[63:32]);
+        automatic bit pass = (np_tl > 0) && (np_inf || np_left > 0) && ((urnd() % 4) == 0);
+        automatic bit back = (np_owed > 0) && (stop || (urnd() % 16) == 0);
+        automatic int space = np_left - np_tl;
+        if (sof_np && !dut.conn && !np_inf && np_all + 1 > np_left) begin
+          $error("TL: a DMA MRd sent without a credit: %0d requests ahead, %0d credits left", np_all, np_left);
+          errors++;
+        end
+        np_d    <= {np_d[0], sof_np};
+        np_all  <= np_all + int'(sof_np) - int'(pass);
+        np_tl   <= np_tl + int'(np_d[0]) - int'(pass);
+        np_left <= np_left - int'(pass && !np_inf) + int'(back);
+        np_owed <= np_owed + int'(pass && !np_inf) - int'(back);
+        fc_nph  <= (np_inf || space > 127) ? 8'h7F : (space < -128) ? 8'h80 : 8'(space);
+        if (mrd_vld && !dut.rd_ok) n_rd_wait++;
+      end
       // free_words: a random walk around the thresholds, a step a clock at most;
       // once stopped, the queue empties: the drain sees room at once
       // The high band: CAP_LO to CAP_HI, entered at random in it; stopped, up to the top
@@ -333,7 +386,7 @@ module tb_dma_tx
       bme_q <= bme;
       // a DMA TLP first shown now was picked last clock: Bus Master Enable was set then
       sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
-      if (tx_tl.vld && tx_tl.sof && !sof_wait && !bme_q && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
+      if (tx_tl.vld && tx_tl.sof && !sof_wait && !bme_q && !dut.conn && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
         $error("TL: a DMA TLP picked without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
         errors++;
       end
@@ -357,6 +410,10 @@ module tb_dma_tx
           else if (g[0][31:24] == 8'h4A) begin
             who = "CplD";
             if (exp_csr.size() != 0) e = exp_csr.pop_front();
+          end
+          else if (g[1][31:16] == 16'h7E7E) begin
+            who = "below's MRd";
+            if (exp_dn.size() != 0) e = exp_dn.pop_front();
           end
           else if (g[0][30]) begin
             who = "MemWr";
@@ -414,6 +471,12 @@ module tb_dma_tx
     $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked",
              seed, n_mrd, n_wr, n_csr, n_dn, n_seen);
     $display("tb_dma_tx: %0d-bit addresses, %0d DMA TLPs with a 4-DW header", DMA_ADDR_W, n_4dw);
+    $display("tb_dma_tx: NP header credits %s, %0d MRds from below, DMA MRds waited %0d clocks for a credit",
+             np_inf ? "infinite" : $sformatf("%0d", 1 + seed % 8), n_dn_rd, n_rd_wait);
+    if (!np_inf && n_rd_wait == 0) begin
+      $error("no DMA MRd waited for a credit");
+      errors++;
+    end
     if (PLUS_DMA_ADDR64 && n_4dw == 0) begin
       $error("no 4-DW header seen");
       errors++;

@@ -86,6 +86,7 @@ module tl_top
   logic               app_commit;
   logic               app_p_in;  // a posted TLP's first word goes in: tlp_tx counts it (D2a)
   logic               app_p_out;  // ... and out: cpl_gen counts them for the MSI
+  logic               app_np_in;  // a non-posted request's first word goes in: tlp_tx counts it (fc_nph)
   logic               np_take;  // the RX dispatcher takes a non-posted TLP ...
   logic               np_cpl;  // ... and cpl_gen answers it
   tl_txq_t            app_head;
@@ -181,6 +182,7 @@ module tl_top
   // without the beats the queue reads out (an underestimate, never over)
   assign app_commit     = app_we & app_q_last;
   assign app_p_in       = app_we & app_q_first & (app_word.fc_class == FC_P);
+  assign app_np_in      = app_we & app_q_first & app_word.req & (app_word.fc_class == FC_NP);
   assign app_q_mid_next = app_in ? ~trn_tx.eof : app_q_mid;
   assign app_free_next  = app_free - trn_words_t'(app_in);
   assign tx_room        = app_q_mid_next | (app_free_next >= trn_words_t'(TRN_TLP_MAX_BEATS));
@@ -426,6 +428,8 @@ module tl_top
       .app_head          (app_head),
       .app_tx_ready      (app_tx_ready),
       .app_p_in          (app_p_in),
+      .app_np_in         (app_np_in),
+      .fc_nph            (cfg.fc_nph),
       .np_in             (np_kept),
       .np_take           (np_take),
       .np_cpl            (np_cpl),

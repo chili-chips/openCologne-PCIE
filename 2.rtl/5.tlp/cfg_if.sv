@@ -40,12 +40,17 @@ interface cfg_if
   logic           rd_sent;
   logic     [7:0] rd_tag;
 
+  // Non-posted header credits the user may still use: UG477 fc_nph with
+  // fc_sel 100b (Transmit Credits Available Space). Above 0: a request written
+  // now never waits for a credit in the TL. 80h-FFh negative, 7Fh infinite.
+  logic     [7:0] fc_nph;
+
   modport core(
-      output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_tag,
+      output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_tag, fc_nph,
       input int_req
   );
   modport soc(
-      input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_tag,
+      input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_tag, fc_nph,
       output int_req
   );
 endinterface : cfg_if

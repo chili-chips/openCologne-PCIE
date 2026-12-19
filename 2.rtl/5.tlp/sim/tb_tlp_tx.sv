@@ -15,7 +15,8 @@
 //       only a user's read that stepped aside without credit (the park) goes
 //       out after later TLPs
 //     - the credit gate (2.6.1.1): no TLP without the host's credits, and our count
-//       of the credits used is exact
+//       of the credits used is exact; so is fc_nph, the NP header credits
+//       left less the user's requests queued
 //     - a Completion of ours does not pass the user's posted TLPs made before
 //       its request came (2.4.1, D2a), and later ones do not hold it; a
 //       request of the user is not sent without Bus Master Enable (7.5.1.1):
@@ -44,13 +45,15 @@ module tb_tlp_tx
                       first: app_tx.first, last: app_tx.last, data: app_tx.data};
   logic int_ready, app_tx_ready, tx_half, bme = 1'b1, tx_ready = 1'b0;
   logic app_p_in = 1'b0;  // a posted TLP of the user enters the queue
+  logic app_np_in = 1'b0;  // ... a non-posted request
+  logic [7:0] fc_nph;
   logic np_in = 1'b0, np_take = 1'b0, np_cpl = 1'b0;  // the host's non-posted requests
   tl_beat_t tx;
 
   tlp_tx u_dut (
       .clk(clk), .rst_n(rst_n), .dl_up(dl_up), .dl_inactive(dl_inactive), .rx_dllp(rx_dllp),
       .int_src(int_src), .int_ready(int_ready), .app_valid(app_valid), .app_head(app_head),
-      .app_tx_ready(app_tx_ready), .app_p_in(app_p_in), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
+      .app_tx_ready(app_tx_ready), .app_p_in(app_p_in), .app_np_in(app_np_in), .fc_nph(fc_nph), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
       .bus_master_enable(bme), .tx(tx), .tx_half(tx_half),
       .tx_ready(tx_ready)
   );
@@ -163,6 +166,15 @@ module tb_tlp_tx
   bit in_cur = 1'b0;
   int cur_pos;
 
+  // fc_nph: NP header credits left, less the user's requests queued (np_q),
+  // as UG477 Table 5-14 shows them. It shows last clock's count.
+  int np_q = 0;
+  logic [7:0] nph_exp = '0;
+  function automatic logic [7:0] nph_of(input bit inf, input logic [7:0] left, input int q);
+    automatic int s = int'(left) - q;
+    return (inf || s > 127) ? 8'h7F : (s < -128) ? 8'h80 : 8'(s);
+  endfunction
+
   function automatic bit fits(input tlp_t t);
     return known[t.cls] && (inf_h[t.cls] || used_h[t.cls] + 1 <= adv_h[t.cls])
          && (inf_d[t.cls] || used_d[t.cls] + t.credits <= adv_d[t.cls]);
@@ -195,6 +207,9 @@ module tb_tlp_tx
           fail($sformatf("class %0d: %0d/%0d credits used, expected %0d/%0d", c, u_dut.fc[c].consumed.hdr,
                          u_dut.fc[c].consumed.data, 8'(used_h[c]), 12'(used_d[c])));
       end
+      if (fc_nph !== nph_exp) fail($sformatf("fc_nph %h, expected %h", fc_nph, nph_exp));
+      nph_exp = nph_of(u_dut.fc[FC_NP].inf_hdr, u_dut.fc[FC_NP].limit.hdr - 8'(used_h[FC_NP]), np_q);
+      np_q += int'(app_np_in);
       // ---- a TLP starts: the gate, the order, Bus Master Enable ----
       if (u_dut.start) begin
         automatic bit   a = (u_dut.cand == 1'b1);
@@ -209,6 +224,7 @@ module tb_tlp_tx
                                        t.no, t.cls, t.credits, adv_h[t.cls], adv_d[t.cls], used_h[t.cls], used_d[t.cls]));
           used_h[t.cls]++;
           used_d[t.cls] += t.credits;
+          if (a && t.req && t.cls == FC_NP) np_q--;
           if (!a && t.cls == FC_CPL && p_pending(t.at, 1'b0)) fail($sformatf("Completion %0d passed an earlier posted TLP", t.no));
           if (!a && t.cls == FC_CPL && p_pending(t.at, 1'b1)) n_cpl_pass++;
           if (a && !p) app_q[0].gone = 1'b1;
@@ -267,6 +283,7 @@ module tb_tlp_tx
           exp_app.delete(j);
           pk_on = 1'b0;
           n_drop_np++;
+          np_q--;
         end
       end
       else if (u_dut.drop_go && app_pos == 0 && app_q.size() != 0) begin
@@ -276,7 +293,10 @@ module tb_tlp_tx
         else begin
           exp_app.delete(i);
           if (app_q[0].cls == FC_P) n_drop++;
-          else n_drop_np++;
+          else begin
+            n_drop_np++;
+            np_q--;
+          end
           app_q[0].gone = 1'b1;
         end
       end
@@ -308,8 +328,9 @@ module tb_tlp_tx
           int_pos = 0;
         end
       end
-      app_p_in <= 1'b0;
-      np_in    <= 1'b0;
+      app_p_in  <= 1'b0;
+      app_np_in <= 1'b0;
+      np_in     <= 1'b0;
       np_take  <= 1'b0;
       np_cpl   <= 1'b0;
       if (making && made < n_tlps) begin
@@ -317,7 +338,8 @@ module tb_tlp_tx
         automatic int bar = req_last;
         if (app_q.size() < 4 && rnd(3) == 0) begin
           app_q.push_back(make(1));
-          app_p_in <= (app_q[$].cls == FC_P);
+          app_p_in  <= (app_q[$].cls == FC_P);
+          app_np_in <= (app_q[$].cls == FC_NP) && app_q[$].req;
           exp_app.push_back(app_q[$]);
           made++;
           n_app++;
@@ -466,6 +488,7 @@ module tb_tlp_tx
     // DL_Down
     dl_up       <= 1'b0;
     app_p_in    <= 1'b0;
+    app_np_in   <= 1'b0;
     np_in       <= 1'b0;
     np_take     <= 1'b0;
     np_cpl      <= 1'b0;
@@ -474,6 +497,8 @@ module tb_tlp_tx
     repeat (3) @(posedge clk);
     held.delete();
     pk_on   = 1'b0;
+    np_q    = 0;
+    nph_exp = '0;
     app_pos = 0;
     int_pos = 0;
   endtask

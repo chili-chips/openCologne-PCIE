@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# QEMU gate: our EP RTL as the card of qemu-PCIe-AI (Goran Mahovlic /
+# Intergalaktik), its --backend chili. README.md, QEMU for Driver Development
+# and CI.
+#   - every push and pull request that touches the RTL, the bench or the
+#     build: tools/run_backend.py, no QEMU. The RTL (full build: CPU, BAR2,
+#     DMA) under Verilator behind openPCIE_BFM's RC: cfg, PIO, Burst PIO, read
+#     latency, 8-byte read, MSI, and the BFM's spec checker. About 15 min
+#     with a cold Verilator cache, 5 min warm
+#   - weekly and by hand: the whole chain. A Debian 13 guest in QEMU loads
+#     LitePCIe's litepcie.ko and runs lspci, ep-link-test, Burst PIO,
+#     litepcie_util dma_test (DMA both ways, MSI). About 30-60 min
+# qemu-PCIe-AI is fetched at QEMU_PCIE_AI_SHA at run time, never kept here:
+# its rtl/chili build links pcieVHost (GPL-3.0-or-later). make prepare
+# changes only this CI checkout (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA).
+# Verilator: built from master at VERILATOR_REV, as in lint.yml (same cache).
+
+name: qemu
+
+on:
+  push:
+    paths: ['2.rtl/**', '3.sw/**', '4.build/**', '5.sim/**', '6.test/1.sw/**', '.github/workflows/qemu.yml']
+  pull_request:
+    paths: ['2.rtl/**', '3.sw/**', '4.build/**', '5.sim/**', '6.test/1.sw/**', '.github/workflows/qemu.yml']
+  schedule:
+    - cron: '23 3 * * 0'   # Sundays: the full QEMU run
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QEMU_PCIE_AI_SHA: 1b1553dc3f0421f4cabdef7542ec64301c24e2d1   # intergalaktik/qemu-PCIe-AI, 2026-12-15
+  VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
+  VERILATOR_SHA: 929d7281
+  OSS_CAD_SUITE_VERSION: '2026-12-17'
+  GUEST_KVER: 6.12.118+deb13            # the guest image's kernel (qemu-PCIe-AI rtl/chili/guest_litepcie.sh)
+
+jobs:
+  qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive   # openSERDES_BFM, openPCIE_BFM
+
+      - name: Install OSS CAD Suite (Yosys's GateMate cell models)
+        uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ env.OSS_CAD_SUITE_VERSION }}
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/verilator
+          key: verilator-${{ runner.os }}-${{ env.VERILATOR_REV }}
+
+      - name: Build Verilator ${{ env.VERILATOR_REV }}
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf flex bison help2man libfl-dev zlib1g-dev
+          git clone -q --filter=blob:none https://github.com/verilator/verilator.git "$RUNNER_TEMP/verilator-src"
+          cd "$RUNNER_TEMP/verilator-src"
+          git checkout -q "$VERILATOR_SHA"
+          autoconf
+          ./configure --prefix="$HOME/verilator"
+          make -j"$(nproc)"
+          make install
+
+      - name: Libraries for the Verilator model (-llz4 -lz)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q liblz4-dev zlib1g-dev
+
+      - name: Verilator first on PATH, work folders
+        run: |
+          echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+          echo "QP=$RUNNER_TEMP/qemu-PCIe-AI" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/qemu-out" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/qemu-out"
+
+      - name: Tool versions
+        run: |
+          verilator --version
+          verilator --version | grep -q -- "$VERILATOR_REV"
+          yosys-config --datdir
+
+      - name: Fetch qemu-PCIe-AI ${{ env.QEMU_PCIE_AI_SHA }}
+        run: |
+          git clone -q https://github.com/intergalaktik/qemu-PCIe-AI.git "$QP"
+          git -C "$QP" checkout -q "$QEMU_PCIE_AI_SHA"
+          # its checker regex predates openPCIE_BFM's "Checker: profile full: N rules" line
+          sed -i 's/Checker: (\\d+) rules, (\\d+) violations/Checker: (?:profile \\w+: )?(\\d+) rules, (\\d+) violations/' \
+            "$QP/tools/run_backend.py" "$QP/e2e_qemu.sh"
+          grep -q 'profile' "$QP/tools/run_backend.py"
+
+      - name: Build our RTL as the chili backend
+        run: |
+          make -C "$QP/rtl/chili" prepare CHILI="$GITHUB_WORKSPACE"
+          R=$(cd "$QP/rtl/chili" && pwd)/run
+          make -C "$QP/rtl/chili" CHILI="$GITHUB_WORKSPACE" "$R/Vtb" "$R/BUILD_INFO"
+
+      - name: run_backend.py (no QEMU, simulated time)
+        run: |
+          python3 "$QP/tools/run_backend.py" --backend chili --msi --out "$OUT/rb" | tee "$OUT/rb.txt"
+          grep -q '^RUN_BACKEND chili: PASS' "$OUT/rb.txt"
+
+      # The full run: QEMU, libvfio-user and the Debian guest without root (deps.sh)
+      - name: QEMU dependencies
+        if: env.FULL == 'true'
+        run: |
+          sudo apt-get install -y -q debian-archive-keyring gcc-14 gpgv xz-utils python3-venv pkg-config
+          cd "$QP" && ./deps.sh
+          # KVM for the guest when the runner has it; else TCG
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+
+      # The guest's kernel headers: guest_litepcie.sh uses apt-get download,
+      # which finds Debian packages only on a Debian host. Here from
+      # trixie-security, signature and hashes checked as deps.sh does
+      - name: Guest kernel headers, litepcie.ko, ep-link-test
+        if: env.FULL == 'true'
+        run: |
+          W=$QP/.deps/guest-kmod; mkdir -p "$W/dl" "$W/root"; cd "$W/dl"
+          S=https://security.debian.org/debian-security
+          curl -sSfo InRelease $S/dists/trixie-security/InRelease
+          gpgv --keyring /usr/share/keyrings/debian-archive-keyring.gpg --output InRelease.ok InRelease
+          h=$(awk '/^SHA256:/{s=1;next} /^[A-Za-z]/{s=0} s&&$3=="main/binary-amd64/Packages.xz"{print $1}' InRelease.ok)
+          curl -sSfo Packages.xz "$S/dists/trixie-security/main/binary-amd64/by-hash/SHA256/$h"
+          echo "$h  Packages.xz" | sha256sum -c --strict; xz -dc Packages.xz > Packages
+          for p in linux-headers-$GUEST_KVER-amd64 linux-headers-$GUEST_KVER-common linux-kbuild-$GUEST_KVER; do
+            f=$(awk -v P="$p" '$1=="Package:"{x=($2==P)} x&&$1=="Filename:"{print $2;exit}' Packages)
+            h=$(awk -v P="$p" '$1=="Package:"{x=($2==P)} x&&$1=="SHA256:"{print $2;exit}' Packages)
+            [ -n "$f" ] && [ -n "$h" ] || { echo "::error::$p not in trixie-security"; exit 1; }
+            curl -sSfO "$S/$f"; echo "$h  $(basename "$f")" | sha256sum -c --strict
+            dpkg-deb -x "$(basename "$f")" ../root
+          done
+          R=$(cd "$QP/rtl/chili" && pwd)/run
+          make -C "$QP/rtl/chili" CHILI="$GITHUB_WORKSPACE" "$R/litepcie.ko"
+          # ours needs libm (their Makefile links without -lm)
+          cc -O2 -static -o "$R/ep-link-test" "$GITHUB_WORKSPACE/6.test/1.sw/host/ep-link-test.c" -lm
+
+      - name: e2e_qemu.sh --backend chili (the Debian guest, litepcie.ko)
+        if: env.FULL == 'true'
+        run: |
+          cd "$QP"
+          ./e2e_qemu.sh "$OUT/e2e" --backend chili 2>&1 | tee "$OUT/e2e.txt"
+          grep -q '^e2e: PASS' "$OUT/e2e/e2e_result.txt"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-chili-logs
+          path: |
+            ${{ env.OUT }}
+            !${{ env.OUT }}/e2e/run
+          if-no-files-found: ignore

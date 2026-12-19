@@ -36,6 +36,12 @@
 //       The head leaves within WAIT_N clocks, unless it is a read and an
 //       earlier one is parked: posted TLPs and Completions pass a blocked
 //       read (Table 2-40).
+//     - gate (GATE): the host grants NPH0 NP header credits, and one more
+//       now and then for a read that went. The user writes a read only
+//       while fc_nph is above 0, as dma_tx. fc_nph is exact (credits granted
+//       less reads written, a clock late), no read is written beyond the
+//       credits, and the head leaves within WAIT_N clocks: posted TLPs never
+//       wait behind a read.
 //==========================================================================
 
 module fv_tlp_tx
@@ -46,6 +52,8 @@ module fv_tlp_tx
     parameter bit D2A    = 1'b1,  // 0: no D2a check (old: only the wait is asked of it)
     parameter bit FLOW   = 1'b0,  // 1: the flow check
     parameter bit PASS   = 1'b0,  // 1: the pass check
+    parameter bit GATE   = 1'b0,  // 1: the gate check
+    parameter int NPH0   = 2,  // GATE: NP header credits at InitFC
     parameter int WAIT_N = 20
 ) (
     input logic     clk,
@@ -90,6 +98,9 @@ module fv_tlp_tx
   assign first = ~mid;
   assign last  = (u_pos == 2'd2) | ((u_last | (t_req & ~t_post)) & (u_pos != 2'd0));
   assign we    = u_we & ~u_full & rst_n;
+
+  logic  rd_in;  // a read's first word is written
+  assign rd_in = we & first & ~u_post & u_req;
   always_comb begin
     word          = '0;
     word.fc_class = (first ? u_post : t_post) ? FC_P : FC_NP;
@@ -195,16 +206,32 @@ module fv_tlp_tx
   end
 
   // WAIT, FLOW: InitFC1 of 0 for each class, infinite (2.6.1), and nothing
-  // more. PASS: none for NP, so a read never gets a header credit.
-  localparam bit ENV = WAIT | FLOW | PASS;  // the arbiter's world, not the free one
+  // more. PASS: none for NP, so a read never gets a header credit. GATE:
+  // NPH0 for NP, then an UpdateFC with one more when rx_dllp.valid says so,
+  // for a read that went (g_lim: the limit granted, n_rd: reads written,
+  // n_gone: reads sent).
+  localparam bit ENV = WAIT | FLOW | PASS | GATE;  // the arbiter's world, not the free one
   fc_dllp_t   init_dllp;
   logic [1:0] init_no;
+  logic [4:0] g_lim, n_rd, n_gone;
+  logic       g_upd;  // GATE: the host returns a credit
+
+  assign g_upd = GATE & (init_no == 2'd3) & rx_dllp.valid & (g_lim < n_gone + 5'(NPH0));
 
   always_comb begin
     init_dllp             = '0;
     init_dllp.valid       = rst_n & (init_no != 2'd3) & ~(PASS & (fc_class_e'(init_no) == FC_NP));
     init_dllp.packet_type = DLLP_INITFC1;
     init_dllp.update_type = fc_class_e'(init_no);
+    if (GATE && (fc_class_e'(init_no) == FC_NP)) begin
+      init_dllp.cred.hdr = 8'(NPH0);
+    end
+    if (g_upd) begin
+      init_dllp.valid       = 1'b1;
+      init_dllp.packet_type = DLLP_UPDATEFC;
+      init_dllp.update_type = FC_NP;
+      init_dllp.cred.hdr    = 8'(g_lim + 1'b1);
+    end
   end
 
   always_ff @(posedge clk) begin
@@ -219,6 +246,7 @@ module fv_tlp_tx
   // ---- The DUT ----------------------------------------------------------------------------------
   tl_beat_t tx;
   logic     rd_sent;  // a read went, or was dropped
+  logic     [7:0] fc_nph;
   logic     tx_app;  // a user word on tx
   assign    tx_app = tx.valid & tx.data[63];
 
@@ -234,10 +262,12 @@ module fv_tlp_tx
       .app_head          (app_head),
       .app_tx_ready      (app_tx_ready),
       .app_p_in          (we & first & u_post),
+      .app_np_in         (rd_in),
+      .fc_nph            (fc_nph),
       .np_in             (np_in),
       .np_take           (np_take),
       .np_cpl            (np_cpl),
-      .bus_master_enable (WAIT | PASS | bme),
+      .bus_master_enable (WAIT | PASS | GATE | bme),
       .tx                (tx),
       .tx_half           (  /*LINT:OK*/),
       .tx_ready          (tx_ready),
@@ -434,6 +464,37 @@ module fv_tlp_tx
     end
   end
 
+  // ---- GATE: reads only with a credit ---------------------------------------------------------
+  logic [4:0] g_left;  // credits granted less reads written, last clock
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      g_lim  <= '0;
+      n_rd   <= '0;
+      n_gone <= '0;
+      g_left <= '0;
+    end
+    else begin
+      if (init_dllp.valid && (init_no == 2'(FC_NP))) begin
+        g_lim <= 5'(NPH0);
+      end
+      else if (g_upd) begin
+        g_lim <= g_lim + 1'b1;
+      end
+      n_rd   <= n_rd + 5'(rd_in);
+      n_gone <= n_gone + 5'(rd_sent);
+      g_left <= g_lim - n_rd;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst_n && GATE) begin
+      a_gate_nph : assert (fc_nph == 8'(g_left));
+      a_gate_cnt : assert (n_rd <= g_lim);
+      a_gate_head : assert (h_wait <= 5'(WAIT_N));
+    end
+  end
+
   // ---- What the world may do -------------------------------------------------------------------
   // WAIT, FLOW, PASS: the DLL is busy at most 2 clocks in a row
   logic [1:0] busy;
@@ -450,6 +511,13 @@ module fv_tlp_tx
   always_comb begin
     if (ENV) begin
       m_dll_ready : assume (busy < 2'd2 || tx_ready);
+    end
+    // GATE: the user is a DMA, posted writes and reads, a read only with fc_nph above 0
+    if (GATE && we && first) begin
+      m_gate_kind : assume (u_post || u_req);
+    end
+    if (GATE && rd_in) begin
+      m_gate_rd : assume (!fc_nph[7] && (fc_nph != 8'd0));
     end
   end
 

@@ -9,7 +9,8 @@
 //   tlp_tx: the TL's transmit side. It tracks the host's credit limits and
 //   our use of them (2.6.1.1), picks cpl_gen's or the user's next TLP, gates
 //   it on credits and streams it to the DLL. A user's read that waits for
-//   credits steps aside, so the TLPs behind it go on (2.4.1).
+//   credits steps aside, so the TLPs behind it go on (2.4.1). fc_nph tells
+//   the user how many reads more have a credit.
 //==========================================================================
 
 module tlp_tx
@@ -35,6 +36,8 @@ module tlp_tx
     input  tl_txq_t        app_head,           // ... its head word
     output logic           app_tx_ready,
     input  logic           app_p_in,           // a user's posted TLP enters the TX queue
+    input  logic           app_np_in,          // ... a non-posted request
+    output logic     [7:0] fc_nph,             // NP header credits for the user (below)
     input  logic           np_in,              // a non-posted request enters the RX queue
     input  logic           np_take,            // the oldest one is taken ...
     input  logic           np_cpl,             // ... and cpl_gen will answer it
@@ -246,6 +249,8 @@ module tlp_tx
   // header credit moves into the park, its two words. The TLPs behind it go
   // on. The read goes from the park once a credit comes, and nothing passes
   // it then. One read at a time: a second blocked one waits at the head.
+  // The DMA queues a read only with a credit for it (fc_nph, below), so the
+  // park serves the SOC's reads.
   // Without Bus Master Enable the park shows its read, to be dropped (above).
   logic pk_v;  // the park holds a read
   logic pk_go;  // the head's read moves in ...
@@ -425,6 +430,43 @@ module tlp_tx
       end
       else if (p_gone && (cpl_ahead != '0)) begin
         cpl_ahead <= cpl_ahead - 1'b1;
+      end
+    end
+  end
+
+  // ---- NP header credits for the user (UG477 fc_nph, fc_sel 100b) ---------------------------
+  // Transmit Credits Available Space: the host's NP header credits left, less
+  // the user's requests queued here, the parked one too. Each request counts
+  // from its first word written (app_np_in) until it passes the gate or is
+  // dropped. So a request written with fc_nph above 0 never waits for a
+  // credit. Below 0 it reads down to 80h, and infinite credits read 7Fh
+  // (UG477 Table 5-14). From flops, 2 clocks after app_np_in.
+  p_cnt_t             np_queued;
+  logic               np_gone;  // a user's request leaves the count
+  fc_hdr_t            np_left;  // CREDIT_LIMIT - CREDITS_CONSUMED, mod 2^8
+  logic signed [10:0] np_space;
+
+  assign np_gone  = ((start & (cand == SRC_APP)) | drop_go | race_take)
+                  & a_head.req
+                  & (a_head.fc_class == FC_NP);
+  assign np_left  = fc[FC_NP].limit.hdr - fc[FC_NP].consumed.hdr;
+  assign np_space = 11'(np_left) - 11'(np_queued);
+
+  always_ff @(posedge clk or negedge dl_up) begin
+    if (!dl_up) begin
+      np_queued <= '0;
+      fc_nph    <= '0;
+    end
+    else begin
+      np_queued <= np_queued + p_cnt_t'(app_np_in) - p_cnt_t'(np_gone);
+      if (fc[FC_NP].inf_hdr || (np_space > 11'sd127)) begin
+        fc_nph <= 8'h7F;
+      end
+      else if (np_space < -11'sd128) begin
+        fc_nph <= 8'h80;
+      end
+      else begin
+        fc_nph <= 8'(np_space);
       end
     end
   end
