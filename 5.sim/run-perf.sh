@@ -31,13 +31,17 @@
 #   our own rates, the headline numbers. cm5_rpi: a Raspberry Pi CM5, its
 #   CPU and memory as on our board; linux_pc: an x86 desktop (estimated).
 #   HOST_CPL_NS=, HOST_CPL_BYTES= (make variables) change its memory.
+#   MSI_EVERY=N: the driver's interrupt rate, an IRQ every N buffers each
+#   way, with any profile (openPCIE_BFM 3.sw/a7rc/README.md). Default 32, as
+#   LitePCIe's driver; 64 under max_perf. The table holds 2 N buffers at
+#   least.
 #   Not measured here: eduBOS5 as the host (openPCIE's own figures).
-#   Logs in obj/perf-<E><B><D>[-a64][-<profile>]/, the options (e.g.
+#   Logs in obj/perf-<E><B><D>[-a64][-<profile>][-msi<N>]/, the options (e.g.
 #   obj/perf-111/; obj/perf-111-a64/ with PLUS_DMA_ADDR64=1; no suffix for
-#   max_perf); exits 1 if a run fails.
+#   max_perf, nor without MSI_EVERY); exits 1 if a run fails.
 #
 #   Usage: bash run-perf.sh [PLUS_EDUBOS5=0|1] [PLUS_BAR2_BURSTPIO=0|1] [PLUS_DMA=0|1]
-#                           [PLUS_DMA_ADDR64=0|1] [RC_HOST=<profile>]
+#                           [PLUS_DMA_ADDR64=0|1] [RC_HOST=<profile>] [MSI_EVERY=N]
 #                           [make variables, e.g. SIM=icarus]
 #==========================================================================
 
@@ -46,10 +50,12 @@ cd "$(dirname "$0")"
 HERE=$(pwd)
 declare -A OPT=([PLUS_EDUBOS5]=1 [PLUS_BAR2_BURSTPIO]=1 [PLUS_DMA]=1 [PLUS_DMA_ADDR64]=0)
 RC_HOST=max_perf
+MSI_EVERY=
 args=()
 for a in "$@"; do
     case $a in
         RC_HOST=*) RC_HOST=${a#*=};;
+        MSI_EVERY=*) MSI_EVERY=${a#*=}; args+=("$a");;
         PLUS_EDUBOS5=[01]|PLUS_BAR2_BURSTPIO=[01]|PLUS_DMA=[01]|PLUS_DMA_ADDR64=[01]) OPT[${a%%=*}]=${a#*=};;
         PLUS_*) echo "run-perf: $a: an option is PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA or PLUS_DMA_ADDR64, 0 or 1" >&2; exit 2;;
         *) args+=("$a");;
@@ -69,13 +75,15 @@ if [ $A = 1 ]; then
     LP_BASE=${A7RC_LP_BASE:-0x1001000000}
 fi
 [ "$RC_HOST" = max_perf ] || LOG=$LOG-$RC_HOST
+[ -z "$MSI_EVERY" ] || LOG=$LOG-msi$MSI_EVERY
 export A7RC_HOST=$RC_HOST
 mkdir -p "$LOG"
 COPY=$(bash top-copy.sh perf "${TOP[@]}") || exit 1
 # The tester runs whole after the measurements (they come first, so the limit
 # does not change them): about 30 ms of link time with the CPU, LitePCIe's
-# Writer stopped mid-transfer alone 6 to 12 ms
-RUN_US=40000
+# Writer stopped mid-transfer alone 6 to 12 ms; LitePCIe's tables of 2 IRQs
+# (MSI_EVERY 64: 128 buffers of 8 KB) up to 40 ms more
+RUN_US=80000
 
 fails=0
 failed=()  # each failed run and its failed checks, for the summary

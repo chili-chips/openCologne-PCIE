@@ -60,12 +60,9 @@ module tb_dma_tx
   logic          wr_rdy;
   dma_addr_t     wr_addr = '0;
   logic [CW-1:0] wr_dw = '0;
-  logic          pause = 1'b0;  // random: no MRd or MemWr may start under it
-  logic          pause_q = 1'b0;
   logic          bme = 1'b1;  // random too: no MRd or MemWr may start while it is clear
   logic          bme_q = 1'b1;
   logic          sof_wait = 1'b0;  // a header beat shown last clock, not taken
-  int            n_paused = 0;
   logic          wd_vld = 1'b0;
   logic          wd_rdy;
   logic   [63:0] wd_dat = '0;
@@ -85,7 +82,6 @@ module tb_dma_tx
       .clk          (clk),
       .rst_n        (rst_n),
       .requester_id (REQ_ID),
-      .pause        (pause),
       .bme          (bme),
       .dn_req       (dn_req),
       .mrd_vld      (mrd_vld),
@@ -332,17 +328,13 @@ module tb_dma_tx
           errors++;
         end
       end
-      // pause: long stretches, now and then
-      if ((urnd() % 64) == 0) pause <= ~pause;
-      pause_q <= pause;
       // Bus Master Enable: clear now and then, for a short while
       if (bme ? ((urnd() % 2048) == 0) : ((urnd() % 32) == 0)) bme <= ~bme;
       bme_q <= bme;
-      if (pause_q) n_paused++;
-      // a DMA TLP first shown now was picked last clock: pause was low then
+      // a DMA TLP first shown now was picked last clock: Bus Master Enable was set then
       sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
-      if (tx_tl.vld && tx_tl.sof && !sof_wait && (pause_q || !bme_q) && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
-        $error("TL: a DMA TLP picked under pause or without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
+      if (tx_tl.vld && tx_tl.sof && !sof_wait && !bme_q && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
+        $error("TL: a DMA TLP picked without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
         errors++;
       end
       if (tx_tl.vld && tx_tl.rdy) begin
@@ -419,8 +411,8 @@ module tb_dma_tx
              exp_dn.size(), exp_csr.size());
       errors++;
     end
-    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked, %0d clocks paused",
-             seed, n_mrd, n_wr, n_csr, n_dn, n_seen, n_paused);
+    $display("tb_dma_tx: seed %0d, %0d MRd, %0d MemWr, %0d CplD, %0d TLPs from below, %0d TLPs checked",
+             seed, n_mrd, n_wr, n_csr, n_dn, n_seen);
     $display("tb_dma_tx: %0d-bit addresses, %0d DMA TLPs with a 4-DW header", DMA_ADDR_W, n_4dw);
     if (PLUS_DMA_ADDR64 && n_4dw == 0) begin
       $error("no 4-DW header seen");

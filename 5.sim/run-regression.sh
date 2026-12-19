@@ -20,7 +20,8 @@
 #   in run-perf.sh, at Max_Payload_Size 128 and 256, with and without the CPU,
 #   and with 64-bit DMA addresses, its buffers above 4 GB (perf-a64); its
 #   Completion Timeout, the Reader's reads never answered (rtl-cto); config
-#   reads while it runs both ways (rtl-cfg-dma), and while it streams C2H
+#   reads while it runs both ways (rtl-cfg-dma), an MSI per buffer meanwhile
+#   (rtl-msi-every1; its planted bug: rtl-msipass-bug), and while it streams C2H
 #   writes alone, without pause (rtl-cfg-c2h, also behind a slow host, and
 #   the host's pace swept: rtl-rate-sweep); its buffers' order seen from the
 #   host (rtl-order-pc, rtl-order-pc-lb); its
@@ -61,6 +62,7 @@ declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
     [rtl-txrace-bug]="by design"             # TX_RACE=1: pci_eerie's race planted, the cfg race must catch it
     [rtl-dmarace-bug]="by design"            # ... and the config reads during DMA must catch it too
+    [rtl-msipass-bug]="by design"            # MSI_PASS=1: an MSI ahead of its data, the LitePCIe stage must catch it
     [perf]="#67"                             # the CPU build: BAR0 writes held over 10 us at MPS 128
     [rtl-bar-dma-128]="#67"                  # ... and with the DMA running
 )
@@ -69,6 +71,7 @@ declare -A KNOWN_SIG=(
     [fault-nocpl]="never completed"
     [rtl-txrace-bug]="cfg race: the endpoint went silent"
     [rtl-dmarace-bug]="the endpoint answers no more"
+    [rtl-msipass-bug]="RX buffer(s) in memory, "
     [perf]="perf: 1 failed (MPS 128: FC.RETURN-10US)"
     [rtl-bar-dma-128]="CHECK FC.RETURN-10US"
 )
@@ -431,6 +434,14 @@ job cto rtl-cfg-dma do_cto rtl-cfg-dma EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1
     USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=cfg-dma CFG_DMA=2000 "$@"
 job cto rtl-dmarace-bug do_cto rtl-dmarace-bug EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
     USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto TX_RACE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 "$@"
+# ... an MSI per buffer (MSI_EVERY=1) while the DMA runs on: LitePCIe's
+# stage (at its n-th MSI the buffers of n IRQs in memory, 2.4.1), then the
+# config reads meeting the MSIs (TL.CPL-WAIT). Then with MSI_PASS=1, an MSI
+# planted to pass the data before it: the stage must catch it
+job cto rtl-msi-every1 do_cto rtl-msi-every1 EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    RC_HOST=max_perf MSI_EVERY=1 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=litepcie,cfg-dma CFG_DMA=1000 "$@"
+job cto rtl-msipass-bug do_cto rtl-msipass-bug EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
+    RC_HOST=max_perf MSI_EVERY=1 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto MSI_PASS=1 A7RC_CASE=litepcie "$@"
 # ... config reads while the EP streams C2H writes alone, without pause: the
 # LitePCIe Writer fed by the DMA test's generator (PLUS_DMA_TEST, BAR0
 # 0xC800), in a copy. Each within 50 us (TL.CPL-WAIT). A Completion waits

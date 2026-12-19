@@ -33,9 +33,9 @@
 //   PCIE_MPS_BYTES (the Writer), MRRS to 512 bytes (a dma_tags buffer).
 //
 //   MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
-//   cfg_if.int_req. The TL sends an MSI only when its user TX queue is
-//   empty, and a running DMA never empties it. So while the MSI waits (MSI
-//   and Bus Master Enable on), dma_tx starts no new MRd or MemWr (pause).
+//   cfg_if.int_req. The TL sends it behind the posted TLPs queued before
+//   the request (cpl_gen), so after the Writer's last MemWr. The DMA runs
+//   on meanwhile.
 //==========================================================================
 
 module dma_top
@@ -394,9 +394,6 @@ module dma_top
 
   // ---- TX ----------------------------------------------------------------------
 
-  logic  pause;  // the DMA's MSI waits, and may go
-  assign pause = msi_req & msi_en & bme;
-
   // A read goes to the blocks below: they will want the Tx side for its CplDs
   dw0_t dn_dw0;
   logic  dn_first;  // the next beat down is a TLP's first
@@ -421,7 +418,6 @@ module dma_top
       .clk          (clk),
       .rst_n        (rst_n),
       .requester_id (id),
-      .pause        (pause),
       .bme          (bme),
       .dn_req       (dn_req),
       .mrd_vld      (mrd_vld),

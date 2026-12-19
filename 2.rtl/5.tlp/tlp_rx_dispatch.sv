@@ -35,7 +35,9 @@ module tlp_rx_dispatch
     output tl_sspl_t           sspl,
 
     input  logic               cpl_ready,
+    input  logic               cpl_soon,       // ... or soon: cpl_gen sends a posted TLP of its own
     output logic               cpl_hold,       // one is on its way: keep the place free
+    output logic               cpl_due,        // one is taken now: no MSI starts
     output logic               cpl_req,
     output tl_cpl_t            cpl,
     output logic               np_take,        // a non-posted TLP taken, a clock late (D2a) ...
@@ -124,12 +126,14 @@ module tlp_rx_dispatch
   // both: the non-posted one goes. One we answer here waits for the user's
   // last beat to go: nothing new to the user meanwhile, or a stream of DMA
   // Completions would hold a Configuration Request as long as it lasts.
+  // Also while cpl_gen sends an MSI: MSIs back to back would let the stream
+  // on between them (cpl_soon).
   logic hold_p;
 
   assign hold_p = q_valid[1]
                 & ~np_waits
                 & needs_cpl(q_head[1].act)
-                & cpl_ready
+                & cpl_soon
                 & (q_head[0].act == A_APP);
   assign go[1] = (state == IDLE) & can[1] & ~np_waits;
   assign go[0] = (state == IDLE) & can[0] & ~hold_p;
@@ -310,6 +314,11 @@ module tlp_rx_dispatch
   assign np_cpl   = needs_cpl(act);
 
   assign cpl_hold = (state != IDLE) & needs_cpl(act);
+  // cpl_hold comes a clock after go: an MSI starting in that clock would
+  // take cpl_gen, and the request's cpl_req would be lost. Only that clock:
+  // a request waiting longer must not hold an MSI (msi_doorbell takes no
+  // RX while its MSI waits)
+  assign cpl_due  = (go[0] & needs_cpl(q_head[0].act)) | (go[1] & needs_cpl(q_head[1].act));
   assign cpl_req  = done & needs_cpl(act);
 
   always_comb begin

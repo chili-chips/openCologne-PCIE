@@ -68,7 +68,7 @@ module tb_tlp_rx
   end
   tlp_rx_dispatch u_dp (
       .clk(clk), .rst_n(rst_n), .q_head(q_head), .q_valid(q_valid), .q_pop(q_pop), .p_commit(p_commit), .np_commit(q_commit[1]), .app_rx(app), .app_rx_ready(app_ready),
-      .cfg_acc(acc), .cfg_rdata(cfg_rdata), .id(id), .sspl(sspl), .cpl_ready(cpl_ready), .cpl_hold(cpl_hold),
+      .cfg_acc(acc), .cfg_rdata(cfg_rdata), .id(id), .sspl(sspl), .cpl_ready(cpl_ready), .cpl_soon(cpl_ready), .cpl_hold(cpl_hold), .cpl_due(),
       .cpl_req(cpl_req), .cpl(cpl), .rel(rel), .ev_ur(ev_ur), .ev_ur_np(ev_ur_np), .ev_poison_mwr(ev_poison_mwr), .ev_poisoned(ev_poisoned)
   );
 

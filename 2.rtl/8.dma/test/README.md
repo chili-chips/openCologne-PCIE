@@ -35,20 +35,11 @@ BAR0 `0xC800` (LitePCIe offset `0x4800`), bank 9 of [`dma_csr`](../dma_csr.sv):
 
 ## Size
 
-Seed 1, Yosys 0.71+220, nextpnr-himbaechel 0.11.1-144, ULX5M-M2 pins; PCLK target 31.25 MHz. The two rows with logos are from 2026-12-17, after the timing fixes; the others from before.
+What the test adds to the build, and how it meets timing:
 
-<table>
-<tr><th><sub>Build</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>PCLK</sub></th></tr>
-<tr><td><sub><code>PLUS_DMA</code></sub></td><td align="right"><sub>15,903</sub></td><td align="right"><sub>4,625</sub></td><td align="right"><sub>18</sub></td><td align="right"><sub>36.0 MHz</sub></td></tr>
-<tr><td><sub>+ <code>PLUS_DMA_TEST</code>, no logos</sub></td><td align="right"><sub>+9,868</sub></td><td align="right"><sub>+2,148</sub></td><td align="right"><sub>+0</sub></td><td align="right"><sub>36.6 MHz</sub></td></tr>
-<tr><td><sub>+ <code>PLUS_DMA_TEST</code> with logos (<code>DMA_TEST_LOGOS</code>)</sub></td><td align="right"><sub>+13,588</sub></td><td align="right"><sub>+2,525</sub></td><td align="right"><sub>+4</sub></td><td align="right"><sub>36.0 MHz</sub></td></tr>
-<tr><td><sub>all options</sub></td><td align="right"><sub>21,023</sub></td><td align="right"><sub>5,973</sub></td><td align="right"><sub>56</sub></td><td align="right"><sub>33.3 MHz</sub></td></tr>
-<tr><td><sub>all options + <code>PLUS_DMA_TEST</code> with logos</sub></td><td align="right"><sub>34,850 (85%)</sub></td><td align="right"><sub>8,498</sub></td><td align="right"><sub>60</sub></td><td align="right"><sub>33.1 MHz; seeds 2-4: 32.9-36.9</sub></td></tr>
-</table>
-
-- **Logos:** 4 `RAM_HALF` and about 3,200 `CPE_LT` (their counters and palettes, twice).
+- **Logos:** 4 `RAM_HALF`, and their counters and palettes, twice.
 - **Two of everything:** the generator and the checker each walk the frame, so the pixel logic is there twice.
-- **All options:** fits at 85% and meets 31.25 MHz with seeds 1-4. The worst paths are outside the test now: the LTSSM, `dma_table`, config space.
+- **All options plus the test** fit the CCGM1A1. Some seeds stall in nextpnr's "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed.
 - **Timing fixes:** the generator's sums take each word a clock after it goes out; it decides a frame's fault a clock before the header; the overlay looks up both glyph rows, then picks one.
 
 ## Simulation
@@ -73,7 +64,7 @@ Mutants caught (`--mutant N`, 8 of 8): the source word's wrap off by one, the ge
 <tr><td colspan="2"><sub>the line's limit, Gen1 x1</sub></td><td><sub>229: 256 of 280 bytes</sub></td><td><sub>232 with 256-byte CplDs; 190 with a host's 64-byte ones (64 of 84 bytes)</sub></td></tr>
 </table>
 
-The board, for comparison: a frame generator in front of the Writer held 181.71 MB/s EP → host on the CM5, with an older `dma_tx`; `cm5_rpi` with that `dma_tx` gives 184.6.
+The board, for comparison: a frame generator in front of the Writer held 181.71 MB/s EP → host on the CM5 ([fit of the model](../../../README.md#rates)).
 
 Both at once, each way gives up a little: the EP sends its reads and Acks on the same lane as its writes. At MPS 128, no host limit: one way at a time 191 MB/s EP → host (limit 211) and 207 host → EP; both at once 183 / 208.
 

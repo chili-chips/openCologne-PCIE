@@ -26,11 +26,11 @@ What to take from it:
 - **Byte enables matter.** A MemWr updates only the enabled bytes of its first and last DWORD. A MemRd's Byte Count and Lower Address follow from its First and Last DW Byte Enables (Base 2.1, Tables 2-31 and 2-32). Each Completion carries the bytes left from its own first byte on. On TRN, payload byte 0 travels in bits [31:24].
 - **The CPU sets the speed.** eduBOS5 here is the 3-stage core, register file in block RAM, at PCLK (31.25 MHz). Every DWORD costs CPU clocks. So only a MemWr's first and last DWORD go through their Byte Enables; the rest are copied whole, 4 at a time. A read's data goes straight from PIO memory into `tx_payload`. Time per request in `run-soc.sh cpl`, from RX head to freed:
 
-  | Request | Before (2026-12-02) | Now |
-  |---|---|---|
-  | MemWr, 32 DW | 89 µs | 29 µs (~4.4 MB/s) |
-  | MemRd, 40 DW (2 CplDs) | 102 µs | 38 µs |
-  | MemRd, 1 DW | 16 µs | 15 µs |
+  | Request | Time |
+  |---|---|
+  | MemWr, 32 DW | 29 µs (~4.4 MB/s) |
+  | MemRd, 40 DW (2 CplDs) | 38 µs |
+  | MemRd, 1 DW | 15 µs |
 
   A 1-DW request is mostly fixed cost: header, CplD, CSR round trips. For data, use BAR2 ([Burst PIO](../2.rtl/README.md#burst-pio-bar2-in-hardware)).
 - **PASS means the host reached us.** `status.result` reads 0x0000_0001 while the firmware waits. It turns 0x0000_FACE (the `fw_pass` LED) once the host's first read is answered.

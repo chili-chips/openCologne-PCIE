@@ -344,24 +344,12 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). An option adds about the same whatever else is in, so one row each; the range spans the builds measured.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,846 `CPE_LT` (51%)** and **6,072 `CPE_FF`**, and runs PCLK at **39.5 MHz**, the mean of seeds 1-5 (38.2 to 40.9), all above the 31.25 MHz target.
 
-| Build | `CPE_LT` | `CPE_FF` | `RAM_HALF` |
-|---|---|---|---|
-| **default** | **10,931 (27%)** | **3,231** | **10** |
-| +CPU (`PLUS_EDUBOS5`) | +1,743 to 2,035 | +768 | +8 |
-| +BAR2 (`PLUS_BAR2_BURSTPIO`) | +2,336 to 2,650 | +387 | +26 |
-| +DMA (`PLUS_DMA`) | +3,965 to 4,124 | +974 | +8 |
-| +DMA64 (`PLUS_DMA_ADDR64`, with +DMA) | +690 to 955 | +193 | +4 |
-| +DMA test (`PLUS_DMA_TEST`, with +DMA) | +9,868; +13,588 with logos | +2,148; +2,525 | +0; +4 |
-| **all options** | **20,016 (49%)** | **5,553** | **56** |
-
-- **PCLK:** every build meets its 31.25 MHz target, at 31.6 to 40.0 MHz with seed 1. Other seeds land a few MHz either way.
-- **DMA test:** all options plus `PLUS_DMA_TEST` fit (85% `CPE_LT`) and meet 31.25 MHz with seeds 1-4 (33.1 MHz with seed 1) ([size](2.rtl/8.dma/test/README.md#size)). The **all options** row leaves it out.
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
-- **`DMA_TAGS` 8** instead of 4 (the full build): +2 `RAM_HALF`, +162 `CPE_FF`, PCLK 35.0 instead of 37.4 MHz (seed 1). No gain in DMA throughput against our host model, so 4 stays.
+- **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
 
-Measured 2026-12-08 with [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization): Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 0.11.1-144 (`2b23279`), static placer, router2, seed 1, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
+2026-12-18, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
 
 --------------------
 
@@ -414,14 +402,14 @@ A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the hos
 - **EP to host,** a frame generator before the DMA writer held **181.71 MB/s** for 30 minutes: 327 GB, 0 bad frames ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 - **`dma_rate`: 176.2 MB/s** (`dma_test`, both ways at once, MPS 256), measured on `1762a03`.
 
-The same runs in simulation, behind a model of this host ([`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)) and with that commit's `dma_tx`: 184.6 MB/s EP to host (+1.6 %), 177.3 / 176.3 for `dma_rate` (+0.6 / +0.1 %). The CM5 answers our reads in 64-byte Completions (RCB 64), and they cap host to EP near 178 MB/s. Our own limit, with no host in the way, is higher: [below](#performance-metrics).
+The same runs in simulation, behind a model of this host ([`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)), with that commit's `dma_tx` and an MSI every 2 buffers: 184.6 MB/s EP to host (+1.6 %), 177.3 / 176.3 for `dma_rate` (+0.6 / +0.1 %). The CM5 answers our reads in 64-byte Completions (RCB 64), and they cap host to EP near 178 MB/s. Our own limit, with no host in the way, is higher: [below](#performance-metrics).
 
 --------------------
 # Performance Metrics
 
-<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.49 and 0.25 with 4 bytes, 0.66 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 179 and 176; with 256 bytes: 195 and 191; no host limit" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
+<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.49 and 0.25 with 4 bytes, 0.66 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 185 and 185; with 256 bytes: 206 and 206; no host limit" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
 
-- **On Linux, DMA beats 8-byte PIO almost 3 times toward the EP, and 30 times toward the host.** And the CPU is free.
+- **On Linux, DMA beats 8-byte PIO more than 3 times toward the EP, and 35 times toward the host.** And the CPU is free.
 - **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
 - **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
 - **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
@@ -437,30 +425,30 @@ Expressed in user-visible MByte/s of data. Each way in/out keeps its speed withi
 <tr><td>EP → host</td><td align="right">3.2</td><td align="right">5.8</td><td align="right">31</td><td align="right"><b>182</b></td><td align="right"><b>197</b></td></tr>
 <tr><td rowspan="2">🧠 <b>BAR0, eduBOS5 firmware</b></td><td rowspan="2"><code>PLUS_EDUBOS5</code></td><td>host → EP</td><td align="right">0.49</td><td align="right">0.66</td><td align="right">2.9</td><td align="center">–</td><td align="center">–</td></tr>
 <tr><td>EP → host</td><td align="right">0.25</td><td align="right">0.47</td><td align="right">2.8</td><td align="right">5.6</td><td align="right">5.6</td></tr>
-<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">180</td><td align="right">196</td></tr>
-<tr><td>EP → host</td><td align="right">177</td><td align="right">192</td></tr>
+<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">185</td><td align="right">206</td></tr>
+<tr><td>EP → host</td><td align="right">185</td><td align="right">206</td></tr>
 </table>
 
 - **4, 8 and 64 B:** one load or store of a Linux CPU (64 is write-combined: on BAR2 from user space, on BAR0 with a kernel driver). **128 and 256 B:** full packets, from host hardware (bursts) or the DMA.
 - **– :** no such access. The firmware answers bursts only for reads: about 90 µs for a 512-byte read.
-- **Small differences:** BAR2 writes 4 B at 40.8. `PLUS_DMA_ADDR64` costs the DMA 1.5 % at 256 B and about 2.3 % at 128: its headers are longer ([64-bit addresses](2.rtl/8.dma/README.md#64-bit-addresses)).
+- **Small differences:** without the CPU, BAR2 writes 4 B at 41.3. `PLUS_DMA_ADDR64` costs the DMA loop 1.9 % at 256 B and 3.7 % at 128: its headers are longer ([64-bit addresses](2.rtl/8.dma/README.md#64-bit-addresses)).
 - **eduBOS5 as the *host*** (openPCIE's Root Complex, not measured here): 3.8 / 0.8 MB/s with 4 bytes, 13.5 / 6.1 with 128.
 
-Measured 2026-12-17 in co-simulation, our RTL against openPCIE_BFM's Root Complex with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits), Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256. These are our core's own rates; a real host takes some away ([below](#with-a-real-host)). Size per build: [Build options](#build-options-size-and-utilization).
+Measured 2026-12-18 in co-simulation, our RTL against openPCIE_BFM's Root Complex with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits), Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256, DMA with an MSI every 64 buffers (`MSI_EVERY`). These are our core's own rates; a real host takes some away ([below](#with-a-real-host)). Size per build: [Build options](#build-options-size-and-utilization).
 
 #### With a real host
 
-The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. Both hosts answer our reads in 64-byte Completions (their RCB), so host to EP stops near 178. Their memory latency (0.5-1 µs) costs nothing: our 4 reads in flight hide it up to about 5 µs.
+The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. Both hosts answer our reads in 64-byte Completions (their RCB), so host to EP stops near 178. Their memory latency (0.5-1 µs) costs nothing: our 4 reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
 
 <table>
 <tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
-<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>196.0 / 192.1</sub></td></tr>
-<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>179.3</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>177.0 / 176.0</sub></td></tr>
+<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>206.2 / 205.9</sub></td></tr>
+<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>179.3</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 <tr><td><sub><b>The CM5 board</b> (older <code>dma_tx</code>)</sub></td><td><sub>181.71 (frame generator)</sub></td><td><sub>–</sub></td><td><sub>–</sub></td><td><sub>176.2 (<code>dma_rate</code>)</sub></td></tr>
-<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.4</sub></td><td><sub>197.3 / 182.5</sub></td><td><sub>177.1 / 176.1</sub></td></tr>
+<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.4</sub></td><td><sub>197.3 / 182.5</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 </table>
 
-The board ran an older `dma_tx`; with it the CM5 model gives 184.6 and 177.3 / 176.3, within 1.6 % ([fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
+The board ran an older `dma_tx`; the model with that `dma_tx` matches it within 1.6 % ([Rates](#rates), [fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
 
 The CM5's CPU, build +BAR2 +DMA, on BAR2:
 
@@ -468,7 +456,7 @@ The CM5's CPU, build +BAR2 +DMA, on BAR2:
 - **64-byte write-combined writes match the table within 3 %.** DMA on the board: [above](#rates).
 - **Reads one at a time are about 40 % slower:** the CM5 adds about 1 µs to each. A CPU reading an array keeps about 4 in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
 
-**Write-combined from user space.** On that board BAR2 was not yet prefetchable. Its 64-byte write-combined writes (182 MB/s) needed a kernel `ioremap_wc()` mapping. Now a BAR that is only RAM is prefetchable (BAR2, 64-bit), and Linux gives user space `resource2_wc`, no driver needed ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
+**Write-combined from user space.** A BAR that is only RAM is prefetchable (BAR2, 64-bit), so Linux gives user space `resource2_wc`, no driver needed. The board's 64-byte write-combined writes (182 MB/s) went through a kernel `ioremap_wc()` mapping ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
 
 #### Time it takes to transfer 1 MByte 
 

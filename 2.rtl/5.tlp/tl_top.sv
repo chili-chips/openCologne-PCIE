@@ -85,13 +85,13 @@ module tl_top
   tl_txq_t            app_word;
   logic               app_commit;
   logic               app_p_in;  // a posted TLP's first word goes in: tlp_tx counts it (D2a)
+  logic               app_p_out;  // ... and out: cpl_gen counts them for the MSI
   logic               np_take;  // the RX dispatcher takes a non-posted TLP ...
   logic               np_cpl;  // ... and cpl_gen answers it
   tl_txq_t            app_head;
   logic               app_valid;
   trn_words_t         app_free;  // words there is room for
   trn_words_t         app_free_next;
-  logic               app_empty;
   logic               app_q_mid;
   logic               app_q_mid_next;
   logic               tx_room;
@@ -106,12 +106,13 @@ module tl_top
   tl_sspl_t           sspl;
   tl_cfg_t            tl_cfg;
   tl_msi_t            msi;
-  logic               app_idle;
   logic               msg_cor;
   logic               msg_nonfatal;
   logic               msg_fatal;
 
   logic               cpl_ready;
+  logic               cpl_soon;
+  logic               cpl_due;
   logic               cpl_hold;
   logic               cpl_req;
   tl_cpl_t            cpl;
@@ -226,9 +227,9 @@ module tl_top
   assign cfg.bme = tl_cfg.bus_master_enable;
   assign cfg.command = tl_cfg.command;
 
-  // no user TLP in the TX queue (one is in whole before its first word goes):
-  // an MSI may go without passing earlier data (2.4.1)
-  assign app_idle = app_empty & ~app_we;
+  // a posted TLP's first word leaves the TX queue, sent or dropped: the MSI
+  // waits for those queued before its request (cpl_gen, 2.4.1)
+  assign app_p_out = app_tx_ready & app_head.first & (app_head.fc_class == FC_P);
 
   tlp_rx u_rx (
       .clk           (clk),
@@ -299,7 +300,7 @@ module tl_top
       .pop    (app_tx_ready),
       .valid  (app_valid),
       .head   (app_head),
-      .empty  (app_empty)
+      .empty  (  /*LINT:OK*/)
   );
 
   // ---- The receive queues' room (2.6.1; sizes: tl_pkg) ----------------------------
@@ -353,7 +354,9 @@ module tl_top
       .id            (id),
       .sspl          (sspl),
       .cpl_ready     (cpl_ready),
+      .cpl_soon      (cpl_soon),
       .cpl_hold      (cpl_hold),
+      .cpl_due       (cpl_due),
       .cpl_req       (cpl_req),
       .cpl           (cpl),
       .np_take       (np_take),
@@ -395,13 +398,16 @@ module tl_top
       .cpl_req      (cpl_req),
       .cpl          (cpl),
       .cpl_hold     (cpl_hold),
+      .cpl_due      (cpl_due),
       .cpl_ready    (cpl_ready),
+      .cpl_soon     (cpl_soon),
       .msg_cor      (msg_cor),
       .msg_nonfatal (msg_nonfatal),
       .msg_fatal    (msg_fatal),
       .msi          (msi),
       .bus_master   (tl_cfg.bus_master_enable),
-      .app_idle     (app_idle),
+      .app_p_in     (app_p_in),
+      .app_p_out    (app_p_out),
       .int_req      (cfg.int_req),
       .int_rdy      (cfg.int_rdy),
       .src          (int_src),

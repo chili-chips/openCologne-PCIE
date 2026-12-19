@@ -221,7 +221,7 @@ Once per machine, add the unzipped `wcx-pcie` release under **Settings -> Extens
 
 <img alt="WaveCrux view of the whole DLL testbench run" src="./0.doc/wavecrux-dll-overview.png" width=900 />
 
-**Flow-control initialization.** One DLLP per clock, SDP on lane 0 and END on lane 7 (`TxDataK` = `81`), advertising the receive credits. The picture is older: it shows `InitFC1-P H=32 D=1008`, `InitFC1-NP H=32 D=1`, `InitFC1-Cpl H=0 D=0` (0 = infinite). Today `dll_pkg`'s `INIT_*` give P `H=8 D=64`, NP `H=8 D=8`, Cpl infinite. The PIPE decoder counts 6 symbols between SDP and END:
+**Flow-control initialization.** One DLLP per clock, SDP on lane 0 and END on lane 7 (`TxDataK` = `81`), advertising the receive credits. `dll_pkg`'s `INIT_*` give P `H=8 D=64`, NP `H=8 D=8`, Cpl infinite; the picture, from an earlier build, shows `InitFC1-P H=32 D=1008`, `InitFC1-NP H=32 D=1`, `InitFC1-Cpl H=0 D=0` (0 = infinite). The PIPE decoder counts 6 symbols between SDP and END:
 
 <img alt="WaveCrux view: InitFC1 DLLPs" src="./0.doc/wavecrux-dll-fc-init.png" width=900 />
 

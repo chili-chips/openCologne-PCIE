@@ -24,8 +24,6 @@
 //
 //   Requests come cut by dma_table (a_cmd checks them).
 //
-//   pause: no new MRd or MemWr while an MSI waits (dma_top); CplDs still go.
-//
 //   Sharing: trn_bridge sends a TLP whole once it starts, so the DMA takes
 //   the Tx side only between TLPs, as hw_pio does. It shows the blocks below
 //   no Tx room (free_words 0), and waits 3 clocks for a TLP they may just
@@ -53,7 +51,6 @@ module dma_tx
     input  logic               clk,
     input  logic               rst_n,
     input  pcie_id_t           requester_id,  // cfg.id
-    input  logic               pause,         // an MSI waits: no new MRd or MemWr
     input  logic               bme,           // Bus Master Enable: MRd and MemWr may go
     input  logic               dn_req,        // a read went to the blocks below
 
@@ -117,7 +114,7 @@ module dma_tx
   // dma_csr's CplDs still go.
   logic  hold;  // no new MRd or MemWr
   logic  wr_go;  // a MemWr may start
-  assign hold  = pause | ~bme;
+  assign hold  = ~bme;
   assign wr_go = wr_vld & wr_room;
   assign pend  = (~hold & (mrd_vld | wr_go)) | tx_csr.vld;
 

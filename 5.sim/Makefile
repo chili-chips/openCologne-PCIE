@@ -249,6 +249,24 @@ ifeq ($(TX_RACE),1)
 else ifneq ($(TX_RACE),0)
   $(error TX_RACE must be 0 or 1 (got "$(TX_RACE)"))
 endif
+# MSI_PASS: 1, EP=rtl on Verilator: cpl_gen's MSI planted to pass the posted
+# TLPs before it (its SIM_MSI_PASS, simulation only; a build of its own), which
+# the LitePCIe stage must catch with MSI_EVERY=1; 0 (default): off
+MSI_PASS      ?= 0
+ifeq ($(MSI_PASS),1)
+  ifneq ($(EP)/$(SIM),rtl/verilator)
+    $(error MSI_PASS=1 needs EP=rtl SIM=verilator: the bug is planted in our cpl_gen, tried on Verilator)
+  endif
+  EP_VLT      += +define+CPL_GEN_SIM_MSI_PASS
+  EP_OBJ      := $(EP_OBJ)_msipass
+else ifneq ($(MSI_PASS),0)
+  $(error MSI_PASS must be 0 or 1 (got "$(MSI_PASS)"))
+endif
+# MSI_EVERY: the LitePCIe driver's interrupt rate, an IRQ every N buffers
+# each way (1 to 128; openPCIE_BFM 3.sw/a7rc/README.md). Unset: 32, as
+# LitePCIe's driver; 64 with RC_HOST=max_perf. Read at run time
+MSI_EVERY     ?=
+export A7RC_MSI_EVERY := $(or $(MSI_EVERY),$(A7RC_MSI_EVERY))
 # IDLE_TO: 1, a Recovery whose Recovery.Idle has no Idle data from the RC: our
 # EP must time out to Recovery.RcvrLock (PL.IDLE-TO, #34); 2-4 ms more, read at
 # run time (A7RC_IDLE_TO); 0 (default): off

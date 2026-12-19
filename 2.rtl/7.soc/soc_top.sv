@@ -729,10 +729,10 @@ module soc_top
   assign csr_in.status.cfg_id.id.next   = cfg.id;
 
   // ---- MSI: the firmware's request, held until the TL takes it ------------
-  // The TL sends an MSI only after the TLPs in its Tx queue (app_idle). A
-  // TLP the firmware just sent may still be on its way there (Tx FSM, then
-  // trn_bridge), so the request goes to the TL only after MSI_SETTLE idle
-  // clocks, longer than trn_bridge and the queue's write take.
+  // The TL sends an MSI only after the posted TLPs already in its Tx queue
+  // (cpl_gen). A TLP the firmware just sent may still be on its way there
+  // (Tx FSM, then trn_bridge), so the request goes to the TL only after
+  // MSI_SETTLE idle clocks, longer than trn_bridge and the queue's write take.
   localparam int unsigned MSI_SETTLE = 8;
 
   logic [3:0] tx_idle_cnt;  // clocks since the Tx side went idle, up to MSI_SETTLE

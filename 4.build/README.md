@@ -19,7 +19,7 @@ Everything runs on Linux or WSL. WaveCrux, a GUI, runs best on Windows.
 
 eduBOS5 is a copy from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), in [`2.rtl/7.soc/CPU.eduBOS5`](../2.rtl/7.soc/CPU.eduBOS5).
 
-**Which build.** [`top_pkg`](../2.rtl/top_pkg.sv)'s options pick it. The default is the smallest: no CPU, no BAR2, no DMA (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA` all 0). Set any to 1 for more; `PLUS_DMA_ADDR64` gives the DMA 64-bit addresses. Size and speed of all 12 builds: [README](../README.md#build-options-size-and-utilization).
+**Which build.** [`top_pkg`](../2.rtl/top_pkg.sv)'s options pick it. The default is the smallest: no CPU, no BAR2, no DMA (`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA` all 0). Set any to 1 for more; `PLUS_DMA_ADDR64` gives the DMA 64-bit addresses. Size and speed: [README](../README.md#build-options-size-and-utilization).
 
 **One source list.** Every HW step, the co-simulation and the block benches read the design from [`2.rtl/top.filelist`](../2.rtl/top.filelist) and its per-layer sub-lists. [`hw_build/filelist.sh`](hw_build/filelist.sh) renders them; [`sources.sh`](hw_build/sources.sh) is the API the scripts call. `SYNTH_LIST=1 bash run-synth.sh` prints what Yosys reads.
 
@@ -53,15 +53,15 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | Tool | Version | Used for | Status |
 |---|---|---|---|
 | PeakRDL | 1.5.0 | CSR RTL, headers, docs (`MakefileCSR`) | generates |
-| xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto`: 1,800 bytes of code (with the MSI doorbell and the unrolled PIO copies), 4,120 at `-O0` (measured before both) | builds |
+| xPack RISC-V GCC | 15.2.0-1 | firmware (`sw_build`), `-Os -flto` | builds |
 | GCC | 15.2 | co-sim C/C++: VProc, pcieVHost, the RC model; `-O0`/`-O2`, UBSan, ASan | builds |
 | Yosys | 0.72+25 (main `6655329b`, OSS CAD Suite 2026-12-17; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
 | checkrtl | chipsalliance/uhdm2rtlil `80c03eb8`, built for the OSS CAD Suite 2026-12-17 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
 | Icarus Verilog | 14.0 (devel, master `c8785cc6f`, 2026-12-18) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
-| Verilator | 5.055 (devel, master `v5.054-519-gaf83d9f1`, 2026-12-04; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
-| JanusHDL | 0.34.0 | co-sim (`make SIM=janushdl run`): `EP=model`, and `EP=rtl` since 0.34.0 ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
-| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`), re-timed with it 2026-12-17 | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | meets 31.25 MHz on seeds 1-4: default 40-44 MHz, all options 34-42, DMA + test 33-37. All options + DMA test: 35-37 MHz on seeds 2 and 3, 29.7 on seed 6; seeds 1, 4 and 5 stall in "Strict legalising" |
+| Verilator | 5.055 (devel, master `v5.054-659-g929d7281`; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
+| JanusHDL | 0.40.0 | co-sim (`make SIM=janushdl run`): `EP=model` and `EP=rtl` ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
+| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 39.5 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
 | gmpack | OSS CAD Suite 2026-12-17 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
 | OSS CAD Suite | 2026-12-17 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
 | openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
@@ -70,9 +70,7 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 
 ## nextpnr, built from master
 
-Optional. Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework ([nextpnr#1956](https://github.com/YosysHQ/nextpnr/pull/1956), commit `55126b2`) is worth 3 MHz on the same netlist. OSS CAD Suite 2026-12-17 has it, so you need no build. Suites of 2026-11-26 and before do not.
-
-Our timing numbers come from master `2b23279` (2026-12-01), which gives the same results as `55126b2`, seed by seed. To build it:
+Optional. Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework ([nextpnr#1956](https://github.com/YosysHQ/nextpnr/pull/1956), commit `55126b2`) is worth 3 MHz on the same netlist. OSS CAD Suite 2026-12-17 has it, so you need no build; suites of 2026-11-26 and before do not. To build it yourself:
 
 ```sh
 # needs cmake, a C++ compiler, Boost, Eigen 3 and Python 3 (Ubuntu: libboost-all-dev libeigen3-dev python3-dev)
@@ -97,13 +95,13 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 > [!CAUTION]
 > **Set the board's core voltage to match the build.** The GateMate has three performance modes, one per core supply (VDD). nextpnr times the design for the mode that `run-pnr.sh` passes in `SPEED_MODE` (default `speed`, 1.1 V). A board whose core runs lower than the build assumes is slower than the timing report says, so a build that passes timing can still fail on the board. **Measure the board's VDD before you load a bitstream.** This design needs the `speed` build and 1.1 V on the board.
 
-| `SPEED_MODE` | VDD, VDD_PLL | CC_PLL DCO | PCLK, default build | PCLK, full build |
-|---|---|---|---|---|
-| `lowpower` | 0.9 V ± 50 mV | 500-1000 MHz | 21.75 MHz ❌ | 20.42 MHz ❌ |
-| `economy` | 1.0 V ± 50 mV | 1000-2000 MHz | 28.61 MHz ❌ (seeds 2-5: 32.78-35.31 ✅) | 30.30 MHz ❌ |
-| `speed` (default) | 1.1 V ± 50 mV | 1250-2500 MHz | 37.88 MHz ✅ | 32.52 MHz ✅ |
+| `SPEED_MODE` | VDD, VDD_PLL | CC_PLL DCO |
+|---|---|---|
+| `lowpower` | 0.9 V ± 50 mV | 500-1000 MHz |
+| `economy` | 1.0 V ± 50 mV | 1000-2000 MHz |
+| `speed` (default) | 1.1 V ± 50 mV | 1250-2500 MHz |
 
-PCLK target 31.25 MHz, seed 1 unless noted, after routing, nextpnr 0.11.1-144 (`2b232794`), 2026-12-12. Full build: CPU, Burst PIO and DMA. Voltages and DCO ranges: DS1001, Nov 2026. nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
+Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 39.5 MHz, the mean of seeds 1-5 (38.2 to 40.9); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
 
 ```bash
 SPEED_MODE=economy bash run-pnr.sh     # lowpower | economy | speed
@@ -145,66 +143,37 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The size and speed of each build option: [README](../README.md#build-options-size-and-utilization).
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,846 `CPE_LT` (51%), 6,072 `CPE_FF`; PCLK 39.19, 40.93, 38.85, 40.33 and 38.20 MHz on seeds 1-5, mean 39.5, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-18. The build options: [README](../README.md#build-options-size-and-utilization).
 
 ## Timing closure difficulties
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes 75 to 87% of every worst path.
-> - **It meets timing with the DMA in.** 2026-12-08 (`8b8ff2e`), 12 seeds: default build 38.57 MHz, full build with 64-bit DMA 35.98 MHz; all 24 pass (target 31.25). Now and then a seed does not route: take another.
-> - **12.2 to 32.42 MHz in November**, by register cuts and fan-out copies on each worst path in turn, many of them Goran Mahovlic's proposals.
+> - **It meets timing with the DMA in:** 39.5 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
+> - **Register cuts and fan-out copies** on each worst path in turn got it there, many of them Goran Mahovlic's proposals.
 > - **The seed decides which path is critical.** The worst paths sit in all three blocks, within a few levels of each other, so one netlist spans up to 5 MHz between seeds. Data posted on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
-> - **nextpnr fixed router2 for us** ([our reports](#router-issues-we-reported)): it converges in 7 min, where it diverged before (chart below).
+> - **nextpnr fixed router2 for us** ([our reports](#router-issues-we-reported)): it converges in 7 min; the chart below shows the divergence we reported.
 > - **We asked upstream for placement help:** nextpnr's `timing_opt` pass on GateMate ([prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42)), a post-route pass ([nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954)), and register and logic replication by fanout ([yosys#6587](https://github.com/YosysHQ/yosys/issues/6587), [nextpnr#1968](https://github.com/YosysHQ/nextpnr/issues/1968)). A local nextpnr patch stays our last resort.
 > - **A true Gen2 is hardly possible on the A1.** A "fake Gen2", with only the PIPE at 128 bits, can still test CC_SERDES training at 5 GT/s ([details](#gen2-on-the-a1)).
 
 <div align="center"><img src="../0.doc/4.build/router2-divergence-heatmap.png" width="100%" alt="router2 overused wires per iteration for seeds 2 and 3: both fall to a minimum, then rise again. Below, seed 2 congestion maps at iterations 133 and 220: the overuse spreads over the left 60% of the chip"></div>
 
-### Ours and Goran's, side by side
+### Routing, not logic
 
 [Goran's GateMate port of eerie](https://github.com/goran-mahovlic/pci_eerie/tree/gatemate-w16) hits the same limit as ours.
 
-| | Ours (2026-11-26) | Goran's (EERIE_W8, 64-bit) |
-|---|---|---|
-| CPE_LT | 19,608 (47%) | 20,662 (50%) |
-| Routed PCLK | **24.54 MHz** (static placer, router1, `--tmg-ripup`, 44 min)<br>24.22 MHz (HeAP placer, router1, `--tmg-ripup`, 49 min)<br>23.08 MHz (HeAP placer, router2, 7 min) | **31.35 to 34.65 MHz** |
-| Placer estimate | 16.06 MHz; it was 37.31 MHz before nextpnr#1943 fixed GateMate's delay estimate | |
-| Worst path | 2026-11-26: TL TX arbiter credit check, 40.8 ns, **70% routing**<br>2026-11-27: DLL `tlp_rx_buffer` LCRC `crc_ok` to `write_ptr`, 44.1 ns, **81% routing** (router2) | closed |
+**One net shows it.** A CRC register's net took **14.3 ns** to route between tiles only **5 rows apart**: a routing detour, not logic depth.
 
-### Routing, not logic
+**One seed is not a measurement.** Check a timing change on 2 or 3 seeds before trusting it; at about 5 min a seed, that is cheap.
 
-**One net shows it.** In a router2 run with OSS CAD Suite 2026-11-12, `u_tlp_rx_buffer.u_lcrc.crc_q[2]` takes **14.3 ns** to route from tile (40,118) to (41,113). Its ends are only **5 rows apart**, so the delay is a routing detour, not logic depth.
-
-**One seed is not a measurement.** Until OSS CAD Suite 2026-11-26, router2 got close, then fell apart (the chart above), and the default router took **84 min** to converge. Check a timing change on 2 or 3 seeds before trusting it; router2's 7 min now makes that cheap.
+**nextpnr shows one critical path per clock**, and `--detailed-timing-report` gives net delays, not paths. We asked for N paths ([nextpnr#1953](https://github.com/YosysHQ/nextpnr/issues/1953)). Meanwhile we rank endpoints by LUT levels in the mapped netlist, as a proxy. GateMate nextpnr has no multicycle constraint ([nextpnr#1910](https://github.com/YosysHQ/nextpnr/issues/1910)).
 
 ### What helps
 
-1. **An up-to-date nextpnr, the static placer and router2** (`--placer static --router router2`: Goran Mahovlic's flow, and `run-pnr.sh`'s default). The router2 of 2026-11-30 alone gives +3 MHz ([details](#nextpnr-built-from-master)). A seed takes about 5 min, so 6 seeds cost the time of one `--tmg-ripup` run (44 to 84 min). The static placer with `--tmg-ripup` gave +2.26 MHz over HeAP on the 2026-11-25 netlist.
+1. **An up-to-date nextpnr, the static placer and router2** (`--placer static --router router2`: Goran Mahovlic's flow, and `run-pnr.sh`'s default). The router2 of 2026-11-30 alone gives +3 MHz ([details](#nextpnr-built-from-master)).
 2. **No asynchronous-read memories.** GateMate has no LUT RAM, so such a memory becomes flip-flops and wide muxes, all of which must be routed. Moving eduBOS5's register file to block RAM cut DFF from 1,490 to 466 and MX from 1,101 to 405.
 3. **Fewer logic levels and lower fan-out.** Goran duplicates high-fan-out registers, decodes K symbols a clock early, and uses prefix ANDs, popcount trees, flat matrices and a CRC precomputed from the RAM output. He measures each change on its own, in a shift-register harness.
-4. **Register cuts on the worst paths.** The `packet_handler` rewrite took the DLL off the worst path. On 2026-11-27, four more cuts ([logic depth](#logic-depth-2026-11-27)).
-5. **Aim at the big blocks.** The DLL is 32% of the logic (2026-11-03). The LCRC is only about 6%, and its form hardly matters: 1,113 cells flat, 1,197 chained.
-
-### Logic depth, 2026-11-27
-
-Module names as of that date (`tlp_tx_arbiter` is now `tlp_tx`).
-
-**nextpnr shows one critical path per clock.** Each fix only reveals the next path, at 7 to 45 min a run, and `--detailed-timing-report` gives net delays, not paths. We asked for N paths ([nextpnr#1953](https://github.com/YosysHQ/nextpnr/issues/1953)). Meanwhile we rank endpoints by LUT levels in the mapped netlist, as a proxy.
-
-| Cut | Where | How |
-|---|---|---|
-| LCRC check | DLL `tlp_rx_buffer` | sequence and room checks computed for both `crc_ok` outcomes, then muxed |
-| Duplicate check | DLL `tlp_rx_buffer` | the same, for the duplicate test |
-| TX arbiter | TL `tlp_tx_arbiter` | credit verdict registered. Safe: a limit only grows, and our own consume drops that clock's verdict |
-| RX handler | TL `tlp_rx_handler` | one register stage on the word and its header decode |
-
-Depth fell from 24.5 to 17 levels, for 149 more flip-flops. Routed (router2): 18.07 to **22.67 MHz**.
-
-**Still deepest:** the MAC scrambler and descrambler (17 levels), the DLL ring `write_ptr` (16.25, also the worst routed path), the TL `rx_dispatch` (16).
-
-**No multicycle path here.** The RX handler's first-word decode also feeds single-cycle uses. Its deep path exists only when the first word is also the last, which a TLP never is: a false path, not a multicycle one. GateMate nextpnr has no multicycle constraint anyway ([nextpnr#1910](https://github.com/YosysHQ/nextpnr/issues/1910)).
-
-**Faster SOC traffic found two DLL bugs**, both fixed. The retry ring counted the TLP being read against its descriptor limit and lost a clock between TLPs. And an Ack due while an Ack DLLP was going out was lost.
+4. **Register cuts on the worst paths**, such as a credit verdict registered in `tlp_tx`. Safe there: a limit only grows, and our own consume drops that clock's verdict.
 
 ### Block RAM without read-first
 

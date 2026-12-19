@@ -8,25 +8,42 @@
 // Description:
 //   cpl_gen: builds the TL's own TLPs: Cpl and CplD for Configuration and
 //   Unsupported Requests, PME_TO_Ack, the error Messages and the MSI MWr.
+//
+//   MSI: a posted write, so it may not pass the user's posted TLPs queued
+//   before its request (2.4.1): the data it reports. It waits for those
+//   only. TLPs queued after the request never hold it, so a running DMA
+//   does not starve it (msi_ahead, below). No MSI or Message starts in the
+//   clock a request we answer is taken (cpl_due): its Completion goes first.
 //==========================================================================
 
 module cpl_gen
   import tl_pkg::*;
   import dll_pkg::*;
-(
+#(
+    // Simulation only: 1 plants an MSI that passes the user's posted TLPs
+    // (5.sim MSI_PASS=1)
+`ifdef CPL_GEN_SIM_MSI_PASS
+    parameter bit SIM_MSI_PASS = 1'b1
+`else
+    parameter bit SIM_MSI_PASS = 1'b0
+`endif
+) (
     input  logic     clk,
     input  logic     rst_n,
     input  pcie_id_t own_id,
     input  logic     cpl_req,
     input  tl_cpl_t  cpl,
     input  logic     cpl_hold,
+    input  logic     cpl_due,       // a request to answer is taken now: it goes first
     output logic     cpl_ready,
+    output logic     cpl_soon,      // cpl_ready, or a posted TLP of ours under way: soon
     input  logic     msg_cor,
     input  logic     msg_nonfatal,
     input  logic     msg_fatal,
     input  tl_msi_t  msi,           // the MSI capability
     input  logic     bus_master,    // Bus Master Enable: MSI is a write
-    input  logic     app_idle,      // no TLP of the user in the TX queue
+    input  logic     app_p_in,      // a user's posted TLP: its first word into the TX queue
+    input  logic     app_p_out,     // ... and out of it
     input  logic     int_req,       // UG477 cfg_interrupt: held until int_rdy
     output logic     int_rdy,       // UG477 cfg_interrupt_rdy: the MSI is on its way
     output tl_src_t  src,
@@ -67,18 +84,20 @@ module cpl_gen
   dw0_t             msg_dw0;
   dw1_msg_t         msg_dw1;
 
-  assign pending = pending_cor | pending_nonfatal | pending_fatal;
+  assign pending   = pending_cor | pending_nonfatal | pending_fatal;
   assign start_cpl = (state == IDLE) & cpl_req;
-  assign start_msg = (state == IDLE) & ~cpl_req & ~cpl_hold & pending;
-  // An MSI may not pass the error Messages or the user's earlier TLPs (2.4.1)
+  assign start_msg = (state == IDLE) & ~cpl_req & ~cpl_hold & ~cpl_due & pending;
+  // An MSI may not pass the error Messages or the user's earlier posted TLPs (2.4.1)
+  logic  msi_clear;  // no posted TLP of the user ahead of the MSI
   assign start_msi = (state == IDLE)
                    & ~cpl_req
                    & ~cpl_hold
+                   & ~cpl_due
                    & ~pending
                    & int_req
                    & msi.enable
                    & bus_master
-                   & app_idle;
+                   & msi_clear;
   // With MSI Enable or Bus Master Enable clear no MSI may go (6.1.4,
   // 7.5.1.1): the request is dropped. Holding it would stall msi_doorbell,
   // and the CfgWr that sets the bits again waits behind it (S5). The user's
@@ -87,6 +106,8 @@ module cpl_gen
   assign msi_4dw = (msi.uaddr != '0);
 
   assign cpl_ready = (state == IDLE) & ~cpl_req;
+  // An MSI or a Message waits for no posted TLP (int_go in tlp_tx): a few clocks
+  assign cpl_soon = cpl_ready | ((state != IDLE) & (src_class == FC_P));
   assign src.valid = (state != IDLE);
   assign src.first = (state == WORD0);
   assign src.last = ((state == WORD1) & ~three) | (state == WORD2);
@@ -235,6 +256,37 @@ module cpl_gen
       endcase
     end
   end
+
+  // ---- The user's posted TLPs ahead of an MSI (2.4.1) ----------------------
+  // p_queued: the user's posted TLPs in the TX queue, from their first word
+  // written to their first word read. A request takes that count as it
+  // comes, with the one entering now (msi_ahead). It counts down as they
+  // leave. The DMA's IRQ comes after its MemWr's first word is in.
+  p_cnt_t p_queued, msi_ahead;
+  logic msi_armed;  // msi_ahead is the waiting request's
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      p_queued  <= '0;
+      msi_ahead <= '0;
+      msi_armed <= 1'b0;
+    end
+    else begin
+      p_queued <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
+      if (int_rdy) begin
+        msi_armed <= 1'b0;
+      end
+      else if (int_req && !msi_armed) begin
+        msi_armed <= 1'b1;
+        msi_ahead <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
+      end
+      else if (app_p_out && (msi_ahead != '0)) begin
+        msi_ahead <= msi_ahead - 1'b1;
+      end
+    end
+  end
+
+  assign msi_clear = msi_armed & ((msi_ahead == '0) | SIM_MSI_PASS);
 
   // One Message per pending kind, the most severe first (err_code)
   always_ff @(posedge clk or negedge rst_n) begin

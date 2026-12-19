@@ -19,7 +19,7 @@ The user side copies the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.d
 - **tl_top**: connects the blocks below to `dll_if`, `trn_tx_if`, `trn_rx_if` and `cfg_if`; swaps byte order at the DLL boundary and DW order at TRN ([byte order](#byte-order)); holds the SOC's TLPs in the TX buffer; takes DL_Up from the DLL state.
 - **tlp_rx**: takes TLPs from the DLL word by word, with the DLL's verdict at the end. It checks the header, counts credits and decides what to do. A TLP enters its queue only if the DLL and every check say it is good; otherwise the next one overwrites it. It also keeps the credits given to the link partner, for the DLL's InitFC and UpdateFC.
 - **tlp_queue**: a TLP queue in block RAM, with the head straight at the RAM output. Three of them: posted/completion, non-posted, and the SOC's TX buffer. Spare RAM bits carry what `tlp_rx` found, so nobody decodes twice.
-- **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow and acts on them: configuration access, forward to the SOC, Unsupported Request, message. Its user output (`trn_rx`) is registered. A request the TL answers itself waits until that register is empty, so no read passes a write still on its way to the user (2.4.1). Meanwhile no new posted TLP or Completion goes to the user, so a stream of DMA Completions cannot hold a configuration read. A consumed TLP releases its credits.
+- **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow and acts on them: configuration access, forward to the SOC, Unsupported Request, message. Its user output (`trn_rx`) is registered. A request the TL answers itself waits until that register is empty, so no read passes a write still on its way to the user (2.4.1). Meanwhile no new posted TLP or Completion goes to the user, also while the TL sends an MSI, so a stream of DMA Completions cannot hold a configuration read. A consumed TLP releases its credits.
 - **config_space**: Type 0 header, PM, MSI and PCI Express capabilities, error status and error message requests.
 - **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack and ERR_* messages, and the MSI MWr.
 - **tlp_tx**: tracks the partner's credit limits and the credits used, picks `cpl_gen` or the SOC, lets one TLP through the credit gate, and streams it to the DLL.
@@ -200,27 +200,24 @@ The count is the latest request's, so it may include a few writes queued after a
 
 Why at the request: the host may send 8 config reads at once, and `cpl_gen` answers them one by one. A count taken at each Completion would make each wait for a full buffer of writes. Taken at the request, the whole burst waits for one.
 
-The cost: a Completion behind a C2H stream waits for at most one TX buffer of writes, 4 KB. Measured with the DMA Writer streaming without pause (5.sim `rtl-cfg-c2h`, 1,000 config reads, bursts of up to 8):
+The cost: a Completion behind a C2H stream waits for at most one TX buffer of writes, 4 KB. Measured with the DMA Writer streaming without pause (5.sim `rtl-cfg-c2h`, 1,000 config reads, bursts of up to 8): 3.4 to 19.6 us (mean 9.5); with a slow host that returns credits at 167 MB/s (`FC_RATE=24`), 3.4 to 11.4 us (mean 7.9). Both within the shortest Completion Timeout, 50 us (2.8).
 
-| Host | Before | After |
-|---|---|---|
-| Default (pcieVHost credits every 4 symbol times) | 2.5 to 12.1 us | 3.4 to 27.2 us |
-| Slow, credits back at 167 MB/s (`FC_RATE=24`) | ❌ 2.2 ms, waits until the stream stops | ✅ 3.4 to 29.9 us |
+Why the count: a Completion that waits only while a posted TLP sits idle at the head passes the writes queued behind the one being sent. Behind a slow host, where the head always waits for credits, it starves until the stream stops (2.2 ms).
 
-Both within the shortest Completion Timeout, 50 us (2.8). Before, a Completion waited only while a posted TLP sat idle at the head. So it passed the writes queued behind the one being sent, and behind a slow host, where the head always waits for credits, it starved.
-
-The host ever slower (5.sim `rtl-rate-sweep`: openPCIE_BFM's `rate-sweep.sh --bound`, 300 config reads at each pace). The longest wait follows 3.4 us + 4 KB / R, R the rate the host takes the writes. It stays under 50 us down to 83.8 MB/s. Below about 88 MB/s a full 4 KB queue alone takes longer than 50 us to drain: that is D2a's own limit, not a stall.
+The host ever slower (5.sim `rtl-rate-sweep`: openPCIE_BFM's `rate-sweep.sh --bound`, 300 config reads at each pace, 2026-12-18). The bound is 3.4 us + 4 KB / R, +30%, R the rate the host takes the writes. Every wait stays under 50 us, down to 58 MB/s. Below about 88 MB/s a full 4 KB queue alone would take longer than 50 us to drain: D2a's own limit, not a stall.
 
 | `FC_RATE` | R, MB/s | Wait, us: min / mean / max | Bound, us | |
 |---|---|---|---|---|
-| 4 | 210.7 | 3.4 / 9.4 / 23.6 | 22.8 | ✅ |
-| 24 | 167.7 | 3.4 / 23.2 / 29.9 | 27.8 | ✅ |
-| 36 | 112.4 | 3.4 / 33.8 / 38.7 | 39.8 | ✅ |
-| 48 | 83.8 | 3.4 / 44.3 / 48.4 | 52.3 | ✅ |
-| 56 | 71.9 | 3.4 / 51.3 / 53.9 | 60.4 | over 50 us: below the limit |
-| 70 | 57.5 | 3.4 / 64.4 / 67.5 | 74.6 | over 50 us: below the limit |
-
-The old `tlp_tx` waited until the stream stopped, 2.2 ms, at every pace, also at the link's rate.
+| 4 | 213.4 | 3.4 / 8.3 / 17.4 | 22.6 | ✅ |
+| 20 | 203.3 | 3.4 / 7.8 / 14.3 | 23.5 | ✅ |
+| 24 | 169.5 | 3.4 / 7.7 / 11.4 | 27.6 | ✅ |
+| 30 | 134.8 | 3.4 / 8.6 / 12.6 | 33.8 | ✅ |
+| 36 | 112.7 | 3.4 / 9.9 / 13.2 | 39.7 | ✅ |
+| 42 | 96.9 | 3.4 / 10.6 / 12.8 | 45.7 | ✅ |
+| 48 | 84.9 | 3.4 / 12.0 / 14.6 | 51.6 | ✅ |
+| 56 | 73.0 | 3.4 / 13.5 / 14.5 | 59.5 | ✅ |
+| 64 | 63.8 | 3.4 / 15.5 / 16.6 | 67.6 | ✅ |
+| 70 | 58.3 | 3.4 / 17.0 / 18.1 | 73.7 | ✅ |
 
 The host also sees the order (5.sim `rtl-order-pc`, `rtl-order-pc-lb`: openPCIE_BFM `OrderPc()`, `TL.ORDER-PC`). The DMA Writer fills buffers; the host reads its loop status at random, and every buffer it counts must be in memory. A quarter of those reads, if still unanswered 4 us later, get a config read then: by then the status was read, so the config Completion must come behind every buffer it names. Fed by the Reader, the old `tlp_tx` fails this 12 times in 32 pairs: an MRd at the head let the Completion pass. The new one: 0.
 
@@ -300,7 +297,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), plus
 | Device Capabilities 2, Device Control 2 | with `PLUS_DMA`: Completion Timeout Disable; else read 0 |
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
-| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking. MSI Enable, Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, after the SOC's TLPs before it. A request while MSI Enable or Bus Master Enable is clear is dropped: `int_rdy`, no MSI (holding it would stall its user, as msi_doorbell takes no RX meanwhile) |
+| MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking. MSI Enable, Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, behind the user's posted TLPs queued before the request (2.4.1). Later ones never hold it, so a running DMA does not starve it. It never takes `cpl_gen` in the clock a request the TL answers is taken. A request while MSI Enable or Bus Master Enable is clear is dropped: `int_rdy`, no MSI (holding it would stall its user, as msi_doorbell takes no RX meanwhile) |
 | Vendor-Specific (A0h) | 52 bytes (A0h to D3h), revision 2: twelve 32-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)), a DW each from A4h, that wrap; a write to a counter's DW clears it. The last capability: Next 00h. Revision 1 (an older bitstream): 16 bytes, twelve 8-bit counters that stop at 255 |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the configuration write's byte enables (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built. They serve as Completer ID and Requester ID.

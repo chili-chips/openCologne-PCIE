@@ -350,7 +350,7 @@ TL <--trn_tx-- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 | `BAR2_SIZE_BITS` | `16` | BAR2, 2^N bytes: 64 KB |
 | `BAR2_RAM_KB`, `BAR2_SOC_IF` | `64`, `1'b0` | its RAM, all of the window; no soc_if ([5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 
-BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there is), so Linux user space can map it write-combined (`resource2_wc`). `BAR2_PREFETCH` 0 makes it 32-bit and non-prefetchable, like BAR0. The full build (CPU, BAR2, 64-bit DMA) met timing at 35.98 MHz (12-seed mean, 2026-12-08, `8b8ff2e`; the default build 38.57 MHz; PCLK is 31.25 MHz).
+BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there is), so Linux user space can map it write-combined (`resource2_wc`). `BAR2_PREFETCH` 0 makes it 32-bit and non-prefetchable, like BAR0. With BAR2 in, the full build meets timing: [Utilization](../4.build/README.md#utilization).
 
 **How it is tested.**
 
