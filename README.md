@@ -443,9 +443,9 @@ The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.
 <table>
 <tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
 <tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>206.2 / 205.9</sub></td></tr>
-<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>179.3</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
+<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>177.8</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 <tr><td><sub><b>The CM5 board</b> (older <code>dma_tx</code>)</sub></td><td><sub>181.71 (frame generator)</sub></td><td><sub>–</sub></td><td><sub>–</sub></td><td><sub>176.2 (<code>dma_rate</code>)</sub></td></tr>
-<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.4</sub></td><td><sub>197.3 / 182.5</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
+<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>195.3 / 181.1</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 </table>
 
 The board ran an older `dma_tx`; the model with that `dma_tx` matches it within 1.6 % ([Rates](#rates), [fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).

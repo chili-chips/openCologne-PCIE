@@ -27,7 +27,7 @@ The TL flags each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
 | [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | `DMA_TAGS` tags (4), a 512-byte buffer each. CplDs split at 64 or 128 bytes and interleaved across tags. Data out in request order and host byte order, straight from the buffer RAM's read register. Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start, because the driver's stop resets the table under it |
-| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs a turn (`DMA_TX_BURST`; 6 gives EP → host 215 MB/s, 16 gives 219, 64 gives 221, but both cost host → EP 4-5 % when both run). The turn ends after 3 clocks with nothing to send, and after the TLP under way when a read for the blocks below comes in. A MemWr starts only while the TL's TX queue holds fewer than 3 largest TLPs (`DMA_TX_BACKLOG`), so a Completion waits behind few writes (D2a). No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
+| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs a turn (`DMA_TX_BURST`, [why 6](#what-limits-it)). The turn ends after 3 clocks with nothing to send, and after the TLP under way when a read for the blocks below comes in. A MemWr starts only while the TL's TX queue holds fewer than 3 largest TLPs (`DMA_TX_BACKLOG`), so a Completion waits behind few writes (D2a). No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_frame_test`](test/dma_frame_test.sv) | (Goran Mahovlic's `PLUS_DMA_FRAMESRC`) | the [DMA test](#dma-test): a frame generator before the Writer, a checker after the Reader, their registers (`PLUS_DMA_TEST`) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, it is GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`), with no fabric logic for pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
 
@@ -91,7 +91,7 @@ The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its
 | `PLUS_DMA_ADDR64` | [`top_pkg`](../top_pkg.sv) | `1'b0` | [64-bit addresses](#64-bit-addresses), for hosts with RAM above 4 GB; 0: 32-bit |
 | `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`, tried on hardware (#58); 0: in the fabric, not yet tried on hardware |
 | `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 4 | reads outstanding: a power of 2, 2 to 16 (`dma_tags` checks). The TL's completion queue follows (`tl_pkg` `TL_P_ADDR_W`): 8 tags take one more block RAM |
-| `DMA_TX_BURST` | [`top_pkg`](../top_pkg.sv) | 6 | DMA TLPs a turn on TX. 16 or 64: EP → host 2-3 % faster, host → EP 4-5 % slower when both run |
+| `DMA_TX_BURST` | [`top_pkg`](../top_pkg.sv) | 6 | DMA TLPs a turn on TX ([why 6](#what-limits-it)) |
 | `DMA_TX_BACKLOG` | [`top_pkg`](../top_pkg.sv) | 3 | a MemWr starts only while the TL's TX queue holds fewer largest TLPs than this; a Completion then waits behind few writes. 0: no limit |
 | `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
 | `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size |
@@ -160,8 +160,8 @@ Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no
   |---|---|---|---|---|
   | `max_perf` | 215.0 | 223.9 | 205.4 / 223.0 | 206.2 / 205.9 |
   | `max_perf`, `MSI_EVERY=2` | | | | 200.8 / 196.3 |
-  | `cm5_rpi` | 215.1 | 179.3 | 204.5 / 181.8 | 181.3 / 181.2 |
-  | `linux_pc` (estimated) | 215.0 | 178.4 | 197.3 / 182.5 | 181.3 / 181.2 |
+  | `cm5_rpi` | 215.1 | 177.8 | 204.5 / 181.8 | 181.3 / 181.2 |
+  | `linux_pc` (estimated) | 215.0 | 178.5 | 195.3 / 181.1 | 181.3 / 181.2 |
 
   Both hosts split their Completions at 64 bytes (RCB): 64 of 84 bytes on the line, so host → EP stops near 178. Their latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
 - **On a board** (Raspberry Pi CM5, MPS 256, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), on `1762a03`, before `dma_tx` kept its turn: DMA 176.2 MB/s (`dma_rate`); EP → host with a frame generator in front of the Writer, 181.71 MB/s for 30 minutes. `cm5_rpi` with that `dma_tx`: 177.3 / 176.3 and 184.6, within 1.6 %, at an MSI every 2 buffers. At the driver's 32 it gives 181.3 / 181.1, 2.9 % above the board.
@@ -187,7 +187,27 @@ Time from the host's first access until it knows the data has arrived, in µs ([
 The DMA rows leave out the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
 
 ### What limits it
-- **EP → host: the line** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the 210.5 our TX side can send with 128-byte packets, and 197 of 228.6 with 256: it sends each TLP in whole 8-byte words, 19 and 35 (the line itself: 216 and 232, [below](#max_payload_size-128-or-256-bytes)). The DLL's [retry buffer](../4.dll/README.md#retry-buffer) holds several TLPs: with one, each TLP waited for the Ack of the one before, and the DMA got 42 MB/s. The DMA rows are both directions at once, the Writer fed by the Reader. Each engine alone ([DMA test](test/README.md#simulation)): EP → host 215 MB/s at 256 bytes, 190.6 at 128. That is 37.2 PCLKs a TLP for 35 words at 256 (256 × 31.25 / 215), 21.0 for 19 at 128: about 2 PCLKs a TLP left. One goes free between two TLPs from the TL ([4.dll](../4.dll/README.md#retry-buffer)), the rest to the Tx turns given back to the blocks below (`dma_tx`, 6 TLPs a turn; 64 a turn leaves 1.1 PCLKs), the Acks and UpdateFCs, and an SKP word every 148.
+- **EP → host: the line** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the 210.5 our TX side can send with 128-byte packets, and 197 of 228.6 with 256: it sends each TLP in whole 8-byte words, 19 and 35 (the line itself: 216 and 232, [below](#max_payload_size-128-or-256-bytes)). The DLL's [retry buffer](../4.dll/README.md#retry-buffer) holds several TLPs: with one, each TLP waited for the Ack of the one before, and the DMA got 42 MB/s. The DMA rows are both directions at once, the Writer fed by the Reader. Each engine alone ([DMA test](test/README.md#simulation)): EP → host 215 MB/s at 256 bytes, 190.5 at 128. At 256 that is 37.2 PCLKs a MemWr (256 × 31.25 / 215), counted on the line, `max_perf`:
+
+  | Where the PCLKs of one 256-byte MemWr go | PCLKs |
+  |---|---|
+  | the TLP itself: STP, header, data, LCRC, END | 35 |
+  | idle: `dma_tx` gives the Tx side back every 6 TLPs, about 10 clocks a turn | 1.12 |
+  | CplDs for the host's polls | 0.47 |
+  | DLLPs: Acks and UpdateFC-NPs for the polls' MRds, an UpdateFC every 30 µs | 0.39 |
+  | SKP, one word every 149 | 0.25 |
+
+  The TL leaves one PCLK between two TLPs, but it never reaches the line: the DLL needs 35 words for a 34-beat TLP anyway ([4.dll](../4.dll/README.md#retry-buffer)).
+
+  **Why 6 TLPs a turn** (`DMA_TX_BURST`). Longer turns win back the idle when EP → host runs alone. But with both ways at once, host → EP loses far more than EP → host gains. MB/s, MPS 256 unless the column says 128; both at once: EP → host / host → EP:
+
+  | `DMA_TX_BURST` | `max_perf`: EP → host alone | both at once | `max_perf`, MPS 128: alone | both | `cm5_rpi`: alone | both | `linux_pc`: alone | both |
+  |---|---|---|---|---|---|---|---|---|
+  | **6** | 215.0 | 205.4 / 223.0 | 190.5 | 181.4 / 201.0 | 215.1 | 204.5 / 181.8 | 215.0 | 195.3 / 181.1 |
+  | 16 | 219.4 | 202.3 / 195.3 | | | 219.5 | 208.2 / 179.1 | 219.4 | 201.5 / 181.0 |
+  | 64 | 223.2 | 213.6 / 172.1 | 205.9 | 192.3 / 166.4 | 222.2 | 203.0 / 157.3 | 221.3 | 200.6 / 165.2 |
+
+  Host → EP alone does not change: 223.9 (MPS 128: 206.6), 178-180 behind a host. A turn also holds back the blocks below. A read that comes in ends the turn, but a TLP of theirs that misses the window, such as the firmware's slower answer, waits up to a whole turn: about 7 µs at 6, 76 µs at 64. The 76 µs are past the shortest Completion Timeout a host may use, 50 µs (Base 2.1, 2.8). Measured with the [DMA test in the co-simulation](test/README.md#simulation), `SEED=1`.
 - **Host → EP: the read size the host allows** (Max_Read_Request_Size). The Reader alone, 4 KB buffers, the lab RC (128-byte Completions): 62 MB/s at 128 bytes, 117 at 256, 169 at 512. At 512 and with no host limit, the DMA test's Reader alone reaches 224 of 232 with MPS-sized (256-byte) Completions. A host's Completion size sets it: 64-byte ones (a typical RCB) about 178, 128-byte ones about 208.
 
 ### Why Loop is slower, and both ways alike
