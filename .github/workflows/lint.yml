@@ -6,7 +6,8 @@
 # verilator, yosys, reset, init, ram, iob, checkrtl, slang and bench (the block
 # benches, always on the sim view); simulation view: tags and verilator. Both
 # views again on the full build (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA =
-# 1; the default has none), so the CPU, BAR2 and the DMA are linted too. The
+# 1; the default has none, set by 7.litex/top_pkg_gen.py), so the CPU, BAR2
+# and the DMA are linted too. The
 # verible phase is gated in verible.yml. Tools: OSS CAD Suite
 # 2026-12-17 for Yosys with the yosys-slang plugin, Verilator built from
 # master at VERILATOR_REV (cached), the revision of the local runs
@@ -120,13 +121,17 @@ jobs:
         run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
 
       # The default build (top_pkg) has no CPU, no BAR2 and no DMA: both views
-      # again on the full build, all three on
+      # again on the full build, all three on. top_pkg_gen.py writes the
+      # package with them set and refuses a setting top_pkg does not have
       - name: the full build
         if: always()
         run: |
+          python3 7.litex/top_pkg_gen.py --out-dir "$RUNNER_TEMP/top_pkg-full" \
+            --pcie-plus-edubos5 1 --pcie-plus-bar2-burstpio 1 --pcie-plus-dma 1
+          cp "$RUNNER_TEMP/top_pkg-full/top_pkg.sv" 2.rtl/top_pkg.sv
+          git diff --stat -- 2.rtl/top_pkg.sv
           for o in PLUS_EDUBOS5 PLUS_BAR2_BURSTPIO PLUS_DMA; do
-            sed -i "s/localparam bit $o = 1'b0;/localparam bit $o = 1'b1;/" 2.rtl/top_pkg.sv
-            grep -q "localparam bit $o = 1'b1;" 2.rtl/top_pkg.sv
+            grep -Eq "localparam bit $o +=  *1'b1;" 2.rtl/top_pkg.sv
           done
 
       - name: run-lint (chip view, the full build)
