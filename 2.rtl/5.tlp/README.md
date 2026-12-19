@@ -415,7 +415,7 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 |---|---|---|
 | `order` | each SOC word leaves once and in order, or its whole request is dropped or parked; only the parked read goes out later; D2a for one request picked at will | ✅ no failure in 25 steps |
 | `wait` | the Completion goes within 20 clocks once the writes queued before its request was taken have gone (DLL busy at most 2 clocks in a row) | ✅ no failure in 28 steps |
-| `flow` | as `wait`, Bus Master Enable comes and goes: the head of the SOC's queue leaves within 20 clocks | ✅ no failure in 28 steps |
+| `flow` | as `wait`, Bus Master Enable comes and goes: the head of the SOC's queue leaves within 10 clocks | ✅ no failure in 28 steps |
 | `pass` | no NP header credit: the head leaves within 20 clocks, unless it is a read and another is parked | ✅ no failure in 28 steps |
 | `old` | `wait` on `tlp_tx` before the fix (2d63b41) | ❌ as it must: fails at step 28 |
 
