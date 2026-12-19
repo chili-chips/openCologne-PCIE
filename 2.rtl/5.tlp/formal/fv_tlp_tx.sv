@@ -14,11 +14,13 @@
 //   has 2 or 3 words: a 3-DW header at least, as tlp_tx needs (its verdict
 //   is a clock late).
 //
-//   Each word carries its number, modulo 16 (the queue holds 7). Checks:
-//     - order: the user's words leave the queue once each, in order; each
-//       goes out on tx the clock after, or its whole TLP is dropped, and
-//       only a Posted Request may be dropped (7.5.1.1). cpl_gen's TLPs go
-//       out in order.
+//   A non-posted request has 2 words, as an MRd. Each word carries its
+//   number, modulo 16 (the queue holds 7). Checks:
+//     - order: the user's words leave the queue once each, in order. Each
+//       goes out on tx the clock after, or its whole TLP leaves unseen: a
+//       request, dropped without Bus Master Enable (7.5.1.1) or a read
+//       parked. Only the parked read goes out later, after TLPs behind it.
+//       cpl_gen's TLPs go out in order.
 //     - D2a (2.4.1): one request, picked at will as it comes (a tracked
 //       token): its Completion goes out only after every posted TLP the
 //       user queued before the request came.
@@ -27,6 +29,13 @@
 //       ones never hold it. If the DLL is never busy more than 2 clocks in
 //       a row. Infinite credits and Bus Master Enable then, so that
 //       only the arbiter decides.
+//     - flow (FLOW): as wait, but Bus Master Enable comes and goes. The
+//       queue's head leaves within WAIT_N clocks: a request never waits
+//       for Bus Master Enable there (the D3hot deadlock).
+//     - pass (PASS): the host gives no NP header credit, so reads stall.
+//       The head leaves within WAIT_N clocks, unless it is a read and an
+//       earlier one is parked: posted TLPs and Completions pass a blocked
+//       read (Table 2-40).
 //==========================================================================
 
 module fv_tlp_tx
@@ -35,6 +44,8 @@ module fv_tlp_tx
 #(
     parameter bit WAIT   = 1'b0,  // 1: the wait check, and what it assumes
     parameter bit D2A    = 1'b1,  // 0: no D2a check (old: only the wait is asked of it)
+    parameter bit FLOW   = 1'b0,  // 1: the flow check
+    parameter bit PASS   = 1'b0,  // 1: the pass check
     parameter int WAIT_N = 20
 ) (
     input logic     clk,
@@ -77,7 +88,7 @@ module fv_tlp_tx
   logic       t_post, t_req;  // the TLP being written
 
   assign first = ~mid;
-  assign last  = (u_pos == 2'd2) | (u_last & (u_pos != 2'd0));
+  assign last  = (u_pos == 2'd2) | ((u_last | (t_req & ~t_post)) & (u_pos != 2'd0));
   assign we    = u_we & ~u_full & rst_n;
   always_comb begin
     word          = '0;
@@ -183,13 +194,15 @@ module fv_tlp_tx
     end
   end
 
-  // WAIT: InitFC1 of 0 for each class, infinite (2.6.1), and nothing more
+  // WAIT, FLOW: InitFC1 of 0 for each class, infinite (2.6.1), and nothing
+  // more. PASS: none for NP, so a read never gets a header credit.
+  localparam bit ENV = WAIT | FLOW | PASS;  // the arbiter's world, not the free one
   fc_dllp_t   init_dllp;
   logic [1:0] init_no;
 
   always_comb begin
     init_dllp             = '0;
-    init_dllp.valid       = rst_n & (init_no != 2'd3);
+    init_dllp.valid       = rst_n & (init_no != 2'd3) & ~(PASS & (fc_class_e'(init_no) == FC_NP));
     init_dllp.packet_type = DLLP_INITFC1;
     init_dllp.update_type = fc_class_e'(init_no);
   end
@@ -205,6 +218,7 @@ module fv_tlp_tx
 
   // ---- The DUT ----------------------------------------------------------------------------------
   tl_beat_t tx;
+  logic     rd_sent;  // a read went, or was dropped
   logic     tx_app;  // a user word on tx
   assign    tx_app = tx.valid & tx.data[63];
 
@@ -213,7 +227,7 @@ module fv_tlp_tx
       .rst_n             (rst_n),
       .dl_up             (rst_n),
       .dl_inactive       (1'b0),
-      .rx_dllp           (WAIT ? init_dllp : rx_dllp),
+      .rx_dllp           (ENV ? init_dllp : rx_dllp),
       .int_src           (int_src),
       .int_ready         (int_ready),
       .app_valid         (app_valid),
@@ -223,11 +237,11 @@ module fv_tlp_tx
       .np_in             (np_in),
       .np_take           (np_take),
       .np_cpl            (np_cpl),
-      .bus_master_enable (WAIT | bme),
+      .bus_master_enable (WAIT | PASS | bme),
       .tx                (tx),
       .tx_half           (  /*LINT:OK*/),
       .tx_ready          (tx_ready),
-      .rd_sent           (  /*LINT:OK*/),
+      .rd_sent           (rd_sent),
       .rd_tag            (  /*LINT:OK*/)
   );
 
@@ -236,6 +250,7 @@ module fv_tlp_tx
   logic       popped;  // last clock: a word left ...
   tl_txq_t    popped_w;  // ... this one
   logic       p_post, p_req, p_gone;  // the TLP leaving: its fields, it is dropped
+  logic       p_drop;  // ... a read dropped, not parked
   logic [3:0] out_i_no;  // cpl_gen's next TLP on tx
 
   always_ff @(posedge clk) begin
@@ -259,10 +274,40 @@ module fv_tlp_tx
   always_ff @(posedge clk) begin
     if (app_tx_ready && app_head.first) begin
       p_post <= (app_head.fc_class == FC_P);
+      p_drop <= rd_sent;
       p_req  <= app_head.req;
     end
     if (popped && popped_w.first) begin
       p_gone <= !tx_app;
+    end
+  end
+
+  // The park, as seen from here: the latest read that left unseen, not
+  // dropped. A read dropped at the head shows rd_sent as its first word
+  // leaves. The parked one may go out later, whole. If the park drops it,
+  // the next parked read replaces it here.
+  logic       sh_v;  // a read may come from the park ...
+  logic [3:0] sh_no;  // ... its next word
+  logic       sh_first;  // ... the first
+  logic       tx_now;  // a user word on tx is last clock's
+  logic       tx_sh;  // ... or the parked read's
+
+  assign tx_now = popped && (tx.data[3:0] == popped_w.data[3:0]) && (tx.first == popped_w.first);
+  assign tx_sh  = sh_v && (tx.data[3:0] == sh_no);
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      sh_v <= 1'b0;
+    end
+    else if (popped && popped_w.first && !tx_app && !p_post && !p_drop) begin
+      sh_v     <= 1'b1;
+      sh_no    <= popped_w.data[3:0];
+      sh_first <= 1'b1;
+    end
+    else if (tx_app && !tx_now && tx_sh) begin
+      sh_v     <= !tx.last;
+      sh_no    <= sh_no + 1'b1;
+      sh_first <= 1'b0;
     end
   end
 
@@ -272,13 +317,13 @@ module fv_tlp_tx
         a_pop_valid : assert (app_valid);
         a_pop_order : assert (app_head.data[3:0] == pop_no);
       end
-      // a user word on tx is the word that left last clock
+      // a user word on tx left last clock, or is the parked read's
       if (tx_app) begin
-        a_tx_popped : assert (popped && (tx.data[3:0] == popped_w.data[3:0]) && (tx.first == popped_w.first));
+        a_tx_popped : assert (tx_now || (tx_sh && (tx.first == sh_first)));
       end
-      // a word that left and is not on tx is dropped: a Posted Request, whole
+      // a word that left and is not on tx: its TLP is a request, whole
       if (popped && popped_w.first && !tx_app) begin
-        a_drop_preq : assert (p_post && p_req);
+        a_drop_preq : assert (p_req);
       end
       if (popped && !popped_w.first) begin
         a_drop_whole : assert (tx_app == !p_gone);
@@ -361,8 +406,36 @@ module fv_tlp_tx
     end
   end
 
+  // ---- FLOW, PASS: the queue's head moves on --------------------------------------------------
+  // h_wait: clocks a TLP's first word has waited at the head. PASS excuses a
+  // read behind a parked one.
+  logic [4:0] h_wait;
+  logic       h_np;  // the head is a read, and a read is parked
+
+  assign h_np = app_head.req & (app_head.fc_class == FC_NP) & sh_v;
+
+  always_ff @(posedge clk) begin
+    if (!rst_n || !app_valid || !app_head.first || app_tx_ready || (init_no != 2'd3)) begin
+      h_wait <= '0;
+    end
+    else begin
+      h_wait <= (h_wait == 5'd31) ? h_wait : h_wait + 1'b1;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (rst_n) begin
+      if (FLOW) begin
+        a_flow : assert (h_wait <= 5'(WAIT_N));
+      end
+      if (PASS) begin
+        a_pass : assert ((h_wait <= 5'(WAIT_N)) || h_np);
+      end
+    end
+  end
+
   // ---- What the world may do -------------------------------------------------------------------
-  // WAIT: the DLL is busy at most 2 clocks in a row
+  // WAIT, FLOW, PASS: the DLL is busy at most 2 clocks in a row
   logic [1:0] busy;
 
   always_ff @(posedge clk) begin
@@ -375,7 +448,7 @@ module fv_tlp_tx
   end
 
   always_comb begin
-    if (WAIT) begin
+    if (ENV) begin
       m_dll_ready : assume (busy < 2'd2 || tx_ready);
     end
   end

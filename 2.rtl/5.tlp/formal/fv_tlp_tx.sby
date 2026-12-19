@@ -3,14 +3,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # fv_tlp_tx (run-formal.sh), ABC bmc3 from reset: order and D2a (order), the
-# bounded wait of a Completion (wait). old: the wait check on the RTL before
-# the fix: it must find the starvation. ABC pdr did not prove order or wait
-# in an hour (2026-12-17), so these are bounded checks.
+# bounded wait of a Completion (wait), the queue head never stuck without Bus
+# Master Enable (flow) or behind a read without credit (pass). old: the wait
+# check on the RTL before the fix: it must find the starvation. ABC pdr did
+# not prove order or wait in an hour (2026-12-17), so these are bounded checks.
 
 [tasks]
 order
 wait
 old
+flow
+pass
 
 [options]
 order: mode bmc
@@ -19,17 +22,25 @@ wait: mode bmc
 wait: depth 28
 old: mode bmc
 old: depth 30
+flow: mode bmc
+flow: depth 28
+pass: mode bmc
+pass: depth 28
 
 [engines]
 order: abc bmc3
 wait: abc bmc3
 old: abc bmc3
+flow: abc bmc3
+pass: abc bmc3
 
 [script]
 plugin -i slang
 order: read_slang --top fv_tlp_tx top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 wait:  read_slang --top fv_tlp_tx -G WAIT=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 old:   read_slang --top fv_tlp_tx -G WAIT=1 -G D2A=0 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+flow:  read_slang --top fv_tlp_tx -G FLOW=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+pass:  read_slang --top fv_tlp_tx -G PASS=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 prep -top fv_tlp_tx
 
 [files]

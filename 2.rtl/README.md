@@ -215,7 +215,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 
 | TLP | RX | TX | Notes |
 |---|---|---|---|
-| Memory Read, 32- and 64-bit address | ✅ on a BAR hit: BAR0 to `hw_pio` (default) or the SOC (`PLUS_EDUBOS5`), BAR2 to Burst PIO | partial: from the SOC | a miss gets an Unsupported Request completion. SOC requests need Bus Master Enable (reads wait for it, a posted write at the head is dropped while it is clear) and pass through unchecked. The DMA has its own tags, Completion Timeout and checks ([8.dma](8.dma/README.md#when-a-read-fails)). 64-bit addresses: see [Memory request headers](#other-2) |
+| Memory Read, 32- and 64-bit address | ✅ on a BAR hit: BAR0 to `hw_pio` (default) or the SOC (`PLUS_EDUBOS5`), BAR2 to Burst PIO | partial: from the SOC | a miss gets an Unsupported Request completion. SOC requests need Bus Master Enable (one at the head is dropped while it is clear) and pass through unchecked. The DMA has its own tags, Completion Timeout and checks ([8.dma](8.dma/README.md#when-a-read-fails)). 64-bit addresses: see [Memory request headers](#other-2) |
 | Memory Write, 32- and 64-bit address | ✅ on a BAR hit, as Memory Read | ✅ from the SOC | a miss is discarded, Unsupported Request; a poisoned MWr to BAR0 is discarded, Non-Fatal (Poisoned TLP Received) |
 | Memory Read Locked | Unsupported Request | ❌ | completed as CplLk |
 | I/O Read, I/O Write | Unsupported Request | ❌ | legacy |
@@ -239,7 +239,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | PIO accesses | ✅ | 4 bytes, 8 bytes, and bursts up to a full TLP (Max_Payload_Size). This is data width; a BAR's 32 or 64 bits is address width ([the difference](8.dma/README.md#8-byte-accesses-and-32-bit-bars-data-width-is-not-address-width)) |
 | Memory request headers | ✅ | 3 DW and 4 DW. A 4-DW one must have Address[63:32] = 0 to hit a 32-bit BAR, and equal to BAR3 to hit a 64-bit BAR2 |
 | Bus and Device Number capture | ✅ | on every Type 0 configuration write to function 0; Completer ID and Requester ID |
-| Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse |
+| Ordering | ✅ | posted TLPs pass a waiting non-posted one, never the reverse; on the way out, a read without credit steps aside ([5.tlp](5.tlp/README.md#transmit-path)) |
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
 | ECRC | ❌ | a digest is counted in the length, not checked |
 | Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |

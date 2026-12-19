@@ -81,7 +81,7 @@ Any write clears it; 0 means all is well. LitePCIe's driver does not read it.
 
 **What the host sees.** A Completion Timeout is a Non-Fatal error: Device Status, and ERR_NONFATAL if enabled. The other failures set their Status bits ([5.tlp](../5.tlp/README.md#error-handling)). The host can turn the timeout off (Completion Timeout Disable, Device Control 2).
 
-The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its Tag), not when `dma_tags` hands it on. Base 2.8 requires it to start "when the Request is transmitted". It keeps running while Bus Master Enable is off: the timeout is for requests outstanding (2.8, required), and clearing Bus Master Enable leaves Transactions Pending set until each read completes or times out. A read still held in the TL's TX queue (no requests go out without Bus Master Enable) is not outstanding, so it does not time out; its timer starts once it is sent.
+The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its Tag), not when `dma_tags` hands it on. Base 2.8 requires it to start "when the Request is transmitted". It keeps running while Bus Master Enable is off: the timeout is for requests outstanding (2.8, required), and clearing Bus Master Enable leaves Transactions Pending set until each read completes or times out. A read that waits in the TL's TX queue for credits is not outstanding, so it does not time out; its timer starts once it is sent. One the TL drops there because Bus Master Enable is clear counts as sent, so it times out and the Reader stops with an error.
 
 ## Settings
 
@@ -263,7 +263,7 @@ Our TX side sends each TLP in whole 8-byte words: 210.5 MB/s at most at 128 byte
 
 | Part | Status |
 |---|---|
-| Timing with the DMA in: [met](../../4.build/README.md#utilization), 39.5 MHz mean of seeds 1-5, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 40.6 MHz mean of seeds 1-5, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
 | `PLUS_DMA` default stays 0, to keep the default build small, though it runs on the board | ✅ decided |
 | `CC_FIFO_40K` (`PLUS_CC_FIFO_HM` 1, the default) on the CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the fabric form not yet | ✅ done |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |

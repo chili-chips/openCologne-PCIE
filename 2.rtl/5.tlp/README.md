@@ -72,7 +72,7 @@ Next to the TL:
   - As on `PCIE_2_1`, `trn_bridge` does not wait for `rdy` inside a TLP. It throttles `s_axis_tx` between TLPs while `free_words` is below a largest TLP plus 4: 34 beats, a 4-DW header and `PCIE_MPS_BYTES` (256) of payload. So a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
   - `rdy` is high in DL_Active, except between TLPs while a largest TLP would not fit. Once the TL has begun to take a TLP, it takes it whole (UG477, Destination Throttling of the Transmit Datapath). So a source that watches `rdy` instead of `free_words` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
-  - SOC memory and I/O requests need Bus Master Enable (7.5.1.1). A read waits in the buffer; a posted write at the head is dropped, so it cannot block the Completions behind it (2.4.1).
+  - SOC memory and I/O requests need Bus Master Enable (7.5.1.1). While it is clear, a request at the head is dropped, read or write, so it cannot block the Completions behind it (2.4.1).
 - **Completions.** The SOC must answer every memory read, with Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions have infinite credits, so the TL always takes them from the link. They share the P queue with the posted credits and the DMA's reads. The queue counts each header with room for an ECRC digest, which it keeps. `RD_BUDGET_WORDS` in `tl_top` is what is left: 359 words without the DMA. Any other requester on TRN must keep its outstanding Completions within that; a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; simulation warns (`a_q_drop`). Posted and non-posted TLPs always fit: `tl_top` checks the queue sizes against the credits at elaboration.
 - **cfg**: `id` (`pcie_id_t`): bus and device come from Type 0 configuration writes; the function is 0.
 
@@ -188,7 +188,9 @@ BAR hits require Memory Space Enable and the function in D0. An Unsupported Requ
 
 `(CREDIT_LIMIT - (CREDITS_CONSUMED + needed)) mod 2^[Field Size] <= 2^[Field Size] / 2`
 
-Credit types advertised as 0 in InitFC are infinite and always pass. A SOC request needs Bus Master Enable: a Non-Posted one waits for it, a Posted one at the head is dropped while it is clear. That drop is our choice: held, it would block every Completion behind it, BAR0 reads included.
+Credit types advertised as 0 in InitFC are infinite and always pass. A SOC request needs Bus Master Enable: one at the head is dropped while it is clear, posted or not. That drop is our choice. Held, it would block every Completion behind it, BAR0 reads included. A D3hot write to PMCSR clears it: a DMA read held at the head once kept that write's own Completion back for good (5.sim `rtl-case-d3`). A dropped read counts as sent, so the DMA's Completion Timeout ends it.
+
+A read that finds no NP header credit steps aside, into a park of one read, and the TLPs behind it go on. A posted request must be able to pass a non-posted one, and a Completion may (Table 2-40, A3 and D3). The read goes from the park as soon as a credit comes. A second blocked read waits at the head.
 
 ### Completions and posted writes (D2a)
 
@@ -388,7 +390,7 @@ Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/
 The other benches each test one block:
 
 - [`sim/tb_tlp_rx.sv`](sim/tb_tlp_rx.sv): the receive side alone (`tlp_rx`, its queues, `tlp_rx_dispatch`). Random TLPs of every kind (good, malformed, past the credits, rejected by the DLL) go to a user that is ready or not. A spec model says what must come of each and in which order, and that every credit comes back.
-- [`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv): the transmit side alone (`tlp_tx`). Both sources send random TLPs; the host returns credits late and sends DLLPs to ignore; the DLL is ready or not; Bus Master Enable comes and goes; the link drops between runs. A model checks every TLP goes out whole, in order, within the host's credits, with an exact count. Also: our Completion never passes a posted TLP the SOC queued before its request, none queued after the TL took it holds it, a posted request without Bus Master Enable is dropped whole (and nothing else), and neither source starves.
+- [`sim/tb_tlp_tx.sv`](sim/tb_tlp_tx.sv): the transmit side alone (`tlp_tx`). Both sources send random TLPs; the host returns credits late and sends DLLPs to ignore; the DLL is ready or not; Bus Master Enable comes and goes; the link drops between runs. A model checks every TLP goes out whole, in order, within the host's credits, with an exact count. Only a parked read goes out after later TLPs. Also: our Completion never passes a posted TLP the SOC queued before its request, none queued after the TL took it holds it, a request without Bus Master Enable is dropped whole (and nothing else), and neither source starves.
 
 ```sh
 bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
@@ -411,8 +413,10 @@ bash run-pio.sh --seed 7 --ops 10000 mix
 
 | Task | Checks | Result |
 |---|---|---|
-| `order` | each SOC word leaves once and in order, or its whole Posted Request is dropped; D2a for one request picked at will | ✅ no failure in 25 steps |
+| `order` | each SOC word leaves once and in order, or its whole request is dropped or parked; only the parked read goes out later; D2a for one request picked at will | ✅ no failure in 25 steps |
 | `wait` | the Completion goes within 20 clocks once the writes queued before its request was taken have gone (DLL busy at most 2 clocks in a row) | ✅ no failure in 28 steps |
+| `flow` | as `wait`, Bus Master Enable comes and goes: the head of the SOC's queue leaves within 20 clocks | ✅ no failure in 28 steps |
+| `pass` | no NP header credit: the head leaves within 20 clocks, unless it is a read and another is parked | ✅ no failure in 28 steps |
 | `old` | `wait` on `tlp_tx` before the fix (2d63b41) | ❌ as it must: fails at step 28 |
 
 The old trace: the SOC writes posted TLPs without pause, and `tlp_tx` holds the Completion while a posted TLP waits at the head, so it never goes. With the D2a check on, the old RTL also fails at step 9. A posted TLP is still being written when the request comes. It is not yet at the head, so the Completion passes it.
@@ -420,7 +424,7 @@ The old trace: the SOC writes posted TLPs without pause, and `tlp_tx` holds the 
 ABC pdr did not prove `order` or `wait` in an hour, so these are bounded checks.
 
 ```sh
-bash formal/run-formal.sh [order|wait|old [REV]] ...   # default: order wait
+bash formal/run-formal.sh [order|wait|flow|pass|old [REV]] ...   # default: order wait flow pass
 ```
 
 ## Viewing the TL in WaveCrux

@@ -344,12 +344,12 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,846 `CPE_LT` (51%)** and **6,072 `CPE_FF`**, and runs PCLK at **39.5 MHz**, the mean of seeds 1-5 (38.2 to 40.9), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **21,061 `CPE_LT` (51%)** and **6,206 `CPE_FF`**, and runs PCLK at **40.6 MHz**, the mean of seeds 1-5 (38.9 to 42.9), all above the 31.25 MHz target.
 
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
 
-2026-12-18, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
+2026-12-19, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
 
 --------------------
 

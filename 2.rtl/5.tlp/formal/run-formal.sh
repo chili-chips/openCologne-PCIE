@@ -12,11 +12,14 @@
 #     order  the user's words leave once, in order; D2a holds
 #     wait   a Completion goes within WAIT_N clocks once the posted TLPs
 #            queued before its request was taken have gone
+#     flow   Bus Master Enable comes and goes: the queue head never sticks
+#     pass   no NP header credit: posted TLPs and Completions pass a
+#            blocked read
 #     old    the wait check on tlp_tx before the fix (git REV, default
 #            2d63b41): it must find the starvation
 #   Needs sby, yosys with the slang plugin, yosys-abc (OSS CAD Suite).
 #
-#   usage:  bash run-formal.sh [order|wait|old [REV]] ...   (default: order wait)
+#   usage:  bash run-formal.sh [order|wait|flow|pass|old [REV]] ...   (default: order wait flow pass)
 #==========================================================================
 
 set -e
@@ -26,7 +29,7 @@ RTL="$(cd "${HERE}/../.." && pwd)"
 BUILD="${SERDES_BUILD_DIR:-$HOME/.cache/opencologne-pcie}/formal-tlp-tx"
 
 tasks=("$@")
-[ ${#tasks[@]} -eq 0 ] && tasks=(order wait)
+[ ${#tasks[@]} -eq 0 ] && tasks=(order wait flow pass)
 
 prepare() {  # the tlp_tx to prove: "" this checkout's, else a git revision's
     rm -rf "${B}"

@@ -11,13 +11,15 @@
 //   sends UpdateFC, stale ones and DLLPs to ignore, a DLL that is ready or not,
 //   Bus Master Enable that comes and goes, and links that go down between runs.
 //   A model of the spec checks:
-//     - every TLP goes out whole, once, in order per source, its last DW marked
+//     - every TLP goes out whole, once, in order per source, its last DW marked;
+//       only a user's read that stepped aside without credit (the park) goes
+//       out after later TLPs
 //     - the credit gate (2.6.1.1): no TLP without the host's credits, and our count
 //       of the credits used is exact
 //     - a Completion of ours does not pass the user's posted TLPs made before
 //       its request came (2.4.1, D2a), and later ones do not hold it; a
-//       request of the user is not sent without Bus Master Enable (7.5.1.1): a
-//       Non-Posted one waits for it, a Posted one at the head is dropped
+//       request of the user is not sent without Bus Master Enable (7.5.1.1):
+//       one at the head, or in the park, is dropped
 //     - neither source waits for ever, nor is passed more than twice in a row
 //==========================================================================
 
@@ -79,13 +81,16 @@ module tb_tlp_tx
     int          show;     // cpl_gen's: shown from this clock
     int          bar;      // a Completion: the latest request before it was taken came; it waits for what is older
     bit          gone;     // a user's: it started, or is being dropped
+    bit          parked;   // a user's read in the park: later TLPs may pass it
     logic [63:0] w[$];
   } tlp_t;
 
   tlp_t app_q[$], int_q[$];  // at each source, the head first
   tlp_t exp_app[$], exp_int[$];  // ... not out on tx yet
   int app_pos = 0, int_pos = 0;  // the head's next word
-  int no = 0, n_app = 0, n_int = 0, made = 0, n_drop = 0;
+  int no = 0, n_app = 0, n_int = 0, made = 0, n_drop = 0, n_drop_np = 0, n_park = 0;
+  tlp_t pk;  // the read in the park
+  bit pk_on = 1'b0;
   int now = 0;  // clocks
   int req_at[$];  // the host's non-posted requests waiting: when each came
   int req_last = 0;  // the latest request came
@@ -95,11 +100,13 @@ module tb_tlp_tx
   function automatic tlp_t make(input bit app);
     tlp_t t;
     int hdr, dws, k;
+    logic [31:0] dw0;
     t.no  = no++;
     t.app = app;
     t.at  = now;
     t.show = now;
     t.gone = 1'b0;
+    t.parked = 1'b0;
     k     = rnd(100);
     hdr   = 3 + rnd(2);
     if (app) begin
@@ -117,7 +124,10 @@ module tb_tlp_tx
     end
     dws    = (t.credits == 0) ? 0 : (t.credits - 1) * 4 + 1 + rnd(4);
     t.half = (hdr + dws) % 2 == 1;
-    t.w.push_back({app ? 4'hA : 4'h1, 28'(t.no), 32'(urnd())});
+    // DW0's Fmt bit 30: a user's request without data is a read of 2 words
+    dw0 = 32'(urnd());
+    if (app && t.cls == FC_NP) dw0[30] = (t.credits != 0);
+    t.w.push_back({app ? 4'hA : 4'h1, 28'(t.no), dw0});
     for (int i = 1; i < (hdr + dws + 1) / 2; i++) t.w.push_back({32'(urnd()), 32'(urnd())});
     n_cls[t.cls]++;
     return t;
@@ -165,6 +175,17 @@ module tb_tlp_tx
     return 1'b0;
   endfunction
 
+  // the user's TLP due next on tx: the oldest not parked (-1: none) ...
+  function automatic int app_next();
+    foreach (exp_app[i]) if (!exp_app[i].parked) return i;
+    return -1;
+  endfunction
+  // ... and the parked read, which may come any time (-1: none)
+  function automatic int app_parked();
+    foreach (exp_app[i]) if (exp_app[i].parked) return i;
+    return -1;
+  endfunction
+
   always @(posedge clk) begin : world
     now++;
     if (dl_up) begin
@@ -177,10 +198,12 @@ module tb_tlp_tx
       // ---- a TLP starts: the gate, the order, Bus Master Enable ----
       if (u_dut.start) begin
         automatic bit   a = (u_dut.cand == 1'b1);
+        automatic bit   p = a & u_dut.pk_sel;  // from the park
         automatic tlp_t t;
-        if (a ? (app_q.size() == 0 || app_pos != 0) : (int_q.size() == 0 || int_pos != 0)) fail("a start without a TLP");
+        if (p ? !pk_on : a ? (app_q.size() == 0 || app_pos != 0) : (int_q.size() == 0 || int_pos != 0)) fail("a start without a TLP");
         else begin
-          t = a ? app_q[0] : int_q[0];
+          t = p ? pk : a ? app_q[0] : int_q[0];
+          if (p) pk_on = 1'b0;
           if (!tx_ready) fail($sformatf("TLP %0d while the DLL is not ready", t.no));
           if (!fits(t)) fail($sformatf("TLP %0d, class %0d, %0d data credits: past the host's %0d/%0d (used %0d/%0d)",
                                        t.no, t.cls, t.credits, adv_h[t.cls], adv_d[t.cls], used_h[t.cls], used_d[t.cls]));
@@ -188,7 +211,7 @@ module tb_tlp_tx
           used_d[t.cls] += t.credits;
           if (!a && t.cls == FC_CPL && p_pending(t.at, 1'b0)) fail($sformatf("Completion %0d passed an earlier posted TLP", t.no));
           if (!a && t.cls == FC_CPL && p_pending(t.at, 1'b1)) n_cpl_pass++;
-          if (a) app_q[0].gone = 1'b1;
+          if (a && !p) app_q[0].gone = 1'b1;
           if (a && t.req && !bme_prev) fail($sformatf("request %0d without Bus Master Enable", t.no));
           if (elig_prev[!a] && ++passed[!a] > 2) fail($sformatf("the %s source passed %0d times", a ? "int" : "app", passed[!a]));
           passed[a] = 0;
@@ -202,8 +225,16 @@ module tb_tlp_tx
       // ---- what goes out on tx ----
       if (tx.valid) begin
         if (tx.first) begin
+          automatic int i = app_next(), j = app_parked();
           if (in_cur) fail($sformatf("a TLP starts inside TLP %0d", cur.no));
-          if (exp_app.size() != 0 && tx.data == exp_app[0].w[0]) cur = exp_app.pop_front();
+          if (i >= 0 && tx.data == exp_app[i].w[0]) begin
+            cur = exp_app[i];
+            exp_app.delete(i);
+          end
+          else if (j >= 0 && tx.data == exp_app[j].w[0]) begin
+            cur = exp_app[j];
+            exp_app.delete(j);
+          end
           else if (exp_int.size() != 0 && tx.data == exp_int[0].w[0]) cur = exp_int.pop_front();
           else begin
             fail($sformatf("TLP %h: not the next of either source", tx.data[63:32]));
@@ -227,15 +258,40 @@ module tb_tlp_tx
       else if (tx_half) fail("half without a word");
 
       // ---- the sources: a word taken, the next one shown ----
-      // a Posted Request of the user at the head, without Bus Master Enable:
-      // dropped whole, never on tx
-      if (u_dut.drop_go && app_pos == 0 && app_q.size() != 0) begin
-        if (!(app_q[0].req && app_q[0].cls == FC_P && !bme)) fail($sformatf("TLP %0d dropped: not a Posted Request without Bus Master Enable", app_q[0].no));
-        else if (exp_app.size() == 0 || exp_app[0].no != app_q[0].no) fail($sformatf("TLP %0d dropped out of order", app_q[0].no));
+      // a request of the user at the head or in the park, without Bus Master
+      // Enable: dropped whole, never on tx
+      if (u_dut.drop_go && u_dut.pk_sel) begin
+        automatic int j = app_parked();
+        if (!pk_on || bme || j < 0) fail("the park dropped: no read there, or Bus Master Enable on");
         else begin
-          void'(exp_app.pop_front());
-          n_drop++;
+          exp_app.delete(j);
+          pk_on = 1'b0;
+          n_drop_np++;
+        end
+      end
+      else if (u_dut.drop_go && app_pos == 0 && app_q.size() != 0) begin
+        automatic int i = app_next();
+        if (!(app_q[0].req && !bme)) fail($sformatf("TLP %0d dropped: not a request without Bus Master Enable", app_q[0].no));
+        else if (i < 0 || exp_app[i].no != app_q[0].no) fail($sformatf("TLP %0d dropped out of order", app_q[0].no));
+        else begin
+          exp_app.delete(i);
+          if (app_q[0].cls == FC_P) n_drop++;
+          else n_drop_np++;
           app_q[0].gone = 1'b1;
+        end
+      end
+      // a read without an NP header credit steps aside, into the park
+      if (u_dut.pk_go) begin
+        automatic int i = app_next();
+        if (app_pos != 0 || app_q.size() == 0 || pk_on) fail("a read parked: none at the head, or the park full");
+        else if (!(app_q[0].req && app_q[0].cls == FC_NP && app_q[0].credits == 0 && bme))
+          fail($sformatf("TLP %0d parked: not a read with Bus Master Enable", app_q[0].no));
+        else if (i < 0 || exp_app[i].no != app_q[0].no) fail($sformatf("TLP %0d parked out of order", app_q[0].no));
+        else begin
+          exp_app[i].parked = 1'b1;
+          pk    = app_q[0];
+          pk_on = 1'b1;
+          n_park++;
         end
       end
       if (app_tx_ready) begin
@@ -319,7 +375,8 @@ module tb_tlp_tx
       // ---- what the DUT sees this clock, for the next one's checks ----
       bme_prev   = bme;
       elig_prev  = '0;
-      if (app_tx.valid && app_tx.first && app_pos == 0 && app_q.size() != 0 && (!app_q[0].req || bme) && fits(app_q[0])) elig_prev[1] = 1'b1;
+      if (u_dut.pk_sel_d) elig_prev[1] = pk_on && bme && fits(pk);
+      else if (app_tx.valid && app_tx.first && app_pos == 0 && app_q.size() != 0 && (!app_q[0].req || bme) && fits(app_q[0])) elig_prev[1] = 1'b1;
       if (int_src.valid && int_src.first && int_q.size() != 0 && !(int_q[0].cls == FC_CPL && p_pending(int_q[0].bar, 1'b0)) && fits(int_q[0])) elig_prev[0] = 1'b1;
       for (int s = 0; s < 2; s++) if (!elig_prev[s]) passed[s] = 0;
 
@@ -401,9 +458,9 @@ module tb_tlp_tx
     @(posedge clk);
     rx_dllp <= '0;
     init_phase = 1'b0;
-    for (int i = 0; i < 100 * n + 10000 && !(made == n && app_q.size() + int_q.size() == 0 && !in_cur); i++) @(posedge clk);
+    for (int i = 0; i < 100 * n + 10000 && !(made == n && app_q.size() + int_q.size() == 0 && !pk_on && !in_cur); i++) @(posedge clk);
     making = 1'b0;
-    if (app_q.size() + int_q.size() != 0) fail($sformatf("%0d TLPs never went out", app_q.size() + int_q.size()));
+    if (app_q.size() + int_q.size() + 32'(pk_on) != 0) fail($sformatf("%0d TLPs never went out", app_q.size() + int_q.size() + 32'(pk_on)));
     repeat (5) @(posedge clk);
     if (exp_app.size() + exp_int.size() != 0) fail($sformatf("%0d TLPs taken but never on tx", exp_app.size() + exp_int.size()));
     // DL_Down
@@ -416,6 +473,7 @@ module tb_tlp_tx
     dl_inactive <= 1'b1;
     repeat (3) @(posedge clk);
     held.delete();
+    pk_on   = 1'b0;
     app_pos = 0;
     int_pos = 0;
   endtask
@@ -432,10 +490,13 @@ module tb_tlp_tx
     end
     $display("tb_tlp_tx: seed %0d, %0d TLPs: %0d of the user, %0d of cpl_gen; %0d P, %0d NP, %0d Cpl; %0d DLLPs to ignore",
              seed, n_app + n_int, n_app, n_int, n_cls[FC_P], n_cls[FC_NP], n_cls[FC_CPL], n_dllp_junk);
-    $display("tb_tlp_tx: %0d Posted Requests of the user dropped without Bus Master Enable", n_drop);
+    $display("tb_tlp_tx: %0d Posted Requests and %0d reads of the user dropped without Bus Master Enable", n_drop, n_drop_np);
+    $display("tb_tlp_tx: %0d reads parked without an NP header credit", n_park);
     $display("tb_tlp_tx: %0d Completions went before later posted TLPs (D2a lets them)", n_cpl_pass);
     if (n_cpl_pass == 0) fail("no Completion went before a later posted TLP");
     if (n_drop == 0) fail("no Posted Request dropped: Bus Master Enable never off with one at the head");
+    if (n_drop_np == 0) fail("no read dropped: Bus Master Enable never off with one at the head");
+    if (n_park == 0) fail("no read parked: the host never ran out of NP header credits");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
   end

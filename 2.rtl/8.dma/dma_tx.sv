@@ -108,9 +108,8 @@ module dma_tx
   end
 
   // Bus Master Enable clear: no Memory Requests (Base 2.1, 7.5.1.1). The TL
-  // would hold one at the head of its TX queue, and every TLP behind it,
-  // CplDs included: they may not pass a posted MemWr (2.4.1, D2a). So no MRd
-  // or MemWr starts here while it is clear; a TLP under way ends, and
+  // drops one at the head of its TX queue (tlp_tx). So no MRd or MemWr starts
+  // here while it is clear, and none is lost here. A TLP under way ends, and
   // dma_csr's CplDs still go.
   logic  hold;  // no new MRd or MemWr
   logic  wr_go;  // a MemWr may start

@@ -251,6 +251,7 @@ make EP=rtl run                                       # the tester on three hw_p
 bash run-perf.sh; bash run-perf.sh PLUS_EDUBOS5=0     # our EP's DMA: the full build, and without the CPU
 bash run-perf.sh PLUS_EDUBOS5=0 PLUS_DMA_ADDR64=1     # ... with 64-bit addresses, its buffers above 4 GB (perf-a64)
 make EP=rtl LITEPCIE=1 CPL_TO=1 run                   # ... the host never answers its Reader: its Completion Timeout, 50 us to 50 ms (rtl-cto)
+make EP=rtl LITEPCIE=1 A7RC_CASE=d3-dma run           # ... D3hot while it runs: the PMCSR write completes, then no request (rtl-case-d3)
 make EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 run     # config reads among BAR reads: our EP must not go silent (rtl-cfg-race, 3bar-cfg-race)
 make EP=rtl TX_RACE=1 A7RC_CASE=cfg-race run          # ... with pci_eerie's TX arbiter race planted: must fail, silent (rtl-txrace-bug, known)
 make EP=rtl LITEPCIE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 run  # config reads during the DMA, both ways (rtl-cfg-dma; in the DMA copy)

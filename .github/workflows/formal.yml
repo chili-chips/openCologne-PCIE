@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # Formal gate: 2.rtl/5.tlp/formal/run-formal.sh, SymbiYosys with ABC.
-#   - order, wait: tlp_tx with tlp_queue, bmc from reset (a few minutes): the
-#     user's words leave once and in order, D2a holds, a Completion's wait is
-#     bounded
+#   - order, wait, flow, pass: tlp_tx with tlp_queue, bmc from reset (a few
+#     minutes): the user's words leave once and in order, D2a holds, a
+#     Completion's wait is bounded, no request sticks at the head without Bus
+#     Master Enable, posted TLPs pass a read without credit
 #   - old: tlp_tx before the D2a fix (2d63b41) must fail: the check of the
 #     check. It reads git history, so the checkout fetches it all.
 
@@ -39,4 +40,4 @@ jobs:
       - name: tlp_tx holds, the old one fails
         env:
           SERDES_BUILD_DIR: ${{ runner.temp }}
-        run: bash 2.rtl/5.tlp/formal/run-formal.sh order wait old
+        run: bash 2.rtl/5.tlp/formal/run-formal.sh order wait flow pass old

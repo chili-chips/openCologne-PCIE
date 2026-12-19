@@ -25,7 +25,8 @@
 //     beat, out_err and out_last set.
 //   - Completion Timeout (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at
 //     31.25 MHz, from when the TL sends the MRd (sent, sent_tag). A read the
-//     TL holds back, e.g. without Bus Master Enable, does not time out.
+//     TL holds back for credits does not time out. One it drops without Bus
+//     Master Enable counts as sent, so it does.
 //   - A Completion must match the part due next: our Requester ID, the tag,
 //     Byte Count, Lower Address and Length. Otherwise it is Unexpected
 //     (2.3.2) and dropped; the request waits on.
