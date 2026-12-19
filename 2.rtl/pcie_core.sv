@@ -172,6 +172,7 @@ module pcie_core
   assign cfg.dcommand   = cfg_tl.dcommand;
   assign cfg.cto_dis    = cfg_tl.cto_dis;
   assign cfg.rd_sent    = cfg_tl.rd_sent;
+  assign cfg.rd_drop    = cfg_tl.rd_drop;
   assign cfg.rd_tag     = cfg_tl.rd_tag;
   assign cfg.fc_nph     = cfg_tl.fc_nph;
   assign cfg.int_rdy    = cfg_tl.int_rdy;
@@ -196,6 +197,7 @@ module pcie_core
         .msi_rdy      (cfg_tl.int_rdy),
         .cto_dis      (cfg_tl.cto_dis),
         .rd_sent      (cfg_tl.rd_sent),
+        .rd_drop      (cfg_tl.rd_drop),
         .rd_tag       (cfg_tl.rd_tag),
         .fc_nph       (cfg_tl.fc_nph),
         .cpl_err      (dma_cpl_err),

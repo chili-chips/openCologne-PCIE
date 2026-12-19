@@ -272,6 +272,7 @@ module fv_tlp_tx
       .tx_half           (  /*LINT:OK*/),
       .tx_ready          (tx_ready),
       .rd_sent           (rd_sent),
+      .rd_drop           (  /*LINT:OK*/),
       .rd_tag            (  /*LINT:OK*/)
   );
 

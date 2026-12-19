@@ -23,7 +23,10 @@
 //   there while Bus Master Enable (bme, the TL's) is 0. At the end: no
 //   timeout while to_en is 0, and one once it is 1; a read sent, then Bus
 //   Master Enable cleared: it times out (U5, Base 2.8); reads held in the
-//   TX queue while it is 0: no timeout, until sent. Random back-pressure on
+//   TX queue while it is 0: no timeout, until sent; one the TL drops then
+//   (sent_drop) times out. Transactions Pending (pend, 7.8.5) only from send
+//   to Completion or timeout: not for a read held or dropped, nor for data
+//   the Reader has not taken. Random back-pressure on
 //   the MRd and on the data out. Every beat out is checked against host
 //   memory, in request order.
 //==========================================================================
@@ -69,6 +72,7 @@ module tb_dma_tags
   logic          to_en = 1'b1;
   logic          bme = 1'b1;  // the TL sends the MRds held in its TX queue
   logic          sent = 1'b0;
+  logic          sent_drop = 1'b0;  // ... dropped, as the TL does without Bus Master Enable
   logic   [ 7:0] sent_tag = '0;
   logic          pend;
   cpl_err_t      cpl_err;
@@ -86,6 +90,7 @@ module tb_dma_tags
       .id        (REQ_ID),
       .to_en     (to_en),
       .sent      (sent),
+      .sent_drop (sent_drop),
       .sent_tag  (sent_tag),
       .req_vld   (req_vld),
       .req_rdy   (req_rdy),
@@ -161,6 +166,9 @@ module tb_dma_tags
   int   n_cpl = 0;
   int   max_live = 0;
   bit   all_lost = 0;  // the end: no answer to any request
+  bit   all_ok = 0;  // ... then every request answered in full
+  bit   out_hold = 0;  // ... and no data taken
+  bit   drop_rd = 0;  // ... and the TX queue drops its head without Bus Master Enable
 
   always @(posedge clk) now++;
 
@@ -168,8 +176,18 @@ module tb_dma_tags
   always @(posedge clk) begin
     if (rst_n) begin
       // the TX queue: the oldest MRd goes to the link, while Bus Master Enable
-      sent <= 1'b0;
-      if (bme && held.size() != 0 && (urnd() % 3) == 0) begin
+      sent      <= 1'b0;
+      sent_drop <= 1'b0;
+      if (drop_rd && !bme && held.size() != 0) begin  // never on the link: the host never sees it
+        automatic job_t j = held.pop_front();
+        foreach (exp_q[i]) begin
+          if (exp_q[i].tag == j.tag && exp_q[i].at < 0) exp_q[i].at = now;
+        end
+        sent      <= 1'b1;
+        sent_drop <= 1'b1;
+        sent_tag  <= 8'(j.tag);
+      end
+      else if (bme && held.size() != 0 && (urnd() % 3) == 0) begin
         automatic job_t j = held.pop_front();
         j.go_at = now + TO_MIN - 100 + urnd() % (TO_MAX - TO_MIN + 100);
         foreach (exp_q[i]) begin
@@ -204,7 +222,7 @@ module tb_dma_tags
         r.dw   = mrd_dw;
         r.at   = -1;
         r.tag  = int'(mrd_tag);
-        r.how  = (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
+        r.how  = all_ok ? M_OK : (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
         exp_q.push_back(r);
         n_how[r.how]++;
         j.tag   = int'(mrd_tag);
@@ -403,7 +421,7 @@ module tb_dma_tags
 
   always @(posedge clk) begin
     if (rst_n) begin
-      out_rdy <= (urnd() % 4) != 0;
+      out_rdy <= !out_hold && (urnd() % 4) != 0;
       if (unexpected) n_unexp_seen++;
       if (cpl_err.ur) n_ur++;
       if (cpl_err.ca) n_ca++;
@@ -515,15 +533,22 @@ module tb_dma_tags
     end
     while (jobs.size() != 0) @(posedge clk);
     // (b) reads held in the TX queue while Bus Master Enable is 0: not
-    // outstanding, no timeout; sent once it is 1 again, then they time out
+    // outstanding, no timeout, not pending (7.8.5); sent once it is 1 again,
+    // then pending until they time out
     n_reqs = n_reqs + 2;
     repeat (3 * TO_MAX) @(posedge clk);
-    if (checked == n_reqs || held.size() != 2 || !pend) begin
+    if (checked == n_reqs || held.size() != 2 || pend) begin
       $error("(b) reads held, not sent: %0d checked of %0d, %0d held, pending %0d: a Completion Timeout",
              checked, n_reqs, held.size(), pend);
       errors++;
     end
     bme = 1'b1;
+    while (held.size() != 0) @(posedge clk);
+    repeat (2) @(posedge clk);
+    if (!pend) begin
+      $error("(b) the reads sent: not pending");
+      errors++;
+    end
     repeat (TO_MAX + 400) @(posedge clk);
     if (checked != n_reqs || pend) begin
       $error("(b) the reads sent at last: no Completion Timeout (%0d of %0d checked, pending %0d)", checked,
@@ -531,6 +556,38 @@ module tb_dma_tags
       errors++;
     end
     while (jobs.size() != 0) @(posedge clk);
+    // (d) a read the TL drops without Bus Master Enable: never on the link,
+    // so not pending (7.8.5); it times out all the same
+    bme     = 1'b0;
+    drop_rd = 1;
+    n_reqs  = n_reqs + 1;
+    while (issued != n_reqs || held.size() != 0) @(posedge clk);
+    repeat (2) @(posedge clk);
+    if (pend) begin
+      $error("(d) a read dropped: pending");
+      errors++;
+    end
+    repeat (TO_MAX + 200) @(posedge clk);
+    if (checked != n_reqs || pend) begin
+      $error("(d) a read dropped: no Completion Timeout (%0d of %0d checked, pending %0d)", checked, n_reqs, pend);
+      errors++;
+    end
+    drop_rd = 0;
+    bme     = 1'b1;
+    // (c) the Reader stopped: reads completed, their data waits in the
+    // buffers. Nothing is outstanding, so not pending (7.8.5)
+    all_lost = 0;
+    all_ok   = 1;
+    out_hold = 1;
+    n_reqs   = n_reqs + 3;
+    while (issued != n_reqs || held.size() != 0 || jobs.size() != 0) @(posedge clk);
+    repeat (200) @(posedge clk);  // the last CplD in
+    if (checked == n_reqs || pend) begin
+      $error("(c) reads completed, data not taken: %0d of %0d checked, pending %0d", checked, n_reqs, pend);
+      errors++;
+    end
+    out_hold = 0;
+    while (checked != n_reqs) @(posedge clk);
     host_stop = 1;
     repeat (200) @(posedge clk);  // its last TLP
     if (n_unexp_seen < n_unexp_sent || n_unexp_seen > n_unexp_sent + n_unexp_may) begin

@@ -56,6 +56,7 @@ module dma_top
     input  logic             msi_rdy,       // cfg.int_rdy
     input  logic             cto_dis,       // Completion Timeout Disable (Device Control 2)
     input  logic             rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
+    input  logic             rd_drop,       // ... or was dropped (cfg.rd_drop)
     input  logic       [7:0] rd_tag,        // ... with this Tag
     input  logic       [7:0] fc_nph,        // cfg.fc_nph: NP header credits for a read
     output cpl_err_t         cpl_err,       // failed reads, to the Status registers
@@ -291,6 +292,7 @@ module dma_top
       .id         (id),
       .to_en      (to_en),
       .sent       (rd_sent),
+      .sent_drop  (rd_drop),
       .sent_tag   (rd_tag),
       .req_vld    (q_vld),
       .req_rdy    (q_rdy),

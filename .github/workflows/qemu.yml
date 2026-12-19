@@ -118,8 +118,15 @@ jobs:
       - name: QEMU dependencies
         if: env.FULL == 'true'
         run: |
-          sudo apt-get install -y -q debian-archive-keyring gcc-14 gpgv xz-utils python3-venv pkg-config
-          cd "$QP" && ./deps.sh
+          sudo apt-get install -y -q gcc-14 gpgv xz-utils python3-venv pkg-config
+          # Ubuntu 24.04's debian-archive-keyring has no 13/trixie key: Debian's
+          # own 2025.1, pinned by the SHA-256 from trixie's signed Packages
+          K=$RUNNER_TEMP/debian-kr; mkdir -p "$K"
+          curl -sSfo "$K/kr.deb" https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb
+          echo "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac  $K/kr.deb" | sha256sum -c --strict
+          dpkg -x "$K/kr.deb" "$K/x"
+          echo "DEBIAN_KEYRING=$K/x/usr/share/keyrings/debian-archive-keyring.gpg" >> "$GITHUB_ENV"
+          cd "$QP" && DEBIAN_KEYRING=$K/x/usr/share/keyrings/debian-archive-keyring.gpg ./deps.sh
           # KVM for the guest when the runner has it; else TCG
           if [ -e /dev/kvm ]; then
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -135,7 +142,7 @@ jobs:
           W=$QP/.deps/guest-kmod; mkdir -p "$W/dl" "$W/root"; cd "$W/dl"
           S=https://security.debian.org/debian-security
           curl -sSfo InRelease $S/dists/trixie-security/InRelease
-          gpgv --keyring /usr/share/keyrings/debian-archive-keyring.gpg --output InRelease.ok InRelease
+          gpgv --keyring "$DEBIAN_KEYRING" --output InRelease.ok InRelease
           h=$(awk '/^SHA256:/{s=1;next} /^[A-Za-z]/{s=0} s&&$3=="main/binary-amd64/Packages.xz"{print $1}' InRelease.ok)
           curl -sSfo Packages.xz "$S/dists/trixie-security/main/binary-amd64/by-hash/SHA256/$h"
           echo "$h  Packages.xz" | sha256sum -c --strict; xz -dc Packages.xz > Packages

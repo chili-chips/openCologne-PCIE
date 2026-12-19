@@ -57,6 +57,7 @@ module dma_tags
     input  pcie_id_t           id,         // our Requester ID
     input  logic               to_en,      // the Completion Timeout runs
     input  logic               sent,       // a MemRd went to the link (the TL) ...
+    input  logic               sent_drop,  // ... or was dropped there, never sent
     input  logic      [7:0]    sent_tag,   // ... with this Tag
 
     // read requests, from the Reader
@@ -81,7 +82,7 @@ module dma_tags
     output logic               out_last,   // the request's last beat
     output logic               out_err,    // the request failed: no data in this beat
 
-    output logic               pend,       // requests outstanding
+    output logic               pend,       // reads sent, not completed: Transactions Pending
     output cpl_err_t           cpl_err,    // a pulse each
     output logic               unexpected  // a pulse: a Completion that fits no request, dropped
 );
@@ -102,6 +103,7 @@ module dma_tags
   logic [GW-1:0] gen[TAGS];  // the tag's upper bits
   logic [1:0] age[TAGS];  // ticks since it went out, up to 3
   logic [TAGS-1:0] out;  // its MRd is on the link: its timer runs
+  logic [TAGS-1:0] dropped;  // ... or was dropped: only its timeout ends it
   logic [TAGS-1:0] sent_hit;  // ... from this clock: the Tag is the request's
 
   tag_t free_tag;
@@ -285,7 +287,10 @@ module dma_tags
   logic            tick;  // the requests get older
   logic [TAGS-1:0] expire;
 
-  assign pend = (live != '0);
+  // Transactions Pending (7.8.5): a read on the link, not yet completed or
+  // timed out. Not one held in the TX queue or dropped there, nor data
+  // waiting for the Reader
+  assign pend = ((live & out & ~dropped & ~done) != '0);
 
   always_comb begin
     for (int t = 0; t < TAGS; t++) begin
@@ -315,6 +320,7 @@ module dma_tags
     if (!rst_n) begin
       live       <= '0;
       out        <= '0;
+      dropped    <= '0;
       done       <= '0;
       err        <= '0;
       q_wr       <= '0;
@@ -354,8 +360,9 @@ module dma_tags
       // the Completion Timeout
       for (int t = 0; t < TAGS; t++) begin
         if (sent_hit[t]) begin
-          out[t] <= 1'b1;
-          age[t] <= '0;
+          out[t]     <= 1'b1;
+          dropped[t] <= sent_drop;
+          age[t]     <= '0;
         end
         else if (tick && out[t]) begin
           age[t] <= age[t] + 2'(age[t] != 2'd3);

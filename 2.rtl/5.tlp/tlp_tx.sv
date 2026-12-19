@@ -48,6 +48,7 @@ module tlp_tx
     input  logic           tx_ready,           // the retry buffer has room; low inside a TLP
 
     output logic           rd_sent,            // a user's non-posted request went out ...
+    output logic           rd_drop,            // ... or was dropped, never on the link
     output logic     [7:0] rd_tag              // ... with this Tag: its Completion Timeout starts
 );
 
@@ -474,18 +475,21 @@ module tlp_tx
   // A user's non-posted request goes out: its Completion Timeout starts now
   // (2.8, "when the Request is transmitted"), not while it waits here for
   // credits. A read dropped without Bus Master Enable counts as sent: it
-  // never gets its Completion. The first word holds DW1 with the Tag (2.2.6.2).
+  // never gets its Completion. rd_drop marks it: it never reached the link,
+  // so it is not pending (7.8.5). The first word holds DW1 with the Tag (2.2.6.2).
   logic [7:0] app_tag;  // hdr_dw01_t: DW1 in [63:32], its Tag in [15:8]
   assign      app_tag = a_head.data[47:40];
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
       rd_sent <= 1'b0;
+      rd_drop <= 1'b0;
       rd_tag  <= '0;
     end
     else begin
       rd_sent <= ((src_take & (cur == SRC_APP) & a_head.first & a_head.req) | drop_go)
               & (a_head.fc_class  == FC_NP);
+      rd_drop <= drop_go & (a_head.fc_class == FC_NP);
       rd_tag <= app_tag;
     end
   end

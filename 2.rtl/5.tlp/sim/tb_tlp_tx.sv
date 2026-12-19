@@ -44,6 +44,7 @@ module tb_tlp_tx
   assign app_head = '{fc_class: app_info.fc_class, req: app_info.req, half: app_info.half, credits: app_info.credits,
                       first: app_tx.first, last: app_tx.last, data: app_tx.data};
   logic int_ready, app_tx_ready, tx_half, bme = 1'b1, tx_ready = 1'b0;
+  logic rd_sent, rd_drop;  // a read went, or was dropped
   logic app_p_in = 1'b0;  // a posted TLP of the user enters the queue
   logic app_np_in = 1'b0;  // ... a non-posted request
   logic [7:0] fc_nph;
@@ -55,7 +56,7 @@ module tb_tlp_tx
       .int_src(int_src), .int_ready(int_ready), .app_valid(app_valid), .app_head(app_head),
       .app_tx_ready(app_tx_ready), .app_p_in(app_p_in), .app_np_in(app_np_in), .fc_nph(fc_nph), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
       .bus_master_enable(bme), .tx(tx), .tx_half(tx_half),
-      .tx_ready(tx_ready)
+      .tx_ready(tx_ready), .rd_sent(rd_sent), .rd_drop(rd_drop), .rd_tag(  /*LINT:OK*/)
   );
 
   int errors = 0;
@@ -71,6 +72,14 @@ module tb_tlp_tx
   function automatic int rnd(input int n);
     return int'(urnd_range(n - 1));
   endfunction
+
+  // Each read dropped shows rd_drop once, with rd_sent: its requester's
+  // timer runs, and it is not pending (7.8.5)
+  int n_rd_drop = 0;
+  always @(posedge clk) begin
+    if (rd_drop) n_rd_drop++;
+    if (rd_drop && !rd_sent) fail("rd_drop without rd_sent");
+  end
 
   // ---- The TLPs -------------------------------------------------------------------------------
   typedef struct {
@@ -521,6 +530,7 @@ module tb_tlp_tx
     if (n_cpl_pass == 0) fail("no Completion went before a later posted TLP");
     if (n_drop == 0) fail("no Posted Request dropped: Bus Master Enable never off with one at the head");
     if (n_drop_np == 0) fail("no read dropped: Bus Master Enable never off with one at the head");
+    if (n_rd_drop != n_drop_np) fail($sformatf("%0d reads dropped, %0d rd_drop", n_drop_np, n_rd_drop));
     if (n_park == 0) fail("no read parked: the host never ran out of NP header credits");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

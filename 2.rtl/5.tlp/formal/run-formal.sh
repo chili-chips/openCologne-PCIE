@@ -42,10 +42,10 @@ prepare() {  # the tlp_tx to prove: "" this checkout's, else a git revision's
     cp "${HERE}/fv_tlp_tx.sby" "${B}/"
     if [ -n "$1" ]; then
         # the old tlp_tx had no app_p_in, app_np_in, np_in, np_take, np_cpl:
-        # ports it ignores; nor fc_nph: 0
+        # ports it ignores; nor fc_nph and rd_drop: 0
         git -C "${RTL}" show "$1:2.rtl/5.tlp/tlp_tx.sv" |
-            sed -e 's|^\(    output logic           app_tx_ready,\)$|\1\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,|' \
-                -e "s|^endmodule|  assign fc_nph = '0;\nendmodule|" > "${B}/src/tlp_tx.sv"
+            sed -e 's|^\(    output logic           app_tx_ready,\)$|\1\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,\n    output logic           rd_drop,|' \
+                -e "s|^endmodule|  assign fc_nph = '0;\n  assign rd_drop = 1'b0;\nendmodule|" > "${B}/src/tlp_tx.sv"
     fi
 }
 

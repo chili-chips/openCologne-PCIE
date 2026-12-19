@@ -143,7 +143,7 @@ module tb_dma_loop
   dma_tags #(
       .TO_W(TO_W)
   ) u_tags (
-      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .sent(mrd_go), .sent_tag(go_tag), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
+      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .sent(mrd_go), .sent_drop(1'b0), .sent_tag(go_tag), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
       .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy), .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .cpl(cpl),
       .out_vld(t_vld), .out_rdy(t_rdy), .out_dat(t_dat), .out_last(t_last), .out_err(t_err),
       .pend(/*LINT:OK*/), .cpl_err(cpl_err), .unexpected(unexpected)

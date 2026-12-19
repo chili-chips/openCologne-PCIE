@@ -438,6 +438,7 @@ module tl_top
       .tx_half           (dll.tx_tlp.half),
       .tx_ready          (dll.tx_tlp_ready),
       .rd_sent           (cfg.rd_sent),
+      .rd_drop           (cfg.rd_drop),
       .rd_tag            (cfg.rd_tag)
   );
 

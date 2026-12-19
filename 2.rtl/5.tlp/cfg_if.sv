@@ -36,8 +36,10 @@ interface cfg_if
 
   // Ours, not UG477's: a non-posted request from TRN (the DMA's MRd) went to
   // the link, a one-PCLK pulse with its Tag. Its Completion Timeout starts
-  // here (2.8), not while the TL holds it.
+  // here (2.8), not while the TL holds it. rd_drop with it: the TL dropped
+  // it without Bus Master Enable, so it never reached the link.
   logic           rd_sent;
+  logic           rd_drop;
   logic     [7:0] rd_tag;
 
   // Non-posted header credits the user may still use: UG477 fc_nph with
@@ -46,11 +48,11 @@ interface cfg_if
   logic     [7:0] fc_nph;
 
   modport core(
-      output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_tag, fc_nph,
+      output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
       input int_req
   );
   modport soc(
-      input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_tag, fc_nph,
+      input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
       output int_req
   );
 endinterface : cfg_if
