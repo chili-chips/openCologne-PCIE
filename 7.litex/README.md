@@ -5,12 +5,14 @@ The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#3
 - **Done:** LitePCIe's DMA lives in the core (`PLUS_DMA`, [8.dma](../2.rtl/8.dma/README.md)), with its register map. Its Linux driver and tools work unchanged. It has run on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 - **Done:** the DMA's data leaves the core: with the driver's loopback 0, the Reader's words go out and the Writer takes its words from outside ([8.dma](../2.rtl/8.dma/README.md#the-users-streams)), as LitePCIe's DMA source and sink.
 - **Done:** every `top_pkg` setting is a LiteX option ([`top_pkg_gen.py`](top_pkg_gen.py)), and [`pcie_litex_top`](../2.rtl/pcie_litex_top.sv) gives the core flat ports for Migen's `Instance`.
-- **Next:** the Python gasket, then two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it.
+- **Done:** the gasket, [`litepcie_gatemate.py`](litepcie_gatemate.py): `pcie_litex_top` in a LiteX SoC, the DMA's streams crossed to `sys`, and the driver's headers.
+- **Next:** BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it.
 
 ## Files
 
 | File | What it is |
 |---|---|
+| [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `pcie_litex_top` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
 | [`top_pkg_gen.py`](top_pkg_gen.py) | each literal `localparam` of [`top_pkg`](../2.rtl/top_pkg.sv) as a `--pcie-<name>` option; writes the build's own `top_pkg.sv` with the values given. `--list` shows them |
 | [`../2.rtl/pcie_litex_top.sv`](../2.rtl/pcie_litex_top.sv) | `phy_top`, `clk_rst_gen`, `pcie_core` and `soc_top`, with flat ports: clocks and resets, `fw_pass`, the DMA's streams `dma_src` and `dma_snk` |
 | [`../2.rtl/pcie_litex_top.filelist`](../2.rtl/pcie_litex_top.filelist) | its sources, in compile order; the SerDes model's `synth.filelist` comes after it, as for `top` |
@@ -23,6 +25,20 @@ python3 7.litex/top_pkg_gen.py --out-dir build/top_pkg --pcie-plus-dma 1
 ```
 
 The build compiles the written `top_pkg.sv` in place of the repository's. A changed line ends in `// set by LiteX, top_pkg.sv: <old value>`. The derived settings (`PLUS_BAR0_PIO`, `BAR2_PF`, `DMA_ADDR_W`) follow in the RTL and are not options. A value too wide for its type, or a setting `top_pkg` does not have, stops the script.
+
+## The gasket
+
+```python
+from litepcie_gatemate import LitePCIeGateMate
+
+self.pcie = LitePCIeGateMate(platform, platform.request("pcie_x1"), self.crg.clk_brd,
+    settings = {"PLUS_DMA": 1})            # top_pkg settings; the rest as in top_pkg
+# self.pcie.source: the Reader's data, host -> card (sys)
+# self.pcie.sink:   the Writer's data, card -> host (sys)
+self.pcie.generate_software("build/software/litepcie")   # csr.h, soc.h for LitePCIe's driver
+```
+
+The streams carry data only while the driver's loopback is 0 (`litepcie_util -e dma_test`, `dma_rate`). They are 64-bit words in host byte order, with no packet framing. `clk_brd` is the board oscillator's pad signal, which the CRG's PLL may take too.
 
 ## `pcie_litex_top`
 
