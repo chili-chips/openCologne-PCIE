@@ -437,11 +437,13 @@ job cto rtl-dmarace-bug do_cto rtl-dmarace-bug EP=rtl LITEPCIE=1 STREAM=0 MPS=25
 # ... an MSI per buffer (MSI_EVERY=1) while the DMA runs on: LitePCIe's
 # stage (at its n-th MSI the buffers of n IRQs in memory, 2.4.1), then the
 # config reads meeting the MSIs (TL.CPL-WAIT). Then with MSI_PASS=1, an MSI
-# planted to pass the data before it: the stage must catch it
+# planted to pass the data before it: the stage must catch it. Both with the
+# lab RC's credits (A7RC_INITFC=0): max_perf's are infinite, and the stage
+# holds UpdateFCs to make the MSI race its data
 job cto rtl-msi-every1 do_cto rtl-msi-every1 EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
-    RC_HOST=max_perf MSI_EVERY=1 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=litepcie,cfg-dma CFG_DMA=1000 "$@"
+    RC_HOST=max_perf A7RC_INITFC=0 MSI_EVERY=1 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto A7RC_CASE=litepcie,cfg-dma CFG_DMA=1000 "$@"
 job cto rtl-msipass-bug do_cto rtl-msipass-bug EP=rtl LITEPCIE=1 STREAM=0 MPS=256 SEED=1 INIT_SEED=off \
-    RC_HOST=max_perf MSI_EVERY=1 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto MSI_PASS=1 A7RC_CASE=litepcie "$@"
+    RC_HOST=max_perf A7RC_INITFC=0 MSI_EVERY=1 USRSIMFLAGS=-GRUN_SIM_US=20000 OBJ_TAG=cto MSI_PASS=1 A7RC_CASE=litepcie "$@"
 # ... config reads while the EP streams C2H writes alone, without pause: the
 # LitePCIe Writer fed by the DMA test's generator (PLUS_DMA_TEST, BAR0
 # 0xC800), in a copy. Each within 50 us (TL.CPL-WAIT). A Completion waits
