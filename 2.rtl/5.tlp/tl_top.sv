@@ -74,7 +74,8 @@ module tl_top
   // the transmit queue
   logic               app_in;
   logic               app_we;
-  // checkrtl: data, the beat, a clock later; its kind counts only with app_we
+  // checkrtl: data, the beat, a clock later; its kind counts only with
+  // app_we (fc_nph, nph_in)
   (* checkrtl_data *)
   hdr_dw01_t          app_q_dw01;
   logic               app_q_first;
@@ -163,19 +164,21 @@ module tl_top
   assign app_word.last = app_q_last;
   assign app_word.data = app_q_dw01;
 
+  // app_q_first with a reset: nph_in takes it to the DMA's read gate
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
-      app_we <= 1'b0;
+      app_we      <= 1'b0;
+      app_q_first <= 1'b1;
     end
     else begin
-      app_we <= app_in;
+      app_we      <= app_in;
+      app_q_first <= ~app_q_mid;
     end
   end
 
   always_ff @(posedge clk) begin
-    app_q_dw01  <= trn_dw_swap(trn_tx.dat);
-    app_q_first <= ~app_q_mid;
-    app_q_last  <= trn_tx.eof;
+    app_q_dw01 <= trn_dw_swap(trn_tx.dat);
+    app_q_last <= trn_tx.eof;
   end
 
   // room for a whole TLP at its first beat: free after this clock's write,
@@ -206,6 +209,7 @@ module tl_top
   end
 
   assign trn_tx.free_words = app_free;
+  assign cfg.nph_in        = app_np_in;  // the DMA's read gate (dma_tx)
 
   assign trn_rx.dat        = trn_dw_swap(app_rx.data);
   assign trn_rx.eof        = app_rx.last;
