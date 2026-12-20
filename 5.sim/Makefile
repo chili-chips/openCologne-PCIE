@@ -824,10 +824,11 @@ wavecrux_run: all
 # The checker against broken endpoint models (EP=model, at the PIPE), each in
 # obj/mutants/<name>/: each must fail the rule it breaks (openPCIE_BFM
 # 4.build/mutants.py). Our EP model is Gen1: the PL.EIOS mutants are n/a. The
-# Hot Reset stage runs (HOT_RESET=1): DL.DOWN and CFG.RESET need a link down
+# Hot Reset stage runs (HOT_RESET=1): DL.DOWN and CFG.RESET need a link down.
+# bme-dma needs DMA=1: without it the RC build has no bme-dma case
 MUTANT_JOBS   ?= 3
 mutants:
-	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 --need perst=PERST=1 --need noise=NOISE=20 --need bme-dma=A7RC_CASE=bme-dma -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
+	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 --need perst=PERST=1 --need noise=NOISE=20 --need bme-dma="DMA=1 A7RC_CASE=bme-dma" -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
 
 # For run-regression.sh: the VIP built, and its directory; the build directory
 vip:
