@@ -827,7 +827,7 @@ wavecrux_run: all
 # Hot Reset stage runs (HOT_RESET=1): DL.DOWN and CFG.RESET need a link down
 MUTANT_JOBS   ?= 3
 mutants:
-	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 --need perst=PERST=1 --need noise=NOISE=20 -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
+	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out obj/mutants --need idle-to=IDLE_TO=1 --need perst=PERST=1 --need noise=NOISE=20 --need bme-dma=A7RC_CASE=bme-dma -- run EP=model IFACE=pipe SIM=$(SIM) HOT_RESET=1
 
 # For run-regression.sh: the VIP built, and its directory; the build directory
 vip:
