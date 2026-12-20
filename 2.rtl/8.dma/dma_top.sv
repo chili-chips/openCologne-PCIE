@@ -47,23 +47,6 @@ module dma_top
     input  logic              clk,
     input  logic              rst_n,
 
-<<<<<<< HEAD
-    input  pcie_id_t         id,            // cfg.id: Requester and Completer ID
-    input  logic             link_up,
-    input  logic             msi_en,        // cfg.msi_en
-    input  logic             bme,           // cfg.bme
-    input  pcie_size_e       max_payload,   // cfg.dcommand: Max_Payload_Size
-    input  pcie_size_e       max_read_req,  // and Max_Read_Request_Size
-    output logic             msi_req,       // to cfg.int_req, held until msi_rdy
-    input  logic             msi_rdy,       // cfg.int_rdy
-    input  logic             cto_dis,       // Completion Timeout Disable (Device Control 2)
-    input  logic             rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
-    input  logic             rd_drop,       // ... or was dropped (cfg.rd_drop)
-    input  logic       [7:0] rd_tag,        // ... with this Tag
-    input  logic       [7:0] fc_nph,        // cfg.fc_nph: NP header credits for a read
-    output cpl_err_t         cpl_err,       // failed reads, to the Status registers
-    output logic             rd_pend,       // reads outstanding: Transactions Pending
-=======
     input  pcie_id_t          id,            // cfg.id: Requester and Completer ID
     input  logic              link_up,
     input  logic              msi_en,        // cfg.msi_en
@@ -74,10 +57,11 @@ module dma_top
     input  logic              msi_rdy,       // cfg.int_rdy
     input  logic              cto_dis,       // Completion Timeout Disable (Device Control 2)
     input  logic              rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
+    input  logic              rd_drop,       // ... or was dropped (cfg.rd_drop)
     input  logic       [7:0]  rd_tag,        // ... with this Tag
+    input  logic       [7:0]  fc_nph,        // cfg.fc_nph: NP header credits for a read
     output cpl_err_t          cpl_err,       // failed reads, to the Status registers
     output logic              rd_pend,       // reads outstanding: Transactions Pending
->>>>>>> af9d9cd (DMA now can send data to LiteX)
 
     trn_rx_if.dst             rx_tl,         // from the TL
     trn_rx_if.src             rx_dn,         // requests on: hw_pio / trn_bridge
