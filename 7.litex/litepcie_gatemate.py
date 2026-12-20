@@ -49,6 +49,7 @@ LITEX_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR  = os.path.dirname(LITEX_DIR)
 RTL_DIR   = os.path.join(REPO_DIR, "2.rtl")
 TOP_PKG   = os.path.join(RTL_DIR, "top_pkg.sv")
+FIRMWARE  = os.path.join(REPO_DIR, "4.build", "sw_build", "firmware.hex")
 
 # The DMA's data, 64 bits a word, as LitePCIe's dma_layout(64)
 def dma_data_layout(data_width=64):
@@ -66,14 +67,20 @@ class LitePCIeGateMate(LiteXModule):
     build_dir : where the build's top_pkg.sv and the GateMate stubs go.
     cd        : the clock domain of source and sink.
     fifo_depth: the words of each clock-crossing FIFO (block RAM: GateMate has no LUT RAM).
+    firmware  : eduBOS5's RAM image; soc_top reads "firmware.hex" from Yosys's directory, the
+                gateware directory, whether the CPU is on or not.
     """
     def __init__(self, platform, pads, clk_brd, settings=None, build_dir="build",
         cd         = "sys",
         fifo_depth = 64,
         pclk_freq  = 31.25e6, # PCLK at Gen1, 64-bit PIPE.
+        firmware   = FIRMWARE,
         ):
         self.platform  = platform
         self.build_dir = os.path.abspath(build_dir)
+        self.firmware  = os.path.abspath(firmware)
+        if not os.path.exists(self.firmware):
+            raise OSError(f"{self.firmware} not found: build it in 4.build/sw_build.")
 
         # The core's settings, checked against top_pkg
         self.settings = {s.name: s.default for s in top_pkg_gen.read_settings(TOP_PKG)}
@@ -205,6 +212,18 @@ class LitePCIeGateMate(LiteXModule):
         self.platform.add_source(bb, language="systemverilog")
         for f in files:
             self.platform.add_source(f, language="systemverilog")
+
+    # Firmware: soc_top's $readmemh("firmware.hex") opens it in Yosys's directory
+    # The Builder sets platform.output_dir before it finalizes the SoC
+
+    def copy_firmware(self, gateware_dir):
+        os.makedirs(gateware_dir, exist_ok=True)
+        shutil.copy(self.firmware, os.path.join(gateware_dir, "firmware.hex"))
+
+    def do_finalize(self):
+        output_dir = getattr(self.platform, "output_dir", None)
+        if output_dir is not None:
+            self.copy_firmware(os.path.join(output_dir, "gateware"))
 
     # Software
 
