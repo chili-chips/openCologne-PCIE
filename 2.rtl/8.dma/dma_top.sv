@@ -58,8 +58,8 @@ module dma_top
     input  logic              cto_dis,       // Completion Timeout Disable (Device Control 2)
     input  logic              rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
     input  logic              rd_drop,       // ... or was dropped (cfg.rd_drop)
-    input  logic        [7:0] rd_tag,        // ... with this Tag
-    input  logic        [7:0] fc_nph,        // cfg.fc_nph: NP header credits for a read
+    input  logic       [7:0]  rd_tag,        // ... with this Tag
+    input  logic       [7:0]  fc_nph,        // cfg.fc_nph: NP header credits for a read
     input  logic              nph_in,        // cfg.nph_in: a request the TL took, not in fc_nph yet
     output cpl_err_t          cpl_err,       // failed reads, to the Status registers
     output logic              rd_pend,       // reads outstanding: Transactions Pending
