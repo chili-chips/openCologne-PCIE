@@ -74,11 +74,14 @@ module tb_tlp_tx
   endfunction
 
   // Each read dropped shows rd_drop once, with rd_sent: its requester's
-  // timer runs, and it is not pending (7.8.5)
+  // timer runs, and it is not pending (7.8.5). Checked out of reset only:
+  // before the first clock in reset the flops hold their start values.
   int n_rd_drop = 0;
   always @(posedge clk) begin
-    if (rd_drop) n_rd_drop++;
-    if (rd_drop && !rd_sent) fail("rd_drop without rd_sent");
+    if (dl_up) begin
+      if (rd_drop) n_rd_drop++;
+      if (rd_drop && !rd_sent) fail("rd_drop without rd_sent");
+    end
   end
 
   // ---- The TLPs -------------------------------------------------------------------------------
