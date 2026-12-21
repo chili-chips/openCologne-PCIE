@@ -60,6 +60,7 @@ module dma_tx
     input  logic               bme,           // Bus Master Enable: MRd and MemWr may go
     input  logic               dn_req,        // a read went to the blocks below
     input  logic      [7:0]    fc_nph,        // NP header credits for a request (cfg.fc_nph)
+    input  logic               nph_in,        // a request the TL took, not in fc_nph yet
 
     input  logic               mrd_vld,
     output logic               mrd_rdy,
@@ -128,23 +129,26 @@ module dma_tx
   assign pend   = (~hold & (mrd_go | wr_go)) | tx_csr.vld;
 
   // A read's credit: fc_nph above the requests not in it yet. The TL counts
-  // a request 3 clocks after its first beat, ours or one from below; np_fly
-  // holds those of the last 2 clocks. A read that waits ends the turn, and
+  // a request 3 clocks after its first beat, ours or one from below. It
+  // shows each a clock after its first beat (nph_in), decoded from its own
+  // flops; np_fly holds it a clock more. Nothing is decoded here from the Tx
+  // data: hw_pio's block RAM drives it. A read that waits ends the turn, and
   // the writes go on.
-  dw0_t       tl_dw0;  // TRN: DW0 in [63:32]
-  logic       np_sof;  // a non-posted request's first beat goes to the TL
-  logic [1:0] np_fly;  // ... 1 and 2 clocks ago
+  //
+  // nph_in itself need not count. An MRd is picked only after a clock with
+  // no first beat: a TLP has 2 beats or more, and the DMA takes the Tx side
+  // only after a clock with none from below (a_np_pick). nph_in comes from
+  // the TL's decode, too late for the pick's fan-out: only np_fly takes it.
+  logic np_fly;  // nph_in a clock ago: a first beat 2 clocks ago
 
-  assign tl_dw0 = dw0_t'(tx_tl.dat[63:32]);
-  assign np_sof = tx_tl.vld & tx_tl.rdy & tx_tl.sof & (tlp_class(tlp_kind(tl_dw0)) == FC_NP);
-  assign rd_ok  = ~fc_nph[7] & (fc_nph > (8'(np_fly[0]) + 8'(np_fly[1])));
+  assign rd_ok = ~fc_nph[7] & (fc_nph > 8'(np_fly));
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      np_fly <= '0;
+      np_fly <= 1'b0;
     end
     else begin
-      np_fly <= {np_fly[0], np_sof};
+      np_fly <= nph_in;
     end
   end
 
@@ -428,6 +432,13 @@ module dma_tx
     assert (!(rst_n && pick_csr && !tx_csr.sof))
     else begin
       $error("dma_tx: a CplD from dma_csr without sof on its first beat");
+    end
+  end
+
+  always @(posedge clk or negedge rst_n) begin : a_np_pick
+    assert (!(rst_n && pick_mrd && nph_in))
+    else begin
+      $error("dma_tx: an MRd picked a clock after a request's first beat (rd_ok)");
     end
   end
 

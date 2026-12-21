@@ -20,8 +20,9 @@
 //   - NP header credits (fc_nph): the host grants 1 to 8, or infinite ones
 //     (seed % 4 = 3), and returns each a while after a read passed the TL's
 //     gate. The TL counts a request 3 clocks after its first beat, as
-//     tlp_tx. A DMA MRd may start only with a credit for it and for every
-//     request ahead of it; reads from below do not wait.
+//     tlp_tx, and shows it a clock after (nph_in). A DMA MRd may start only
+//     with a credit for it and for every request ahead of it; reads from
+//     below do not wait.
 //   - The DMA: random MRds (2 to 128 DWs) and MemWrs (2 to 32 DWs, inside a
 //     4 KB page, random data, random gaps in the data). With PLUS_DMA_ADDR64
 //     (top_pkg; run-tx.sh --addr64) half of them at 4 GB or above: a 4-DW
@@ -80,6 +81,7 @@ module tb_dma_tx
   int            n_dn_rd = 0;  // MRds from below
   logic          hi_band = 1'b0;  // free_words walks around CAP, not a TLP
   logic   [ 7:0] fc_nph = '0;  // the TL's NP header credits for us
+  logic   [ 1:0] np_d = '0;  // ... a request's first beat 1, 2 clocks ago; [0]: nph_in
 
   trn_tx_if tx_tl ();
   trn_tx_if tx_dn ();
@@ -94,6 +96,7 @@ module tb_dma_tx
       .bme          (bme),
       .dn_req       (dn_req),
       .fc_nph       (fc_nph),
+      .nph_in       (np_d[0]),
       .mrd_vld      (mrd_vld),
       .mrd_rdy      (mrd_rdy),
       .mrd_addr     (mrd_addr),
@@ -306,7 +309,6 @@ module tb_dma_tx
   // of them the TL counted (np_d: first beats of the last 2 clocks)
   bit         np_inf;
   int         np_left = 0, np_owed = 0, np_all = 0, np_tl = 0;
-  logic [1:0] np_d = '0;
   int         n_rd_wait = 0;  // clocks a DMA MRd waited for a credit
 
   function automatic bit is_np(input logic [31:0] dw0);

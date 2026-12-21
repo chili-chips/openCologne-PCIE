@@ -82,8 +82,9 @@ COPY=$(bash top-copy.sh perf "${TOP[@]}") || exit 1
 # The tester runs whole after the measurements (they come first, so the limit
 # does not change them): about 30 ms of link time with the CPU, LitePCIe's
 # Writer stopped mid-transfer alone 6 to 12 ms; LitePCIe's tables of 2 IRQs
-# (MSI_EVERY 64: 128 buffers of 8 KB) up to 40 ms more
-RUN_US=80000
+# (MSI_EVERY 64: 128 buffers of 8 KB) up to 40 ms more; the BFM's txn-pend stage
+# ends near 71 ms at MPS 256
+RUN_US=120000
 
 fails=0
 failed=()  # each failed run and its failed checks, for the summary

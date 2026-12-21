@@ -47,12 +47,19 @@ interface cfg_if
   // now never waits for a credit in the TL. 80h-FFh negative, 7Fh infinite.
   logic     [7:0] fc_nph;
 
+  // Ours, not UG477's: a non-posted request from TRN went into the TX buffer,
+  // a one-PCLK pulse a clock after its first beat. fc_nph counts it 2 clocks
+  // later. The TL decodes it from its own flops, so the user need not.
+  logic           nph_in;
+
   modport core(
       output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
+      nph_in,
       input int_req
   );
   modport soc(
       input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
+      nph_in,
       output int_req
   );
 endinterface : cfg_if

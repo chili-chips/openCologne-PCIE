@@ -183,6 +183,7 @@ module pcie_core
   assign cfg.rd_drop    = cfg_tl.rd_drop;
   assign cfg.rd_tag     = cfg_tl.rd_tag;
   assign cfg.fc_nph     = cfg_tl.fc_nph;
+  assign cfg.nph_in     = cfg_tl.nph_in;
   assign cfg.int_rdy    = cfg_tl.int_rdy;
   logic  db_msi_req;  // msi_doorbell's
   assign cfg_tl.int_req = cfg.int_req | dma_msi_req | db_msi_req;
@@ -208,6 +209,7 @@ module pcie_core
         .rd_drop      (cfg_tl.rd_drop),
         .rd_tag       (cfg_tl.rd_tag),
         .fc_nph       (cfg_tl.fc_nph),
+        .nph_in       (cfg_tl.nph_in),
         .cpl_err      (dma_cpl_err),
         .rd_pend      (dma_rd_pend),
         .rx_tl        (trn_rx),
