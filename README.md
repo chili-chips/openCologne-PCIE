@@ -17,7 +17,7 @@
 [![PCIE:Gen1x1](https://badgen.net/badge/PCIE/Gen1%20x1%20on%20board/green)](#project-status)
 [![BurstPIO:YES](https://badgen.net/badge/BurstPIO/YES/green)](2.rtl/README.md#burst-pio-bar2-in-hardware)
 [![DMA:YES](https://badgen.net/badge/DMA/YES/green)](2.rtl/8.dma/README.md)
-[![LiteX:WIP](https://badgen.net/badge/LiteX/WIP/orange)](https://github.com/chili-chips/openCologne-PCIE/pull/60)
+[![LiteX:WIP](https://badgen.net/badge/LiteX/WIP/orange)](https://github.com/chili-chips/openCologne-PCIE/pull/73)
 
 **openCologne-PCIE** is a **soft PCIE EndPoint core** for the Cologne Chip GateMate FPGA, built with the fully opensource [nextpnr-himbaechel](https://github.com/YosysHQ/nextpnr) and [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn) tools. It continues [openCologne](https://github.com/chili-chips/openCologne) and complements the [openPCIE](https://github.com/chili-chips/openpcie) RootComplex.
 
@@ -47,7 +47,7 @@
 - Next: a Linux PC, then the AMD/Xilinx Artix-7 Root Complex, Direct and behind a PCIE Gen2.1 Switch (ASM1184e).
 
 #### 🧩 LiteX integration
-- Through [LitePCIe](https://github.com/enjoy-digital/litepcie). The GateMate PHY wrapper is in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)), a step toward a community-maintained _openCompute_ PCIE ecosystem.
+- Our core is LitePCIe for GateMate: [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA is already inside, and a thin gasket connects it to a LiteX SoC. Part 1 is in review ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)), a step toward a community-maintained _openCompute_ PCIE ecosystem.
 
 #### 🎁 Beyond the original scope
 - Burst PIO, LitePCIe-compatible DMA, MSI, performance and robust error handling: [Bonus Features](#bonus-features).
@@ -176,7 +176,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | TL | 🎁 Messages | 🟠 | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* |
 | TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
 | TL | 🎁 Max_Payload_Size, Max_Read_Request_Size | ✅ | MPS 128 or 256; MRRS up to 512 |
-| TL | 🎁 Reads outstanding (tags), the DMA's | ✅ | 4, each with a 512-byte buffer: 2 KB in flight, full speed while the host answers within about 10 µs; [`DMA_TAGS`](2.rtl/8.dma/README.md) 2 to 16 |
+| TL | 🎁 Reads outstanding (tags), the DMA's | ✅ | 4, each with a 512-byte buffer: 2 KB in flight, full speed while the host answers within about 5 µs; [`DMA_TAGS`](2.rtl/8.dma/README.md) 2 to 16 |
 | TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
 | TL | 🎁 Requests only with Bus Master Enable | ✅ | the SOC's and the DMA's |
 | TL | 🎁 Completion Timeout | 🟠 | the DMA's reads only |
@@ -192,7 +192,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | 🟠 | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST`; simulated, board run pending; built from @goran-mahovlic's seed |
 | Test | 🎁 [QEMU](#-qemu-for-driver-development-and-ci): real Linux drivers on our RTL | ✅ | a QEMU Linux guest sees our EP as a PCIe card; `lspci`, `litepcie.ko`, DMA and MSI run on the RTL under Verilator; in CI ([qemu.yml](.github/workflows/qemu.yml)); emulator by Goran Mahovlic / [Intergalaktik](https://intergalaktik.eu), CI by Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com) |
 | Test | 🎁 [IBERT in ngscopeclient](6.test/README.md#eye-scan-jitter-and-protocol-analysis): the SerDes eye scan | ⬜ | a 2-D eye at the receiver, swept over JTAG on a live link, no logic in the FPGA |
-| SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe PHY wrapper for GateMate | 🟠 | in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60)) |
+| SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe for GateMate, our core with a thin gasket | 🟠 | in review ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)) |
 | SoC | 🎁 Artix-7 `PCIE_2_1` HM compatibility wrapper ([`trn_compat`](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)) | ✅ | user logic written for the AMD hard macro's TRN runs on our core; the gaps are listed |
 
 --------------------
@@ -204,10 +204,10 @@ The original scope was a minimal EndPoint with PIO. Everything below goes beyond
 <table>
 <tr><th><sub>Bonus</sub></th><th><sub>What it gives</sub></th><th><sub>Status</sub></th></tr>
 <tr><td><sub><a href="2.rtl/README.md#burst-pio-bar2-in-hardware">Burst PIO</a></sub></td><td><sub>BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU</sub></td><td><sub>✅ simulation and Raspberry Pi CM5; openPCIE RC to come</sub></td></tr>
-<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 195/191 MB/s in simulation with no host limit, 176.2 on a Raspberry Pi CM5</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
+<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 206 MB/s each way in simulation with no host limit, 176.2 on a Raspberry Pi CM5</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
 <tr><td><sub>Singular PIO in hardware (<a href="2.rtl/README.md#without-the-cpu-plus_edubos5--0"><code>hw_pio</code></a>)</sub></td><td><sub>BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub>Spec extras</sub></td><td><sub>MSI (one vector, 64-bit) ✅, requests only with Bus Master Enable ✅, Messages 🟠, Completion Timeout 🟠, Power Management 🟠: details in the <a href="#feature-matrix">Feature Matrix</a></sub></td><td><sub>✅ / 🟠</sub></td></tr>
-<tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>the LitePCIe PHY wrapper for GateMate</sub></td><td><sub>🟠 in review (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/60">PR #60</a>)</sub></td></tr>
+<tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>LitePCIe for GateMate: our core with a thin gasket</sub></td><td><sub>🟠 in review (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/73">PR #73</a>)</sub></td></tr>
 <tr><td><sub><a href="2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source">Artix-7 compatibility</a></sub></td><td><sub>the TL's user interface is TRN, as the Artix-7 <code>PCIE_2_1</code> hard macro; <code>trn_compat</code> maps it back for logic written for it</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub><a href="2.rtl/3.mac/README.md#a-disturbed-link-back-without-going-down">Extended Synch</a></sub></td><td><sub>with Link Control bit 7 set, Recovery sends at least 1024 TS1, so a protocol analyzer can lock</sub></td><td><sub>✅ simulation</sub></td></tr>
 <tr><td><sub>Performance</sub></td><td><sub>Max_Payload_Size 256, Max_Read_Request_Size up to 512, a retry buffer of 14 TLPs (EP → host 3 times faster)</sub></td><td><sub>✅</sub></td></tr>
@@ -453,7 +453,7 @@ A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the hos
 - **148 MB/s,** 35 frames a second, 117.75 GB moved.
 - **0 errors:** CRC 0, sequence gaps 0, buffers lost 0, frames dropped 0, 28,312 frames checked.
 
-> **The camera and the Raspberry Pi set this rate, not our core.** 1080p YUYV at 35 frames a second is 145 MB/s, all the camera sends. Our DMA writer does about 210 MB/s toward the host in simulation, and held 181.71 MB/s on this board (below).
+> **The camera and the Raspberry Pi set this rate, not our core.** 1080p YUYV at 35 frames a second is 145 MB/s, all the camera sends. Our DMA writer does 215 MB/s toward the host in simulation, and held 181.71 MB/s on this board (below).
 
 ### Rates
 
@@ -522,12 +522,12 @@ Worked out from the rates above.
 
 | Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
 |---|---|---|---|---|---|
-| Linux | Firmware PIO (`PLUS_EDUBOS5`) | 8 | 1.5 s | 2.2 s | busy |
-| Linux | Burst PIO | 8 | 16 ms | 180 ms | busy |
-| Linux | Burst PIO, write-combined | 64 | 5.5 ms | 32 ms | busy |
+| Linux | Firmware PIO (`PLUS_EDUBOS5`) | 8 | 1.5 s | 2.1 s | busy |
+| Linux | Burst PIO | 8 | 16 ms | 170 ms | busy |
+| Linux | Burst PIO, write-combined | 64 | 5.6 ms | 32 ms | busy |
 | eduBOS5 | PIO | 128 | 74 ms | 160 ms | busy |
-| Hardware | Burst PIO | 256 | 4.4 ms | 4.9 ms | free |
-| any | **DMA** | 128 / 256 | **5.6 / 5.1 ms** | **5.7 / 5.2 ms** | **free** |
+| Hardware | Burst PIO | 256 | 4.5 ms | 5.1 ms | free |
+| any | **DMA** | 128 / 256 | **5.4 / 4.9 ms** | **5.4 / 4.9 ms** | **free** |
 
 #### One packet or many: when DMA pays off
 
@@ -610,7 +610,7 @@ See [7.litex/README.md](7.litex/README.md)
 
 - 🎁 ✅ Robust error handling: no data lost at a bit error rate of 3.6e-9 on a board ([board campaign](6.test/README.md#board-campaign-2026-12-10)); link counters
 
-- 🎁 🟠 Port to LiteX: the LitePCIe PHY wrapper for GateMate, in review ([PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60))
+- 🎁 🟠 Port to LiteX: LitePCIe for GateMate, our core with a thin gasket; part 1 in review ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73))
 
 - ⬜ Present project challenges and achievements at (minimum) two trade fairs or conferences ([Community Outreach](#community-outreach))
 
@@ -711,23 +711,23 @@ A sampler of relevant posts:
 <table>
 <tr><th><sub>Tool</sub></th><th><sub>Contribution</sub></th><th><sub>What</sub></th><th><sub>State</sub></th></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1909">nextpnr#1909</a></sub></td><td><sub>report utilization per hierarchy level</sub></td><td><sub>open</sub></td></tr>
-<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1942">nextpnr#1942</a></sub></td><td><sub>router2 diverges: overuse falls, then rises (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/28">#28</a>)</sub></td><td><sub>fixed for us by <a href="https://github.com/YosysHQ/nextpnr/pull/1943">nextpnr#1943</a>, OSS CAD Suite 2026-11-26</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1942">nextpnr#1942</a></sub></td><td><sub>router2 diverges: overuse falls, then rises (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/28">#28</a>)</sub></td><td><sub>closed: fixed by <a href="https://github.com/YosysHQ/nextpnr/pull/1943">nextpnr#1943</a>, OSS CAD Suite 2026-11-26</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1732">nextpnr#1732</a> (comment)</sub></td><td><sub>router2 never clears one overused wire: two nets take it in turns</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn-test-cases</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn-test-cases/issues/12">#12</a></sub></td><td><sub>offer: this design as a test case for their regression and QA runs</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/42">prjpeppercorn#42</a></sub></td><td><sub>expose nextpnr's <code>timing_opt</code> pass on GateMate (<code>-o timing-opt</code>), as openXC7 does for Xilinx (<a href="4.build/README.md#timing-closure-difficulties">timing closure</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1954">nextpnr#1954</a></sub></td><td><sub>a post-route critical-path pass for himbaechel, GateMate included</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1968">nextpnr#1968</a></sub></td><td><sub>placement-aware register and logic replication, to replace our hand-made copies (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
-<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2015">nextpnr#2015</a></sub></td><td><sub>static placer hangs in "Strict legalising" when 20K RAM halves take every block RAM; a 40K block finds no place (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/68">#68</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2015">nextpnr#2015</a></sub></td><td><sub>static placer hangs in "Strict legalising" when 20K RAM halves take every block RAM; a 40K block finds no place (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/68">#68</a>)</sub></td><td><sub>closed 2026-12-18</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6587">yosys#6587</a></sub></td><td><sub>register and logic replication by fanout, <code>max_fanout</code> (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/43">prjpeppercorn#43</a></sub></td><td><sub>no CC_SERDES port timing, so a timing PASS does not cover the SerDes ports (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/35">#35</a>, TX_NEG workaround); same gap in <a href="https://github.com/YosysHQ/nextpnr/issues/1882">nextpnr#1882</a></sub></td><td><sub>open: Cologne Chip will add the timings</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6500">yosys#6500</a></sub></td><td><sub><code>read_slang --best-effort-hierarchy</code>: a modport output the module never assigns (per-block build)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6566">yosys#6566</a></sub></td><td><sub>no warning when <code>memory_libmap</code> adds fabric logic to emulate read-first (72 DFF, 76 LUT for the eduBOS5 register file; <a href="4.build/README.md#block-ram-without-read-first">workaround</a>)</sub></td><td><sub>open</sub></td></tr>
-<tr><td><sub>fpgacapZero</sub></td><td><sub><a href="https://github.com/lcapossio/fpgacapZero/issues/89">fpgacapZero#89</a></sub></td><td><sub>GateMate support for its UART logic analyzer (GateMate has no user JTAG), with this design as test vehicle (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/31">#31</a>)</sub></td><td><sub>open: a PR with <code>examples/gatemate_evb/</code> is welcome</sub></td></tr>
+<tr><td><sub>fpgacapZero</sub></td><td><sub><a href="https://github.com/lcapossio/fpgacapZero/issues/89">fpgacapZero#89</a></sub></td><td><sub>GateMate support for its UART logic analyzer (GateMate has no user JTAG), with this design as test vehicle (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/31">#31</a>)</sub></td><td><sub>open: our PR <a href="https://github.com/lcapossio/fpgacapZero/pull/103">fpgacapZero#103</a> is reviewed and waits for a board run</sub></td></tr>
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9144">verilator#9144</a> (comment)</sub></td><td><sub><code>=== 'z</code> on a tristate net driven to 0 (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/17">#17</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9347">verilator#9347</a></sub></td><td><sub>no lint for a variable used before its declaration (<code>tb_tl_top.sv</code>; <a href="https://github.com/chili-chips/openCologne-PCIE/issues/25">#25</a>)</sub></td><td><sub>closed (fixed, <code>USEBEFOREDECL</code>, <a href="https://github.com/verilator/verilator/pull/9358">verilator#9358</a>)</sub></td></tr>
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9448">verilator#9448</a></sub></td><td><sub>UNUSEDSIGNAL's "In instance" note names the wrong one of two instances that differ by parameters (<code>tb_dll_phy</code>; <a href="https://github.com/chili-chips/openCologne-PCIE/issues/40">#40</a>)</sub></td><td><sub>closed (fixed 2026-12-02; in our Verilator since 2026-12-04)</sub></td></tr>
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9519">verilator#9519</a></sub></td><td><sub>no <code>ENUMVALUE</code> when an integral output port drives an enum (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>closed (fixed, <a href="https://github.com/verilator/verilator/pull/9536">verilator#9536</a>)</sub></td></tr>
-<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1969">iverilog#1969</a></sub></td><td><sub>a member of a struct parameter is rejected, then ivl aborts (<code>net_scope.cc:516</code>) (<code>tlp_rx</code> now takes <code>INIT_HDR</code>/<code>INIT_DATA</code>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1969">iverilog#1969</a></sub></td><td><sub>a member of a struct parameter is rejected, then ivl aborts (<code>net_scope.cc:516</code>) (<code>tlp_rx</code> now takes <code>INIT_HDR</code>/<code>INIT_DATA</code>)</sub></td><td><sub>closed (fixed 2026-12-20)</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1970">iverilog#1970</a></sub></td><td><sub>an interface port passed on to an instance: its members can no longer be read (<code>pcie_core</code>, <code>pcie_top</code>, <code>trn_top</code> read them into signals first)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1961">iverilog#1961</a></sub></td><td><sub>an integral output port drives an enum without an error (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>closed (fixed 2026-12-13; in our Icarus since 2026-12-18)</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1957">iverilog#1957</a></sub></td><td><sub>an instance in a generate block takes no interface instance of its module (<code>hw_pio</code> in <code>pcie_core</code>; now instantiated always, our EP RTL runs on Icarus)</sub></td><td><sub>open</sub></td></tr>
@@ -742,7 +742,7 @@ A sampler of relevant posts:
 <tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/2">#2</a></sub></td><td><sub>performance against Verilator and Icarus</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/30">#30</a></sub></td><td><sub>0.24.0: a constant function's local unpacked array has its dimensions swapped (our LCRC masks come out X)</sub></td><td><sub>closed (fixed in 0.25.0)</sub></td></tr>
 <tr><td><sub>JanusHDL</sub></td><td><sub><a href="https://github.com/chili-chips/openCologne-PCIE/issues/24">#24</a></sub></td><td><sub>0.22.0: a hierarchical name with a select and a member names nothing</sub></td><td><sub>closed (fixed in 0.24.0)</sub></td></tr>
-<tr><td><sub>LitePCIe</sub></td><td><sub><a href="https://github.com/enjoy-digital/litepcie/issues/271">litepcie#271</a></sub></td><td><sub>offer: our core as a board-tested GateMate soft PHY for LitePCIe (#39, <a href="https://github.com/chili-chips/openCologne-PCIE/pull/60">PR #60</a>), and openPCIE_BFM, an open Root Complex model and checker</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>LitePCIe</sub></td><td><sub><a href="https://github.com/enjoy-digital/litepcie/issues/271">litepcie#271</a></sub></td><td><sub>offer: our core as a board-tested GateMate soft PHY for LitePCIe (#39, <a href="https://github.com/chili-chips/openCologne-PCIE/pull/73">PR #73</a>), and openPCIE_BFM, an open Root Complex model and checker</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>LitePCIe</sub></td><td><sub><a href="https://github.com/enjoy-digital/litepcie/issues/270">litepcie#270</a></sub></td><td><sub>the DMA Reader and Writer issue Memory Requests while Bus Master Enable is clear (our <code>dma_tx</code> holds them)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>LitePCIe</sub></td><td><sub><a href="https://github.com/enjoy-digital/litepcie/pull/273">litepcie#273</a></sub></td><td><sub>pull request: the driver sets the coherent DMA mask too, so <a href="2.rtl/8.dma/README.md#64-bit-addresses">64-bit addresses</a> work</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>qemu-PCIe-AI</sub></td><td><sub><a href="https://github.com/intergalaktik/qemu-PCIe-AI/issues/2">qemu-PCIe-AI#2</a></sub></td><td><sub>ideas for the chili backend: the current core and BFM, MPS/MRRS from the guest, host profiles, a rates table, FLR and Hot Reset, a <code>--phy</code> option; four emulator fixes (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/71">#71</a>)</sub></td><td><sub>open</sub></td></tr>
@@ -751,14 +751,14 @@ A sampler of relevant posts:
 
 Numbers without a link came from an account that is gone. JanusHDL is closed source with no public tracker, so its issues live in our repos under the [`JanusHDL` label](https://github.com/chili-chips/openCologne-PCIE/issues?q=label%3AJanusHDL). It does not decrypt vendor IP such as AMD's `secureip`, so openPCIE runs it without the hard macro.
 
-Planned fairs and conferences:
+Fairs and conferences:
 
-| Venue | Cologne Chip presence |
-|---|---|
-| **[Electronica 2026, Munich](https://electronica.de/en)** | Booth very likely; conference track |
-| **[Embedded World 2027, Nuremberg](https://www.embedded-world.de/en)** | Booth; conference track |
-| **[FPGA Developer Forum 2027, CERN, Geneva](https://indico.cern.ch/category/17799)** | Sponsor; maybe a few presentation slots |
-| **[FPGA Conference 2027, Munich](https://www.fpga-conference.eu)** | Sponsor; at least 2 presentation slots |
+| Venue | Our plan | Cologne Chip presence |
+|---|---|---|
+| **[Electronica 2026, Munich](https://electronica.de/en)** | we did not go | – |
+| **[Embedded World, March 2027, Nuremberg](https://www.embedded-world.de/en)** | 🎯 **our new target** | Booth; conference track |
+| **[FPGA Developer Forum 2027, CERN, Geneva](https://indico.cern.ch/category/17799)** | planned | Sponsor; maybe a few presentation slots |
+| **[FPGA Conference 2027, Munich](https://www.fpga-conference.eu)** | planned | Sponsor; at least 2 presentation slots |
 
 More venues welcome: please send your ideas!
 
@@ -776,7 +776,7 @@ Need help? Ask ===> [![issues](https://badgen.net/github/open-issues/chili-chips
 
 👍 In already: Burst PIO (`PLUS_BAR2_BURSTPIO`), MSI, [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (`PLUS_DMA`), and a pure hardware endpoint, the default build ([2.rtl](2.rtl/README.md#without-the-cpu-plus_edubos5--0)).
 
-Next: our core in LiteX as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), [PR #60](https://github.com/chili-chips/openCologne-PCIE/pull/60) in review), then board tests with a Linux PC and openPCIE's RC. Gen2 waits until the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
+Next: our core in LiteX as LitePCIe for GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), [PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73) in review), then board tests with a Linux PC and openPCIE's RC. Gen2 waits until the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
 
 Beyond that, and ports to other FPGA families and ASICs, we are considering:
 
