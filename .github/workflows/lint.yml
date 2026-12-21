@@ -4,7 +4,8 @@
 #
 # RTL lint gate: 4.build/hw_build/run-lint.sh on top. Chip view: phases tags,
 # verilator, yosys, reset, init, ram, iob, checkrtl, slang and bench (the block
-# benches, always on the sim view); simulation view: tags and verilator. Both
+# benches, always on the sim view); simulation view: tags and verilator; LiteX
+# view (pcie_litex_top, 7.litex): tags, verilator, yosys, ram and slang. The
 # views again on the full build (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA =
 # 1; the default has none, set by 7.litex/top_pkg_gen.py), so the CPU, BAR2
 # and the DMA are linted too. The
@@ -120,7 +121,17 @@ jobs:
           VIEW: sim
         run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
 
-      # The default build (top_pkg) has no CPU, no BAR2 and no DMA: both views
+      # pcie_litex_top, the core for LiteX (7.litex): a change in the core that
+      # breaks it fails here
+      - name: run-lint (LiteX view)
+        if: always()
+        env:
+          YOSYS_ARGS: -m slang
+          LINT_WORK: ${{ runner.temp }}/lint/litex
+          VIEW: litex
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang
+
+      # The default build (top_pkg) has no CPU, no BAR2 and no DMA: the views
       # again on the full build, all three on. top_pkg_gen.py writes the
       # package with them set and refuses a setting top_pkg does not have
       - name: the full build
@@ -148,6 +159,14 @@ jobs:
           LINT_WORK: ${{ runner.temp }}/lint/sim-full
           VIEW: sim
         run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
+
+      - name: run-lint (LiteX view, the full build)
+        if: always()
+        env:
+          YOSYS_ARGS: -m slang
+          LINT_WORK: ${{ runner.temp }}/lint/litex-full
+          VIEW: litex
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang
 
       - name: Keep the lint reports
         if: always()
