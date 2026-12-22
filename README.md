@@ -398,9 +398,9 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,506 `CPE_LT` (50%)** and **6,031 `CPE_FF`**, and runs PCLK at **38.3 MHz**, the mean of seeds 1-5 (36.0 to 41.3), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,693 `CPE_LT` (51%)** and **5,925 `CPE_FF`**, and runs PCLK at **40.6 MHz**, the mean of seeds 1-5 (39.7 to 42.3), all above the 31.25 MHz target.
 
-**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,353 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
+**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,181 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>

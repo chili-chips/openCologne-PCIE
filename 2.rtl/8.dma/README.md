@@ -262,7 +262,7 @@ Our TX side sends each TLP in whole 8-byte words: 210.5 MB/s at most at 128 byte
 
 | Part | Status |
 |---|---|
-| Timing with the DMA in: [met](../../4.build/README.md#utilization), 40.8 MHz mean of seeds 1-5, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
+| Timing with the DMA in: [met](../../4.build/README.md#utilization), 40.6 MHz mean of seeds 1-5, all pass, with a [recent nextpnr](../../4.build/README.md#nextpnr-built-from-master) | ✅ done |
 | `PLUS_DMA` default stays 0, to keep the default build small, though it runs on the board | ✅ decided |
 | `CC_FIFO_40K` (`PLUS_CC_FIFO_HM` 1, the default) on the CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)); the fabric form not yet | ✅ done |
 | A DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster | ✅ done |
