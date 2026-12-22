@@ -5,7 +5,7 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | init | ram | iob | checkrtl | slang | verible | bench
+#   <phase>  tags | verilator | yosys | reset | init | ram | iob | strobe | checkrtl | slang | verible | bench
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
 # A finding that matches is waived. Put the reason on a comment line above it.
@@ -160,3 +160,8 @@ checkrtl ^2\.rtl/4\.dll/retry_buffer\.sv:[0-9]+: 'u_pcie_top\.u_core\.u_dll\.u_r
 # the X is not taken: the port reads the RAM ($readmemh) at pc, which has a
 # reset, in every clock, the reset's too
 checkrtl ^2\.rtl/7\.soc/soc_top\.sv:[0-9]+: 'u_pcie_top\.u_soc\.imem_rdat \[[0-9:]+\]' xctrl/unreset_control:
+
+# ---- strobe (added 2026-12-22, with the phase) ----
+# strobe: in AER, ce is Correctable Error, not a clock enable: the CE status
+# bits (ce, ce_all, aer_ce) and wr_ce, the write to that register
+strobe ^2\.rtl/5\.tlp/(aer_cap|config_space)\.sv:[0-9]+: '([a-z0-9]+_)*ce(_[a-z0-9]+)*' clock enable:
