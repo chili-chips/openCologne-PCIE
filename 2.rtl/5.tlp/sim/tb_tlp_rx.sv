@@ -187,7 +187,7 @@ module tb_tlp_rx
       end
     end
     else if (cpl_req || acc.write || ev_ur || ev_ur_np || ev_poison_mwr || sspl.capture) fail("something for nothing");
-    if (id.capture) id_got = {1'b1, id.bus, id.device};
+    if (id.capture) id_got = {1'b1, id.target.bus, id.target.device};
     // the credits come back
     if (rel.valid || rel_rx.valid) begin
       automatic fc_rel_t r[2] = '{rel, rel_rx};

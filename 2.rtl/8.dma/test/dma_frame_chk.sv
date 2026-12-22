@@ -52,8 +52,8 @@ module dma_frame_chk
     output chk_cnt_t         cnt,
     // the logos' ROM, port b
     output logic             rom_en,
-    output logic      [12:0] rom_addr,
-    input  logic      [ 7:0] rom_q
+    output rom_addr_t        rom_addr,
+    input  rom_byte_t        rom_q
 );
 
   // ---- The frame source -------------------------------------------------------------

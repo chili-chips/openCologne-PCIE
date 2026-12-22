@@ -35,21 +35,22 @@
 module link_counters
   import pipe_pkg::*;
   import mac_pkg::*;
+  import dll_pkg::*;  // dl_ev_t, dl_err_t
   import tl_pkg::*;
 #(
     // the counters out of reset: 0; a bench starts them near the top, to wrap
     parameter logic [15:0] CNT_INIT = '0
 ) (
     input  logic                          clk,
-    input  logic                          rst_n,           // mac_rst_n
+    input  logic                          rst_n,        // mac_rst_n
 
     input  ltssm_state_e                  ltssm_state,
-    input  logic                          link_up,         // the MAC's
+    input  logic                          link_up,      // the MAC's
     input  rx_status_e                    rx_status,
-    input  logic                          nak_rcvd,        // the DLL's, dl_ev: a pulse each
-    input  logic                          replay_timeout,  // the DLL's, dl_err: a pulse each
+    input  dl_ev_t                        dl_ev,        // the DLL's: nak_rcvd, a pulse each
+    input  dl_err_t                       dl_err,       // ... replay_timeout, a pulse each
 
-    input  logic         [LINK_CNT_N-1:0] clr,             // a counter's bit: to 0
+    input  logic         [LINK_CNT_N-1:0] clr,          // a counter's bit: to 0
     output link_cnt_t                     cnt
 );
 
@@ -74,12 +75,15 @@ module link_counters
   logic [LINK_CNT_N-1:0] ev;
   logic [LINK_CNT_N-1:0] ev_q;
   logic [LINK_CNT_N-1:0] clr_q;
+  logic                  unused;  // the DLL's other events and errors: not counted
+
+  assign unused = ^{dl_ev, dl_err};
 
   assign ev = {
     up_q & ~link_up,
-    replay_timeout,
+    dl_err.replay_timeout,
     l0_q & (ltssm_state == RECOVERY_RCVRLOCK),
-    nak_rcvd,
+    dl_ev.nak_rcvd,
     l0_q & ((status_q == DECODE_ERR) | (status_q == DISP_ERR))
   };
 

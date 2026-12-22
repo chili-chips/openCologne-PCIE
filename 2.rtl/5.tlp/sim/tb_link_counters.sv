@@ -17,6 +17,7 @@
 module tb_link_counters
   import pipe_pkg::*;
   import mac_pkg::*;
+  import dll_pkg::*;
   import tl_pkg::*;
   import rnd_pkg::*;
 ;
@@ -40,7 +41,8 @@ module tb_link_counters
       .CNT_INIT(CNT_INIT)
   ) dut (
       .clk(clk), .rst_n(rst_n), .ltssm_state(ltssm_state), .link_up(link_up), .rx_status(rx_status),
-      .nak_rcvd(nak_rcvd), .replay_timeout(replay_timeout), .clr(clr), .cnt(cnt)
+      .dl_ev(dl_ev_t'{nak_rcvd: nak_rcvd, default: 1'b0}),
+      .dl_err(dl_err_t'{replay_timeout: replay_timeout, default: 1'b0}), .clr(clr), .cnt(cnt)
   );
 
   localparam int N = LINK_CNT_N;

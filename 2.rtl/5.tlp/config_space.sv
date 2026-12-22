@@ -36,9 +36,7 @@ module config_space
     output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // its bytes written: a counter to 0
     output err_inj_t                     inj,           // PLUS_ERR_INJ: the control word
     input  logic                         inj_made,      // ... a TLP went out corrupted
-    output logic                         msg_cor,
-    output logic                         msg_nonfatal,
-    output logic                         msg_fatal,
+    output err_msg_t                     msg,           // to cpl_gen
     output tl_cfg_t                      cfg,
     output tl_msi_t                      msi
 );
@@ -110,10 +108,10 @@ module config_space
   logic         [31:0] bar2;
   logic         [31:0] bar3;
   logic         [31:0] int_reg;
-  logic         [31:0] msi_ctl;
-  logic         [31:0] msi_addr;
-  logic         [31:0] msi_uaddr;
-  logic         [31:0] msi_data;
+  msi_ctl_t            msi_ctl;
+  msi_addr_t           msi_addr;
+  logic         [31:0] msi_uaddr;  // the address's [63:32]: no fields
+  msi_data_t           msi_data;
   cfg_pm_dw_t          pm;
   cfg_dev_dw_t         dev;
   cfg_dev_dw_t         dev_rd;  // as read: Transactions Pending is live
@@ -145,6 +143,7 @@ module config_space
   logic                wr_msi_addr;
   logic                wr_msi_uaddr;
   logic                wr_msi_data;
+  dev_ctl2_t           wr_ctl2;  // a Device Control 2 write's low half
   cfg_pm_dw_t          pm_next;
 
   aer_ue_t             aer_ue;  // the errors, sorted for AER
@@ -159,8 +158,7 @@ module config_space
   logic                send_nonfatal;
   logic                send_fatal;
 
-  assign cfg.bus_number        = bus_number;
-  assign cfg.device_number     = device_number;
+  assign cfg.id                = '{bus: bus_number, device: device_number, func: 3'd0};
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
   // Our choice: no Request in D3hot (MSI, DMA or SOC). 5.3.1.2/3 forbid one
   // in D1 and D2; 5.3.1.4.1 is silent on D3hot. The bit counts again in D0.
@@ -181,10 +179,10 @@ module config_space
   end
   assign cfg.dev_control = dev_ctl_use;
 
-  assign msi.enable      = msi_ctl[16];
+  assign msi.enable      = msi_ctl.enable;
   assign msi.uaddr       = msi_uaddr;
-  assign msi.addr        = msi_addr[31:2];
-  assign msi.data        = msi_data[15:0];
+  assign msi.addr        = msi_addr.addr;
+  assign msi.data        = msi_data.data;
 
   always_comb begin
     dev_cap                  = '0;
@@ -271,8 +269,8 @@ module config_space
       R_LNK_CTL:   rdata = lnk;
       R_LNK_CTL2:  rdata = lnk2;
       R_DEV_CAP2:  rdata = DEV_CAP2;
-      R_DEV_CTL2:  rdata = {27'd0, cto_dis, 4'd0};
-      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, CAP_VSC, CAP_ID_MSI};
+      R_DEV_CTL2:  rdata = {16'd0, dev_ctl2_t'{cto_dis: cto_dis, default: '0}};
+      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, CAP_VSC, CAP_ID_MSI};  // head: constants
       R_MSI_ADDR:  rdata = msi_addr;
       R_MSI_UADDR: rdata = msi_uaddr;
       R_MSI_DATA:  rdata = msi_data;
@@ -300,22 +298,27 @@ module config_space
     end
   end
 
-  assign      wr_cmd       = acc.write & (acc.regnum == R_CMD);
-  assign      wr_misc      = acc.write & (acc.regnum == R_MISC);
-  assign      wr_bar0      = acc.write & (acc.regnum == R_BAR0);
-  assign      wr_bar1      = acc.write & (acc.regnum == R_BAR1);
-  assign      wr_bar2      = acc.write & (acc.regnum == R_BAR2);
-  assign      wr_bar3      = acc.write & (acc.regnum == R_BAR3);
-  assign      wr_int       = acc.write & (acc.regnum == R_INT);
-  assign      wr_pm        = acc.write & (acc.regnum == R_PM_CSR);
-  assign      wr_dev       = acc.write & (acc.regnum == R_DEV_CTL);
-  assign      wr_lnk       = acc.write & (acc.regnum == R_LNK_CTL);
-  assign      wr_lnk2      = acc.write & (acc.regnum == R_LNK_CTL2);
-  assign      wr_dev2      = acc.write & (acc.regnum == R_DEV_CTL2) & PLUS_DMA;
-  assign      wr_msi_ctl   = acc.write & (acc.regnum == R_MSI_CTL);
-  assign      wr_msi_addr  = acc.write & (acc.regnum == R_MSI_ADDR);
-  assign      wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
-  assign      wr_msi_data  = acc.write & (acc.regnum == R_MSI_DATA);
+  assign wr_cmd       = acc.write & (acc.regnum == R_CMD);
+  assign wr_misc      = acc.write & (acc.regnum == R_MISC);
+  assign wr_bar0      = acc.write & (acc.regnum == R_BAR0);
+  assign wr_bar1      = acc.write & (acc.regnum == R_BAR1);
+  assign wr_bar2      = acc.write & (acc.regnum == R_BAR2);
+  assign wr_bar3      = acc.write & (acc.regnum == R_BAR3);
+  assign wr_int       = acc.write & (acc.regnum == R_INT);
+  assign wr_pm        = acc.write & (acc.regnum == R_PM_CSR);
+  assign wr_dev       = acc.write & (acc.regnum == R_DEV_CTL);
+  assign wr_lnk       = acc.write & (acc.regnum == R_LNK_CTL);
+  assign wr_lnk2      = acc.write & (acc.regnum == R_LNK_CTL2);
+  assign wr_dev2      = acc.write & (acc.regnum == R_DEV_CTL2) & PLUS_DMA;
+  assign wr_msi_ctl   = acc.write & (acc.regnum == R_MSI_CTL);
+  assign wr_msi_addr  = acc.write & (acc.regnum == R_MSI_ADDR);
+  assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
+  assign wr_msi_data  = acc.write & (acc.regnum == R_MSI_DATA);
+  assign wr_ctl2      = acc.wdata[15:0];
+
+  logic  unused_ctl2;  // Device Control 2: only Completion Timeout Disable is kept
+  assign unused_ctl2 = ^{wr_ctl2.rsvd, wr_ctl2.cpl_timeout};
+
   // A write clears the counter under its bytes: counter i is half i % 2 of
   // DW i / 2 (optional: they wrap)
   logic [2:0] wr_cnt;  // a write to A4h, A8h, ACh
@@ -497,7 +500,7 @@ module config_space
         msi_data <= cfg_write_merge(msi_data, acc.wdata, acc.be, MSI_DATA_WMASK);
       end
       if (wr_dev2 && acc.be[0]) begin
-        cto_dis <= acc.wdata[4];
+        cto_dis <= wr_ctl2.cto_dis;
       end
       if (wr_lnk2) begin
         lnk2 <= cfg_write_merge(lnk2, acc.wdata, acc.be, LNK2_WMASK);
@@ -507,14 +510,10 @@ module config_space
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      msg_cor      <= 1'b0;
-      msg_nonfatal <= 1'b0;
-      msg_fatal    <= 1'b0;
+      msg <= '0;
     end
     else begin
-      msg_cor      <= send_cor;
-      msg_nonfatal <= send_nonfatal;
-      msg_fatal    <= send_fatal;
+      msg <= '{fatal: send_fatal, nonfatal: send_nonfatal, cor: send_cor};
     end
   end
 
@@ -524,8 +523,8 @@ module config_space
       device_number <= 5'h00;
     end
     else if (id.capture) begin
-      bus_number    <= id.bus;
-      device_number <= id.device;
+      bus_number    <= id.target.bus;
+      device_number <= id.target.device;
     end
   end
 

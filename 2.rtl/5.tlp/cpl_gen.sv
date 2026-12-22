@@ -30,22 +30,20 @@ module cpl_gen
 ) (
     input  logic     clk,
     input  logic     rst_n,
-    input  pcie_id_t own_id,
+    input  pcie_id_t id,
     input  logic     cpl_req,
     input  tl_cpl_t  cpl,
     input  logic     cpl_hold,
-    input  logic     cpl_due,       // a request to answer is taken now: it goes first
+    input  logic     cpl_due,     // a request to answer is taken now: it goes first
     output logic     cpl_ready,
-    output logic     cpl_soon,      // cpl_ready, or a posted TLP of ours under way: soon
-    input  logic     msg_cor,
-    input  logic     msg_nonfatal,
-    input  logic     msg_fatal,
-    input  tl_msi_t  msi,           // the MSI capability
-    input  logic     bus_master,    // Bus Master Enable: MSI is a write
-    input  logic     app_p_in,      // a user's posted TLP: its first word into the TX queue
-    input  logic     app_p_out,     // ... and out of it
-    input  logic     int_req,       // UG477 cfg_interrupt: held until int_rdy
-    output logic     int_rdy,       // UG477 cfg_interrupt_rdy: the MSI is on its way
+    output logic     cpl_soon,    // cpl_ready, or a posted TLP of ours under way: soon
+    input  err_msg_t msg,         // the error Messages to send (config_space)
+    input  tl_msi_t  msi,         // the MSI capability
+    input  logic     bus_master,  // Bus Master Enable: MSI is a write
+    input  logic     app_p_in,    // a user's posted TLP: its first word into the TX queue
+    input  logic     app_p_out,   // ... and out of it
+    input  logic     int_req,     // UG477 cfg_interrupt: held until int_rdy
+    output logic     int_rdy,     // UG477 cfg_interrupt_rdy: the MSI is on its way
     output tl_src_t  src,
     input  logic     src_ready
 );
@@ -145,7 +143,7 @@ module cpl_gen
     cpl_dw0.length       = cpl.with_data ? 10'd1 : 10'd0;
 
     cpl_dw1              = '0;
-    cpl_dw1.completer_id = own_id;
+    cpl_dw1.completer_id = id;
     cpl_dw1.cpl_status   = cpl.status;
     cpl_dw1.byte_count   = cpl.byte_count;
 
@@ -159,7 +157,7 @@ module cpl_gen
     msg_dw0.tlp_type     = tlp_type_e'({TLP_TYPE_MSG, cpl_req ? cpl.msg_route : MSG_ROUTE_TO_RC});
 
     msg_dw1              = '0;
-    msg_dw1.requester_id = own_id;
+    msg_dw1.requester_id = id;
     msg_dw1.msg_code     = err_code;
     if (cpl_req) begin
       msg_dw1.msg_code = cpl.msg_code;
@@ -174,7 +172,7 @@ module cpl_gen
     msi_dw0.length       = 10'd1;
 
     msi_dw1              = '0;
-    msi_dw1.requester_id = own_id;
+    msi_dw1.requester_id = id;
     msi_dw1.first_be     = 4'hF;
   end
 
@@ -296,19 +294,19 @@ module cpl_gen
       pending_fatal    <= 1'b0;
     end
     else begin
-      if (msg_cor) begin
+      if (msg.cor) begin
         pending_cor <= 1'b1;
       end
       else if (start_msg && !pending_fatal && !pending_nonfatal) begin
         pending_cor <= 1'b0;
       end
-      if (msg_nonfatal) begin
+      if (msg.nonfatal) begin
         pending_nonfatal <= 1'b1;
       end
       else if (start_msg && !pending_fatal) begin
         pending_nonfatal <= 1'b0;
       end
-      if (msg_fatal) begin
+      if (msg.fatal) begin
         pending_fatal <= 1'b1;
       end
       else if (start_msg) begin

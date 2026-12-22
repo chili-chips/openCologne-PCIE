@@ -33,6 +33,10 @@ package dma_frame_pkg;
   localparam int          FT_US_CLKS = 125;            // PCLK 31.25 MHz: 125 clocks are 4 us
 
   typedef logic [11:0] coord_t;  // a pixel position or size, 0 .. 4095
+  // the logo ROM (dma_frame_rom): a byte address, a byte
+  typedef logic [12:0] rom_addr_t;
+  typedef logic [7:0] rom_byte_t;
+
   typedef logic [12:0] slide_t;  // k, the step's place in the slide: 0 .. H + W / 4 - 1
 
   typedef enum logic [2:0] {
@@ -516,14 +520,14 @@ package dma_frame_pkg;
   localparam logic [7:0] FT_ROM       [FT_ROM_BYTES] = LOGO_ROM;
 
   typedef struct packed {
-    logic        hit;   // [17]   a logo covers this word
-    logic [2:0]  id;    // [16:14] which
-    logic [12:0] addr;  // [13:1] its ROM byte
-    logic        inv;   // [0]    the slide's second half
+    logic       hit;   // [17]   a logo covers this word
+    logic [2:0] id;    // [16:14] which
+    rom_addr_t  addr;  // [13:1] its ROM byte
+    logic       inv;   // [0]    the slide's second half
   } logo_rd_t;
 
   // A word with the logo put in: q is the ROM byte at l.addr
-  function automatic fword_t logo_word(input fword_t base, input logo_rd_t l, input logic [7:0] q);
+  function automatic fword_t logo_word(input fword_t base, input logo_rd_t l, input rom_byte_t q);
     fword_t w;
     w = base;
     if (l.hit) begin

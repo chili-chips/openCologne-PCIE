@@ -34,28 +34,28 @@
 module dma_frame_gen
   import dma_frame_pkg::*;
 (
-    input  logic           clk,
-    input  logic           rst_n,
-    input  logic           en,
-    input  cfg_t           cfg,
-    input  logic   [ 31:0] limit,      // frames to send, 0: no end
-    input  fault_e         f_kind,
-    input  logic   [ 15:0] f_every,    // one frame in f_every; 0: none
-    input  logic   [127:0] host_text,  // the overlay's characters 16-31
-    input  logic           bufw,       // buffer words on ...
-    input  logic   [ 20:0] bwords,     // ... a Writer buffer's 64-bit words; 0: none
-    input  logic   [ 31:0] us,         // the time, microseconds
-    input  logic           hold,       // no new word; the one offered still goes
-    output logic   [ 31:0] sent,       // frames sent
-    output logic   [ 31:0] planted,    // faults planted
+    input  logic              clk,
+    input  logic              rst_n,
+    input  logic              en,
+    input  cfg_t              cfg,
+    input  logic      [ 31:0] limit,      // frames to send, 0: no end
+    input  fault_e            f_kind,
+    input  logic      [ 15:0] f_every,    // one frame in f_every; 0: none
+    input  logic      [127:0] host_text,  // the overlay's characters 16-31
+    input  logic              bufw,       // buffer words on ...
+    input  logic      [ 20:0] bwords,     // ... a Writer buffer's 64-bit words; 0: none
+    input  logic      [ 31:0] us,         // the time, microseconds
+    input  logic              hold,       // no new word; the one offered still goes
+    output logic      [ 31:0] sent,       // frames sent
+    output logic      [ 31:0] planted,    // faults planted
     // the logos' ROM, port a
-    output logic           rom_en,
-    output logic   [ 12:0] rom_addr,
-    input  logic   [  7:0] rom_q,
+    output logic              rom_en,
+    output rom_addr_t         rom_addr,
+    input  rom_byte_t         rom_q,
     // to the DMA Writer
-    output logic           out_vld,
-    input  logic           out_rdy,
-    output logic   [ 63:0] out_dat
+    output logic              out_vld,
+    input  logic              out_rdy,
+    output logic      [ 63:0] out_dat
 );
 
   // ---- The frame source -----------------------------------------------------------

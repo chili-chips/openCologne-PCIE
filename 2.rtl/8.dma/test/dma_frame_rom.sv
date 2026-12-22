@@ -16,16 +16,16 @@
 module dma_frame_rom
   import dma_frame_pkg::*;
 (
-    input  logic        clk,
-    input  logic        a_en,
-    input  logic [12:0] a_addr,
-    output logic [ 7:0] a_q,
-    input  logic        b_en,
-    input  logic [12:0] b_addr,
-    output logic [ 7:0] b_q
+    input  logic      clk,
+    input  logic      a_en,
+    input  rom_addr_t a_addr,
+    output rom_byte_t a_q,
+    input  logic      b_en,
+    input  rom_addr_t b_addr,
+    output rom_byte_t b_q
 );
 
-  logic [7:0] mem[FT_ROM_BYTES];
+  rom_byte_t mem[FT_ROM_BYTES];
 
   initial begin  // the whole array at once: Yosys maps it to 2 CC_BRAM_40K
     mem = FT_ROM;

@@ -84,7 +84,7 @@ module tb_hw_pio
   ) dut (
       .clk          (clk),
       .rst_n        (rst_n),
-      .completer_id (CPL_ID),
+      .id           (CPL_ID),
       .max_payload  (max_payload),
       .rx_tl        (rx_tl),
       .rx_br        (rx_br),

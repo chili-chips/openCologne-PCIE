@@ -4,8 +4,7 @@
 //
 // The TRN bridge: TRN to and from the SOC's AXI-Stream.
 
-axis_pkg.sv
-axis_if.sv
+-F axis.filelist
 trn_top.sv
 trn_rx.sv
 trn_tx.sv

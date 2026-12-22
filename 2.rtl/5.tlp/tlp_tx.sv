@@ -24,32 +24,32 @@ module tlp_tx
     parameter bit SIM_RACE = 1'b0
 `endif
 ) (
-    input  logic           clk,
-    input  logic           rst_n,              // the credits: they come in DL_Init, before DL_Up
-    input  logic           dl_up,              // the rest
-    input  logic           dl_inactive,
-    input  fc_dllp_t       rx_dllp,
+    input  logic     clk,
+    input  logic     rst_n,              // the credits: they come in DL_Init, before DL_Up
+    input  logic     dl_up,              // the rest
+    input  logic     dl_inactive,
+    input  fc_dllp_t rx_dllp,
 
-    input  tl_src_t        int_src,            // cpl_gen
-    output logic           int_ready,
-    input  logic           app_valid,          // the user's, from the TX queue
-    input  tl_txq_t        app_head,           // ... its head word
-    output logic           app_tx_ready,
-    input  logic           app_p_in,           // a user's posted TLP enters the TX queue
-    input  logic           app_np_in,          // ... a non-posted request
-    output logic     [7:0] fc_nph,             // NP header credits for the user (below)
-    input  logic           np_in,              // a non-posted request enters the RX queue
-    input  logic           np_take,            // the oldest one is taken ...
-    input  logic           np_cpl,             // ... and cpl_gen will answer it
-    input  logic           bus_master_enable,
+    input  tl_src_t  int_src,            // cpl_gen
+    output logic     int_ready,
+    input  logic     app_valid,          // the user's, from the TX queue
+    input  tl_txq_t  app_head,           // ... its head word
+    output logic     app_tx_ready,
+    input  logic     app_p_in,           // a user's posted TLP enters the TX queue
+    input  logic     app_np_in,          // ... a non-posted request
+    output fc_hdr_t  fc_nph,             // NP header credits for the user (below)
+    input  logic     np_in,              // a non-posted request enters the RX queue
+    input  logic     np_take,            // the oldest one is taken ...
+    input  logic     np_cpl,             // ... and cpl_gen will answer it
+    input  logic     bus_master_enable,
 
-    output tl_beat_t       tx,                 // to the DLL
-    output logic           tx_half,
-    input  logic           tx_ready,           // the retry buffer has room; low inside a TLP
+    output tl_beat_t tx,                 // to the DLL
+    output logic     tx_half,
+    input  logic     tx_ready,           // the retry buffer has room; low inside a TLP
 
-    output logic           rd_sent,            // a user's non-posted request went out ...
-    output logic           rd_drop,            // ... or was dropped, never on the link
-    output tlp_tag_t       rd_tag              // ... with this Tag: its Completion Timeout starts
+    output logic     rd_sent,            // a user's non-posted request went out ...
+    output logic     rd_drop,            // ... or was dropped, never on the link
+    output tlp_tag_t rd_tag              // ... with this Tag: its Completion Timeout starts
 );
 
   typedef enum logic {

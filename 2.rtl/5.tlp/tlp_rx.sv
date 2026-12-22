@@ -56,25 +56,16 @@ module tlp_rx
   tlp_dw_cnt_t mps_dw;
   logic cfg_io, cfg_io_bad, too_long, tc0_msg, bad_msg;
 
-  assign h              = wire_byte_swap(rx.data);
-  assign h_ctx.kind     = tlp_kind(h.dw0);
+  assign h = wire_byte_swap(rx.data);
+  assign h_ctx.kind = tlp_kind(h.dw0);
   assign h_ctx.fc_class = tlp_class(h_ctx.kind);
-  assign h_ctx.four_dw  = tlp_4dw(h.dw0);
+  assign h_ctx.four_dw = tlp_4dw(h.dw0);
   assign h_ctx.poisoned = h.dw0.ep & tlp_has_data(h.dw0);
-  assign h_ctx.words    = tlp_words(h.dw0);
-  assign h_ctx.half     = tlp_last_half(h.dw0);
-  assign h_ctx.credits  = tlp_data_credits(h.dw0);
+  assign h_ctx.words = tlp_words(h.dw0);
+  assign h_ctx.half = tlp_last_half(h.dw0);
+  assign h_ctx.credits = tlp_data_credits(h.dw0);
 
-  always_comb begin
-    mps_dw = 11'd1024;
-    unique0 case (cfg.dev_control.max_payload)
-      SZ_128B:  mps_dw = 11'd32;
-      SZ_256B:  mps_dw = 11'd64;
-      SZ_512B:  mps_dw = 11'd128;
-      SZ_1024B: mps_dw = 11'd256;
-      SZ_2048B: mps_dw = 11'd512;
-    endcase
-  end
+  assign mps_dw = tlp_dw_cnt_t'(pcie_size_bytes(cfg.dev_control.max_payload) >> 2);
 
   // Malformed by the header alone (2.2.7, 2.2.8.6, 2.2.2):
   // - a Configuration or I/O request with a bad TC, Attributes, Length or Last BEs;

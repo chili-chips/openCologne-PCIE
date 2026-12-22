@@ -47,17 +47,17 @@ module hw_pio
     parameter bit SOC_IF        = BAR2_SOC_IF      // 1: the rest of the window on soc
 ) (
     input  logic       clk,
-    input  logic       rst_n,         // core_rst_n
+    input  logic       rst_n,        // core_rst_n
 
-    input  pcie_id_t   completer_id,  // the core ID (cfg_if)
-    input  pcie_size_e max_payload,   // Max_Payload_Size, as the host set it
+    input  pcie_id_t   id,           // the core ID (cfg_if)
+    input  pcie_size_e max_payload,  // Max_Payload_Size, as the host set it
 
-    trn_rx_if.dst      rx_tl,         // TLPs from the TL
-    trn_rx_if.src      rx_br,         // on down: all but ours
-    trn_tx_if.src      tx_tl,         // TLPs to the TL
-    trn_tx_if.dst      tx_br,         // from below
+    trn_rx_if.dst      rx_tl,        // TLPs from the TL
+    trn_rx_if.src      rx_br,        // on down: all but ours
+    trn_tx_if.src      tx_tl,        // TLPs to the TL
+    trn_tx_if.dst      tx_br,        // from below
 
-    soc_if.MST         soc            // the user's logic (SOC_IF)
+    soc_if.MST         soc           // the user's logic (SOC_IF)
 );
 
   // the RAM, 2^RAM_BITS bytes (a placeholder 12 without one)
@@ -369,7 +369,7 @@ module hw_pio
   assign c_beat   = (c_st == C_SEND) & tx_tl.rdy & c_ok;
   assign rd_en    = c_beat;
 
-  assign mps_256  = (PCIE_MPS_BYTES == 256) & (max_payload != SZ_128B);
+  assign mps_256  = pcie_mps_256(max_payload);
   assign c_room   = mps_256
                   ? 7'd64 - {1'b0, c_s[5:0]}
                   : 7'd32 - {2'b00, c_s[4:0]};
@@ -440,7 +440,7 @@ module hw_pio
           c_h0.attr         <= h_attr;
           c_h0.length       <= tlp_len_t'(c_n_next);
           c_h1              <= '0;
-          c_h1.completer_id <= completer_id;
+          c_h1.completer_id <= id;
           c_h1.cpl_status   <= CPL_SC;
           c_h1.byte_count   <= c_bc[11:0];
           c_h2              <= '0;

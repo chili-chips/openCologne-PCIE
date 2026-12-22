@@ -74,7 +74,7 @@ case "$MUTANT" in
   10) swap 8.dma/test/dma_frame_gen.sv "s/b_left <= bwords - 21'd1;/b_left <= bwords;/" ;;  # the Writer's buffer a word long
   11) swap 8.dma/test/dma_frame_chk.sv "s/bstart <= i_last;/bstart <= 1'b0;/" ;;  # the Reader's buffer ends missed
   12) swap 8.dma/test/dma_frame_chk.sv "s/r_exp  = {s2, s1};/r_exp  = {s1, s2};/" ;;  # the record: a sum's halves swapped
-  13) swap 8.dma/test/dma_frame_test.sv "s/assign chk_rdy = ~halted;/assign chk_rdy = 1'b1;/" ;;  # stop: never halts
+  13) swap 8.dma/test/dma_frame_test.sv "s/assign s_axis_chk.tready = ~halted;/assign s_axis_chk.tready = 1'b1;/" ;;  # stop: never halts
   14) swap 8.dma/test/dma_frame_test.sv "s/us_ph <= (us_ph == 7'(FT_US_CLKS - 1))/us_ph <= (us_ph == 7'(FT_US_CLKS - 2))/" ;;  # the time: a slow microsecond
   15) swap 8.dma/test/dma_frame_gen.sv "s/us: f_us}/us: us}/" ;;  # the time word: now, not the header's
   16) swap 8.dma/test/dma_frame_chk.sv "s/lnk: lnk/lnk: '0/" ;;  # the record: no link counters

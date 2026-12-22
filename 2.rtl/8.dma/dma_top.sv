@@ -42,53 +42,48 @@ module dma_top
   import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
+  import dma_pkg::*;
 (
-    input  logic             clk,
-    input  logic             rst_n,
+    input  logic      clk,
+    input  logic      rst_n,
 
-    input  pcie_id_t         id,            // cfg.id: Requester and Completer ID
-    input  logic             link_up,
-    input  logic             msi_en,        // cfg.msi_en
-    input  logic             bme,           // cfg.bme
-    input  pcie_size_e       max_payload,   // cfg.dcommand: Max_Payload_Size
-    input  pcie_size_e       max_read_req,  // and Max_Read_Request_Size
-    output logic             msi_req,       // to cfg.int_req, held until msi_rdy
-    input  logic             msi_rdy,       // cfg.int_rdy
-    input  logic             cto_dis,       // Completion Timeout Disable (Device Control 2)
-    input  logic             rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
-    input  logic             rd_drop,       // ... or was dropped (cfg.rd_drop)
-    input  tlp_tag_t         rd_tag,        // ... with this Tag
-    input  logic       [7:0] fc_nph,        // cfg.fc_nph: NP header credits for a read
-    input  logic             nph_in,        // cfg.nph_in: a request the TL took, not in fc_nph yet
-    output cpl_err_t         cpl_err,       // failed reads, to the Status registers
-    output logic             rd_pend,       // reads outstanding: Transactions Pending
-    input  link_cnt_t        link_cnt,      // link_counters, for the DMA test's record
+    // the TL's sideband: our ID, enables, MPS and MRRS, the reads sent, NP credits
+    cfg_if.mon        cfg,
+    input  logic      link_up,
+    output logic      msi_req,   // to cfg.int_req, held until cfg.int_rdy
+    output cpl_err_t  cpl_err,   // failed reads, to the Status registers
+    output logic      rd_pend,   // reads outstanding: Transactions Pending
+    input  link_cnt_t link_cnt,  // link_counters, for the DMA test's record
 
-    trn_rx_if.dst            rx_tl,         // from the TL
-    trn_rx_if.src            rx_dn,         // requests on: hw_pio / trn_bridge
-    trn_tx_if.src            tx_tl,         // to the TL
-    trn_tx_if.dst            tx_dn          // from hw_pio / trn_bridge
+    trn_rx_if.dst     rx_tl,     // from the TL
+    trn_rx_if.src     rx_dn,     // requests on: hw_pio / trn_bridge
+    trn_tx_if.src     tx_tl,     // to the TL
+    trn_tx_if.dst     tx_dn      // from hw_pio / trn_bridge
 );
-
-  // its settings: top_pkg DMA_*, passed to its blocks here
-  localparam int CW = $clog2(DMA_MAX_DW) + 1;  // a DW count, 0 .. DMA_MAX_DW
 
   // ---- MPS and MRRS, in bytes ----------------------------------------------
 
+  // the largest sizes the buffers take, as size codes: a 3-bit compare
+  localparam pcie_size_e MPS_TOP  = pcie_size_e'($clog2(PCIE_MPS_BYTES / 128));
+  localparam pcie_size_e MRRS_TOP = pcie_size_e'($clog2(DMA_MAX_DW * 4 / 128));
+
   logic [12:0] mps_bytes;
   logic [12:0] mrrs_bytes;
+  pcie_size_e mps_sz, mrrs_sz;  // clamped
 
   always_comb begin
-    unique case (max_payload)
-      SZ_128B: mps_bytes = 13'd128;
-      default: mps_bytes = 13'(PCIE_MPS_BYTES);
-    endcase
-    unique case (max_read_req)
-      SZ_128B: mrrs_bytes = 13'd128;
-      SZ_256B: mrrs_bytes = 13'd256;
-      default: mrrs_bytes = 13'(DMA_MAX_DW * 4);
-    endcase
+    mps_sz  = cfg.dcommand.max_payload;
+    mrrs_sz = cfg.dcommand.max_read_req;
+    if (mps_sz > MPS_TOP) begin
+      mps_sz = MPS_TOP;
+    end
+    if (mrrs_sz > MRRS_TOP) begin
+      mrrs_sz = MRRS_TOP;
+    end
   end
+
+  assign mps_bytes  = pcie_size_bytes(mps_sz);
+  assign mrrs_bytes = pcie_size_bytes(mrrs_sz);
 
   // ---- RX: Completions, register requests, the rest -------------------------
 
@@ -121,68 +116,48 @@ module dma_top
 
   // ---- Registers and MSI ---------------------------------------------------
 
-  logic [31:0] r_value_hi, r_value_lo, w_value_hi, w_value_lo;
-  logic [31:0] r_addr_msb, w_addr_msb;  // table_we: address [63:32]
-  logic r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
-  logic w_we_stb, w_loop_prog_n, w_reset_stb, w_enable;
-  logic [31:0] r_loop_status, w_loop_status;
-  dma_level_t r_level, w_level;
-  logic r_idle, w_idle, r_irq, w_irq, loopback;
+  dma_chan_ctl_t r_ctl, w_ctl;  // each channel's registers
+  dma_chan_sta_t r_sta, w_sta;
+  logic r_irq, w_irq, loopback;
   logic unexpected;  // an Unexpected Completion
   logic ft_we;  // the DMA test's registers
   logic [8:0] ft_waddr, ft_raddr;
   logic [31:0] ft_wdata, ft_rdata;
 
   dma_csr u_csr (
-      .clk           (clk),
-      .rst_n         (rst_n),
-      .completer_id  (id),
-      .link_up       (link_up),
-      .msi_enabled   (msi_en),
-      .bme           (bme),
-      .mrrs_bytes    (mrrs_bytes),
-      .mps_bytes     (mps_bytes),
-      .rx            (rx_csr),
-      .tx            (tx_csr),
-      .w_value_hi    (w_value_hi),
-      .w_value_lo    (w_value_lo),
-      .w_addr_msb    (w_addr_msb),
-      .w_we_stb      (w_we_stb),
-      .w_loop_prog_n (w_loop_prog_n),
-      .w_reset_stb   (w_reset_stb),
-      .w_enable      (w_enable),
-      .w_loop_status (w_loop_status),
-      .w_level       (w_level),
-      .w_idle        (w_idle),
-      .r_value_hi    (r_value_hi),
-      .r_value_lo    (r_value_lo),
-      .r_addr_msb    (r_addr_msb),
-      .r_we_stb      (r_we_stb),
-      .r_loop_prog_n (r_loop_prog_n),
-      .r_reset_stb   (r_reset_stb),
-      .r_enable      (r_enable),
-      .r_loop_status (r_loop_status),
-      .r_level       (r_level),
-      .r_idle        (r_idle),
-      .loopback      (loopback),
-      .ft_we         (ft_we),
-      .ft_waddr      (ft_waddr),
-      .ft_wdata      (ft_wdata),
-      .ft_raddr      (ft_raddr),
-      .ft_rdata      (ft_rdata),
-      .cpl_err       (cpl_err),
-      .unexpected    (unexpected),
-      .irqs          ({w_irq, r_irq}),
-      .msi_req       (msi_req),
-      .msi_rdy       (msi_rdy)
+      .clk        (clk),
+      .rst_n      (rst_n),
+      .id         (cfg.id),
+      .link_up    (link_up),
+      .msi_en     (cfg.msi_en),
+      .bme        (cfg.bme),
+      .mrrs_bytes (mrrs_bytes),
+      .mps_bytes  (mps_bytes),
+      .rx         (rx_csr),
+      .tx         (tx_csr),
+      .w_ctl      (w_ctl),
+      .w_sta      (w_sta),
+      .r_ctl      (r_ctl),
+      .r_sta      (r_sta),
+      .loopback   (loopback),
+      .ft_we      (ft_we),
+      .ft_waddr   (ft_waddr),
+      .ft_wdata   (ft_wdata),
+      .ft_raddr   (ft_raddr),
+      .ft_rdata   (ft_rdata),
+      .cpl_err    (cpl_err),
+      .unexpected (unexpected),
+      .irqs       ({w_irq, r_irq}),
+      .msi_req    (msi_req),
+      .msi_rdy    (cfg.int_rdy)
   );
 
   // ---- Descriptor tables -----------------------------------------------------
 
-  logic r_pvld, r_prdy, r_plast, r_pirq, r_pfirst, r_ret, r_ret_first;
-  logic w_pvld, w_prdy, w_plast, w_pirq, w_pfirst, w_ret, w_ret_first;
-  dma_addr_t r_paddr, w_paddr;
-  logic [9:0] r_pwords, w_pwords;
+  // the streams: a dma_pkg struct a beat (DMA_*_W)
+  axis_if #(.DATA_W (DMA_PIECE_W)) r_pc ();  // the next piece, to the Reader
+  axis_if #(.DATA_W (DMA_PIECE_W)) w_pc ();  // ... to the Writer
+  logic r_ret, r_ret_first, w_ret, w_ret_first;
 
   dma_table #(
       .DEPTH (DMA_TABLE_DEPTH)
@@ -190,21 +165,10 @@ module dma_top
       .clk          (clk),
       .rst_n        (rst_n),
       .max_bytes    (mrrs_bytes),
-      .value_hi     (r_value_hi),
-      .value_lo     (r_value_lo),
-      .addr_msb     (r_addr_msb),
-      .we_stb       (r_we_stb),
-      .loop_prog_n  (r_loop_prog_n),
-      .reset_stb    (r_reset_stb),
-      .loop_status  (r_loop_status),
-      .level        (r_level),
-      .pc_vld       (r_pvld),
-      .pc_rdy       (r_prdy),
-      .pc_addr      (r_paddr),
-      .pc_words     (r_pwords),
-      .pc_last      (r_plast),
-      .pc_irq_dis   (r_pirq),
-      .pc_first     (r_pfirst),
+      .ctl          (r_ctl),
+      .loop_status  (r_sta.loop_status),
+      .level        (r_sta.level),
+      .m_axis_pc    (r_pc),
       .retire       (r_ret),
       .retire_first (r_ret_first)
   );
@@ -215,102 +179,57 @@ module dma_top
       .clk          (clk),
       .rst_n        (rst_n),
       .max_bytes    (mps_bytes),
-      .value_hi     (w_value_hi),
-      .value_lo     (w_value_lo),
-      .addr_msb     (w_addr_msb),
-      .we_stb       (w_we_stb),
-      .loop_prog_n  (w_loop_prog_n),
-      .reset_stb    (w_reset_stb),
-      .loop_status  (w_loop_status),
-      .level        (w_level),
-      .pc_vld       (w_pvld),
-      .pc_rdy       (w_prdy),
-      .pc_addr      (w_paddr),
-      .pc_words     (w_pwords),
-      .pc_last      (w_plast),
-      .pc_irq_dis   (w_pirq),
-      .pc_first     (w_pfirst),
+      .ctl          (w_ctl),
+      .loop_status  (w_sta.loop_status),
+      .level        (w_sta.level),
+      .m_axis_pc    (w_pc),
       .retire       (w_ret),
       .retire_first (w_ret_first)
   );
 
   // ---- Reader ------------------------------------------------------------------
 
-  logic q_vld, q_rdy, t_vld, t_rdy, t_last, t_err;
-  dma_addr_t          q_addr;
-  logic      [CW-1:0] q_dw;
-  logic      [  63:0] t_dat;
-  logic s_vld, s_rdy;
-  logic [63:0] s_dat;
-  logic mrd_vld, mrd_rdy;
-  dma_addr_t          mrd_addr;
-  logic      [CW-1:0] mrd_dw;
-  tlp_tag_t           mrd_tag;
+  axis_if #(.DATA_W (DMA_REQ_W)) rd_req ();  // reads, to dma_tags
+  axis_if #(.DATA_W (DMA_MRD_W)) mrd ();  // ... as MRds with a tag, to dma_tx
+  axis_if #(.DATA_W (DMA_RD_W)) rd_dat ();  // their data, back to the Reader
+  axis_if #(.DATA_W (DMA_WORD_W)) rd_out ();  // the Reader's stream
 
   dma_reader #(
-      .TAGS   (DMA_TAGS),
-      .MAX_DW (DMA_MAX_DW)
+      .TAGS (DMA_TAGS)
   ) u_reader (
       .clk          (clk),
       .rst_n        (rst_n),
-      .enable       (r_enable),
-      .idle         (r_idle),
-      .pc_vld       (r_pvld),
-      .pc_rdy       (r_prdy),
-      .pc_addr      (r_paddr),
-      .pc_words     (r_pwords),
-      .pc_last      (r_plast),
-      .pc_irq_dis   (r_pirq),
-      .pc_first     (r_pfirst),
+      .enable       (r_ctl.enable),
+      .idle         (r_sta.idle),
+      .s_axis_pc    (r_pc),
       .retire       (r_ret),
       .retire_first (r_ret_first),
       .irq          (r_irq),
-      .req_vld      (q_vld),
-      .req_rdy      (q_rdy),
-      .req_addr     (q_addr),
-      .req_dw       (q_dw),
-      .t_vld        (t_vld),
-      .t_rdy        (t_rdy),
-      .t_dat        (t_dat),
-      .t_last       (t_last),
-      .t_err        (t_err),
-      .src_vld      (s_vld),
-      .src_rdy      (s_rdy),
-      .src_dat      (s_dat)
+      .m_axis_req   (rd_req),
+      .s_axis_rd    (rd_dat),
+      .m_axis_dma   (rd_out)
   );
 
   // The Completion Timeout runs unless disabled, even with Bus Master Enable
   // 0: it covers requests outstanding (2.8; timer start: dma_tags)
   logic  to_en;
-  assign to_en = ~cto_dis;
+  assign to_en = ~cfg.cto_dis;
 
   dma_tags #(
-      .TAGS   (DMA_TAGS),
-      .MAX_DW (DMA_MAX_DW),
-      .TO_W   (DMA_TO_W)
+      .TAGS (DMA_TAGS),
+      .TO_W (DMA_TO_W)
   ) u_tags (
       .clk        (clk),
       .rst_n      (rst_n),
-      .id         (id),
+      .id         (cfg.id),
       .to_en      (to_en),
-      .sent       (rd_sent),
-      .sent_drop  (rd_drop),
-      .sent_tag   (rd_tag),
-      .req_vld    (q_vld),
-      .req_rdy    (q_rdy),
-      .req_addr   (q_addr),
-      .req_dw     (q_dw),
-      .mrd_vld    (mrd_vld),
-      .mrd_rdy    (mrd_rdy),
-      .mrd_addr   (mrd_addr),
-      .mrd_dw     (mrd_dw),
-      .mrd_tag    (mrd_tag),
+      .sent       (cfg.rd_sent),
+      .sent_drop  (cfg.rd_drop),
+      .sent_tag   (cfg.rd_tag),
+      .s_axis_req (rd_req),
+      .m_axis_mrd (mrd),
       .cpl        (rx_cpl),
-      .out_vld    (t_vld),
-      .out_rdy    (t_rdy),
-      .out_dat    (t_dat),
-      .out_last   (t_last),
-      .out_err    (t_err),
+      .m_axis_rd  (rd_dat),
       .pend       (rd_pend),
       .cpl_err    (cpl_err),
       .unexpected (unexpected)
@@ -318,89 +237,94 @@ module dma_top
 
   // ---- Loopback, Writer ------------------------------------------------------
 
-  logic k_vld, k_rdy;
-  logic [63:0] k_dat;
-  logic wr_vld, wr_rdy, wd_vld, wd_rdy;
-  dma_addr_t          wr_addr;
-  logic      [CW-1:0] wr_dw;
-  logic      [  63:0] wd_dat;
+  axis_if #(.DATA_W (DMA_WORD_W)) wr_in ();  // the Writer's stream
+  axis_if #(.DATA_W (DMA_REQ_W)) wr_req ();  // its MemWrs, to dma_tx ...
+  axis_if #(.DATA_W (DMA_WORD_W)) wr_dat ();  // ... and their data
 
   // the DMA test: its generator before the Writer, its checker after the Reader
-  logic gen_on, gen_vld, gen_rdy, chk_on, chk_rdy, chk_vld;
-  logic [63:0] gen_dat;
+  axis_if #(.DATA_W (DMA_WORD_W)) gen ();
+  axis_if #(.DATA_W (DMA_WORD_W)) chk ();
+  logic gen_on, chk_on;
 
   if (PLUS_DMA_TEST) begin : g_test
     // The Reader's retire comes with its buffer's last word on the stream:
     // the checker's buffer marks
     dma_frame_test u_test (
-        .clk      (clk),
-        .rst_n    (rst_n),
-        .we       (ft_we),
-        .waddr    (ft_waddr),
-        .wdata    (ft_wdata),
-        .raddr    (ft_raddr),
-        .rdata    (ft_rdata),
-        .gen_on   (gen_on),
-        .gen_vld  (gen_vld),
-        .gen_rdy  (gen_rdy),
-        .gen_dat  (gen_dat),
-        .chk_on   (chk_on),
-        .chk_rdy  (chk_rdy),
-        .chk_vld  (chk_vld),
-        .chk_last (r_ret),
-        .chk_dat  (s_dat),
-        .lnk      (link_cnt)
+        .clk        (clk),
+        .rst_n      (rst_n),
+        .we         (ft_we),
+        .waddr      (ft_waddr),
+        .wdata      (ft_wdata),
+        .raddr      (ft_raddr),
+        .rdata      (ft_rdata),
+        .gen_on     (gen_on),
+        .m_axis_gen (gen),
+        .chk_on     (chk_on),
+        .chk_last   (r_ret),
+        .s_axis_chk (chk),
+        .lnk        (link_cnt)
     );
   end
   else begin : g_no_test
-    logic  unused;  // the bank's writes: nothing there
-    assign unused   = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen_rdy, chk_vld, link_cnt};
+    logic unused;  // the bank's writes: nothing there
+    assign unused       = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen.tready, chk.tvalid, chk.tdata,
+                            chk.tkeep, chk.tuser, chk.tlast, link_cnt};
     assign ft_rdata = '0;
-    assign gen_on   = 1'b0;
-    assign gen_vld  = 1'b0;
-    assign gen_dat  = '0;
-    assign chk_on   = 1'b0;
-    assign chk_rdy  = 1'b1;
+    assign gen_on = 1'b0;
+    assign gen.tvalid = 1'b0;
+    assign gen.tdata = '0;
+    assign gen.tkeep = '1;
+    assign gen.tuser = '0;
+    assign gen.tlast = 1'b1;
+    assign chk_on = 1'b0;
+    assign chk.tready = 1'b1;
   end
 
   // The Writer's stream: the generator, while it is on (it waits while the
   // Writer is off, which would drop its words), else the loopback. The
   // Reader's: to the checker (it may halt it), or the loopback, or dropped
-  assign chk_vld = s_vld & chk_on;
-  assign gen_rdy = k_rdy & w_enable;
-  assign k_vld   = gen_on ? gen_vld : (s_vld & loopback);
-  assign k_dat   = gen_on ? gen_dat : s_dat;
-  assign s_rdy   = chk_on ? chk_rdy : (loopback & ~gen_on) ? k_rdy : 1'b1;
+  assign chk.tvalid   = rd_out.tvalid & chk_on;
+  assign chk.tdata    = rd_out.tdata;
+  assign gen.tready   = wr_in.tready & w_ctl.enable;
+  assign wr_in.tvalid = gen_on ? gen.tvalid : (rd_out.tvalid & loopback);
+  assign wr_in.tdata  = gen_on ? gen.tdata  : rd_out.tdata;
+
+  // a word a beat: no tkeep, tuser or tlast
+  assign chk.tkeep    = '1;
+  assign chk.tuser    = '0;
+  assign chk.tlast    = 1'b1;
+  assign wr_in.tkeep  = '1;
+  assign wr_in.tuser  = '0;
+  assign wr_in.tlast  = 1'b1;
+
+  // the Reader's stream waits for the checker, or for the loopback
+  always_comb begin
+    if (chk_on) begin
+      rd_out.tready = chk.tready;
+    end
+    else if (loopback && !gen_on) begin
+      rd_out.tready = wr_in.tready;
+    end
+    else begin
+      rd_out.tready = 1'b1;
+    end
+  end
 
   dma_writer #(
-      .FIFO_DEPTH (DMA_FIFO_DEPTH),
-      .MAX_DW     (DMA_MAX_DW)
+      .FIFO_DEPTH (DMA_FIFO_DEPTH)
   ) u_writer (
       .clk          (clk),
       .rst_n        (rst_n),
-      .enable       (w_enable),
-      .clr          (w_reset_stb),
-      .idle         (w_idle),
-      .pc_vld       (w_pvld),
-      .pc_rdy       (w_prdy),
-      .pc_addr      (w_paddr),
-      .pc_words     (w_pwords),
-      .pc_last      (w_plast),
-      .pc_irq_dis   (w_pirq),
-      .pc_first     (w_pfirst),
+      .enable       (w_ctl.enable),
+      .clr          (w_ctl.reset_stb),
+      .idle         (w_sta.idle),
+      .s_axis_pc    (w_pc),
       .retire       (w_ret),
       .retire_first (w_ret_first),
       .irq          (w_irq),
-      .snk_vld      (k_vld),
-      .snk_rdy      (k_rdy),
-      .snk_dat      (k_dat),
-      .wr_vld       (wr_vld),
-      .wr_rdy       (wr_rdy),
-      .wr_addr      (wr_addr),
-      .wr_dw        (wr_dw),
-      .wd_vld       (wd_vld),
-      .wd_rdy       (wd_rdy),
-      .wd_dat       (wd_dat)
+      .s_axis_dma   (wr_in),
+      .m_axis_wr    (wr_req),
+      .m_axis_wd    (wr_dat)
   );
 
   // ---- TX ----------------------------------------------------------------------
@@ -421,33 +345,23 @@ module dma_top
   end
 
   dma_tx #(
-      .MAX_DW  (DMA_MAX_DW),
       .BURST   (DMA_TX_BURST),
       .WINDOW  (DMA_TX_WINDOW),
       .BACKLOG (DMA_TX_BACKLOG)
   ) u_tx (
-      .clk          (clk),
-      .rst_n        (rst_n),
-      .requester_id (id),
-      .bme          (bme),
-      .dn_req       (dn_req),
-      .fc_nph       (fc_nph),
-      .nph_in       (nph_in),
-      .mrd_vld      (mrd_vld),
-      .mrd_rdy      (mrd_rdy),
-      .mrd_addr     (mrd_addr),
-      .mrd_dw       (mrd_dw),
-      .mrd_tag      (mrd_tag),
-      .wr_vld       (wr_vld),
-      .wr_rdy       (wr_rdy),
-      .wr_addr      (wr_addr),
-      .wr_dw        (wr_dw),
-      .wd_vld       (wd_vld),
-      .wd_rdy       (wd_rdy),
-      .wd_dat       (wd_dat),
-      .tx_csr       (tx_csr),
-      .tx_tl        (tx_tl),
-      .tx_dn        (tx_dn)
+      .clk        (clk),
+      .rst_n      (rst_n),
+      .id         (cfg.id),
+      .bme        (cfg.bme),
+      .dn_req     (dn_req),
+      .fc_nph     (cfg.fc_nph),
+      .nph_in     (cfg.nph_in),
+      .s_axis_mrd (mrd),
+      .s_axis_wr  (wr_req),
+      .s_axis_wd  (wr_dat),
+      .tx_csr     (tx_csr),
+      .tx_tl      (tx_tl),
+      .tx_dn      (tx_dn)
   );
 
 endmodule : dma_top

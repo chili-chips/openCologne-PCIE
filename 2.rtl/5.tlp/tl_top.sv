@@ -109,9 +109,7 @@ module tl_top
   tl_sspl_t           sspl;
   tl_cfg_t            tl_cfg;
   tl_msi_t            msi;
-  logic               msg_cor;
-  logic               msg_nonfatal;
-  logic               msg_fatal;
+  err_msg_t           msg;  // config_space to cpl_gen
 
   logic               cpl_ready;
   logic               cpl_soon;
@@ -137,7 +135,7 @@ module tl_top
       // Max_Payload_Size from flops: the config space is far from the DLL
       // and from the user's blocks. Only a config write changes it, so a
       // clock late makes no difference
-      dll.mps_256  <= (tl_cfg.dev_control.max_payload != SZ_128B);
+      dll.mps_256  <= pcie_mps_256(tl_cfg.dev_control.max_payload);
       cfg.dcommand <= tl_cfg.dev_control;
     end
   end
@@ -227,9 +225,7 @@ module tl_top
       };
   assign trn_rx.dma_csr = app_rx.dma_csr;
 
-  assign cfg.id.bus = tl_cfg.bus_number;
-  assign cfg.id.device = tl_cfg.device_number;
-  assign cfg.id.func = 3'd0;
+  assign cfg.id = tl_cfg.id;
   assign cfg.msi_en = msi.enable;
   assign cfg.bme = tl_cfg.bus_master_enable;
   assign cfg.command = tl_cfg.command;
@@ -392,34 +388,30 @@ module tl_top
       .inj          (dll.err_inj),
       .inj_made     (dll.inj_made),
       .cto_dis      (cfg.cto_dis),
-      .msg_cor      (msg_cor),
-      .msg_nonfatal (msg_nonfatal),
-      .msg_fatal    (msg_fatal),
+      .msg          (msg),
       .cfg          (tl_cfg),
       .msi          (msi)
   );
 
   cpl_gen u_cpl_gen (
-      .clk          (clk),
-      .rst_n        (dl_up),
-      .own_id       (cfg.id),
-      .cpl_req      (cpl_req),
-      .cpl          (cpl),
-      .cpl_hold     (cpl_hold),
-      .cpl_due      (cpl_due),
-      .cpl_ready    (cpl_ready),
-      .cpl_soon     (cpl_soon),
-      .msg_cor      (msg_cor),
-      .msg_nonfatal (msg_nonfatal),
-      .msg_fatal    (msg_fatal),
-      .msi          (msi),
-      .bus_master   (tl_cfg.bus_master_enable),
-      .app_p_in     (app_p_in),
-      .app_p_out    (app_p_out),
-      .int_req      (cfg.int_req),
-      .int_rdy      (cfg.int_rdy),
-      .src          (int_src),
-      .src_ready    (int_ready)
+      .clk        (clk),
+      .rst_n      (dl_up),
+      .id         (cfg.id),
+      .cpl_req    (cpl_req),
+      .cpl        (cpl),
+      .cpl_hold   (cpl_hold),
+      .cpl_due    (cpl_due),
+      .cpl_ready  (cpl_ready),
+      .cpl_soon   (cpl_soon),
+      .msg        (msg),
+      .msi        (msi),
+      .bus_master (tl_cfg.bus_master_enable),
+      .app_p_in   (app_p_in),
+      .app_p_out  (app_p_out),
+      .int_req    (cfg.int_req),
+      .int_rdy    (cfg.int_rdy),
+      .src        (int_src),
+      .src_ready  (int_ready)
   );
 
   tlp_tx u_tx (

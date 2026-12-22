@@ -130,15 +130,15 @@ module pcie_core
   logic      [LINK_CNT_N-1:0] link_cnt_clr;
 
   link_counters u_link_counters (
-      .clk            (pclk),
-      .rst_n          (mac_rst_n),
-      .ltssm_state    (mac.ltssm_state),
-      .link_up        (mac.link_up),
-      .rx_status      (rx_status),
-      .nak_rcvd       (dll.dl_ev.nak_rcvd),
-      .replay_timeout (dll.dl_err.replay_timeout),
-      .clr            (link_cnt_clr),
-      .cnt            (link_cnt)
+      .clk         (pclk),
+      .rst_n       (mac_rst_n),
+      .ltssm_state (mac.ltssm_state),
+      .link_up     (mac.link_up),
+      .rx_status   (rx_status),
+      .dl_ev       (dll.dl_ev),
+      .dl_err      (dll.dl_err),
+      .clr         (link_cnt_clr),
+      .cnt         (link_cnt)
   );
 
   logic     dma_msi_req;
@@ -180,29 +180,18 @@ module pcie_core
     end
 
     dma_top u_dma (
-        .clk          (pclk),
-        .rst_n        (core_rst_n),
-        .id           (cfg_tl.id),
-        .link_up      (dll_up),
-        .msi_en       (cfg_tl.msi_en),
-        .bme          (cfg_tl.bme),
-        .max_payload  (cfg_tl.dcommand.max_payload),
-        .max_read_req (cfg_tl.dcommand.max_read_req),
-        .msi_req      (dma_msi_req),
-        .msi_rdy      (cfg_tl.int_rdy),
-        .cto_dis      (cfg_tl.cto_dis),
-        .rd_sent      (cfg_tl.rd_sent),
-        .rd_drop      (cfg_tl.rd_drop),
-        .rd_tag       (cfg_tl.rd_tag),
-        .fc_nph       (cfg_tl.fc_nph),
-        .nph_in       (cfg_tl.nph_in),
-        .cpl_err      (dma_cpl_err),
-        .rd_pend      (dma_rd_pend),
-        .link_cnt     (link_cnt),
-        .rx_tl        (trn_rx),
-        .rx_dn        (dm_rx),
-        .tx_tl        (trn_tx),
-        .tx_dn        (dm_tx)
+        .clk      (pclk),
+        .rst_n    (core_rst_n),
+        .cfg      (cfg_tl),
+        .link_up  (dll_up),
+        .msi_req  (dma_msi_req),
+        .cpl_err  (dma_cpl_err),
+        .rd_pend  (dma_rd_pend),
+        .link_cnt (link_cnt),
+        .rx_tl    (trn_rx),
+        .rx_dn    (dm_rx),
+        .tx_tl    (trn_tx),
+        .tx_dn    (dm_tx)
     );
   end
   else begin : g_no_dma
@@ -234,15 +223,15 @@ module pcie_core
       .RAM_SIZE_KB   (BAR2_RAM_KB),
       .SOC_IF        (BAR2_SOC_IF)
   ) u_pio_bar2 (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .max_payload  (cfg_tl.dcommand.max_payload),
-      .rx_tl        (dm_rx),
-      .rx_br        (b2_rx),
-      .tx_tl        (dm_tx),
-      .tx_br        (b2_tx),
-      .soc          (bar2_soc)
+      .clk         (pclk),
+      .rst_n       (core_rst_n),
+      .id          (cfg.id),
+      .max_payload (cfg_tl.dcommand.max_payload),
+      .rx_tl       (dm_rx),
+      .rx_br       (b2_rx),
+      .tx_tl       (dm_tx),
+      .tx_br       (b2_tx),
+      .soc         (bar2_soc)
   );
 
   hw_pio #(
@@ -252,29 +241,29 @@ module pcie_core
       .RAM_SIZE_KB   (BAR1_RAM_KB),
       .SOC_IF        (BAR1_SOC_IF)
   ) u_pio_bar1 (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .max_payload  (cfg_tl.dcommand.max_payload),
-      .rx_tl        (b2_rx),
-      .rx_br        (b1_rx),
-      .tx_tl        (b2_tx),
-      .tx_br        (b1_tx),
-      .soc          (bar1_soc)
+      .clk         (pclk),
+      .rst_n       (core_rst_n),
+      .id          (cfg.id),
+      .max_payload (cfg_tl.dcommand.max_payload),
+      .rx_tl       (b2_rx),
+      .rx_br       (b1_rx),
+      .tx_tl       (b2_tx),
+      .tx_br       (b1_tx),
+      .soc         (bar1_soc)
   );
 
   msi_doorbell u_msi_doorbell (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .msi_en       (cfg_tl.msi_en),
-      .bme          (cfg_tl.bme),
-      .msi_req      (db_msi_req),
-      .msi_rdy      (cfg_tl.int_rdy),
-      .pass         (hw_pass),
-      .rx_tl        (b1_rx),
-      .rx_pio       (d0_rx),
-      .tx_db        (db_tx)
+      .clk     (pclk),
+      .rst_n   (core_rst_n),
+      .id      (cfg.id),
+      .msi_en  (cfg_tl.msi_en),
+      .bme     (cfg_tl.bme),
+      .msi_req (db_msi_req),
+      .msi_rdy (cfg_tl.int_rdy),
+      .pass    (hw_pass),
+      .rx_tl   (b1_rx),
+      .rx_pio  (d0_rx),
+      .tx_db   (db_tx)
   );
 
   hw_pio #(
@@ -284,15 +273,15 @@ module pcie_core
       .RAM_SIZE_KB   (BAR0_RAM_KB),
       .SOC_IF        (BAR0_SOC_IF)
   ) u_pio_bar0 (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .max_payload  (cfg_tl.dcommand.max_payload),
-      .rx_tl        (d0_rx),
-      .rx_br        (b0_rx),
-      .tx_tl        (b1_tx),
-      .tx_br        (b0_tx),
-      .soc          (bar0_soc)
+      .clk         (pclk),
+      .rst_n       (core_rst_n),
+      .id          (cfg.id),
+      .max_payload (cfg_tl.dcommand.max_payload),
+      .rx_tl       (d0_rx),
+      .rx_br       (b0_rx),
+      .tx_tl       (b1_tx),
+      .tx_br       (b0_tx),
+      .soc         (bar0_soc)
   );
 
   // Below the hw_pio of BAR0: trn_bridge with the CPU. Without it no TLP goes

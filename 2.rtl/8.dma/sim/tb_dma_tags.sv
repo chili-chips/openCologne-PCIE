@@ -33,6 +33,7 @@
 
 module tb_dma_tags
   import top_pkg::*;
+  import dma_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -40,7 +41,7 @@ module tb_dma_tags
 
   localparam int CLK_PERIOD = 10;
   localparam int TAGS = DMA_TAGS;  // top_pkg's
-  localparam int MAX_DW = 128;
+  localparam int MAX_DW = DMA_MAX_DW;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int TO_W = 11;
   localparam int TO_MIN = 2 * (1 << TO_W);  // clocks to a Completion Timeout
@@ -80,10 +81,36 @@ module tb_dma_tags
 
   trn_rx_if cpl ();  // Completions, as dma_top passes them on
 
+  // the bench's flat signals on the DUT's streams
+  axis_if #(.DATA_W(DMA_REQ_W)) req ();
+  axis_if #(.DATA_W(DMA_MRD_W)) mrd ();
+  axis_if #(.DATA_W(DMA_RD_W)) out ();
+  dma_mrd_t    mrd_w;
+  dma_rd_dat_t out_w;
+
+  assign req.tvalid = req_vld;
+  assign req.tdata  = DMA_REQ_W'(dma_req_t'{addr: req_addr, dw: req_dw});
+  // a word a beat: no tkeep, tuser or tlast
+  assign req.tkeep = '1;
+  assign req.tuser = '0;
+  assign req.tlast = 1'b1;
+  assign req_rdy    = req.tready;
+  assign mrd_w      = dma_mrd_t'(mrd.tdata);
+  assign mrd_vld    = mrd.tvalid;
+  assign mrd_addr   = mrd_w.addr;
+  assign mrd_dw     = mrd_w.dw;
+  assign mrd_tag    = mrd_w.tag;
+  assign mrd.tready = mrd_rdy;
+  assign out_w      = dma_rd_dat_t'(out.tdata);
+  assign out_vld    = out.tvalid;
+  assign out_dat    = out_w.dat;
+  assign out_last   = out_w.last;
+  assign out_err    = out_w.err;
+  assign out.tready = out_rdy;
+
   dma_tags #(
-      .TAGS   (TAGS),
-      .MAX_DW (MAX_DW),
-      .TO_W   (TO_W)
+      .TAGS (TAGS),
+      .TO_W (TO_W)
   ) dut (
       .clk       (clk),
       .rst_n     (rst_n),
@@ -92,21 +119,10 @@ module tb_dma_tags
       .sent      (sent),
       .sent_drop (sent_drop),
       .sent_tag  (sent_tag),
-      .req_vld   (req_vld),
-      .req_rdy   (req_rdy),
-      .req_addr  (req_addr),
-      .req_dw    (req_dw),
-      .mrd_vld   (mrd_vld),
-      .mrd_rdy   (mrd_rdy),
-      .mrd_addr  (mrd_addr),
-      .mrd_dw    (mrd_dw),
-      .mrd_tag   (mrd_tag),
+      .s_axis_req (req),
+      .m_axis_mrd (mrd),
       .cpl       (cpl),
-      .out_vld   (out_vld),
-      .out_rdy   (out_rdy),
-      .out_dat   (out_dat),
-      .out_last  (out_last),
-      .out_err   (out_err),
+      .m_axis_rd  (out),
       .pend      (pend),
       .cpl_err   (cpl_err),
       .unexpected(unexpected)

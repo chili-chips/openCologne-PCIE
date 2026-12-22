@@ -63,20 +63,16 @@ module dma_frame_test
     input  logic      [ 8:0] raddr,
     output logic      [31:0] rdata,
 
-    // EP -> host: to the DMA Writer
+    // EP -> host: to the DMA Writer (dma_word_t)
     output logic             gen_on,
-    output logic             gen_vld,
-    input  logic             gen_rdy,
-    output logic      [63:0] gen_dat,
+    axis_if.master           m_axis_gen,
 
-    // host -> EP: from the DMA Reader
+    // host -> EP: from the DMA Reader (dma_word_t); tready 0: halted
     output logic             chk_on,
-    output logic             chk_rdy,   // 0: halted
-    input  logic             chk_vld,
-    input  logic             chk_last,  // a buffer's last word (the Reader's retire)
-    input  logic      [63:0] chk_dat,
+    input  logic             chk_last,    // a buffer's last word (the Reader's retire)
+    axis_if.slave            s_axis_chk,
 
-    input  link_cnt_t        lnk        // the link counters (link_counters)
+    input  link_cnt_t        lnk          // the link counters (link_counters)
 );
 
   // ---- Registers ----------------------------------------------------------------
@@ -112,7 +108,13 @@ module dma_frame_test
   assign chk_on = ctrl.chk;
   assign rec = cnt.rec;
   assign halted = ctrl.stop & rec.vld;
-  assign chk_rdy = ~halted;
+  assign s_axis_chk.tready = ~halted;
+
+  // a word a beat: no tkeep, tuser or tlast
+  assign m_axis_gen.tkeep = '1;
+  assign m_axis_gen.tuser = '0;
+  assign m_axis_gen.tlast = 1'b1;
+
   assign cfg = '{
           w: w,
           h: h,
@@ -222,8 +224,8 @@ module dma_frame_test
   // ---- Generator, checker, the logos -----------------------------------------------
 
   logic a_en, b_en;
-  logic [12:0] a_addr, b_addr;
-  logic [7:0] a_q, b_q;
+  rom_addr_t a_addr, b_addr;
+  rom_byte_t a_q, b_q;
 
   dma_frame_gen u_gen (
       .clk       (clk),
@@ -237,19 +239,19 @@ module dma_frame_test
       .bufw      (ctrl.bufw),
       .bwords    (bwords),
       .us        (us),
-      .hold      (halted),     // halted: it sends no more
+      .hold      (halted),             // halted: it sends no more
       .sent      (sent),
       .planted   (planted),
       .rom_en    (a_en),
       .rom_addr  (a_addr),
       .rom_q     (a_q),
-      .out_vld   (gen_vld),
-      .out_rdy   (gen_rdy),
-      .out_dat   (gen_dat)
+      .out_vld   (m_axis_gen.tvalid),
+      .out_rdy   (m_axis_gen.tready),
+      .out_dat   (m_axis_gen.tdata)
   );
 
   logic  chk_take;  // a word taken: none while halted
-  assign chk_take = chk_vld & chk_rdy;
+  assign chk_take = s_axis_chk.tvalid & s_axis_chk.tready;
 
   dma_frame_chk u_chk (
       .clk      (clk),
@@ -259,7 +261,7 @@ module dma_frame_test
       .bufw     (ctrl.bufw),
       .in_vld   (chk_take),
       .in_last  (chk_last),
-      .in_dat   (chk_dat),
+      .in_dat   (s_axis_chk.tdata),
       .us       (us),
       .lnk      (lnk),
       .cnt      (cnt),

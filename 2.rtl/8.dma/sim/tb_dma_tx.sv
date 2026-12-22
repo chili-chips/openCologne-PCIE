@@ -33,6 +33,7 @@
 
 module tb_dma_tx
   import top_pkg::*;
+  import dma_pkg::*;
   import dll_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
@@ -40,7 +41,7 @@ module tb_dma_tx
 ;
 
   localparam int CLK_PERIOD = 10;
-  localparam int MAX_DW = 128;
+  localparam int MAX_DW = DMA_MAX_DW;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int FREE_MIN = TRN_TLP_MAX_BEATS + 4;
   localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
@@ -87,28 +88,42 @@ module tb_dma_tx
   trn_tx_if tx_dn ();
   trn_tx_if tx_csr ();
 
-  dma_tx #(
-      .MAX_DW (MAX_DW)
-  ) dut (
+  // the bench's flat signals on the DUT's streams
+  axis_if #(.DATA_W(DMA_MRD_W)) mrd ();
+  axis_if #(.DATA_W(DMA_REQ_W)) wr ();
+  axis_if #(.DATA_W(DMA_WORD_W)) wd ();
+
+  assign mrd.tvalid = mrd_vld;
+  assign mrd.tdata  = DMA_MRD_W'(dma_mrd_t'{addr: mrd_addr, dw: mrd_dw, tag: mrd_tag});
+  assign mrd_rdy    = mrd.tready;
+  assign wr.tvalid  = wr_vld;
+  assign wr.tdata   = DMA_REQ_W'(dma_req_t'{addr: wr_addr, dw: wr_dw});
+  assign wr_rdy     = wr.tready;
+  assign wd.tvalid  = wd_vld;
+  assign wd.tdata   = wd_dat;
+  assign wd_rdy     = wd.tready;
+  // a word a beat: no tkeep, tuser or tlast
+  assign mrd.tkeep = '1;
+  assign mrd.tuser = '0;
+  assign mrd.tlast = 1'b1;
+  assign wr.tkeep = '1;
+  assign wr.tuser = '0;
+  assign wr.tlast = 1'b1;
+  assign wd.tkeep = '1;
+  assign wd.tuser = '0;
+  assign wd.tlast = 1'b1;
+
+  dma_tx dut (
       .clk          (clk),
       .rst_n        (rst_n),
-      .requester_id (REQ_ID),
+      .id           (REQ_ID),
       .bme          (bme),
       .dn_req       (dn_req),
       .fc_nph       (fc_nph),
       .nph_in       (np_d[0]),
-      .mrd_vld      (mrd_vld),
-      .mrd_rdy      (mrd_rdy),
-      .mrd_addr     (mrd_addr),
-      .mrd_dw       (mrd_dw),
-      .mrd_tag      (mrd_tag),
-      .wr_vld       (wr_vld),
-      .wr_rdy       (wr_rdy),
-      .wr_addr      (wr_addr),
-      .wr_dw        (wr_dw),
-      .wd_vld       (wd_vld),
-      .wd_rdy       (wd_rdy),
-      .wd_dat       (wd_dat),
+      .s_axis_mrd   (mrd),
+      .s_axis_wr    (wr),
+      .s_axis_wd    (wd),
       .tx_csr       (tx_csr),
       .tx_tl        (tx_tl),
       .tx_dn        (tx_dn)

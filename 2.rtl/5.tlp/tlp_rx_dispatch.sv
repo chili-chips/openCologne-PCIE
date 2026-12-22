@@ -261,8 +261,7 @@ module tlp_rx_dispatch
                         & (n == 2'd1)
                         & (kind == K_CFGWR0)
                         & (cur_hdr_dw23.dw2.cfg.id.func == 3'd0);
-  assign id.bus = cur_hdr_dw23.dw2.cfg.id.bus;
-  assign id.device = cur_hdr_dw23.dw2.cfg.id.device;
+  assign id.target = cur_hdr_dw23.dw2.cfg.id;
 
   // Set_Slot_Power_Limit: one DW behind the header, 3 or 4 DWs
   dw_bytes_t sspl_dw4;

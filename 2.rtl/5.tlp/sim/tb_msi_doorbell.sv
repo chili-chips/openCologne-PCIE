@@ -33,7 +33,7 @@ module tb_msi_doorbell
   ) dut (
       .clk         (clk),
       .rst_n       (rst_n),
-      .completer_id(16'h0100),
+      .id(16'h0100),
       .msi_en      (msi_en),
       .bme         (bme),
       .msi_req     (msi_req),

@@ -32,18 +32,18 @@ module msi_doorbell
     parameter bit ON = PLUS_BAR0_PIO  // 0: a wire (with the CPU)
 ) (
     input  logic     clk,
-    input  logic     rst_n,         // core_rst_n
+    input  logic     rst_n,    // core_rst_n
 
-    input  pcie_id_t completer_id,  // the core ID (cfg_if)
-    input  logic     msi_en,        // MSI Enable
-    input  logic     bme,           // Bus Master Enable
-    output logic     msi_req,       // to cfg.int_req, held until msi_rdy
-    input  logic     msi_rdy,       // cfg.int_rdy
-    output logic     pass,          // a MemRd to BAR0 has been taken
+    input  pcie_id_t id,       // the core ID (cfg_if)
+    input  logic     msi_en,   // MSI Enable
+    input  logic     bme,      // Bus Master Enable
+    output logic     msi_req,  // to cfg.int_req, held until msi_rdy
+    input  logic     msi_rdy,  // cfg.int_rdy
+    output logic     pass,     // a MemRd to BAR0 has been taken
 
-    trn_rx_if.dst    rx_tl,         // TLPs from above
-    trn_rx_if.src    rx_pio,        // on to the hw_pio of BAR0
-    trn_tx_if.src    tx_db          // the doorbell's MWr
+    trn_rx_if.dst    rx_tl,    // TLPs from above
+    trn_rx_if.src    rx_pio,   // on to the hw_pio of BAR0
+    trn_tx_if.src    tx_db     // the doorbell's MWr
 );
 
   typedef enum logic [1:0] {
@@ -139,7 +139,7 @@ module msi_doorbell
       mwr_h0.tlp_type     = TLP_TYPE_MEM;
       mwr_h0.length       = tlp_len_t'(1);
       mwr_h1              = '0;
-      mwr_h1.requester_id = completer_id;
+      mwr_h1.requester_id = id;
       mwr_h1.first_be     = 4'hF;
     end
 
@@ -209,7 +209,7 @@ module msi_doorbell
     assign pass           = 1'b0;
 
     logic  unused;  // the inputs of g_on
-    assign unused = ^{clk, rst_n, completer_id, msi_en, bme, msi_rdy, tx_db.rdy, tx_db.free_words};
+    assign unused = ^{clk, rst_n, id, msi_en, bme, msi_rdy, tx_db.rdy, tx_db.free_words};
   end
 
 endmodule : msi_doorbell

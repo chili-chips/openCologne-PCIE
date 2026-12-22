@@ -538,6 +538,17 @@ package tl_pkg;
     SZ_4096B = 3'd5
   } pcie_size_e;
 
+  // a size in bytes; 6 and 7 (reserved) as 4096
+  function automatic logic [12:0] pcie_size_bytes(input pcie_size_e sz);
+    return (sz > SZ_4096B) ? 13'd4096 : 13'd128 << sz;
+  endfunction
+
+  // CplDs and TLPs up to 256 bytes: Max_Payload_Size above 128, and the
+  // buffers (PCIE_MPS_BYTES) hold 256
+  function automatic logic pcie_mps_256(input pcie_size_e max_payload);
+    return (PCIE_MPS_BYTES == 256) & (max_payload != SZ_128B);
+  endfunction
+
   typedef struct packed {
     logic        write;   // [46]
     cfg_reg_e    regnum;  // [45:36]
@@ -581,10 +592,10 @@ package tl_pkg;
     ASPM_L0S_L1 = 2'd3
   } aspm_e;
 
+  // a Type 0 configuration write's target: our ID, to capture
   typedef struct packed {
-    logic       capture;  // [13]
-    logic [7:0] bus;      // [12:5]
-    logic [4:0] device;   // [4:0]
+    logic     capture;  // [16]
+    pcie_id_t target;   // [15:0]
   } tl_id_t;
 
   typedef struct packed {
@@ -740,6 +751,39 @@ package tl_pkg;
     logic       corr_report_en;      // [0]
   } dev_ctl_t;
 
+  // Device Control 2 (7.8.16): only Completion Timeout Disable is ours
+  typedef struct packed {
+    logic [10:0] rsvd;         // [15:5]
+    logic        cto_dis;      // [4]    Completion Timeout Disable (PLUS_DMA)
+    logic [3:0]  cpl_timeout;  // [3:0]  Completion Timeout Value: 0, the default range
+  } dev_ctl2_t;
+
+  // MSI capability (6.8.1): its first DW, the address and the data
+  typedef struct packed {
+    logic [8:0]  rsvd;    // [31:23] [23] 64 bit Address Capable reads 1 (config_space)
+    logic [2:0]  mme;     // [22:20] Multiple Message Enable
+    logic [2:0]  mmc;     // [19:17] Multiple Message Capable: 0, one vector
+    logic        enable;  // [16]   MSI Enable
+    logic [15:0] head;    // [15:0] next pointer, capability ID: constants, read as such
+  } msi_ctl_t;
+
+  typedef struct packed {
+    logic [29:0] addr;  // [31:2]
+    logic [1:0]  rsvd;  // [1:0]
+  } msi_addr_t;
+
+  typedef struct packed {
+    logic [15:0] rsvd;  // [31:16]
+    logic [15:0] data;  // [15:0]
+  } msi_data_t;
+
+  // the error Messages to send (2.2.8.3), config_space to cpl_gen: a pulse each
+  typedef struct packed {
+    logic fatal;     // [2]   ERR_FATAL
+    logic nonfatal;  // [1]   ERR_NONFATAL
+    logic cor;       // [0]   ERR_COR
+  } err_msg_t;
+
   typedef struct packed {
     logic [9:0] rsvd0;              // [15:6]
     logic       trans_pending;      // [5]
@@ -757,9 +801,8 @@ package tl_pkg;
 
   // What the configuration space tells the rest of the core
   typedef struct packed {
-    logic        ext_synch;          // [175]   Link Control: Extended Synch, to the LTSSM
-    logic [7:0]  bus_number;         // [174:167]
-    logic [4:0]  device_number;      // [166:162]
+    logic        ext_synch;          // [178]   Link Control: Extended Synch, to the LTSSM
+    pcie_id_t    id;                 // [177:162] our ID: the bus and device captured, function 0
     logic        memory_enable;      // [161]
     logic        bus_master_enable;  // [160]
     logic [31:0] bar0_base;          // [159:128]

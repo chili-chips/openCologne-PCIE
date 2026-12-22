@@ -11,46 +11,47 @@
 //==========================================================================
 
 interface cfg_if
+  import dll_pkg::*;  // fc_hdr_t
   import tl_pkg::*;
 ();
 
   // Our ID, captured from every Type 0 CfgWr to function 0 (UG477
   // cfg_bus_number, cfg_device_number, cfg_function_number): the Completer ID
   // of our Completions.
-  pcie_id_t       id;
+  pcie_id_t id;
 
   // MSI (UG477 cfg_interrupt_*). The SOC holds int_req until int_rdy, a
   // pulse when the TL starts the MSI MWr, after every TLP the SOC sent
   // before. Without MSI Enable and Bus Master Enable, int_rdy comes at once
   // and no MSI goes (cpl_gen).
-  logic           msi_en;  // cfg_interrupt_msienable
-  logic           bme;  // Bus Master Enable (UG477 cfg_command[2])
-  logic           int_req;  // cfg_interrupt
-  logic           int_rdy;  // cfg_interrupt_rdy
+  logic     msi_en;  // cfg_interrupt_msienable
+  logic     bme;  // Bus Master Enable (UG477 cfg_command[2])
+  logic     int_req;  // cfg_interrupt
+  logic     int_rdy;  // cfg_interrupt_rdy
 
   // Command and Device Control, as in UG477, for a requester (the DMA): Bus
   // Master Enable, Max_Payload_Size, Max_Read_Request_Size
-  command_t       command;  // cfg_command
-  dev_ctl_t       dcommand;  // cfg_dcommand: max_payload [7:5], max_read_req [14:12]
-  logic           cto_dis;  // Completion Timeout Disable (UG477 cfg_dcommand2[4])
+  command_t command;  // cfg_command
+  dev_ctl_t dcommand;  // cfg_dcommand: max_payload [7:5], max_read_req [14:12]
+  logic     cto_dis;  // Completion Timeout Disable (UG477 cfg_dcommand2[4])
 
   // Ours, not UG477's: a non-posted request from TRN (the DMA's MRd) went to
   // the link, a one-PCLK pulse with its Tag. Its Completion Timeout starts
   // here (2.8), not while the TL holds it. rd_drop with it: the TL dropped
   // it without Bus Master Enable, so it never reached the link.
-  logic           rd_sent;
-  logic           rd_drop;
-  tlp_tag_t       rd_tag;
+  logic     rd_sent;
+  logic     rd_drop;
+  tlp_tag_t rd_tag;
 
   // Non-posted header credits the user may still use: UG477 fc_nph with
   // fc_sel 100b (Transmit Credits Available Space). Above 0: a request written
   // now never waits for a credit in the TL. 80h-FFh negative, 7Fh infinite.
-  logic     [7:0] fc_nph;
+  fc_hdr_t  fc_nph;
 
   // Ours, not UG477's: a non-posted request from TRN went into the TX buffer,
   // a one-PCLK pulse a clock after its first beat. fc_nph counts it 2 clocks
   // later. The TL decodes it from its own flops, so the user need not.
-  logic           nph_in;
+  logic     nph_in;
 
   modport core(
       output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
@@ -61,6 +62,13 @@ interface cfg_if
       input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
       nph_in,
       output int_req
+  );
+
+  // inputs only: a block beside the TL (dma_top). Its MSI request joins
+  // int_req in pcie_core
+  modport mon(
+      input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
+      nph_in
   );
 endinterface : cfg_if
 // -----------------------------------------------------------------------------

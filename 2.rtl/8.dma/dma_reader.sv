@@ -33,46 +33,47 @@
 
 module dma_reader
   import top_pkg::*;
+  import dma_pkg::*;
 #(
-    parameter  int TAGS   = DMA_TAGS,
-    parameter  int MAX_DW = DMA_MAX_DW,
-    localparam int CW     = $clog2(MAX_DW) + 1
+    parameter int TAGS = DMA_TAGS
 ) (
-    input  logic               clk,
-    input  logic               rst_n,
-    input  logic               enable,
-    output logic               idle,
+    input  logic   clk,
+    input  logic   rst_n,
+    input  logic   enable,
+    output logic   idle,
 
-    // the next piece of the table's head (dma_table)
-    input  logic               pc_vld,
-    output logic               pc_rdy,
-    input  dma_addr_t          pc_addr,
-    input  logic      [9:0]    pc_words,      // 64-bit words
-    input  logic               pc_last,
-    input  logic               pc_irq_dis,
-    input  logic               pc_first,
-    output logic               retire,
-    output logic               retire_first,
-    output logic               irq,
+    // the next piece of the table's head (dma_table: dma_piece_t)
+    axis_if.slave  s_axis_pc,
+    output logic   retire,
+    output logic   retire_first,
+    output logic   irq,
 
-    // dma_tags
-    output logic               req_vld,
-    input  logic               req_rdy,
-    output dma_addr_t          req_addr,
-    output logic      [CW-1:0] req_dw,
-    input  logic               t_vld,
-    output logic               t_rdy,
-    input  logic      [  63:0] t_dat,
-    input  logic               t_last,
-    input  logic               t_err,
+    // dma_tags: reads out (dma_req_t), their data back (dma_rd_dat_t)
+    axis_if.master m_axis_req,
+    axis_if.slave  s_axis_rd,
 
-    // the stream out
-    output logic               src_vld,
-    input  logic               src_rdy,
-    output logic      [63:0]   src_dat
+    // the stream out (dma_word_t)
+    axis_if.master m_axis_dma
 );
 
   localparam int MW = $clog2(TAGS + 1);
+
+  // the streams' words
+  dma_piece_t  pc;
+  dma_rd_dat_t rd;
+  dma_req_t    req;
+
+  assign pc               = dma_piece_t'(s_axis_pc.tdata);
+  assign rd               = dma_rd_dat_t'(s_axis_rd.tdata);
+
+  // a word a beat: no tkeep, tuser or tlast
+  assign m_axis_req.tdata = DMA_REQ_W'(req);
+  assign m_axis_req.tkeep = '1;
+  assign m_axis_req.tuser = '0;
+  assign m_axis_req.tlast = 1'b1;
+  assign m_axis_dma.tkeep = '1;
+  assign m_axis_dma.tuser = '0;
+  assign m_axis_dma.tlast = 1'b1;
 
 
   // what each read out is, in request order
@@ -96,26 +97,26 @@ module dma_reader
   logic                     take;  // a beat from dma_tags
   logic                     done;  // a read's last beat
 
-  assign drop         = draining | halt;
-  assign go           = enable & ~drop;
-  assign req_vld      = pc_vld & go & (m_cnt != MW'(TAGS));
-  assign req_addr     = pc_addr;
-  assign req_dw       = CW'({pc_words, 1'b0});
-  assign pc_rdy       = req_rdy & go & (m_cnt != MW'(TAGS));
-  assign issue        = pc_vld & pc_rdy;
+  assign drop              = draining | halt;
+  assign go                = enable & ~drop;
+  assign m_axis_req.tvalid = s_axis_pc.tvalid & go & (m_cnt != MW'(TAGS));
+  assign req.addr          = pc.addr;
+  assign req.dw            = dma_dw_t'({pc.words, 1'b0});
+  assign s_axis_pc.tready  = m_axis_req.tready & go & (m_cnt != MW'(TAGS));
+  assign issue             = s_axis_pc.tvalid & s_axis_pc.tready;
 
-  assign m            = meta[m_rp];
-  assign src_vld      = t_vld & ~drop & ~t_err;
-  assign src_dat      = t_dat;
-  assign t_rdy        = drop | t_err | src_rdy;
-  assign take         = t_vld & t_rdy;
-  assign done         = take & t_last;
+  assign m                 = meta[m_rp];
+  assign m_axis_dma.tvalid = s_axis_rd.tvalid & ~drop & ~rd.err;
+  assign m_axis_dma.tdata  = rd.dat;
+  assign s_axis_rd.tready  = drop | rd.err | m_axis_dma.tready;
+  assign take              = s_axis_rd.tvalid & s_axis_rd.tready;
+  assign done              = take & rd.last;
 
-  assign fail         = take & t_err & ~drop;
-  assign retire       = done & ~drop & ~t_err & m.last;
-  assign retire_first = m.desc_first;
-  assign irq          = retire & ~m.irq_dis;
-  assign idle         = (m_cnt == '0);
+  assign fail              = take & rd.err & ~drop;
+  assign retire            = done & ~drop & ~rd.err & m.last;
+  assign retire_first      = m.desc_first;
+  assign irq               = retire & ~m.irq_dis;
+  assign idle              = (m_cnt == '0);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -130,7 +131,7 @@ module dma_reader
     end
     else begin
       if (issue) begin
-        meta[m_wp] <= '{last: pc_last, irq_dis: pc_irq_dis, desc_first: pc_first};
+        meta[m_wp] <= '{last: pc.last, irq_dis: pc.irq_dis, desc_first: pc.first};
         m_wp       <= m_wp + 1'b1;
       end
       if (done) begin

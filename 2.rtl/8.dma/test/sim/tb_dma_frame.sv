@@ -32,6 +32,7 @@
 module tb_dma_frame
   import top_pkg::*;
   import tl_pkg::*;
+  import dma_pkg::*;
   import dma_frame_pkg::*;
   import rnd_pkg::*;
 ;
@@ -85,6 +86,21 @@ module tb_dma_frame
   logic [63:0] chk_dat = '0;
   link_cnt_t   lnk = '0;
 
+  // the bench's flat signals on the DUT's streams
+  axis_if #(.DATA_W(DMA_WORD_W)) gen ();
+  axis_if #(.DATA_W(DMA_WORD_W)) chk ();
+
+  assign gen_vld    = gen.tvalid;
+  assign gen_dat    = gen.tdata;
+  assign gen.tready = gen_rdy;
+  assign chk.tvalid = chk_vld;
+  assign chk.tdata  = chk_dat;
+  assign chk_rdy    = chk.tready;
+  // a word a beat: no tkeep, tuser or tlast
+  assign chk.tkeep = '1;
+  assign chk.tuser = '0;
+  assign chk.tlast = 1'b1;
+
   dma_frame_test u_dut (
       .clk      (clk),
       .rst_n    (rst_n),
@@ -94,14 +110,10 @@ module tb_dma_frame
       .raddr    (raddr),
       .rdata    (rdata),
       .gen_on   (gen_on),
-      .gen_vld  (gen_vld),
-      .gen_rdy  (gen_rdy),
-      .gen_dat  (gen_dat),
+      .m_axis_gen (gen),
       .chk_on   (chk_on),
-      .chk_rdy  (chk_rdy),
-      .chk_vld  (chk_vld),
       .chk_last (chk_last),
-      .chk_dat  (chk_dat),
+      .s_axis_chk (chk),
       .lnk      (lnk)
   );
 

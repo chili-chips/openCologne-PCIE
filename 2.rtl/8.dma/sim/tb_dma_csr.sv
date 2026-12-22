@@ -21,6 +21,7 @@
 
 module tb_dma_csr
   import top_pkg::*;
+  import dma_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -44,10 +45,9 @@ module tb_dma_csr
   trn_rx_if rx ();
   trn_tx_if tx ();
 
-  logic [31:0] w_value_hi, w_value_lo, r_value_hi, r_value_lo;
-  logic [31:0] w_addr_msb, r_addr_msb;
+  dma_chan_ctl_t w_ctl, r_ctl;  // the DUT's channel registers
+  dma_chan_sta_t w_sta, r_sta;
   logic [31:0] w_msb_pushed = '0, r_msb_pushed = '0;  // address [63:32] beside the last push
-  logic        w_we_stb, w_loop_prog_n, w_reset_stb, w_enable, r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
   logic        loopback, msi_req;
   logic [31:0] w_loop_status = 32'h0003_0011;
   logic [31:0] r_loop_status = 32'h0004_0022;
@@ -60,16 +60,13 @@ module tb_dma_csr
   logic        unexpected = 1'b0;
   logic        msi_rdy = 1'b0;
 
+  assign w_sta = '{loop_status: w_loop_status, level: w_level, idle: w_idle};
+  assign r_sta = '{loop_status: r_loop_status, level: r_level, idle: r_idle};
+
   dma_csr dut (
-      .clk(clk), .rst_n(rst_n), .completer_id(CPL_ID), .link_up(1'b1), .msi_enabled(1'b1), .bme(1'b1),
+      .clk(clk), .rst_n(rst_n), .id(CPL_ID), .link_up(1'b1), .msi_en(1'b1), .bme(1'b1),
       .mrrs_bytes(13'd512), .mps_bytes(13'd256), .rx(rx), .tx(tx),
-      .w_value_hi(w_value_hi), .w_value_lo(w_value_lo), .w_addr_msb(w_addr_msb), .w_we_stb(w_we_stb),
-      .w_loop_prog_n(w_loop_prog_n),
-      .w_reset_stb(w_reset_stb), .w_enable(w_enable), .w_loop_status(w_loop_status), .w_level(w_level),
-      .w_idle(w_idle), .r_value_hi(r_value_hi), .r_value_lo(r_value_lo), .r_addr_msb(r_addr_msb),
-      .r_we_stb(r_we_stb),
-      .r_loop_prog_n(r_loop_prog_n), .r_reset_stb(r_reset_stb), .r_enable(r_enable),
-      .r_loop_status(r_loop_status), .r_level(r_level), .r_idle(r_idle), .loopback(loopback), .irqs(irqs),
+      .w_ctl(w_ctl), .w_sta(w_sta), .r_ctl(r_ctl), .r_sta(r_sta), .loopback(loopback), .irqs(irqs),
       .cpl_err(cpl_err), .unexpected(unexpected),
       .msi_req(msi_req), .msi_rdy(msi_rdy)
   );
@@ -79,12 +76,12 @@ module tb_dma_csr
 
   always @(posedge clk) begin
     tx.rdy <= (urnd() % 3) != 0;
-    if (w_we_stb) n_we_w++;
-    if (r_we_stb) n_we_r++;
-    if (w_we_stb) w_msb_pushed <= w_addr_msb;
-    if (r_we_stb) r_msb_pushed <= r_addr_msb;
-    if (w_reset_stb) n_rst_w++;
-    if (r_reset_stb) n_rst_r++;
+    if (w_ctl.we_stb) n_we_w++;
+    if (r_ctl.we_stb) n_we_r++;
+    if (w_ctl.we_stb) w_msb_pushed <= w_ctl.addr_msb;
+    if (r_ctl.we_stb) r_msb_pushed <= r_ctl.addr_msb;
+    if (w_ctl.reset_stb) n_rst_w++;
+    if (r_ctl.reset_stb) n_rst_r++;
   end
 
   task automatic check(input string what, input logic [31:0] got, input logic [31:0] exp);
@@ -269,8 +266,8 @@ module tb_dma_csr
     for (int i = 0; i < 3; i++) begin
       wr1(16'hC004, 32'h0300_2000 + 32'(i));
       wr1(16'hC008, 32'h1000_0000 + 32'(i * 8192));
-      check("writer value_hi", w_value_hi, 32'h0300_2000 + 32'(i));
-      check("writer value_lo", w_value_lo, 32'h1000_0000 + 32'(i * 8192));
+      check("writer value_hi", w_ctl.value_hi, 32'h0300_2000 + 32'(i));
+      check("writer value_lo", w_ctl.value_lo, 32'h1000_0000 + 32'(i * 8192));
       wr1(16'hC00C, 32'h0000_0010 + 32'(i));  // push, address [63:32]
       check("writer address [63:32] with the push", w_msb_pushed, PLUS_DMA_ADDR64 ? 32'h0000_0010 + 32'(i) : 32'h0);
     end
@@ -279,8 +276,8 @@ module tb_dma_csr
     repeat (3) @(posedge clk);
     check("writer pushes", 32'(n_we_w), 32'd3);
     check("writer resets", 32'(n_rst_w), 32'd1);
-    check("writer loop_prog_n", 32'(w_loop_prog_n), 32'd1);
-    check("writer enable", 32'(w_enable), 32'd1);
+    check("writer loop_prog_n", 32'(w_ctl.loop_prog_n), 32'd1);
+    check("writer enable", 32'(w_ctl.enable), 32'd1);
     // the reader's, multi-DW: value_hi, value_lo in one MemWr
     wr1(16'hC03C, 32'h1);
     begin
@@ -294,11 +291,11 @@ module tb_dma_csr
     wr1(16'hC020, 32'h1);
     wr1(16'hC040, 32'h1);  // loopback
     repeat (3) @(posedge clk);
-    check("reader value_hi", r_value_hi, 32'h0200_2000);
-    check("reader value_lo", r_value_lo, 32'h2000_0000);
+    check("reader value_hi", r_ctl.value_hi, 32'h0200_2000);
+    check("reader value_lo", r_ctl.value_lo, 32'h2000_0000);
     check("reader pushes", 32'(n_we_r), 32'd1);
-    check("reader loop_prog_n", 32'(r_loop_prog_n), 32'd0);
-    check("reader enable", 32'(r_enable), 32'd1);
+    check("reader loop_prog_n", 32'(r_ctl.loop_prog_n), 32'd0);
+    check("reader enable", 32'(r_ctl.enable), 32'd1);
     check("reader resets", 32'(n_rst_r), 32'd1);
     check("loopback", 32'(loopback), 32'd1);
     // read the bank back, 17 DWs in one MemRd
