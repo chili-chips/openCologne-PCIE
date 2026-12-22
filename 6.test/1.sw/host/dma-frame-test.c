@@ -327,6 +327,29 @@ static int print_rec(void)
     return 1;
 }
 
+// Faults in the frames that fit whole in 'words' frame words, planted one
+// frame in 'every' as the EP does; our own generator counts them. The EP's
+// count (DFT_PLANTED) is higher: its generator runs ahead into the Writer's
+// FIFO and past the end of the run, words we never read
+static unsigned planted_in(const dft_geom_t *g, unsigned fault, unsigned every, uint64_t words)
+{
+    uint64_t *f  = malloc(8 * (dft_words(g) + 1));
+    uint64_t  at = 0;
+    unsigned  n  = 0;
+    dft_gen_t x;
+    dft_gen_start(&x, g, fault, every);
+    for (;;) {
+        unsigned p = (unsigned)x.planted;
+        at += dft_gen_frame(&x, f);
+        if (at > words) {  // this frame cut off
+            n = p;
+            break;
+        }
+    }
+    free(f);
+    return n;
+}
+
 static int board(const char *dev, dft_geom_t *g, const run_t *r)
 {
     static struct litepcie_dma_ctrl dma;
@@ -441,9 +464,12 @@ static int board(const char *dev, dft_geom_t *g, const run_t *r)
         printf("EP -> host: %.1f MB/s, %llu frames sent, %u faults planted, %llu buffers lost by the host\n",
                c2h_bytes / secs / 1e6, (unsigned long long)rd(DFT_SENT), rd(DFT_PLANTED), (unsigned long long)lost);
         if (r->ep_fault) {
+            // every fault in the frames we got whole caught; a lost buffer breaks the count
             uint32_t planted = rd(DFT_PLANTED);
-            int      ok      = planted > 0 && dft_chk_count(chk, r->ep_fault) >= planted - 1;  // the last may be cut off
-            printf("EP -> host: planted %s faults %s\n", dft_fault_name[r->ep_fault], ok ? "caught" : "NOT CAUGHT");
+            unsigned whole   = planted_in(g, r->ep_fault, r->ep_every, (uint64_t)c2h_bufs * (DMA_BUFFER_SIZE / 8 - 1));
+            int      ok      = lost == 0 && whole > 0 && planted >= whole && dft_chk_count(chk, r->ep_fault) >= whole;
+            printf("EP -> host: planted %s faults, %u in whole frames: %s\n", dft_fault_name[r->ep_fault], whole,
+                   ok ? "caught" : "NOT CAUGHT");
             fail |= !ok;
         }
         else {
