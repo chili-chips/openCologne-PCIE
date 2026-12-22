@@ -53,6 +53,9 @@ module dma_fifo
   assign m_axis.tlast  = 1'b1;
   assign out_rdy       = m_axis.tready;
 
+  logic  unused_last;  // a word a beat: tlast is not read
+  assign unused_last = s_axis.tlast;
+
   logic push;
   logic pop;
 

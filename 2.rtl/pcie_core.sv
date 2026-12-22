@@ -22,7 +22,8 @@
 //   - dma_top (PLUS_DMA): LitePCIe's DMA, on TRN below the TL. It takes the
 //     Completions and the requests to its registers (BAR0 0x8000-0xFFFF),
 //     and sends its MRd, MemWr and CplD between the TLPs from below. Its MSI
-//     shares the one vector (cfg.int_req).
+//     shares the one vector (cfg.int_req). Without it there is no
+//     requester: every Completion is Unexpected (AER), then dropped.
 //   - hw_pio, one per BAR (PLUS_BAR2_BURSTPIO, PLUS_BAR1_PIO, PLUS_BAR0_PIO:
 //     no CPU): PIO in hardware, block RAM and the user's soc_if (top_pkg
 //     BARn_SOC_IF). Each serves the MemWr and MemRd of its BAR and passes the
@@ -155,7 +156,7 @@ module pcie_core
   );
 
   logic     dma_msi_req;
-  cpl_err_t dma_cpl_err;  // the DMA's failed reads, to the Status registers
+  cpl_err_t dma_cpl_err;  // the DMA's failed reads, or stray Cpls: Status, AER
   logic     dma_rd_pend;  // it has reads outstanding
 
   tl_top u_tl (
@@ -210,8 +211,26 @@ module pcie_core
     );
   end
   else begin : g_no_dma
+    // No requester, so every Completion is an Unexpected Completion (2.3.2).
+    // One pulse a TLP, on its last beat, for AER. The TLP goes on and is
+    // dropped below, by the firmware or at BAR0's hw_pio
+    logic cpl_unexp;
+
+    always_ff @(posedge pclk or negedge core_rst_n) begin
+      if (!core_rst_n) begin
+        cpl_unexp <= 1'b0;
+      end
+      else begin
+        cpl_unexp <= trn_rx.vld & trn_rx.rdy & trn_rx.eof & trn_rx.cpl;
+      end
+    end
+
+    always_comb begin
+      dma_cpl_err            = '0;
+      dma_cpl_err.unexpected = cpl_unexp;
+    end
+
     assign dma_msi_req      = 1'b0;
-    assign dma_cpl_err      = '0;
     assign dma_rd_pend      = 1'b0;
     assign dm_rx.dat        = trn_rx.dat;
     assign dm_rx.eof        = trn_rx.eof;

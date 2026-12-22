@@ -119,7 +119,6 @@ module dma_top
   dma_chan_ctl_t r_ctl, w_ctl;  // each channel's registers
   dma_chan_sta_t r_sta, w_sta;
   logic r_irq, w_irq, loopback;
-  logic unexpected;  // an Unexpected Completion
   logic ft_we;  // the DMA test's registers
   logic [8:0] ft_waddr, ft_raddr;
   logic [31:0] ft_wdata, ft_rdata;
@@ -146,7 +145,6 @@ module dma_top
       .ft_raddr   (ft_raddr),
       .ft_rdata   (ft_rdata),
       .cpl_err    (cpl_err),
-      .unexpected (unexpected),
       .irqs       ({w_irq, r_irq}),
       .msi_req    (msi_req),
       .msi_rdy    (cfg.int_rdy)
@@ -231,8 +229,7 @@ module dma_top
       .cpl        (rx_cpl),
       .m_axis_rd  (rd_dat),
       .pend       (rd_pend),
-      .cpl_err    (cpl_err),
-      .unexpected (unexpected)
+      .cpl_err    (cpl_err)
   );
 
   // ---- Loopback, Writer ------------------------------------------------------
@@ -296,6 +293,11 @@ module dma_top
   assign wr_in.tkeep  = '1;
   assign wr_in.tuser  = '0;
   assign wr_in.tlast  = 1'b1;
+
+  // ... so no block reads tlast
+  logic unused_last;
+  assign unused_last = ^{r_pc.tlast, w_pc.tlast, rd_req.tlast, mrd.tlast, rd_dat.tlast,
+                         rd_out.tlast, wr_req.tlast, wr_dat.tlast};
 
   // the Reader's stream waits for the checker, or for the loopback
   always_comb begin

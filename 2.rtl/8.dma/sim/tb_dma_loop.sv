@@ -90,7 +90,6 @@ module tb_dma_loop
       .m_axis_pc(w_pc), .retire(w_ret), .retire_first(w_ret_first)
   );
 
-  logic          unexpected;
   cpl_err_t      cpl_err;
 
   axis_if #(.DATA_W(DMA_REQ_W)) rd_req ();
@@ -128,7 +127,7 @@ module tb_dma_loop
       .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .sent(mrd_go), .sent_drop(1'b0),
       .sent_tag(go_tag), .s_axis_req(rd_req), .m_axis_mrd(mrd), .cpl(cpl),
       .m_axis_rd(rd_dat),
-      .pend(/*LINT:OK*/), .cpl_err(cpl_err), .unexpected(unexpected)
+      .pend(/*LINT:OK*/), .cpl_err(cpl_err)
   );
 
   // loopback: the Reader's stream into the Writer
@@ -346,7 +345,7 @@ module tb_dma_loop
     if (w_ret) n_wret++;
     if (r_irq) n_rirq++;
     if (w_irq) n_wirq++;
-    if (unexpected) n_unexp++;
+    if (cpl_err.unexpected) n_unexp++;
     if (cpl_err.timeout) n_to++;
     if (cpl_err.ur) n_ur++;
   end

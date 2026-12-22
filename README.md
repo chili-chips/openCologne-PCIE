@@ -346,7 +346,7 @@ ep-link-test                                                      our top-level 
 
 <table>
   <tr><th>It gives us</th><th>It does not give</th></tr>
-  <tr><td>Linux drivers on our RTL: LitePCIe's <code>litepcie.ko</code> and <code>litepcie_util</code>, our <a href="6.test/README.md">ep-link-test</a></td><td>Speed. Timing is simulated; QEMU's wall clock is not hardware speed. Our numbers come from the <a href="#performance-metrics">BFM host profiles and the board</a></td></tr>
+  <tr><td>Linux drivers on our RTL: LitePCIe's <code>litepcie.ko</code> and <code>litepcie_util</code>, our <a href="6.test/README.md">ep-link-test</a></td><td>Speed. Timing is simulated; QEMU's wall clock is not hardware speed. Our numbers come from the <a href="6.test/README.md#performance">BFM host profiles and the board</a></td></tr>
   <tr><td>Driver work without a card or an FPGA build</td><td>The PHY: the run starts at the PIPE</td></tr>
   <tr><td>A CI run of the whole chain, from <code>lspci</code> to DMA with MSI</td><td>Our config space as is: the guest sees card_vfu's header and capabilities (IDs, class, BAR sizes are ours). No FLR or hot reset</td></tr>
 </table>
@@ -416,7 +416,7 @@ Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole 
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
 
-2026-12-21, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
+2026-12-21, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](6.test/README.md#performance).
 
 --------------------
 
@@ -494,83 +494,12 @@ What the rows mean:
 - **Error injection:** the test corrupts data on purpose, to prove the checker would see a real error: "0 errors" means something only if a planted one is caught.
 - **Analysis on the card:** the FPGA computes each frame's statistics on the way and sends them with the frame, so the host's CPU does less.
 
-**The board is faster than our model of this host.** EP to host, the board's 219.1 MB/s matches simulation (215 behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)). Host to EP, the model answers our reads in 64-byte Completions (RCB 64), which caps it near 178 MB/s. The board moved 224.3, as much as our core does with no host in the way ([below](#performance-metrics)). So this CM5 likely sends larger Completions, and the model needs a new fit.
+**The board is faster than our model of this host.** EP to host, the board's 219.1 MB/s matches simulation (215 behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)). Host to EP, the model answers our reads in 64-byte Completions (RCB 64), which caps it near 178 MB/s. The board moved 224.3, as much as our core does with no host in the way ([Performance](6.test/README.md#performance)). So this CM5 likely sends larger Completions, and the model needs a new fit.
 
 --------------------
 # Performance Metrics
 
-<div align="center"><img alt="Throughput in MB/s, host to EP and EP to host. Linux CPU: Firmware PIO 0.49 and 0.25 with 4 bytes, 0.66 and 0.47 with 8; Burst PIO 41 and 3.2 with 4, 62 and 5.8 with 8, 178 and 31 with 64. Embedded eduBOS5: PIO 3.8 and 0.8 with 4 bytes, 13.5 and 6.1 with 128. Hardware bursts of 128 bytes: 205 and 182; of 256 bytes: 220 and 197. DMA with 128 bytes: 185 and 185; with 256 bytes: 206 and 206; no host limit" src="0.doc/2.rtl/dma-throughput.svg" width="85%"></div>
-
-- **On Linux, DMA beats 8-byte PIO more than 3 times toward the EP, and 35 times toward the host.** And the CPU is free.
-- **With full packets back to back, Burst PIO and DMA are in the same class.** Both are hardware on the same link.
-- **DMA is for long transfers.** For a packet or less, use PIO ([below](#one-packet-or-many-when-dma-pays-off)).
-- **256-byte packets need the host to agree** (Max_Payload_Size; [how to check](2.rtl/8.dma/README.md#max_payload_size-128-or-256-bytes)).
-
-#### Speed of our Access Methods
-
-Expressed in user-visible MByte/s of data. Each way in/out keeps its speed within 1.5%, regardless of other build options.
-
-<table>
-<tr><th rowspan="2">Way in</th><th rowspan="2">Build option</th><th rowspan="2">Direction</th><th colspan="3">A Linux CPU's access</th><th colspan="2">Full packets</th></tr>
-<tr><th>4 B</th><th>8 B</th><th>64 B</th><th>128 B</th><th>256 B</th></tr>
-<tr><td rowspan="2">⚡ <b>BAR0 in hardware</b><br><sub>or BAR2, Burst PIO</sub></td><td rowspan="2"><b>default</b><br><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td>host → EP</td><td align="right">40.6</td><td align="right">62</td><td align="right">178</td><td align="right"><b>205</b></td><td align="right"><b>220</b></td></tr>
-<tr><td>EP → host</td><td align="right">3.2</td><td align="right">5.8</td><td align="right">31</td><td align="right"><b>182</b></td><td align="right"><b>197</b></td></tr>
-<tr><td rowspan="2">🧠 <b>BAR0, eduBOS5 firmware</b></td><td rowspan="2"><code>PLUS_EDUBOS5</code></td><td>host → EP</td><td align="right">0.49</td><td align="right">0.66</td><td align="right">2.9</td><td align="center">–</td><td align="center">–</td></tr>
-<tr><td>EP → host</td><td align="right">0.25</td><td align="right">0.47</td><td align="right">2.8</td><td align="right">5.6</td><td align="right">5.6</td></tr>
-<tr><td rowspan="2">🚚 <b>DMA</b></td><td rowspan="2"><code>PLUS_DMA</code></td><td>host → EP</td><td colspan="3" rowspan="2" align="center"><sub>a DMA moves full packets only</sub></td><td align="right">185</td><td align="right">206</td></tr>
-<tr><td>EP → host</td><td align="right">185</td><td align="right">206</td></tr>
-</table>
-
-- **4, 8 and 64 B:** one load or store of a Linux CPU (64 is write-combined: on BAR2 from user space, on BAR0 with a kernel driver). **128 and 256 B:** full packets, from host hardware (bursts) or the DMA.
-- **– :** no such access. The firmware answers bursts only for reads: about 90 µs for a 512-byte read.
-- **Small differences:** without the CPU, BAR2 writes 4 B at 41.3. `PLUS_DMA_ADDR64` costs the DMA loop 1.9 % at 256 B and 3.7 % at 128: its headers are longer ([64-bit addresses](2.rtl/8.dma/README.md#64-bit-addresses)).
-- **eduBOS5 as the *host*** (openPCIE's Root Complex, not measured here): 3.8 / 0.8 MB/s with 4 bytes, 13.5 / 6.1 with 128.
-
-Measured 2026-12-18 in co-simulation, our RTL against openPCIE_BFM's Root Complex with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits), Gen1 x1 ([`5.sim/run-perf.sh`](5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256, DMA with an MSI every 64 buffers (`MSI_EVERY`). These are our core's own rates; a real host takes some away ([below](#with-a-real-host)). Size per build: [Build options](#build-options-size-and-utilization).
-
-#### With a real host
-
-The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. Both models answer our reads in 64-byte Completions (their RCB), so host to EP stops near 178 in them; the real CM5 is not held there (the board row). Their memory latency (0.5-1 µs) costs nothing: our 4 reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
-
-<table>
-<tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
-<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>206.2 / 205.9</sub></td></tr>
-<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>177.8</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
-<tr><td><sub><b>The CM5 board</b> (<code>PLUS_DMA_TEST</code>, 2026-12-21)</sub></td><td><sub>219.1</sub></td><td><sub>224.3</sub></td><td><sub>– / 216.6</sub></td><td><sub>–</sub></td></tr>
-<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>195.3 / 181.1</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
-</table>
-
-EP to host, the board matches the model within 2 %. Host to EP it beats `cm5_rpi` by 26 %: the model's 64-byte Completions do not hold on this CM5 ([Rates](#rates), [fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
-
-The CM5's CPU, build +BAR2 +DMA, on BAR2:
-
-- **PIO writes hit the host's ceiling, not ours.** The CM5 issues about 4.9 million writes a second at any size. So 4- and 8-byte writes reach 20 and 39 MB/s, not 41 and 62.
-- **64-byte write-combined writes match the table within 3 %.** DMA on the board: [above](#rates).
-- **Reads one at a time are about 40 % slower:** the CM5 adds about 1 µs to each. A CPU reading an array keeps about 4 in flight: 7.8 and 15 MB/s with 4 and 8 bytes, more than the table's.
-
-**Write-combined from user space.** A BAR that is only RAM is prefetchable (BAR2, 64-bit), so Linux gives user space `resource2_wc`, no driver needed. The board's 64-byte write-combined writes (182 MB/s) went through a kernel `ioremap_wc()` mapping ([details](2.rtl/8.dma/README.md#prefetchable-bar2-write-combined-writes-from-user-space)).
-
-#### Time it takes to transfer 1 MByte 
-
-Worked out from the rates above.
-
-| Host | Method | Bytes a packet | Host → EP | EP → host | Host's CPU |
-|---|---|---|---|---|---|
-| Linux | Firmware PIO (`PLUS_EDUBOS5`) | 8 | 1.5 s | 2.1 s | busy |
-| Linux | Burst PIO | 8 | 16 ms | 170 ms | busy |
-| Linux | Burst PIO, write-combined | 64 | 5.6 ms | 32 ms | busy |
-| eduBOS5 | PIO | 128 | 74 ms | 160 ms | busy |
-| Hardware | Burst PIO | 256 | 4.5 ms | 5.1 ms | free |
-| any | **DMA** | 128 / 256 | **5.4 / 4.9 ms** | **5.4 / 4.9 ms** | **free** |
-
-#### One packet or many: when DMA pays off
-
-<div align="center"><img alt="Time for one transfer against its size, log scales, host to EP and EP to host. Linux PIO with 8 bytes is fastest at 8 bytes (1.5 and 1.4 µs, DMA 4.1 and 3.2); at 64 KB, DMA takes 400 and 470 µs, 8-byte PIO 1,060 and 11,500, 64-byte write-combined PIO 360 and streaming loads 2,100, eduBOS5 4,900 and 11,000" src="0.doc/2.rtl/dma-latency.svg" width="85%"></div>
-
-- **For a packet or less, use PIO.** DMA's set-up and interrupt take longer than the data.
-- **For many packets, use DMA.** It breaks even with 8-byte PIO at a few hundred bytes toward the EP, a few tens toward the host. Counting the host's software, at a few hundred bytes to a few KB.
-
-The numbers behind the chart, how they were measured and what limits them: [8.dma](2.rtl/8.dma/README.md#one-transfer-short-or-long).
+Throughput and latency of each way in (Firmware PIO, Burst PIO, DMA), with no host limit, behind host models and on the board: [6.test, Performance](6.test/README.md#performance).
 
 --------------------
 

@@ -75,7 +75,6 @@ module dma_csr
     output logic          [ 8:0] ft_raddr,
     input  logic          [31:0] ft_rdata,
     input  cpl_err_t             cpl_err,     // a pulse an error, into bus_errors
-    input  logic                 unexpected,
 
     // MSI
     input  logic          [1:0]  irqs,        // [0] Reader, [1] Writer: a pulse per descriptor done
@@ -502,7 +501,7 @@ module dma_csr
       if ((cpl_err.ur || cpl_err.ca || cpl_err.poisoned) && (n_failed != '1)) begin
         n_failed <= n_failed + 8'd1;
       end
-      if (unexpected && (n_unexp != '1)) begin
+      if (cpl_err.unexpected && (n_unexp != '1)) begin
         n_unexp <= n_unexp + 8'd1;
       end
     end

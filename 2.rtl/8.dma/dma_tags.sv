@@ -32,7 +32,7 @@
 //     (2.3.2) and dropped; the request waits on.
 //   - After a failure the tag's upper bits (gen) change, so a late
 //     Completion cannot match the tag's next request.
-//   cpl_err and unexpected pulse once; timeouts in the same clock, once.
+//   cpl_err pulses once; timeouts in the same clock, once.
 //
 //   Requests are 8-byte aligned, an even number of DWs (dma_table), so
 //   every CplD starts on a DW pair. Two banks, even and odd DWs, let a beat
@@ -67,8 +67,7 @@ module dma_tags
     axis_if.master   m_axis_rd,   // the data, in request order (dma_rd_dat_t)
 
     output logic     pend,        // reads sent, not completed: Transactions Pending
-    output cpl_err_t cpl_err,     // a pulse each
-    output logic     unexpected   // a pulse: a Completion that fits no request, dropped
+    output cpl_err_t cpl_err      // a pulse each, Unexpected Completions too
 );
 
   typedef logic [TW-1:0] slot_t;  // a tag's buffer: the low TW bits of its Tag
@@ -319,32 +318,31 @@ module dma_tags
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      live       <= '0;
-      out        <= '0;
-      dropped    <= '0;
-      done       <= '0;
-      err        <= '0;
-      q_wr       <= '0;
-      q_rd       <= '0;
-      q_cnt      <= '0;
-      c_st       <= C_H01;
-      c_sc       <= 1'b0;
-      c_ep       <= 1'b0;
-      c_ur       <= 1'b0;
-      c_ca       <= 1'b0;
-      c_fit      <= 1'b0;
-      c_bc       <= '0;
-      c_left     <= '0;
-      c_rem      <= '0;
-      c_tag      <= '0;
-      c_ptr      <= '0;
-      c_la       <= '0;
-      cpl_err    <= '0;
-      unexpected <= 1'b0;
-      rptr       <= '0;
-      hv         <= 1'b0;
-      hv_last    <= 1'b0;
-      hv_err     <= 1'b0;
+      live    <= '0;
+      out     <= '0;
+      dropped <= '0;
+      done    <= '0;
+      err     <= '0;
+      q_wr    <= '0;
+      q_rd    <= '0;
+      q_cnt   <= '0;
+      c_st    <= C_H01;
+      c_sc    <= 1'b0;
+      c_ep    <= 1'b0;
+      c_ur    <= 1'b0;
+      c_ca    <= 1'b0;
+      c_fit   <= 1'b0;
+      c_bc    <= '0;
+      c_left  <= '0;
+      c_rem   <= '0;
+      c_tag   <= '0;
+      c_ptr   <= '0;
+      c_la    <= '0;
+      cpl_err <= '0;
+      rptr    <= '0;
+      hv      <= 1'b0;
+      hv_last <= 1'b0;
+      hv_err  <= 1'b0;
       for (int t = 0; t < TAGS; t++) begin
         len[t]  <= '0;
         got[t]  <= '0;
@@ -355,8 +353,7 @@ module dma_tags
       end
     end
     else begin
-      cpl_err    <= '0;
-      unexpected <= 1'b0;
+      cpl_err <= '0;
 
       // the Completion Timeout
       for (int t = 0; t < TAGS; t++) begin
@@ -404,8 +401,7 @@ module dma_tags
           C_H2: begin
             c_tag <= h_tag;
             if (!hit) begin
-              unexpected         <= 1'b1;
-              cpl_err.unexpected <= 1'b1;  // the same, for AER
+              cpl_err.unexpected <= 1'b1;
             end
             else if (!c_ok) begin
               cpl_err.ur       <= c_ur;

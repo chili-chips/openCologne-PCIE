@@ -104,6 +104,9 @@ module dma_writer
   assign s_axis_dma.tready = enable ? f_in.tready : 1'b1;  // disabled: dropped
   assign m_axis_wd.tdata   = f_out.tdata;
 
+  logic  unused_last;  // a word a beat: tlast is not read
+  assign unused_last = f_out.tlast;
+
   typedef enum logic [1:0] {
     W_IDLE = 2'd0,
     W_CMD  = 2'd1,  // the MemWr's header, until dma_tx takes it

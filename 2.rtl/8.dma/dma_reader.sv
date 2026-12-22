@@ -75,6 +75,9 @@ module dma_reader
   assign m_axis_dma.tuser = '0;
   assign m_axis_dma.tlast = 1'b1;
 
+  logic  unused_pad;  // rd_dat's padding to whole bytes (dma_axis_w)
+  assign unused_pad = ^s_axis_rd.tdata[DMA_RD_W-1:$bits(dma_rd_dat_t)];
+
 
   // what each read out is, in request order
   typedef struct packed {

@@ -165,6 +165,9 @@ module dma_table
   assign head         = desc_t'(f_out.tdata);
   assign f_out.tready = load;
 
+  logic  unused_last;  // a descriptor a beat: tlast is not read
+  assign unused_last = f_out.tlast;
+
   dma_fifo #(
       .W     ($bits(desc_t)),
       .DEPTH (DEPTH + 1)

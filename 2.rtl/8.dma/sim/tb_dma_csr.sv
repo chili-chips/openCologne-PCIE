@@ -57,7 +57,6 @@ module tb_dma_csr
   logic        r_idle = 1'b0;
   logic [ 1:0] irqs = 2'b00;
   cpl_err_t    cpl_err = '0;
-  logic        unexpected = 1'b0;
   logic        msi_rdy = 1'b0;
 
   assign w_sta = '{loop_status: w_loop_status, level: w_level, idle: w_idle};
@@ -67,7 +66,7 @@ module tb_dma_csr
       .clk(clk), .rst_n(rst_n), .id(CPL_ID), .link_up(1'b1), .msi_en(1'b1), .bme(1'b1),
       .mrrs_bytes(13'd512), .mps_bytes(13'd256), .rx(rx), .tx(tx),
       .w_ctl(w_ctl), .w_sta(w_sta), .r_ctl(r_ctl), .r_sta(r_sta), .loopback(loopback), .irqs(irqs),
-      .cpl_err(cpl_err), .unexpected(unexpected),
+      .cpl_err(cpl_err),
       .msi_req(msi_req), .msi_rdy(msi_rdy)
   );
 
@@ -356,17 +355,15 @@ module tb_dma_csr
       cpl_err.ur         = (k == 4);
       cpl_err.ca         = (k == 5);
       cpl_err.poisoned   = (k == 6);
-      unexpected         = 1'b1;
+      cpl_err.unexpected = 1'b1;
       @(posedge clk);
       if (k == 99) begin
-        cpl_err    = '0;
-        unexpected = 1'b0;
+        cpl_err = '0;
         mem_rd(16'h8008, 1, v);
         check("bus_errors", v[0], 32'h0064_0303);
       end
     end
-    cpl_err    = '0;
-    unexpected = 1'b0;
+    cpl_err = '0;
     mem_rd(16'h8008, 1, v);
     check("bus_errors, at its end", v[0], 32'h00FF_0303);
     wr1(16'h8008, 32'h0);

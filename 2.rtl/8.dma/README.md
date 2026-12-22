@@ -131,7 +131,7 @@ On the line, a 4-DW header adds 4 bytes per MemWr and per MRd. The line limit dr
 A frame generator in front of the Writer (EP → host) and a checker behind the Reader (host → EP), each at full rate, alone or both at once (`PLUS_DMA_TEST`). The idea and the first seed are Goran Mahovlic's (Intergalaktik). Its RTL, registers, bench and size: [`test/`](test/README.md). How to run it: [6.test](../../6.test/README.md#dma-test-plus_dma_test).
 
 ## Performance: the numbers behind the chart
-What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Performance Metrics](../../README.md#performance-metrics). Here are the exact numbers, how we measured them, and what limits them.
+What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](../../README.md#access-types). The chart and its conclusions: [Performance Metrics](../../6.test/README.md#performance). Here are the exact numbers, how we measured them, and what limits them.
 
 | Who sends the packets | Method | Data per packet | Host → EP, MB/s | EP → host, MB/s |
 |---|---|---|---|---|
@@ -170,7 +170,7 @@ Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no
 - **DMA:** 8 KB buffers, as `dma_test` uses: Reader and Writer at once, in loopback, from their start to the MSI of the last buffer. An MSI every 64 buffers each way under `max_perf`, else every 32, as LitePCIe's driver (`MSI_EVERY`, [Settings](#settings)).
 ### One transfer, short or long
 
-Time from the host's first access until it knows the data has arrived, in µs ([the chart](../../README.md#one-packet-or-many-when-dma-pays-off)). PIO writes end with a 4-byte read of the same BAR, which comes back behind them; PIO reads go one at a time. For DMA the engine is already on, with an empty table, and the clock runs over the descriptor's three register writes, the data, the MSI and the handler's read of the MSI vector. Towards the host, the data already waits in the EP. The 64 KB PIO figures and the eduBOS5 rows are worked out from the rates.
+Time from the host's first access until it knows the data has arrived, in µs ([the chart](../../6.test/README.md#one-packet-or-many-when-dma-pays-off)). PIO writes end with a 4-byte read of the same BAR, which comes back behind them; PIO reads go one at a time. For DMA the engine is already on, with an empty table, and the clock runs over the descriptor's three register writes, the data, the MSI and the handler's read of the MSI vector. Towards the host, the data already waits in the EP. The 64 KB PIO figures and the eduBOS5 rows are worked out from the rates.
 
 | Direction | Method | 8 B | 128 B | 1 KB | 4 KB | 64 KB |
 |---|---|---|---|---|---|---|

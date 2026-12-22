@@ -77,7 +77,6 @@ module tb_dma_tags
   logic   [ 7:0] sent_tag = '0;
   logic          pend;
   cpl_err_t      cpl_err;
-  logic          unexpected;
 
   trn_rx_if cpl ();  // Completions, as dma_top passes them on
 
@@ -124,8 +123,7 @@ module tb_dma_tags
       .cpl       (cpl),
       .m_axis_rd  (out),
       .pend      (pend),
-      .cpl_err   (cpl_err),
-      .unexpected(unexpected)
+      .cpl_err   (cpl_err)
   );
 
   // host memory: the little-endian DW at byte address a
@@ -438,7 +436,7 @@ module tb_dma_tags
   always @(posedge clk) begin
     if (rst_n) begin
       out_rdy <= !out_hold && (urnd() % 4) != 0;
-      if (unexpected) n_unexp_seen++;
+      if (cpl_err.unexpected) n_unexp_seen++;
       if (cpl_err.ur) n_ur++;
       if (cpl_err.ca) n_ca++;
       if (cpl_err.poisoned) n_ep++;

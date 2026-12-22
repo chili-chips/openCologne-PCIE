@@ -102,7 +102,7 @@ Next to the TL:
 | `cfg_interrupt_assert`, `cfg_interrupt_di`, `cfg_interrupt_do`, `cfg_interrupt_mmenable`, other `cfg_*` | – | not supported (no INTx, one MSI vector), no port |
 | `trn_terr_drop`, `trn_tcfg_*`, `trn_rnp_*`, `trn_rfcp_ret`, `trn_fc_*`, `trn_tdllp_*` | – | not supported, no port |
 
-The TRN side has no requester features either: no tags, Completion Timeout or Unexpected Completion check. Our own DMA has them ([8.dma](../8.dma/README.md#when-a-read-fails)).
+The TRN side has no requester features either: no tags, Completion Timeout or Unexpected Completion check. Our own DMA has them ([8.dma](../8.dma/README.md#when-a-read-fails)). Without the DMA nothing here sends reads, so every Completion received is an Unexpected Completion ([`pcie_core`](../pcie_core.sv)), then dropped.
 
 ### Settings
 These are localparams, not module parameters (`tl_top` has none). Each row says where it lives.
@@ -323,7 +323,7 @@ Errors follow Figure 6-2 (6.2.5) with Advanced Error Reporting. Each error sets 
 | Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Correctable; Status: Detected Parity Error | CE 13 | none (masked) |
 | Completion Timeout (the DMA)             | Non-Fatal           | Non-Fatal                | UE 14          | ERR_NONFATAL        |
 | The DMA's read answered with Unsupported Request, Completer Abort or poisoned data | the driver's to handle | Status: Received Master Abort, Received Target Abort, or Master Data Parity Error (with Parity Error Response) | none | none |
-| Unexpected Completion (the DMA)          | Advisory Non-Fatal  | Correctable              | CE 13          | none (masked)       |
+| Unexpected Completion (the DMA; without it, every Completion) | Advisory Non-Fatal  | Correctable              | CE 13          | none (masked)       |
 | Receiver Error, Bad TLP, Bad DLLP, REPLAY_NUM Rollover, Replay Timer Timeout (the DLL) | Correctable | Correctable Error Detected | CE 0, 6, 7, 8, 12 | ERR_COR |
 
 When the messages go out:
