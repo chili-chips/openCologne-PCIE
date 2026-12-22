@@ -22,7 +22,7 @@ module tlp_rx
     input  logic           clk,
     input  logic           rst_n,
 
-    input  tlp_rx_t        rx,             // from the DLL
+    axis_if.slave          s_axis_tlp,     // from the DLL: tuser ok (dll_top)
     input  tl_cfg_t        cfg,            // the BARs, Max_Payload_Size
 
     // to the queues, [0] P with the Completions, [1] NP
@@ -39,6 +39,22 @@ module tlp_rx
     output logic           err_overflow
 );
 
+  // ---- The DLL's words (dll_top) --------------------------------------------------------
+  // Every word is taken: tready 1. A TLP's first word is the one after tlast
+  // (sop). Of tkeep, one bit counts: half (dll_pkg). tuser[0] is the DLL's ok.
+  logic in_tlp;  // from a TLP's first word to its tlast
+  logic sop;
+  logic rx_valid, rx_last, rx_half, rx_ok;
+  logic [TRN_DATA_W-1:0] rx_data;
+
+  assign s_axis_tlp.tready = 1'b1;
+  assign sop               = ~in_tlp;
+  assign rx_valid          = s_axis_tlp.tvalid;
+  assign rx_last           = s_axis_tlp.tlast;
+  assign rx_half           = keep_to_half(s_axis_tlp.tkeep);
+  assign rx_ok             = s_axis_tlp.tuser[0];
+  assign rx_data           = s_axis_tlp.tdata;
+
   // ---- The first word, and what the rest of the TLP is checked against ----------------
   typedef struct packed {
     logic       half;      // [32]   the last word is one DW
@@ -51,12 +67,12 @@ module tlp_rx
     fc_data_t   credits;   // [11:0] its data credits
   } ctx_t;
 
-  hdr_dw01_t   h;  // rx.data as a TLP's first word
+  hdr_dw01_t   h;  // rx_data as a TLP's first word
   ctx_t        h_ctx;
   tlp_dw_cnt_t mps_dw;
   logic cfg_io, cfg_io_bad, too_long, tc0_msg, bad_msg;
 
-  assign h = wire_byte_swap(rx.data);
+  assign h = wire_byte_swap(rx_data);
   assign h_ctx.kind = tlp_kind(h.dw0);
   assign h_ctx.fc_class = tlp_class(h_ctx.kind);
   assign h_ctx.four_dw = tlp_4dw(h.dw0);
@@ -110,11 +126,11 @@ module tlp_rx
   hdr_dw01_t w0;  // the word on hold
   logic w0_v, w0_first, w0_last;
   logic      push;  // it goes on: the next word is here, or there is none
-  hdr_dw23_t next;  // rx.data as a TLP's second word
+  hdr_dw23_t next;  // rx_data as a TLP's second word
   logic bar0, bar1, bar2, dma_csr;
 
-  assign next = wire_byte_swap(rx.data);
-  assign push = w0_v & (rx.valid | w0_last);
+  assign next = wire_byte_swap(rx_data);
+  assign push = w0_v & (rx_valid | w0_last);
 
   localparam logic [31:0] BAR0_MASK = ~((32'd1 << BAR0_SIZE_BITS) - 32'd1);
   localparam logic [31:0] BAR1_MASK = ~((32'd1 << BAR1_SIZE_BITS) - 32'd1);
@@ -162,29 +178,31 @@ module tlp_rx
       seen_half <= 1'b0;
       w0_v      <= 1'b0;
       w0_first  <= 1'b0;
+      in_tlp    <= 1'b0;
       w0_last   <= 1'b0;
       q_we      <= '0;
       q_start   <= 1'b0;
     end
     else begin
-      if (rx.valid) begin
+      if (rx_valid) begin
         // Stops at the top: a TLP of any length never looks shorter
-        seen      <= rx.first ? 11'd1 : seen + 11'(seen != '1);
-        seen_half <= rx.half;
-        if (rx.first) begin
+        seen      <= sop ? 11'd1 : seen + 11'(seen != '1);
+        seen_half <= rx_half;
+        if (sop) begin
           ctx <= h_ctx;
         end
-        w0_first <= rx.first;
-        w0_last  <= rx.last;
+        w0_first <= sop;
+        w0_last  <= rx_last;
+        in_tlp   <= ~rx_last;
       end
-      w0_v    <= rx.valid | (w0_v & ~push);
+      w0_v    <= rx_valid | (w0_v & ~push);
       q_we    <= {push & is_np, push & ~is_np};
       q_start <= w0_first;
     end
   end
 
   always_ff @(posedge clk) begin
-    if (rx.valid) begin
+    if (rx_valid) begin
       w0 <= h;
     end
     q_word.data <= w0;
@@ -245,7 +263,7 @@ module tlp_rx
       err_overflow  <= 1'b0;
     end
     else begin
-      ok <= rx.ok;
+      ok <= rx_ok;
       if (counted) begin
         recv[is_np] <= recv_new;
       end
@@ -291,6 +309,18 @@ module tlp_rx
       end
     end
   end
+
+`ifndef SYNTHESIS
+  // tkeep: TLP_KEEP_DW0 only on a TLP's last word (dll_pkg)
+  always @(posedge clk or negedge rst_n) begin : a_keep
+    if (rst_n && rx_valid) begin
+      assert (keep_ok(s_axis_tlp.tkeep, rx_last))
+      else begin
+        $error("tlp_rx: tkeep %02h, tlast %0b", s_axis_tlp.tkeep, rx_last);
+      end
+    end
+  end
+`endif
 
 endmodule : tlp_rx
 

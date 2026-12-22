@@ -13,13 +13,13 @@
 //   duplicate or bad TLP. So the TL sees the run's real traffic:
 //   enumeration, BAR set-up, the tester's requests.
 //
-//        g_ep_model.dut.bfm_pcie dll_rx_* --> dll_if (rx_tlp, rx_dllp, dl_state) --> tl_top
+//        g_ep_model.dut.bfm_pcie dll_rx_* --> dll_if (rx_dllp, dl_state), axis_if --> tl_top
 //        g_rc.u_rc rx_tlp_* (the EP model's TLPs the RC takes) --+                |
-//                                                            +-- compare <----+ tx_tlp
+//                                                            +-- compare <----+ tl_dll
 //
 //   - dl_state follows the host's flow-control DLLPs: DL_Init on InitFC1,
 //     FC2 on InitFC2, DL_Active on InitFC2 for Cpl, an UpdateFC or a TLP.
-//   - The TL's TLPs go nowhere. tx_tlp_ready is high in DL_Active and drops
+//   - The TL's TLPs go nowhere. tready is high in DL_Active and drops
 //     for a clock after each TLP, as our DLL's when its retry buffer takes
 //     one: the TL waits for that drop before its next TLP. trn_tx is idle,
 //     trn_rx always ready: no SOC, so memory requests get no completion.
@@ -66,6 +66,8 @@ module tl_shadow
 
   // ---- The TL, and the DLL's side of dll_if --------------------------------
   dll_if dll ();
+  axis_if #(.USER_W(1)) tl_dll ();  // the TL's TLPs ...
+  axis_if #(.USER_W(1)) dll_tl ();  // ... and those it takes: tuser ok
   trn_tx_if trn_tx ();
   trn_rx_if trn_rx ();
   cfg_if cfg ();
@@ -74,6 +76,8 @@ module tl_shadow
       .clk    (clk),
       .rst_n  (rst_n),
       .dll    (dll),
+      .m_axis_tlp (tl_dll),
+      .s_axis_tlp (dll_tl),
       .trn_tx (trn_tx),
       .trn_rx (trn_rx),
       .cpl_err('0),
@@ -106,17 +110,19 @@ module tl_shadow
 
   assign dll.dl_state     = dl_state;
   assign dll.dl_err       = '0;  // no DLL here: the host's own checks judge its errors
+  logic tx_ready;
+  assign tl_dll.tready = tx_ready;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      dll.tx_tlp_ready <= 1'b0;
+      tx_ready <= 1'b0;
     end
     else begin
-      dll.tx_tlp_ready <= (dl_state == DL_ACTIVE) & ~(dll.tx_tlp.valid & dll.tx_tlp.last);
+      tx_ready <= (dl_state == DL_ACTIVE) & ~(tl_dll.tvalid & tl_dll.tlast);
     end
   end
-  assign dll.rx_tlp.valid = dll_rx_tlp_valid;
-  assign dll.rx_tlp.first = dll_rx_tlp_first;
-  assign dll.rx_tlp.last  = dll_rx_tlp_last;
+  // a TLP's first word is the one after tlast, as our TL takes it
+  assign dll_tl.tvalid = dll_rx_tlp_valid;
+  assign dll_tl.tlast  = dll_rx_tlp_last;
   // the last word one DW: the taps do not say, so the header's Length and TD do.
   // A TLP one DW off its Length (TL.MALFORMED) then passes here, which only
   // changes memory requests: their completions are not compared
@@ -126,9 +132,9 @@ module tl_shadow
   always_ff @(posedge clk) begin
     if (dll_rx_tlp_valid && dll_rx_tlp_first) rx_half <= tlp_last_half(rx_h.dw0);
   end
-  assign dll.rx_tlp.half  = dll_rx_tlp_last & (dll_rx_tlp_first ? tlp_last_half(rx_h.dw0) : rx_half);
-  assign dll.rx_tlp.ok    = dll_rx_tlp_valid & dll_rx_tlp_last;
-  assign dll.rx_tlp.data  = dll_rx_data;
+  assign dll_tl.tkeep  = half_to_keep(dll_rx_tlp_last & (dll_rx_tlp_first ? tlp_last_half(rx_h.dw0) : rx_half));
+  assign dll_tl.tuser  = dll_rx_tlp_valid & dll_rx_tlp_last;
+  assign dll_tl.tdata  = dll_rx_data;
   // as our DLL: every DLLP, Ack and Nak too; tlp_tx keeps the FC ones
   assign dll.rx_dllp.valid       = dll_rx_dllp_valid;
   assign dll.rx_dllp.packet_type = dllp_type_e'(dll_rx_packet_type);
@@ -362,16 +368,19 @@ module tl_shadow
   // the TL's TLPs, 8 bytes a beat, byte 0 in [7:0]
   logic [95:0] tl_h;
   int          tl_n;
+  bit          tl_sop = 1;  // the next beat is a TLP's first: the one after tlast
   always @(posedge clk) begin
-    if (rst_n && dll.tx_tlp.valid) begin
-      if (dll.tx_tlp.first) tl_n = 0;
+    if (!rst_n) tl_sop = 1;
+    else if (tl_dll.tvalid) begin
+      if (tl_sop) tl_n = 0;
+      tl_sop = tl_dll.tlast;
       for (int j = 0; j < 8; j++) begin
         if (tl_n < 12) begin
-          tl_h[95-8*tl_n-:8] = dll.tx_tlp.data[8*j+:8];
+          tl_h[95-8*tl_n-:8] = tl_dll.tdata[8*j+:8];
           tl_n++;
         end
       end
-      if (dll.tx_tlp.last) begin
+      if (tl_dll.tlast) begin
         n_tl_tlp++;
         if (dbg) $display("%t tl_shadow: out %024h", $time, tl_h);
         if (tl_h[92:89] == 4'b0101) on_cpl(1'b1, cpl_of(tl_h));  // Cpl, CplD, CplLk, CplDLk

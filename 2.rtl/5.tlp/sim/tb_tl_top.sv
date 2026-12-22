@@ -49,10 +49,10 @@ module tb_tl_top
     wire                  tl_tx_tlp_last;
     wire                  tl_tx_tlp_half;
     reg                   tl_tx_tlp_ready;
+    reg                   tl_tx_sop = 1'b1;
 
     pipe_data_t  tl_rx_data;
     reg                   tl_rx_tlp_valid;
-    reg                   tl_rx_tlp_first;
     reg                   tl_rx_tlp_last;
     reg                   tl_rx_tlp_half = 1'b0;  // the last word is one DW
     reg                   tl_rx_tlp_ok = 1'b0;  // the DLL's verdict
@@ -84,6 +84,8 @@ module tb_tl_top
     wire            [1:0] cfg_power_state;
 
     dll_if dll ();
+    axis_if #(.USER_W(1)) tl_dll ();  // TLPs to the DLL ...
+    axis_if #(.USER_W(1)) dll_tl ();  // ... and from it: tuser ok
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(tx_tuser_t))) s_axis_tx ();
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(rx_tuser_t))) m_axis_rx ();
     trn_tx_if trn_tx ();     // the TL's side of trn_compat
@@ -105,6 +107,8 @@ module tb_tl_top
         .clk(clk),
         .rst_n(!reset),
         .dll(dll),
+        .m_axis_tlp(tl_dll),
+        .s_axis_tlp(dll_tl),
         .trn_tx(trn_tx),
         .trn_rx(trn_rx),
         .cpl_err(cpl_err),
@@ -208,20 +212,23 @@ module tb_tl_top
     assign bridge_rx.vld        = trn_rsrc_rdy;
     assign trn_rdst_rdy         = bridge_rx.rdy;
 
-    assign tl_tx_data           = dll.tx_tlp.data;
-    assign tl_tx_tlp_valid      = dll.tx_tlp.valid;
-    assign tl_tx_tlp_first      = dll.tx_tlp.first;
-    assign tl_tx_tlp_last       = dll.tx_tlp.last;
-    assign tl_tx_tlp_half       = dll.tx_tlp.half;
-    assign dll.tx_tlp_ready     = tl_tx_tlp_ready;
+    assign tl_tx_data           = tl_dll.tdata;
+    assign tl_tx_tlp_valid      = tl_dll.tvalid;
+    assign tl_tx_tlp_first      = tl_tx_sop;
+    assign tl_tx_tlp_last       = tl_dll.tlast;
+    assign tl_tx_tlp_half       = tl_dll.tlast & keep_to_half(tl_dll.tkeep);
+    assign tl_dll.tready        = tl_tx_tlp_ready;
+    // as the DLL: a TLP's first beat is the one after tlast
+    always @(posedge clk) begin
+        if (reset || !dl_up) tl_tx_sop <= 1'b1;
+        else if (tl_tx_tlp_valid) tl_tx_sop <= tl_tx_tlp_last;
+    end
 
-
-    assign dll.rx_tlp.data          = tl_rx_data;
-    assign dll.rx_tlp.valid     = tl_rx_tlp_valid;
-    assign dll.rx_tlp.first     = tl_rx_tlp_first;
-    assign dll.rx_tlp.last      = tl_rx_tlp_last;
-    assign dll.rx_tlp.half      = tl_rx_tlp_half;
-    assign dll.rx_tlp.ok        = tl_rx_tlp_ok;
+    assign dll_tl.tdata         = tl_rx_data;
+    assign dll_tl.tvalid        = tl_rx_tlp_valid;
+    assign dll_tl.tlast         = tl_rx_tlp_last;
+    assign dll_tl.tkeep         = half_to_keep(tl_rx_tlp_half);
+    assign dll_tl.tuser         = tl_rx_tlp_ok;
     assign dll.rx_dllp = {tl_rx_dllp_valid, dllp_type_e'(tl_rx_packet_type), fc_class_e'(tl_rx_update_type),
                           tl_rx_hdr_credit, tl_rx_data_credit};
     assign dll.dl_state         = dl_state_e'(dl_state);
@@ -372,17 +379,19 @@ module tb_tl_top
     bit ok_now = 1;
     task rx_send;
         integer i;
+        integer n_bad;
         begin
             count_credits;
             pack_tlp;
             @(posedge clk); #1ns;
             // now and then a TLP the DLL does not find good, any words: it must not count
             if (urnd() % 4 == 0) begin
-                for (i = 0; i < 1 + urnd() % 20; i = i + 1) begin
+                n_bad = 1 + urnd() % 20;
+                for (i = 0; i < n_bad; i = i + 1) begin
                     tl_rx_data      = {urnd(), urnd()};
                     tl_rx_tlp_valid = 1'b1;
-                    tl_rx_tlp_first = (i == 0);
-                    tl_rx_tlp_last  = (urnd() % 8 == 0);
+                    // the DLL ends each with tlast, one cut short too
+                    tl_rx_tlp_last  = (urnd() % 8 == 0) || (i == n_bad - 1);
                     tl_rx_tlp_half  = tl_rx_tlp_last && (urnd() % 2 == 0);
                     @(posedge clk); #1ns;
                     if (tl_rx_tlp_last) i = 100;
@@ -394,7 +403,6 @@ module tb_tl_top
             for (i = 0; i < rx_len; i = i + 1) begin
                 tl_rx_data      = rx_words[i];
                 tl_rx_tlp_valid = 1'b1;
-                tl_rx_tlp_first = (i == 0);
                 tl_rx_tlp_last  = (i == rx_len - 1);
                 tl_rx_tlp_half  = (i == rx_len - 1) && (tlp_ndw % 2 == 1);
                 tl_rx_tlp_ok    = (i == rx_len - 1) && ok_now;
@@ -403,7 +411,6 @@ module tb_tl_top
             tl_rx_tlp_ok    = ~ok_now;  // END in byte 7: a clock behind the last word
             tl_rx_data      = {DATA_WIDTH{1'b0}};
             tl_rx_tlp_valid = 1'b0;
-            tl_rx_tlp_first = 1'b0;
             tl_rx_tlp_half  = 1'b0;
             tl_rx_tlp_last  = 1'b0;
             if (!ok_now) begin
@@ -1121,7 +1128,6 @@ module tb_tl_top
         dl_state          = DL_INACTIVE;
         tl_rx_data        = {DATA_WIDTH{1'b0}};
         tl_rx_tlp_valid   = 1'b0;
-        tl_rx_tlp_first   = 1'b0;
         tl_rx_tlp_last    = 1'b0;
         tl_rx_hdr_credit  = 8'd0;
         tl_rx_data_credit = 12'd0;

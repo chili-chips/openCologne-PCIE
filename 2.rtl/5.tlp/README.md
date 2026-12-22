@@ -57,7 +57,7 @@ Next to the TL:
 
 ### Data Link Layer (dll_if)
 - **DL_Up** is `dl_state` in FC_INIT2 or DL_Active, registered. While DL_Up is low the TL is held in reset, as DL_Down must reset an upstream port. The TX credit limits are the exception: `tlp_tx` takes them from InitFC1/InitFC2 in DL_Init and clears them in DL_Inactive. In FC_INIT2 the TL already takes TLPs (3.2.1). A credit it releases there goes out at once as an UpdateFC, between the InitFC2s. A partner still in FC_INIT1 ignores it; the next UpdateFC carries the cumulative count.
-- **TLPs**: the TL starts a TLP only while `tx_tlp_ready` is high, then sends it in consecutive words. The DLL drops `tx_tlp_ready` from the clock after the first word to the clock after the last, and raises it while its retry buffer has room. `dll.tx_tlp.half` marks a last word that holds one DW; the DLL sends only its lower 4 bytes. On receive, `dll.rx_tlp.half` marks it the same way (END in byte 11), so the TL checks Length to the DW.
+- **TLPs**: on two AXI-Stream `axis_if`, `m_axis_tlp` out and `s_axis_tlp` in. A TLP's first word is the one after tlast. The TL starts a TLP only while `tready` is high, then sends it in consecutive words. The DLL drops `tready` from the clock after the first word to the clock after the last, and raises it while its retry buffer has room. tkeep `0Fh` marks a last word that holds one DW; the DLL sends only its lower 4 bytes. On receive, tkeep marks it the same way (END in byte 11), so the TL checks Length to the DW. The TL takes every received word (tready 1); tuser is the DLL's ok.
 - **DLLPs**: the TL hands the DLL its credits given so far (`credits`, plus `credits_new` when they move) for UpdateFC, and takes the partner's credits from the InitFC and UpdateFC DLLPs received. Both layers read `dll_pkg`'s `INIT_*`, so they advertise and count the same credits.
 
 ### SOC side (trn_tx_if, trn_rx_if and cfg_if)
@@ -146,7 +146,7 @@ Every received TLP is checked before it is committed to a queue. A failed check 
 | Check                                                                  | Result                     |
 |:---------------------------------------------------------------------- |:-------------------------- |
 | Fmt/Type is not a defined TLP type                                     | Malformed TLP              |
-| Number of DWs does not match the header (Length, TD; 2.2.2, 2.2.3): words, and the DLL's `rx_tlp.half` for the last one | Malformed TLP |
+| Number of DWs does not match the header (Length, TD; 2.2.2, 2.2.3): words, and the DLL's tkeep for the last one | Malformed TLP |
 | Payload larger than Max_Payload_Size                                   | Malformed TLP              |
 | Configuration or I/O request with TC, Attr, Length or Last BE not as required | Malformed TLP       |
 | A Message that must use TC0 on another TC: Unlock, PM, INTx, Error, Set_Slot_Power_Limit (2.2.8.1-5) | Malformed TLP |
@@ -361,7 +361,7 @@ To save gates the masks and severities are fixed at their defaults, and there is
 ## Simulation
 [`sim/tb_tl_top.sv`](sim/tb_tl_top.sv) tests `tl_top` with `trn_bridge` above it, as in `pcie_core`, through their interfaces. The test bench plays three parts:
 
-- **the DLL** on `dll_if`: injects TLPs and DLLPs in DLL byte order, steps `dl_state` through DL_Init, and takes the TL's TLPs with the retry buffer's `tx_tlp_ready` behaviour;
+- **the DLL** on `dll_if`: injects TLPs and DLLPs in DLL byte order, steps `dl_state` through DL_Init, and takes the TL's TLPs with the retry buffer's `tready` behaviour;
 - **the Root Complex** that issues the requests;
 - **a PIO application** with a memory behind BAR0, on the AXI-Stream side of `trn_bridge`.
 

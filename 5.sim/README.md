@@ -143,7 +143,7 @@ Our EP passes the tester run on the PIPE and on the serial line. The tester foun
 
 The host's faults (openPCIE_BFM `Faults()`): a lost TLP, a nullified one, a skipped sequence number, a bad ECRC, an Ack for a TLP never sent, a Nak that acknowledges, Acks held until REPLAY_NUM rolls over, and on the serial line a disparity and a code error. Our EP and the EP model pass them all, Device Status included.
 
-**Spec checker.** 114 PCIe Base 2.1 rules (96 in the default `lite` profile) check every TLP and DLLP; any violation fails the run. The tester's random mix is seeded (`make SEED=N`, `make regress`). The EP model passes every rule, at the PIPE and on the line, over 100 seeds, and so does our EP. `TL.MALFORMED` passes: `tlp_rx` checks Length and TD to the DW, with the DLL marking a TLP that ends on a half word (`rx_tlp.half`).
+**Spec checker.** 114 PCIe Base 2.1 rules (96 in the default `lite` profile) check every TLP and DLLP; any violation fails the run. The tester's random mix is seeded (`make SEED=N`, `make regress`). The EP model passes every rule, at the PIPE and on the line, over 100 seeds, and so does our EP. `TL.MALFORMED` passes: `tlp_rx` checks Length and TD to the DW, with the DLL marking a TLP that ends on a half word (tkeep `0Fh`).
 
 **Link counters.** At the end, the tester reads our EP's [link counters](../6.test/README.md#link-counters) and compares them with its own: faults injected, Naks, replays and Recoveries (`===> Link counters of the endpoint`). Any difference fails the run.
 

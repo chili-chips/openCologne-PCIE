@@ -34,8 +34,7 @@ module retry_buffer
     input  logic        l0,               // the LTSSM in L0, a PCLK late
     input  logic        mps_256,          // Max_Payload_Size 256, not 128
 
-    input  tlp_beat_t   tlp,              // from the TL
-    output logic        tlp_ready,
+    axis_if.slave       s_axis_tlp,       // from the TL: tready gates a TLP's first beat (dll_top)
 
     input  fc_dllp_t    rx_dllp,          // Acks and Naks among them
 
@@ -91,24 +90,33 @@ module retry_buffer
   assign active   = (dl_state == DL_ACTIVE);
 
   // ---- Store -----------------------------------------------------------------
-  seq_num_t        store_seq;  // the next TLP to begin
-  seq_num_t        done_seq;  // the next TLP not yet whole in the RAM
-  slot_t           store_slot;
-  addr_t           wp;  // the next word to write
-  logic            in_tlp;
-  logic            tlp_begin;
-  logic            tlp_beat;
-  logic            tlp_end;
-  logic            half;  // only the low half of the last word is TLP
-  logic            half_q;
-  logic            tail0;  // the PCLK after the last word: the LCRC goes in
-  logic     [23:0] carry;
-  logic     [55:0] tail_bytes;  // the TLP bytes of the word the LCRC starts in
+  seq_num_t          store_seq;  // the next TLP to begin
+  seq_num_t          done_seq;  // the next TLP not yet whole in the RAM
+  slot_t             store_slot;
+  addr_t             wp;  // the next word to write
+  logic              in_tlp;  // from a TLP's first beat to its tlast
+  logic              tlp_ready;  // a TLP may begin: there is a slot, and none comes in
+  pipe_data_t        tlp_data;
+  logic              tlp_begin;
+  logic              tlp_beat;
+  logic              tlp_end;
+  logic              half;  // only the low half of the last word is TLP
+  logic              half_q;
+  logic              tail0;  // the PCLK after the last word: the LCRC goes in
+  logic       [23:0] carry;
+  logic       [55:0] tail_bytes;  // the TLP bytes of the word the LCRC starts in
 
-  assign tlp_begin = tlp.valid & tlp.first & ~in_tlp;
-  assign tlp_beat  = tlp_begin | (tlp.valid & in_tlp);
-  assign tlp_end   = tlp_beat & tlp.last;
-  assign half      = tlp.last & tlp.half;
+  // Every beat is taken (tready, dll_top). A TLP's first beat is the one
+  // after tlast: in_tlp low. Of tkeep, the RAM keeps one bit (dll_pkg).
+  assign tlp_beat          = s_axis_tlp.tvalid;
+  assign tlp_begin         = tlp_beat & ~in_tlp;
+  assign tlp_end           = tlp_beat & s_axis_tlp.tlast;
+  assign half              = s_axis_tlp.tlast & keep_to_half(s_axis_tlp.tkeep);
+  assign tlp_data          = s_axis_tlp.tdata;
+  assign s_axis_tlp.tready = tlp_ready;
+
+  logic  unused_user;  // no tuser from the TL
+  assign unused_user = ^s_axis_tlp.tuser;
 
   // STP and the sequence number, ahead of the TLP; the LCRC covers the number
   tlp_prefix_t prefix;
@@ -135,7 +143,7 @@ module retry_buffer
     m_data = '0;
     if (tlp_beat) begin
       m_we        = ~half;  // half a word waits in tail_bytes for the LCRC
-      m_data.data = {tlp.data[39:0], tlp_begin ? prefix : carry};
+      m_data.data = {tlp_data[39:0], tlp_begin ? prefix : carry};
     end
     else if (tail0 && half_q) begin
       m_we        = 1'b1;
@@ -170,8 +178,8 @@ module retry_buffer
 
   always_ff @(posedge clk) begin
     if (tlp_beat) begin
-      carry      <= tlp.data[63:40];
-      tail_bytes <= half ? {tlp.data[31:0], carry} : {32'b0, tlp.data[63:40]};
+      carry      <= tlp_data[63:40];
+      tail_bytes <= half ? {tlp_data[31:0], carry} : {32'b0, tlp_data[63:40]};
     end
     if (tail0 && half_q) begin
       pend <= end_word;
@@ -213,9 +221,9 @@ module retry_buffer
         done_seq <= done_seq + 1'b1;
       end
       if (tlp_beat) begin
-        in_tlp <= ~tlp.last;
+        in_tlp <= ~s_axis_tlp.tlast;
         half_q <= half;
-        crc    <= lcrc_next(crc, tlp.data, half);
+        crc    <= lcrc_next(crc, tlp_data, half);
       end
       if (tail0) begin  // store_seq is the next TLP's already
         crc        <= lcrc_seed(store_seq);
@@ -280,7 +288,7 @@ module retry_buffer
       nak_rcvd <= acknak & nak & active;
       // store_seq counts the TLPs begun, so room for one more is a slot free
       tlp_ready    <= active
-                   & ~(tlp_beat ? ~tlp.last : in_tlp)
+                   & ~(tlp_beat ? ~s_axis_tlp.tlast : in_tlp)
                    & ((store_seq - rel_seq) < seq_num_t'(SLOTS));
       if (inactive) begin
         ackd_seq <= '1;
@@ -561,6 +569,15 @@ module retry_buffer
 
   always @(posedge clk or posedge reset) begin : a_store
     if (!reset && !inactive) begin
+      // tkeep: TLP_KEEP_DW0 only on a TLP's last beat (dll_pkg)
+      assert (!tlp_beat || keep_ok(s_axis_tlp.tkeep, s_axis_tlp.tlast))
+      else begin
+        $error("retry_buffer: tkeep %02h, tlast %0b", s_axis_tlp.tkeep, s_axis_tlp.tlast);
+      end
+      assert (!(tlp_begin && s_axis_tlp.tlast))
+      else begin
+        $error("retry_buffer: a TLP of one beat: first and last");
+      end
       assert (!(tlp_begin && tail0))
       else begin
         $error("retry_buffer: a TLP begins before the LCRC of the one before is stored");

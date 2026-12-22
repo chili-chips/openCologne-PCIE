@@ -43,9 +43,7 @@ module tlp_tx
     input  logic     np_cpl,             // ... and cpl_gen will answer it
     input  logic     bus_master_enable,
 
-    output tl_beat_t tx,                 // to the DLL
-    output logic     tx_half,
-    input  logic     tx_ready,           // the retry buffer has room; low inside a TLP
+    axis_if.master   m_axis_tlp,         // to the DLL: tready gates a TLP's first beat (dll_top)
 
     output logic     rd_sent,            // a user's non-posted request went out ...
     output logic     rd_drop,            // ... or was dropped, never on the link
@@ -200,7 +198,7 @@ module tlp_tx
 
   // ---- The TLP, word by word -----------------------------------------------------------------
   // A TLP's first word goes as it passes the gate, the rest one a clock. The
-  // next TLP starts once tx_ready is back; the DLL drops it from the clock
+  // next TLP starts once tready is back; the DLL drops it from the clock
   // after a TLP's first word to the clock after its last. So one clock goes
   // free between two TLPs.
   logic sending;
@@ -238,7 +236,7 @@ module tlp_tx
   // must not decide its own pop.
   assign drop_take = dropping & a_valid;
 
-  assign start = ~sending & tx_ready & v_q & ok_q;
+  assign start = ~sending & m_axis_tlp.tready & v_q & ok_q;
   assign src_valid = (cur == SRC_APP) ? a_valid : int_src.valid;
   assign src_last = (cur == SRC_APP) ? a_head.last : int_src.last;
   assign src_take = (sending | start) & src_valid;
@@ -380,23 +378,40 @@ module tlp_tx
     end
   end
 
+  // The beat to the DLL, from flops. No first flag: the DLL takes the beat
+  // after tlast as the next TLP's first. tkeep from half (dll_pkg); the data
+  // in the DLL's byte order (wire_byte_swap)
+  logic        tx_valid;
+  logic        tx_last;
+  logic        tx_half;  // the last beat holds one DW
+  logic [63:0] tx_data;
+
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
-      tx      <= '0;
-      tx_half <= 1'b0;
+      tx_valid <= 1'b0;
+      tx_last  <= 1'b0;
+      tx_half  <= 1'b0;
+      tx_data  <= '0;
     end
     else if (src_take) begin
-      tx.valid <= 1'b1;
-      tx.first <= (cur == SRC_APP) ? a_head.first : int_src.first;
-      tx.last  <= src_last;
-      tx.data  <= (cur == SRC_APP) ? a_head.data : int_src.data;
+      tx_valid <= 1'b1;
+      tx_last  <= src_last;
       tx_half  <= src_last & half_now;
+      tx_data  <= (cur == SRC_APP) ? a_head.data : int_src.data;
     end
     else begin
-      tx      <= '0;
-      tx_half <= 1'b0;
+      tx_valid <= 1'b0;
+      tx_last  <= 1'b0;
+      tx_half  <= 1'b0;
+      tx_data  <= '0;
     end
   end
+
+  assign m_axis_tlp.tvalid = tx_valid;
+  assign m_axis_tlp.tlast  = tx_last;
+  assign m_axis_tlp.tkeep  = half_to_keep(tx_half);
+  assign m_axis_tlp.tdata  = wire_byte_swap(tx_data);
+  assign m_axis_tlp.tuser  = '0;
 
   // ---- The posted TLPs ahead of a Completion (D2a, above) -------------------------------------
   // p_queued: the user's posted TLPs in the TX queue, not yet through the gate.

@@ -206,7 +206,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 | DL Init FSM | ✅ | `DL_Inactive` → `DL_Init` (`DL_INITFC1`, `DL_INITFC2`) → `DL_Active` |
 | 🎁 Error injection | ✅ | an option (`PLUS_ERR_INJ`): one TLP in N sent with an LCRC bit flipped, or an LCRC symbol sent as an invalid 8b/10b code, first transmission only; set in the Vendor-Specific Capability ([6.test](../6.test/README.md#error-injection)); simulated, and on a Raspberry Pi CM5 (2026-12-21) |
 
-The TL starts a TLP only while `tx_tlp_ready` is high, and marks the last word of an odd-DW TLP with `tx_tlp.half`.
+TLPs go between TL and DLL on AXI-Stream (`axis_if`). The TL starts a TLP only while `tready` is high, and marks the last word of an odd-DW TLP with tkeep `0Fh`.
 
 ## 4) TL (trn_tx_if, trn_rx_if)
 The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived from the TRN bus of the Artix-7 `PCIE_2_1` hard macro ([mapping](5.tlp/README.md#trn-mapping)).

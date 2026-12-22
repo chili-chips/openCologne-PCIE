@@ -13,6 +13,16 @@
 //
 //   An Ack or Nak to send goes from dll_rx to dll_tx; a received one from
 //   dll_rx to retry_buffer.
+//
+//   TLPs, TL -> DLL (s_axis_tlp): tready is the gate for a TLP's first beat
+//   only, as it comes from a flop. It drops for the TLP's other beats: the
+//   retry buffer has room for a whole TLP, and takes a beat every clock.
+//
+//   TLPs, DLL -> TL (m_axis_tlp): each word as it comes, no buffer, so no
+//   back-pressure: tready is not read, the TL ties it to 1. tuser[0] is ok,
+//   the TLP good and next in sequence. It comes with tlast or one clock
+//   later (END in byte 7), so it is read on its own, not with tvalid. A TLP
+//   without ok is dropped.
 //==========================================================================
 
 module dll_top
@@ -20,11 +30,14 @@ module dll_top
   import dll_pkg::*;
   import mac_pkg::*;
 (
-    input  logic phy_clk,    // PCLK
-    input  logic phy_reset,  // async
+    input  logic   phy_clk,     // PCLK
+    input  logic   phy_reset,   // async
 
-    mac_if.dll   mac,        // to and from the MAC
-    dll_if.dll   tl          // to and from the Transaction Layer
+    mac_if.dll     mac,         // to and from the MAC
+    dll_if.dll     tl,          // to and from the Transaction Layer
+
+    axis_if.slave  s_axis_tlp,  // TLPs from the TL
+    axis_if.master m_axis_tlp   // TLPs to the TL
 );
 
   // The DLL's link up: set in L0, held through Recovery, cleared when the
@@ -117,9 +130,9 @@ module dll_top
       .link_active   (link_active),
       .link_inactive (link_inactive),
 
-      .rx_tlp   (tl.rx_tlp),
-      .rx_dllp  (tl.rx_dllp),
-      .tlp_seen (tlp_seen),
+      .m_axis_tlp (m_axis_tlp),
+      .rx_dllp    (tl.rx_dllp),
+      .tlp_seen   (tlp_seen),
 
       .ack_due  (ack_due),
       .nak_due  (nak_due),
@@ -146,8 +159,7 @@ module dll_top
       .l0       (l0),
       .mps_256  (tl.mps_256),
 
-      .tlp       (tl.tx_tlp),
-      .tlp_ready (tl.tx_tlp_ready),
+      .s_axis_tlp (s_axis_tlp),
 
       .rx_dllp (tl.rx_dllp),
 

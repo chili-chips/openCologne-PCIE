@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// AXI-Stream: axis_if, and axis_pkg's sideband types. A list of its own, so
-// the DMA benches take it without the bridge.
+// AXI-Stream: axis_pkg's sideband types. A list of its own, so the DMA
+// benches take it without the bridge. axis_if comes with the DLL's list
+// (4.dll/dll.filelist), its first user.
 
 axis_pkg.sv
-axis_if.sv

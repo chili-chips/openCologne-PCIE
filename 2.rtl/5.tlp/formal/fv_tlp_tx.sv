@@ -244,7 +244,32 @@ module fv_tlp_tx
   end
 
   // ---- The DUT ----------------------------------------------------------------------------------
-  tl_beat_t tx;
+  // tx: the DUT's beat to the DLL, in the TL's byte order. Its first is the
+  // beat after tlast, as the DLL takes it.
+  typedef struct packed {
+    logic        valid;
+    logic        first;
+    logic        last;
+    logic [63:0] data;
+  } beat_t;
+  beat_t    tx;
+  logic     tx_in;  // inside a TLP: from its first beat to its tlast
+  axis_if #(.USER_W(1)) tl_dll ();
+  assign    tx.valid      = tl_dll.tvalid;
+  assign    tx.first      = tl_dll.tvalid & ~tx_in;
+  assign    tx.last       = tl_dll.tlast;
+  assign    tx.data       = wire_byte_swap(tl_dll.tdata);
+  assign    tl_dll.tready = tx_ready;
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      tx_in <= 1'b0;
+    end
+    else if (tx.valid) begin
+      tx_in <= ~tx.last;
+    end
+  end
+
   logic     rd_sent;  // a read went, or was dropped
   logic     [7:0] fc_nph;
   logic     tx_app;  // a user word on tx
@@ -268,9 +293,7 @@ module fv_tlp_tx
       .np_take           (np_take),
       .np_cpl            (np_cpl),
       .bus_master_enable (WAIT | PASS | GATE | bme),
-      .tx                (tx),
-      .tx_half           (  /*LINT:OK*/),
-      .tx_ready          (tx_ready),
+      .m_axis_tlp        (tl_dll),
       .rd_sent           (rd_sent),
       .rd_drop           (  /*LINT:OK*/),
       .rd_tag            (  /*LINT:OK*/)

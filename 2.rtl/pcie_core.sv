@@ -71,6 +71,17 @@ module pcie_core
   mac_if mac ();
   dll_if dll ();
 
+  // TLPs between the TL and the DLL, a 64-bit word a beat (dll_top);
+  // tuser: the DLL's ok, on the way in
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .USER_W (1)
+  ) tl_dll ();
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .USER_W (1)
+  ) dll_tl ();
+
   trn_tx_if trn_tx ();  // TL side
   trn_rx_if trn_rx ();
   trn_tx_if dm_tx ();  // below the DMA
@@ -107,10 +118,12 @@ module pcie_core
   assign dll_reset = ~mac_rst_n;
 
   dll_top u_dll (
-      .phy_clk   (pclk),
-      .phy_reset (dll_reset),
-      .mac       (mac),
-      .tl        (dll)
+      .phy_clk    (pclk),
+      .phy_reset  (dll_reset),
+      .mac        (mac),
+      .tl         (dll),
+      .s_axis_tlp (tl_dll),
+      .m_axis_tlp (dll_tl)
   );
 
   assign dll_up = (dll.dl_state == DL_ACTIVE);
@@ -149,6 +162,8 @@ module pcie_core
       .clk          (pclk),
       .rst_n        (mac_rst_n),
       .dll          (dll),
+      .m_axis_tlp   (tl_dll),
+      .s_axis_tlp   (dll_tl),
       .trn_tx       (trn_tx),
       .trn_rx       (trn_rx),
       .cpl_err      (dma_cpl_err),

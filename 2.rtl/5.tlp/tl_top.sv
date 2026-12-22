@@ -6,11 +6,11 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tl_top: the Transaction Layer, between the DLL (dll_if) and trn_bridge.
-//   Its user side follows the AMD PCIE_2_1 in EP mode (UG477): TLPs on
-//   trn_tx_if / trn_rx_if (TRN cut to what we use; trn_compat maps it back)
-//   and the cfg sideband. trn_bridge, as on openPCIE, turns them into the
-//   SOC's two AXI-Stream streams. Its job:
+//   tl_top: the Transaction Layer, between the DLL (dll_if, TLPs on axis_if)
+//   and trn_bridge. Its user side follows the AMD PCIE_2_1 in EP mode
+//   (UG477): TLPs on trn_tx_if / trn_rx_if (TRN cut to what we use;
+//   trn_compat maps it back) and the cfg sideband. trn_bridge, as on
+//   openPCIE, turns them into the SOC's two AXI-Stream streams. Its job:
 //
 //   - flow control: UpdateFC credits to the DLL; a TLP waits until the link
 //     partner has advertised room for it;
@@ -37,7 +37,9 @@ module tl_top
     input logic clk,   // PCLK
     input logic rst_n, // mac_rst_n
 
-    dll_if.tl dll,
+    dll_if.tl      dll,
+    axis_if.master m_axis_tlp,  // TLPs to the DLL (dll_top)
+    axis_if.slave  s_axis_tlp,  // TLPs from the DLL
 
     trn_tx_if.dst trn_tx,  // TLPs from trn_bridge
     trn_rx_if.src trn_rx,  // TLPs to trn_bridge
@@ -56,8 +58,6 @@ module tl_top
 
   logic               dl_up;
   logic               dl_inactive;
-
-  tl_beat_t           tx;
 
   // the receive queues, [0] P with the Completions, [1] NP
   tl_rxq_t            q_word;
@@ -140,10 +140,6 @@ module tl_top
     end
   end
 
-  assign dll.tx_tlp.data = wire_byte_swap(tx.data);
-  assign dll.tx_tlp.valid = tx.valid;
-  assign dll.tx_tlp.first = tx.first;
-  assign dll.tx_tlp.last = tx.last;
   assign dll.ext_synch = tl_cfg.ext_synch;
 
   // The transmit queue's word: what tlp_tx needs of the TLP, decoded from flops on
@@ -237,7 +233,7 @@ module tl_top
   tlp_rx u_rx (
       .clk           (clk),
       .rst_n         (dl_up),
-      .rx            (dll.rx_tlp),
+      .s_axis_tlp    (s_axis_tlp),
       .cfg           (tl_cfg),
       .q_word        (q_word),
       .q_start       (q_start),
@@ -432,9 +428,7 @@ module tl_top
       .np_take           (np_take),
       .np_cpl            (np_cpl),
       .bus_master_enable (tl_cfg.bus_master_enable),
-      .tx                (tx),
-      .tx_half           (dll.tx_tlp.half),
-      .tx_ready          (dll.tx_tlp_ready),
+      .m_axis_tlp        (m_axis_tlp),
       .rd_sent           (cfg.rd_sent),
       .rd_drop           (cfg.rd_drop),
       .rd_tag            (cfg.rd_tag)

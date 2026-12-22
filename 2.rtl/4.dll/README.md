@@ -39,16 +39,18 @@ flowchart LR
 `dll_pkg` holds the types and the two CRCs. Each CRC is one flat XOR tree. The LCRC tree takes the state in with the data, so no second tree is needed for the state.
 
 ## The Interface
-`dll_top` has two interfaces: `dll_if.dll tl` up to the TL and `mac_if.dll mac` down to the MAC. Clock, reset and link up stay plain ports.
+`dll_top` has `dll_if.dll tl` up to the TL, two AXI-Stream `axis_if` for its TLPs, and `mac_if.dll mac` down to the MAC. Clock, reset and link up stay plain ports.
 
 ### Upstream — Transaction Layer (TL)
+A TLP has no first flag: its first word is the one after tlast. A TLP cut short (no END) gets its tlast too, on its last word. The RAM keeps tkeep as one bit (`dll_pkg` `keep_to_half`, `half_to_keep`).
+
 | Direction | Signal              | Description                                  | Width      |
 | --------- |:------------------- |:-------------------------------------------- |:---------- |
-| in        | `tl.tx_tlp`         | TLP word from the TL (`tlp_beat_t`: valid, first, last, half = the last word holds one DW, data) | 68 bits |
-| out       | `tl.tx_tlp_ready`   | the retry buffer can take a TLP              | 1 bit      |
+| in        | `s_axis_tlp`        | TLP words from the TL: tdata, tvalid, tlast, tkeep `0Fh` on a last word of one DW, else `FFh` | 64 + 8 + 2 bits |
+| out       | `s_axis_tlp.tready` | a TLP may start: the retry buffer has a slot. Low inside a TLP: every word of it is taken | 1 bit      |
 | in        | `tl.credits`        | credits given to the host so far, P and NP (`fc_cred_t`: header, data) | 2 × 20 bits |
 | in        | `tl.credits_new`    | a pulse as they grow: an UpdateFC is due     | 2 bits     |
-| out       | `tl.rx_tlp`         | TLP word to the TL as it comes (`tlp_rx_t`: valid, first, last, half, ok = the TLP is good, with its last word or a clock later, data) | 69 bits    |
+| out       | `m_axis_tlp`        | TLP words to the TL as they come: tdata, tvalid, tlast, tkeep as above; tuser ok = the TLP is good, with tlast or a clock later. No back-pressure: tready is not read | 64 + 8 + 3 bits |
 | out       | `tl.rx_dllp`        | flow-control DLLP received (`fc_dllp_t`)     | 25 bits    |
 | out       | `tl.dl_state`       | DL state of VC0 (debug)                      | 3 bits     |
 

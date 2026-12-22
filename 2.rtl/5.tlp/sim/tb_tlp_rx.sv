@@ -29,7 +29,21 @@ module tb_tlp_rx
   logic rst_n = 1'b0;
   always #16ns clk = ~clk;
 
-  tlp_rx_t rx = '0;
+  // the DLL's word, set by play() below, on axis_if to the DUT
+  typedef struct packed {
+    logic                  valid;
+    logic                  last;
+    logic                  half;  // the last word holds one DW
+    logic                  ok;
+    logic [TRN_DATA_W-1:0] data;
+  } rx_t;
+  rx_t rx = '0;
+  axis_if #(.USER_W(1)) dll_tl ();
+  assign dll_tl.tvalid = rx.valid;
+  assign dll_tl.tlast  = rx.last;
+  assign dll_tl.tkeep  = half_to_keep(rx.half);
+  assign dll_tl.tuser  = rx.ok;
+  assign dll_tl.tdata  = rx.data;
   tl_cfg_t cfg;
   fc_cred_t [1:0] alloc;  // the DUT's credits given, ...
   fc_cred_t [1:0] alloc_q = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};  // ... a clock ago
@@ -54,7 +68,7 @@ module tb_tlp_rx
   assign cfg_rdata = {16'hC0DE, 6'd0, acc.regnum};
 
   tlp_rx u_rx (
-      .clk(clk), .rst_n(rst_n), .rx(rx), .cfg(cfg), .q_word(q_word), .q_start(q_start), .q_we(q_we),
+      .clk(clk), .rst_n(rst_n), .s_axis_tlp(dll_tl), .cfg(cfg), .q_word(q_word), .q_start(q_start), .q_we(q_we),
       .q_commit(q_commit), .p_commit(p_commit), .rel(rel), .alloc(alloc), .alloc_new(alloc_new), .err_malformed(err_malformed), .err_overflow(err_overflow)
   );
   for (genvar q = 0; q < 2; q++) begin : g_q
@@ -271,13 +285,11 @@ module tb_tlp_rx
       @(posedge clk);
       if (gaps) begin
         rx.valid <= 1'b0;
-        rx.first <= 1'b0;
         rx.half  <= 1'b0;
         rx.last  <= 1'b0;
         repeat (rnd(3)) @(posedge clk);
       end
       rx.valid <= 1'b1;
-      rx.first <= (i == 0);
       rx.last  <= (i == n - 1);
       rx.half  <= (i == n - 1) && half;
       rx.data  <= {urnd(), urnd()};
@@ -287,7 +299,6 @@ module tb_tlp_rx
     end
     @(posedge clk);
     rx.valid <= 1'b0;
-    rx.first <= 1'b0;
     rx.last  <= 1'b0;
     rx.half  <= 1'b0;
     rx.ok    <= ok && late;

@@ -328,13 +328,6 @@ package tl_pkg;
   endfunction
 
   typedef struct packed {
-    logic                  valid;  // [66]
-    logic                  first;  // [65]
-    logic                  last;   // [64]
-    logic [TRN_DATA_W-1:0] data;   // [63:0]
-  } tl_beat_t;
-
-  typedef struct packed {
     logic                  valid;    // [68]   (one up with PLUS_BAR1_PIO)
     logic                  last;     // [67]   (one up with PLUS_BAR1_PIO)
     pio_hit_t              hit;      // [66]   MWr/MRd to BAR2 [0], BAR1 [1], all beats
