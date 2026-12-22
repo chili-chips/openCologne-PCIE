@@ -131,6 +131,31 @@ static void DftWait(pcieModelClass *pcie, const bool c2h, const bool h2c, const 
     }
 }
 
+// Faults in the frames that fit whole in 'words' frame words, one frame in
+// 2, as the EP plants them. The host's own generator counts them. The EP's
+// count (DFT_PLANTED) is higher: its generator runs ahead into the Writer's
+// FIFO (DMA_FIFO_DEPTH), words the host never gets
+static unsigned DftPlantedIn(const dft_geom_t *g, const unsigned fault, const uint64_t words)
+{
+    uint64_t *f = (uint64_t *)malloc(8 * (dft_words(g) + 1));
+    dft_gen_t x;
+    uint64_t  at = 0;
+    unsigned  n  = 0;
+    dft_gen_start(&x, g, fault, 2);
+    while (true)
+    {
+        const unsigned p = (unsigned)x.planted;
+        at += dft_gen_frame(&x, f);
+        if (at > words)   // this frame cut off
+        {
+            n = p;
+            break;
+        }
+    }
+    free(f);
+    return n;
+}
+
 // One run. c2h: the generator, fault 'ep_fault' one frame in 2; h2c: frames
 // with 'host_fault' one in 2 into the Reader's buffers, and with 'stale'
 // every stale-th buffer a copy of the one before. Each buffer starts with
@@ -257,8 +282,11 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
         Check("DMA test, EP to host: buffer words wrong (bseq)", (uint32_t)chk.bseqe, 0);
         if (ep_fault)
         {
-            snprintf(what, sizeof what, "DMA test, EP to host: %s faults planted %u, caught", dft_fault_name[ep_fault], planted);
-            Check(what, planted > 0 && dft_chk_count(&chk, ep_fault) + 1 >= planted, 1);   // the last may be cut off
+            // each fault in the frames received whole caught; one cut off may show too
+            const unsigned whole = DftPlantedIn(g, ep_fault, (uint64_t)bufs * (bw - 1));
+            snprintf(what, sizeof what, "DMA test, EP to host: %s faults planted %u, %u in whole frames, caught",
+                     dft_fault_name[ep_fault], planted, whole);
+            Check(what, whole > 0 && planted >= whole && dft_chk_count(&chk, ep_fault) >= whole, 1);
         }
         else
         {
