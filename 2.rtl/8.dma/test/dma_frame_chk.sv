@@ -17,9 +17,18 @@
 //     geom   word 1 not as expected (size, k, scene, settings)
 //     pix    a pixel word not as the formula says
 //     sum    the trailer not the sums of the words received
+//     bseq   with bufw: a buffer's word 0 not FT_BMAGIC and its number
 //
 //   Resync: after a lost frame, the next magic gives the seq, and its word
 //   1 the k, if that word is plausible; else it hunts on.
+//
+//   Buffers: in_last marks a Reader buffer's last word (its retire). So the
+//   checker knows each word's buffer from the hardware, not from the data:
+//   its number since the start and its place in it. With bufw, a buffer's
+//   word 0 is a buffer word, kept out of the frames; the host numbers it.
+//
+//   Record: the first error of any kind, with what was expected and
+//   received, the time, its buffer and the link counters then.
 //
 //   The Reader's words are registered first. Then 3 stages: stage 1
 //   follows the frame and decides from the raw word (magic, resync); stage 2
@@ -27,19 +36,24 @@
 //==========================================================================
 
 module dma_frame_chk
+  import tl_pkg::*;  // link_cnt_t
   import dma_frame_pkg::*;
 (
-    input  logic            clk,
-    input  logic            rst_n,
-    input  logic            en,
-    input  cfg_t            cfg,
-    input  logic            in_vld,
-    input  logic     [63:0] in_dat,
-    output chk_cnt_t        cnt,
+    input  logic             clk,
+    input  logic             rst_n,
+    input  logic             en,
+    input  cfg_t             cfg,
+    input  logic             bufw,      // buffer words on
+    input  logic             in_vld,
+    input  logic             in_last,   // with in_vld: a Reader buffer's last word
+    input  logic      [63:0] in_dat,
+    input  logic      [31:0] us,        // the time, microseconds
+    input  link_cnt_t        lnk,       // the link counters now
+    output chk_cnt_t         cnt,
     // the logos' ROM, port b
-    output logic            rom_en,
-    output logic     [12:0] rom_addr,
-    input  logic     [ 7:0] rom_q
+    output logic             rom_en,
+    output logic      [12:0] rom_addr,
+    input  logic      [ 7:0] rom_q
 );
 
   // ---- The frame source -------------------------------------------------------------
@@ -48,7 +62,9 @@ module dma_frame_chk
   logic             start;  // en from 0 to 1: the counts cleared
   logic             off;
   slide_t           k_w;  // word 1's k
-  logic             take;
+  logic             take;  // a frame word
+  logic             bword;  // a buffer word
+  logic             bstart;  // the next word is a buffer's first
   logic             next;
   logic             ld_seq;
   logic             ld_k;
@@ -71,21 +87,37 @@ module dma_frame_chk
   assign       k_w   = slide_t'(w.h1.k);
   // the Reader's words, registered: they never wait
   logic        i_vld;
+  logic        i_last;
   logic [63:0] i_dat;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      i_vld <= 1'b0;
-      i_dat <= '0;
+      i_vld  <= 1'b0;
+      i_last <= 1'b0;
+      i_dat  <= '0;
     end
     else begin
-      i_vld <= en & in_vld;
-      i_dat <= in_dat;
+      i_vld  <= en & in_vld;
+      i_last <= in_last;
+      i_dat  <= in_dat;
     end
   end
 
-  assign take = en & i_vld;
-  assign w    = fword_t'(i_dat);
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      bstart <= 1'b1;
+    end
+    else if (!en) begin  // the host starts the checker before the Reader
+      bstart <= 1'b1;
+    end
+    else if (i_vld) begin
+      bstart <= i_last;
+    end
+  end
+
+  assign bword = en & i_vld & bufw & bstart;
+  assign take  = en & i_vld & ~bword;
+  assign w     = fword_t'(i_dat);
 
   dma_frame_src u_src (
       .clk       (clk),
@@ -119,10 +151,13 @@ module dma_frame_chk
     K_HDR1 = 3'd2,
     K_TXT  = 3'd3,
     K_PIX  = 3'd4,
-    K_TRL  = 3'd5
+    K_TRL  = 3'd5,
+    K_TIM  = 3'd6,  // in the sums, not checked: the sender's time
+    K_BUF  = 3'd7   // a buffer word
   } kind_e;
 
   typedef struct packed {
+    logic        blast;     // [209]   the buffer's last word
     logic        vld;       // [208]
     kind_e       kind;      // [207:205]
     logic        sync_err;  // [204]
@@ -136,6 +171,7 @@ module dma_frame_chk
   } stage_t;
 
   typedef struct packed {  // stage 3: the logos are in exp
+    logic        blast;     // [191]
     logic        vld;       // [190]
     kind_e       kind;      // [189:187]
     logic        sync_err;  // [186]
@@ -165,14 +201,27 @@ module dma_frame_chk
   assign unused = ^{pix_first, pix_last};
 
   always_comb begin
-    next   = 1'b0;
+    next = 1'b0;
     ld_seq = 1'b0;
-    ld_k   = 1'b0;
+    ld_k = 1'b0;
     rehunt = 1'b0;
-    s1st   = '{vld: take, kind: K_NONE, dat: i_dat, exp: pix, seq: seq, widx: widx, default: '0};
-    if (take) begin
+    s1st = '{
+        vld: take | bword,
+        blast: i_last,
+        kind: K_NONE,
+        dat: i_dat,
+        exp: pix,
+        seq: seq,
+        widx: widx,
+        default: '0
+    };
+    if (bword) begin  // stage 3 knows its number
+      s1st.kind = K_BUF;
+    end
+    else if (take) begin
       unique case (pos)
         P_HDR0: begin
+          s1st.exp.h0 = '{seq: e, magic: FT_MAGIC};
           if (magic) begin
             next         = 1'b1;
             ld_seq       = 1'b1;
@@ -200,6 +249,10 @@ module dma_frame_chk
           else begin
             rehunt = 1'b1;
           end
+        end
+        P_TIM: begin
+          next      = 1'b1;
+          s1st.kind = K_TIM;
         end
         P_TXT: begin
           next      = 1'b1;
@@ -274,6 +327,7 @@ module dma_frame_chk
     end
     else begin
       d3 <= '{
+          blast: d.blast,
           vld: d.vld & en,  // en off: every stage empty a clock later
           kind: d.kind,
           sync_err: d.sync_err,
@@ -287,19 +341,77 @@ module dma_frame_chk
     end
   end
 
+  // ---- Stage 3: its buffer --------------------------------------------------------------
+
+  logic  [31:0] b3num;  // stage 3's buffer: its number ...
+  logic  [20:0] b3off;  // ... and the word in it
+  bufw_t        bexp;  // its buffer word
+
+  assign bexp = '{bseq: b3num, magic: FT_BMAGIC};
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      b3num <= '0;
+      b3off <= '0;
+    end
+    else if (!en) begin
+      b3num <= '0;
+      b3off <= '0;
+    end
+    else if (d3.vld) begin
+      b3off <= d3.blast ? '0 : b3off + 21'd1;
+      if (d3.blast) begin
+        b3num <= b3num + 32'd1;
+      end
+    end
+  end
+
   // ---- Stage 3: compare and count -----------------------------------------------------
 
-  logic [31:0] s1;  // the received words' sums
-  logic [31:0] s2;
-  logic        err_geom;
-  logic        err_pix;
-  logic        err_sum;
-  logic        err_any;
+  logic   [31:0] s1;  // the received words' sums
+  logic   [31:0] s2;
+  logic          err_geom;
+  logic          err_pix;
+  logic          err_sum;
+  logic          err_buf;
+  logic          err_frm;  // a frame's error
+  logic          err_any;
+  err_e          r_kind;  // the record's
+  logic   [63:0] r_exp;
+  fword_t        rcvd;
 
+  assign rcvd     = fword_t'(d3.dat);
   assign err_geom = d3.vld & (d3.kind == K_HDR1) & (d3.dat != d3.exp);
   assign err_pix  = d3.vld & (d3.kind == K_PIX) & (d3.dat != d3.exp);
   assign err_sum  = d3.vld & (d3.kind == K_TRL) & (d3.dat != {s2, s1});
-  assign err_any  = d3.vld & (d3.sync_err | d3.seq_err) | err_geom | err_pix | err_sum;
+  assign err_buf  = d3.vld & (d3.kind == K_BUF) & (d3.dat != bexp);
+  assign err_frm  = d3.vld & (d3.sync_err | d3.seq_err) | err_geom | err_pix | err_sum;
+  assign err_any  = err_frm | err_buf;
+
+  always_comb begin  // a word has one kind of error at most
+    r_kind = E_NONE;
+    r_exp  = d3.exp;
+    if (d3.sync_err) begin
+      r_kind = E_SYNC;
+    end
+    else if (d3.seq_err) begin
+      r_kind = E_SEQ;
+    end
+    else if (err_geom) begin
+      r_kind = E_GEOM;
+    end
+    else if (err_pix) begin
+      r_kind = E_PIX;
+    end
+    else if (err_sum) begin
+      r_kind = E_SUM;
+      r_exp  = {s2, s1};
+    end
+    else if (err_buf) begin
+      r_kind = E_BSEQ;
+      r_exp  = bexp;
+    end
+  end
 
   function automatic logic [7:0] inc8(input logic [7:0] c, input logic up);  // stops at 255
     return (up & (c != '1)) ? c + 8'd1 : c;
@@ -319,7 +431,7 @@ module dma_frame_chk
         s1 <= '0;
         s2 <= '0;
       end
-      if ((d3.kind == K_TXT) || (d3.kind == K_PIX)) begin
+      if ((d3.kind == K_TIM) || (d3.kind == K_TXT) || (d3.kind == K_PIX)) begin
         s2 <= s2 + s1;
         s1 <= s1 + d3.dat[31:0] + d3.dat[63:32];
       end
@@ -327,16 +439,38 @@ module dma_frame_chk
       cnt.seq  <= inc8(cnt.seq, d3.seq_err);
       cnt.geom <= inc8(cnt.geom, err_geom);
       cnt.csum <= inc8(cnt.csum, err_sum);
+      cnt.bseq <= inc8(cnt.bseq, err_buf);
       if (err_pix && (cnt.pix != '1)) begin
         cnt.pix <= cnt.pix + 32'd1;
       end
       if (d3.kind == K_TRL) begin
         cnt.frames <= cnt.frames + 32'd1;
       end
-      if (err_any && !cnt.first_vld) begin
+      if (d3.kind == K_BUF) begin
+        cnt.bufs <= cnt.bufs + 32'd1;
+      end
+      if (err_frm && !cnt.first_vld) begin
         cnt.first_vld <= 1'b1;
         cnt.first_seq <= d3.seq;
         cnt.first_pos <= d3.widx;
+      end
+      if (err_buf && !cnt.bfirst_vld) begin
+        cnt.bfirst_vld  <= 1'b1;
+        cnt.bfirst_nomg <= (rcvd.b.magic != FT_BMAGIC);
+        cnt.bfirst_exp  <= b3num;
+        cnt.bfirst_rcv  <= rcvd.b.bseq;
+      end
+      if (err_any && !cnt.rec.vld) begin
+        cnt.rec <= '{
+            vld: 1'b1,
+            kind: r_kind,
+            us: us,
+            exp: r_exp,
+            rcv: d3.dat,
+            bnum: b3num,
+            boff: b3off,
+            lnk: lnk
+        };
       end
     end
   end

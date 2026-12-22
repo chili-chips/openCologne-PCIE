@@ -62,6 +62,7 @@ module dma_top
     input  logic             nph_in,        // cfg.nph_in: a request the TL took, not in fc_nph yet
     output cpl_err_t         cpl_err,       // failed reads, to the Status registers
     output logic             rd_pend,       // reads outstanding: Transactions Pending
+    input  link_cnt_t        link_cnt,      // link_counters, for the DMA test's record
 
     trn_rx_if.dst            rx_tl,         // from the TL
     trn_rx_if.src            rx_dn,         // requests on: hw_pio / trn_bridge
@@ -325,45 +326,51 @@ module dma_top
   logic      [  63:0] wd_dat;
 
   // the DMA test: its generator before the Writer, its checker after the Reader
-  logic gen_on, gen_vld, gen_rdy, chk_on, chk_vld;
+  logic gen_on, gen_vld, gen_rdy, chk_on, chk_rdy, chk_vld;
   logic [63:0] gen_dat;
 
   if (PLUS_DMA_TEST) begin : g_test
+    // The Reader's retire comes with its buffer's last word on the stream:
+    // the checker's buffer marks
     dma_frame_test u_test (
-        .clk     (clk),
-        .rst_n   (rst_n),
-        .we      (ft_we),
-        .waddr   (ft_waddr),
-        .wdata   (ft_wdata),
-        .raddr   (ft_raddr),
-        .rdata   (ft_rdata),
-        .gen_on  (gen_on),
-        .gen_vld (gen_vld),
-        .gen_rdy (gen_rdy),
-        .gen_dat (gen_dat),
-        .chk_on  (chk_on),
-        .chk_vld (chk_vld),
-        .chk_dat (s_dat)
+        .clk      (clk),
+        .rst_n    (rst_n),
+        .we       (ft_we),
+        .waddr    (ft_waddr),
+        .wdata    (ft_wdata),
+        .raddr    (ft_raddr),
+        .rdata    (ft_rdata),
+        .gen_on   (gen_on),
+        .gen_vld  (gen_vld),
+        .gen_rdy  (gen_rdy),
+        .gen_dat  (gen_dat),
+        .chk_on   (chk_on),
+        .chk_rdy  (chk_rdy),
+        .chk_vld  (chk_vld),
+        .chk_last (r_ret),
+        .chk_dat  (s_dat),
+        .lnk      (link_cnt)
     );
   end
   else begin : g_no_test
     logic  unused;  // the bank's writes: nothing there
-    assign unused   = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen_rdy, chk_vld};
+    assign unused   = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen_rdy, chk_vld, link_cnt};
     assign ft_rdata = '0;
     assign gen_on   = 1'b0;
     assign gen_vld  = 1'b0;
     assign gen_dat  = '0;
     assign chk_on   = 1'b0;
+    assign chk_rdy  = 1'b1;
   end
 
   // The Writer's stream: the generator, while it is on (it waits while the
   // Writer is off, which would drop its words), else the loopback. The
-  // Reader's: to the checker, or the loopback, or dropped
+  // Reader's: to the checker (it may halt it), or the loopback, or dropped
   assign chk_vld = s_vld & chk_on;
   assign gen_rdy = k_rdy & w_enable;
   assign k_vld   = gen_on ? gen_vld : (s_vld & loopback);
   assign k_dat   = gen_on ? gen_dat : s_dat;
-  assign s_rdy   = chk_on ? 1'b1 : (loopback & ~gen_on) ? k_rdy : 1'b1;
+  assign s_rdy   = chk_on ? chk_rdy : (loopback & ~gen_on) ? k_rdy : 1'b1;
 
   dma_writer #(
       .FIFO_DEPTH (DMA_FIFO_DEPTH),

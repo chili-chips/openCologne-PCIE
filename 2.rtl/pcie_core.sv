@@ -198,6 +198,7 @@ module pcie_core
         .nph_in       (cfg_tl.nph_in),
         .cpl_err      (dma_cpl_err),
         .rd_pend      (dma_rd_pend),
+        .link_cnt     (link_cnt),
         .rx_tl        (trn_rx),
         .rx_dn        (dm_rx),
         .tx_tl        (trn_tx),

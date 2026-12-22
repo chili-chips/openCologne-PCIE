@@ -22,6 +22,13 @@
 //
 //   Trailer: Fletcher sums of the words taken, words 2 on. It is loaded once
 //   the last pixel word has gone, so the sums include it.
+//
+//   Time: word 2 holds us as the frame's header loaded.
+//
+//   Buffer words (bufw, bwords not 0): a buffer word first in every bwords
+//   words, as the Writer fills its buffers: the number of buffers since the
+//   start. The frames go on around it; it is in no sum. With limit reached,
+//   none follows.
 //==========================================================================
 
 module dma_frame_gen
@@ -35,6 +42,10 @@ module dma_frame_gen
     input  fault_e         f_kind,
     input  logic   [ 15:0] f_every,    // one frame in f_every; 0: none
     input  logic   [127:0] host_text,  // the overlay's characters 16-31
+    input  logic           bufw,       // buffer words on ...
+    input  logic   [ 20:0] bwords,     // ... a Writer buffer's 64-bit words; 0: none
+    input  logic   [ 31:0] us,         // the time, microseconds
+    input  logic           hold,       // no new word; the one offered still goes
     output logic   [ 31:0] sent,       // frames sent
     output logic   [ 31:0] planted,    // faults planted
     // the logos' ROM, port a
@@ -171,10 +182,17 @@ module dma_frame_gen
   logic     [63:0] o_xor;  // a fault's flipped bit
   logic            o_vld;
   logic            o_sum;  // it counts in the trailer
-  logic            o_go;  // the register is free, or is taken now
+  logic            o_go;  // the register is free, or is taken now, and no hold
   logic            take;
   logic            done;  // the limit reached
-  logic            load;
+  logic            load;  // a frame word loads
+  logic            b_hold;  // a buffer word is due ...
+  logic            bl;  // ... and loads
+  logic            ld;  // either loads
+  logic            b_due;  // the next word starts a buffer
+  logic     [20:0] b_left;  // the buffer's frame words to go
+  logic     [31:0] b_cnt;  // its number
+  logic     [31:0] f_us;  // us at the header
   fword_t          w;  // what loads
   logic     [63:0] w_xor;
   logic            w_sum;
@@ -186,20 +204,27 @@ module dma_frame_gen
   assign out_vld  = o_vld;
   assign out_dat  = logo_word(o_base, o_logo, rom_q) ^ o_xor;
   assign take     = o_vld & out_rdy;
-  assign o_go     = ~o_vld | out_rdy;
+  assign o_go     = (~o_vld | out_rdy) & ~hold;
   assign done     = (limit != '0) & (sent == limit);
   assign rom_addr = logo.addr;
   assign rom_en   = load & (pos == P_PIX);
+  assign b_hold   = b_due & ~((pos == P_HDR0) & done);
+  assign ld       = load | bl;
 
   // what the next word is, and whether the source moves on
   always_comb begin
     load   = 1'b0;
+    bl     = 1'b0;
     next   = 1'b0;
     ld_seq = 1'b0;
     w      = pix;
     w_xor  = '0;
     w_sum  = 1'b0;
-    if (en && !start) begin
+    if (en && !start && b_hold) begin  // the frame waits
+      bl  = o_go;
+      w.b = '{bseq: b_cnt, magic: FT_BMAGIC};
+    end
+    else if (en && !start) begin
       unique case (pos)
         P_HDR0: begin
           load   = o_go & ~done;
@@ -213,6 +238,12 @@ module dma_frame_gen
           next  = load;
           w.h1  = hdr1(cfg, scene, k);
           w_xor = (f_on & (f_k == F_GEOM)) ? 64'h1_0000_0000 : '0;
+        end
+        P_TIM: begin
+          load  = o_go;
+          next  = load;
+          w.h2  = '{rsvd: '0, us: f_us};
+          w_sum = 1'b1;
         end
         P_TXT: begin
           load  = o_go;
@@ -232,7 +263,7 @@ module dma_frame_gen
           end
         end
         default: begin  // P_TRL, once the last pixel word has gone into the sums
-          load  = ~o_vld & ~a_vld;
+          load  = ~o_vld & ~a_vld & ~hold;
           next  = load;
           w.t   = '{s2: s2, s1: s1};
           w_xor = 64'(f_on & (f_k == F_SUM));
@@ -261,6 +292,10 @@ module dma_frame_gen
       dup_done <= 1'b0;
       host_q   <= '0;
       gen_q    <= '0;
+      b_due    <= 1'b0;
+      b_left   <= '0;
+      b_cnt    <= '0;
+      f_us     <= '0;
     end
     else begin
       en_q <= en;
@@ -272,6 +307,9 @@ module dma_frame_gen
           sent    <= '0;
           planted <= '0;
           f_cnt   <= f_every - 16'd1;
+          b_due   <= bufw & (bwords != '0);
+          b_left  <= '0;
+          b_cnt   <= '0;
         end
       end
       else begin
@@ -286,16 +324,27 @@ module dma_frame_gen
         if (take) begin
           o_vld <= 1'b0;
         end
-        if (load) begin
+        if (ld) begin
           o_base <= w;
-          o_logo <= (pos == P_PIX) ? logo : '0;
+          o_logo <= (load & (pos == P_PIX)) ? logo : '0;
           o_xor  <= w_xor;
           o_sum  <= w_sum;
           o_vld  <= 1'b1;
         end
+        // the buffer: bwords words, the buffer word first
+        if (bl) begin
+          b_left <= bwords - 21'd1;
+          b_due  <= (bwords == 21'd1);
+          b_cnt  <= b_cnt + 32'd1;
+        end
+        else if (load && b_left != '0) begin
+          b_left <= b_left - 21'd1;
+          b_due  <= (b_left == 21'd1);
+        end
         unique case (pos)
           P_HDR0: begin
-            if (load) begin  // a new frame: its fault, its text, fresh sums
+            if (load) begin  // a new frame: its fault, its text, its time, fresh sums
+              f_us    <= us;
               f_on    <= plant;
               f_k     <= f_kind;
               planted <= planted + 32'(plant);

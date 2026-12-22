@@ -15,12 +15,24 @@
 //   a frame source in front of the DMA Writer, checked frame by frame on the
 //   host. The scenes follow eduBOS5's HDMI labs (02.HDMI123).
 //
-//   A frame, in 64-bit words, little-endian:
+//   A frame, in 64-bit words, little-endian (version 2):
 //     word 0       magic "OCPF" [31:0], sequence number [63:32]
-//     word 1       the settings and k (dft_hdr1)
-//     words 2-5    the overlay's text, 32 characters
+//     word 1       the settings and k (dft_hdr1), the version in [63:61]
+//     word 2       the sender's time [31:0], microseconds; [63:32] 0
+//     words 3-6    the overlay's text, 32 characters
 //     pixels       W * H / 4 words, row by row; RGB565, 4 pixels a word
 //     trailer      Fletcher sums over words 2 to the last pixel: s1, s2
+//
+//   Buffer words (DFT_CTRL_BUFW): word 0 of each DMA buffer is magic "OCPB"
+//   [31:0] and the buffer's number [63:32], from 0; the frames go on in the
+//   rest. The sender numbers the buffers as it fills them; the checker knows
+//   which buffer it reads (the EP from its Reader). So a wrong buffer number
+//   is the host's side: a buffer stale, skipped or repeated. Words changed
+//   inside the card show in the frames only (sync, sum), with bseq 0.
+//
+//   The first-error record: the first error of any kind, with the words
+//   expected and received, its buffer and the word in it (dft_chk_t rec_*;
+//   the EP's at DFT_REC).
 //
 //   Every pixel is a function of the header: scene, sequence number, k, the
 //   text, and x, y. So both checkers work out each expected pixel.
@@ -70,23 +82,45 @@
 #define DFT_PIX          0x28u   // pixel words wrong; stops at 2^32 - 1
 #define DFT_FIRST_SEQ    0x2cu   // the first bad word: its frame's sequence number
 #define DFT_FIRST_POS    0x30u   // ... its word in the frame [23:0]; [31] valid
+#define DFT_BSIZE        0x1cu   // [23:3] the Writer's buffer, bytes: its buffer words' spacing
+#define DFT_US           0x34u   // the EP's time now, microseconds
+#define DFT_BUFS         0x38u   // buffer words checked
+#define DFT_BERRS        0x3cu   // [7:0] bseq, stops at 255; the first bad one: [30] no magic, [31] valid
 #define DFT_TEXT         0x40u   // 4 registers: overlay characters 16-31, the first in [7:0]
+#define DFT_BFIRST_EXP   0x50u   // the first bad buffer word: the number expected ...
+#define DFT_BFIRST_RCV   0x54u   // ... and received
+#define DFT_REC          0x60u   // the first-error record: [2:0] kind (DFT_E_*), [8] halted, [31] valid
+#define DFT_REC_US       0x64u   // ... when, the EP's microseconds
+#define DFT_REC_EXP      0x68u   // ... the word expected, 2 registers, [31:0] first
+#define DFT_REC_RCV      0x70u   // ... and received, 2 registers
+#define DFT_REC_BUF      0x78u   // ... its buffer: the Reader's buffers since the start
+#define DFT_REC_BOFF     0x7cu   // ... the word in it, from 0
+#define DFT_REC_LNK      0x80u   // ... the link counters then: [15:0] code errors, [31:16] Naks received;
+                                 //     +4: [15:0] Recovery, [31:16] replay timeouts; +8: [15:0] link downs
+#define DFT_REC_WORDS    11u     // the record's registers
 
 #define DFT_CTRL_GEN     (1u << 0)
 #define DFT_CTRL_CHK     (1u << 1)
 #define DFT_CTRL_SCENE(s)   (((s) & 7u) << 2)
 #define DFT_CTRL_OVERLAY (1u << 5)
+#define DFT_CTRL_BUFW    (1u << 6)            // buffer words, both ways
+#define DFT_CTRL_STOP    (1u << 7)            // halt both ways at the EP checker's first error
 #define DFT_CTRL_PACE(p)    (((p) & 7u) << 8)    // k and the motion step every 2^p frames
 #define DFT_CTRL_DEMO(d)    (((d) & 31u) << 11)  // scenes in turn, 2^d frames each; 0: off
 
-#define DFT_ID_VALUE     0x46540001u  // without logos; DFT_ID_LOGOS with them
+#define DFT_ID_VALUE     0x46540002u  // without logos; DFT_ID_LOGOS with them; [7:0] the version
 #define DFT_ID_LOGOS     (1u << 8)
 #define DFT_MAGIC        0x4650434fu  // "OCPF" in memory
-#define DFT_VERSION      1u
+#define DFT_BMAGIC       0x4250434fu  // "OCPB": a buffer word
+#define DFT_VERSION      2u
 #define DFT_W_MAX        4092u
 #define DFT_H_MAX        4095u
 #define DFT_TEXT_N       32u          // overlay characters: 16 from the generator, 16 from the host
-#define DFT_HDR_WORDS    6u           // words before the pixels
+#define DFT_HDR_WORDS    7u           // words before the pixels
+
+// The first error's kind
+enum dft_err { DFT_E_NONE, DFT_E_SYNC, DFT_E_SEQ, DFT_E_GEOM, DFT_E_PIX, DFT_E_SUM, DFT_E_BSEQ, DFT_E_KINDS };
+static const char *const dft_err_name[DFT_E_KINDS] = {"none", "sync", "seq", "geom", "pix", "sum", "bseq"};
 
 enum dft_scene { DFT_BARS = 0, DFT_FOCUS = 1, DFT_BALL = 2, DFT_BIRD = 3, DFT_LOGOS = 4 };  // 5-7: logos too
 
@@ -484,10 +518,21 @@ static inline void dft_sum(uint32_t *s1, uint32_t *s2, uint64_t w)
     *s1 += (uint32_t)w + (uint32_t)(w >> 32);
 }
 
+static inline uint64_t dft_hdr2(uint32_t us)  // the sender's time
+{
+    return us;
+}
+
+static inline uint64_t dft_bufw(uint32_t n)  // word 0 of buffer n
+{
+    return DFT_BMAGIC | ((uint64_t)n << 32);
+}
+
 // A whole frame into out (dft_words() + 1 words), with fault 'f' planted (or
-// DFT_F_OFF); host_text: the overlay's characters 16-31. Returns its length
-static inline unsigned dft_frame(const dft_geom_t *g, uint32_t seq, unsigned k, const uint8_t *host_text, unsigned f,
-                                 uint64_t *out)
+// DFT_F_OFF); us: its time word; host_text: the overlay's characters 16-31.
+// Returns its length
+static inline unsigned dft_frame(const dft_geom_t *g, uint32_t seq, unsigned k, uint32_t us, const uint8_t *host_text,
+                                 unsigned f, uint64_t *out)
 {
     dft_pic_t p;
     uint8_t   text[DFT_TEXT_N];
@@ -499,6 +544,8 @@ static inline unsigned dft_frame(const dft_geom_t *g, uint32_t seq, unsigned k, 
     dft_pic(&p, g, seq, k, text);
     out[n++] = dft_hdr0(seq) ^ (f == DFT_F_MAGIC);
     out[n++] = dft_hdr1(g, seq, k) ^ ((uint64_t)(f == DFT_F_GEOM) << 32);
+    out[n]   = dft_hdr2(us);
+    dft_sum(&s1, &s2, out[n++]);
     for (unsigned i = 0; i < 4; i++) {
         out[n] = dft_pack8(text + 8 * i);
         dft_sum(&s1, &s2, out[n++]);
@@ -530,7 +577,7 @@ static inline unsigned dft_frame(const dft_geom_t *g, uint32_t seq, unsigned k, 
 
 typedef struct {
     dft_geom_t g;
-    uint32_t   seq;
+    uint32_t   seq, us;  // us: the next frame's time word
     unsigned   k, fault, every, fcnt;
     uint64_t   planted;
     uint8_t    host_text[16];
@@ -558,7 +605,7 @@ static inline unsigned dft_gen_frame(dft_gen_t *x, uint64_t *out)
     if (f == DFT_F_SEQ) {
         x->seq++;
     }
-    unsigned n = dft_frame(&x->g, x->seq, x->k, x->host_text, f, out);
+    unsigned n = dft_frame(&x->g, x->seq, x->k, x->us, x->host_text, f, out);
     if (dft_steps(&x->g, x->seq)) {
         x->k = (x->k + 1 == dft_kn(&x->g)) ? 0 : x->k + 1;
     }
@@ -567,14 +614,24 @@ static inline unsigned dft_gen_frame(dft_gen_t *x, uint64_t *out)
 }
 
 // ---- The checker: word by word, as the EP's (dma_frame_chk) ------------------------
+// With DMA buffers: dft_chk_bstart() as each buffer starts, then, with
+// buffer words, dft_chk_buf() for its word 0; dft_chk_word() for the rest
 
-enum { DFT_C_HDR0, DFT_C_HDR1, DFT_C_TXT, DFT_C_PIX, DFT_C_TRL };
+enum { DFT_C_HDR0, DFT_C_HDR1, DFT_C_TIM, DFT_C_TXT, DFT_C_PIX, DFT_C_TRL };
 
 typedef struct {
     dft_geom_t g;
     unsigned   pos, n, k, hunt, resync, first_vld;
     uint32_t   e, seq, s1, s2, first_seq, first_pos;
+    uint32_t   us;            // the last time word: the sender's
     uint64_t   frames, sync, seqe, geom, pixe, sum;
+    uint32_t   bnum, boff;    // this word's buffer, and its place in it
+    uint64_t   bufs, bseqe;   // buffer words checked, wrong
+    unsigned   bfirst_vld, bfirst_nomg;
+    uint32_t   bfirst_exp, bfirst_rcv;
+    unsigned   rec_vld, rec_kind;  // the first-error record, as the EP's
+    uint64_t   rec_exp, rec_rcv;
+    uint32_t   rec_us, rec_buf, rec_boff;  // rec_us: the frame's time word
     uint8_t    text[DFT_TEXT_N];
     dft_pic_t  p;
     uint16_t   row[DFT_W_MAX];
@@ -586,16 +643,54 @@ static inline void dft_chk_start(dft_chk_t *c, const dft_geom_t *g)
     c->g = *g;
 }
 
-static inline void dft_chk_bad(dft_chk_t *c, uint32_t seq, uint32_t pos)
+static inline void dft_chk_rec(dft_chk_t *c, unsigned kind, uint64_t exp, uint64_t rcv)
+{
+    if (!c->rec_vld) {
+        c->rec_vld  = 1;
+        c->rec_kind = kind;
+        c->rec_exp  = exp;
+        c->rec_rcv  = rcv;
+        c->rec_us   = c->us;
+        c->rec_buf  = c->bnum;
+        c->rec_boff = c->boff;
+    }
+}
+
+static inline void dft_chk_bad(dft_chk_t *c, unsigned kind, uint32_t seq, uint32_t pos, uint64_t exp, uint64_t rcv)
 {
     if (!c->first_vld) {
         c->first_vld = 1;
         c->first_seq = seq;
         c->first_pos = pos;
     }
+    dft_chk_rec(c, kind, exp, rcv);
 }
 
-static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
+// Buffer n starts: the next word is its word 0
+static inline void dft_chk_bstart(dft_chk_t *c, uint32_t n)
+{
+    c->bnum = n;
+    c->boff = 0;
+}
+
+// Word 0 of the buffer, a buffer word (DFT_CTRL_BUFW)
+static inline void dft_chk_buf(dft_chk_t *c, uint64_t w)
+{
+    c->bufs++;
+    if (w != dft_bufw(c->bnum)) {
+        c->bseqe++;
+        if (!c->bfirst_vld) {
+            c->bfirst_vld  = 1;
+            c->bfirst_nomg = (uint32_t)w != DFT_BMAGIC;
+            c->bfirst_exp  = c->bnum;
+            c->bfirst_rcv  = (uint32_t)(w >> 32);
+        }
+        dft_chk_rec(c, DFT_E_BSEQ, dft_bufw(c->bnum), w);
+    }
+    c->boff++;
+}
+
+static inline void dft_chk_frame_word(dft_chk_t *c, uint64_t w)
 {
     unsigned cols = c->g.w / 4u;
     switch (c->pos) {
@@ -604,7 +699,7 @@ static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
             if (!c->hunt) {  // lost: hunt for the next magic
                 c->hunt = 1;
                 c->sync++;
-                dft_chk_bad(c, c->e, 0);
+                dft_chk_bad(c, DFT_E_SYNC, c->e, 0, dft_hdr0(c->e), w);
             }
             return;
         }
@@ -615,7 +710,7 @@ static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
         }
         else if (c->seq != c->e) {
             c->seqe++;
-            dft_chk_bad(c, c->seq, 0);
+            dft_chk_bad(c, DFT_E_SEQ, c->seq, 0, dft_hdr0(c->e), w);
         }
         c->e  = c->seq;
         c->s1 = c->s2 = 0;
@@ -634,8 +729,13 @@ static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
         }
         else if (w != dft_hdr1(&c->g, c->seq, c->k)) {
             c->geom++;
-            dft_chk_bad(c, c->seq, 1);
+            dft_chk_bad(c, DFT_E_GEOM, c->seq, 1, dft_hdr1(&c->g, c->seq, c->k), w);
         }
+        c->pos = DFT_C_TIM;
+        return;
+    case DFT_C_TIM:  // the sender's: in the sums, not checked
+        c->us = (uint32_t)w;
+        dft_sum(&c->s1, &c->s2, w);
         c->n   = 0;
         c->pos = DFT_C_TXT;
         return;
@@ -650,23 +750,26 @@ static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
             c->pos = DFT_C_PIX;
         }
         return;
-    case DFT_C_PIX:
+    case DFT_C_PIX: {
         if (c->n % cols == 0) {
             dft_row(&c->p, c->n / cols, c->row);
         }
-        if (w != dft_pack(&c->row[4 * (c->n % cols)])) {
+        uint64_t e = dft_pack(&c->row[4 * (c->n % cols)]);
+        if (w != e) {
             c->pixe++;
-            dft_chk_bad(c, c->seq, DFT_HDR_WORDS + c->n);
+            dft_chk_bad(c, DFT_E_PIX, c->seq, DFT_HDR_WORDS + c->n, e, w);
         }
         dft_sum(&c->s1, &c->s2, w);
         if (++c->n == cols * c->g.h) {
             c->pos = DFT_C_TRL;
         }
         return;
-    default:
-        if (w != (c->s1 | ((uint64_t)c->s2 << 32))) {
+    }
+    default: {
+        uint64_t s = c->s1 | ((uint64_t)c->s2 << 32);
+        if (w != s) {
             c->sum++;
-            dft_chk_bad(c, c->seq, DFT_HDR_WORDS + c->n);
+            dft_chk_bad(c, DFT_E_SUM, c->seq, DFT_HDR_WORDS + c->n, s, w);
         }
         c->frames++;
         c->e = c->seq + 1;
@@ -676,11 +779,18 @@ static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
         c->pos = DFT_C_HDR0;
         return;
     }
+    }
+}
+
+static inline void dft_chk_word(dft_chk_t *c, uint64_t w)
+{
+    dft_chk_frame_word(c, w);
+    c->boff++;
 }
 
 static inline uint64_t dft_chk_errors(const dft_chk_t *c)
 {
-    return c->sync + c->seqe + c->geom + c->pixe + c->sum;
+    return c->sync + c->seqe + c->geom + c->pixe + c->sum + c->bseqe;
 }
 
 // The counter a planted fault must make grow in the checker that gets it. A

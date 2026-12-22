@@ -22,11 +22,15 @@
 
 package dma_frame_pkg;
 
+  import tl_pkg::*;  // link_cnt_t
   import dma_frame_logo_pkg::*;  // the logos, made by make-logos.py
 
-  localparam logic [31:0] FT_ID      = 32'h4654_0001;  // the bank's first register
+  // Version 2: the buffer words, the time word, the first-error record
+  localparam logic [31:0] FT_ID      = 32'h4654_0002;  // the bank's first register, [7:0] version
   localparam logic [31:0] FT_MAGIC   = 32'h4650_434F;  // "OCPF" in host memory
-  localparam logic [ 2:0] FT_VERSION = 3'd1;
+  localparam logic [31:0] FT_BMAGIC  = 32'h4250_434F;  // "OCPB": a buffer word
+  localparam logic [ 2:0] FT_VERSION = 3'd2;
+  localparam int          FT_US_CLKS = 125;            // PCLK 31.25 MHz: 125 clocks are 4 us
 
   typedef logic [11:0] coord_t;  // a pixel position or size, 0 .. 4095
   typedef logic [12:0] slide_t;  // k, the step's place in the slide: 0 .. H + W / 4 - 1
@@ -53,10 +57,22 @@ package dma_frame_pkg;
   typedef enum logic [2:0] {
     P_HDR0 = 3'd0,  // word 0: magic, sequence number
     P_HDR1 = 3'd1,  // word 1: the settings, k
-    P_TXT  = 3'd2,  // words 2-5: the overlay's text
+    P_TXT  = 3'd2,  // words 3-6: the overlay's text
     P_PIX  = 3'd3,  // the pixel words
-    P_TRL  = 3'd4   // the trailer
+    P_TRL  = 3'd4,  // the trailer
+    P_TIM  = 3'd5   // word 2: the sender's time
   } fpos_e;
+
+  // The first error's kind (chk_rec_t)
+  typedef enum logic [2:0] {
+    E_NONE = 3'd0,
+    E_SYNC = 3'd1,
+    E_SEQ  = 3'd2,
+    E_GEOM = 3'd3,
+    E_PIX  = 3'd4,
+    E_SUM  = 3'd5,
+    E_BSEQ = 3'd6   // a buffer word wrong
+  } err_e;
 
   // The settings (registers ctrl and size)
   typedef struct packed {
@@ -89,14 +105,27 @@ package dma_frame_pkg;
   } hdr1_t;
 
   typedef struct packed {
+    logic [31:0] rsvd;  // [63:32] 0
+    logic [31:0] us;    // [31:0] the sender's microseconds at the frame's start
+  } hdr2_t;
+
+  typedef struct packed {
     logic [31:0] s2;  // [63:32]
     logic [31:0] s1;  // [31:0]
   } trl_t;
 
+  // Word 0 of each DMA buffer, with ctrl bufw: the buffer's number from 0
+  typedef struct packed {
+    logic [31:0] bseq;   // [63:32]
+    logic [31:0] magic;  // [31:0] FT_BMAGIC
+  } bufw_t;
+
   typedef union packed {
     hdr0_t            h0;   // [63:0]
     hdr1_t            h1;   // [63:0]
+    hdr2_t            h2;   // [63:0]
     trl_t             t;    // [63:0]
+    bufw_t            b;    // [63:0]
     logic [7:0][7:0]  txt;  // [63:0] 8 characters, the first in [0]
     logic [3:0][15:0] pix;  // [63:0] 4 pixels, RGB565, the first in [0]
   } fword_t;
@@ -507,16 +536,35 @@ package dma_frame_pkg;
 
   // ---- The checker's counts -----------------------------------------------------------
 
+  // The first error of any kind, buffer words too
   typedef struct packed {
-    logic [31:0] frames;     // [152:121] frames checked
-    logic [7:0]  csum;       // [120:113] errors by kind, each stops at 255
-    logic [7:0]  geom;       // [112:105]
-    logic [7:0]  seq;        // [104:97]
-    logic [7:0]  sync;       // [96:89]
-    logic [31:0] pix;        // [88:57] pixel words wrong, stops at 2^32 - 1
-    logic [31:0] first_seq;  // [56:25] the first bad word: its frame
-    logic        first_vld;  // [24]
-    logic [23:0] first_pos;  // [23:0]  ... and its word in the frame
+    logic        vld;   // [312]
+    err_e        kind;  // [311:309]
+    logic [31:0] us;    // [308:277] when: the EP's microseconds
+    logic [63:0] exp;   // [276:213] the word expected ...
+    logic [63:0] rcv;   // [212:149] ... and received
+    logic [31:0] bnum;  // [148:117] its buffer: the Reader's buffers since the start
+    logic [20:0] boff;  // [116:96] ... the word in it, from 0
+    link_cnt_t   lnk;   // [95:0]  the link counters then (link_counters)
+  } chk_rec_t;
+
+  typedef struct packed {
+    chk_rec_t    rec;          // [571:259]
+    logic [31:0] bufs;         // [258:227] buffer words checked
+    logic [7:0]  bseq;         // [226:219] buffer words wrong, stops at 255
+    logic        bfirst_vld;   // [218]   the first wrong one ...
+    logic        bfirst_nomg;  // [217]   ... had no FT_BMAGIC
+    logic [31:0] bfirst_exp;   // [216:185] ... the number expected
+    logic [31:0] bfirst_rcv;   // [184:153] ... and received
+    logic [31:0] frames;       // [152:121] frames checked
+    logic [7:0]  csum;         // [120:113] errors by kind, each stops at 255
+    logic [7:0]  geom;         // [112:105]
+    logic [7:0]  seq;          // [104:97]
+    logic [7:0]  sync;         // [96:89]
+    logic [31:0] pix;          // [88:57] pixel words wrong, stops at 2^32 - 1
+    logic [31:0] first_seq;    // [56:25] the first bad word: its frame
+    logic        first_vld;    // [24]
+    logic [23:0] first_pos;    // [23:0]  ... and its word in the frame
   } chk_cnt_t;
 
 endpackage : dma_frame_pkg

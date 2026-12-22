@@ -18,12 +18,15 @@
 //     faults each fault kind planted by the EP, one frame in 2: caught
 //     h2c    frames from dma_frame.h through the Reader to the EP's checker,
 //            clean, then with each fault kind: its registers as the host's
-//            checker counts the same words
+//            checker counts the same words; the first-error record as the
+//            host's
+//     stale  h2c, every 4th buffer a copy of the one before: bseq counts each
 //     both   both ways at once
 //   Frames of 64 x 16, the logos scene with the overlay: logo 0 sits at
-//   0, 0 in frame 0, so the ROM is read too.
+//   0, 0 in frame 0, so the ROM is read too. Word 0 of each buffer is its
+//   buffer word, both ways.
 //
-//   Rates: the clean runs move DFT_RATE_BYTES (DFT_BUFS buffers at
+//   Rates: the clean runs move DFT_RATE_BYTES (DFT_RUN_BUFS buffers at
 //   least). Both engines are set up first; the clock starts at the
 //   trigger: the generator's enable (c2h), the Reader's enable (h2c), back
 //   to back for both. The rate is taken in steady state, from the first
@@ -37,7 +40,7 @@
 
 #include "../../6.test/1.sw/host/dma_frame.h"
 
-#define DFT_BUFS              16            // buffers a fault run, lp_bytes each
+#define DFT_RUN_BUFS          16            // buffers a fault run, lp_bytes each
 #define DFT_RATE_BYTES        65536         // ... a clean run: the rates
 #define DFT_SKIP_BYTES        4096          // before the rate's window
 #define DFT_POLL_NS           4000          // between polls of the engines
@@ -129,18 +132,22 @@ static void DftWait(pcieModelClass *pcie, const bool c2h, const bool h2c, const 
 }
 
 // One run. c2h: the generator, fault 'ep_fault' one frame in 2; h2c: frames
-// with 'host_fault' one in 2 into the Reader's buffers
+// with 'host_fault' one in 2 into the Reader's buffers, and with 'stale'
+// every stale-th buffer a copy of the one before. Each buffer starts with
+// its buffer word, both ways
 static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, const bool h2c,
-                   const unsigned ep_fault, const unsigned host_fault)
+                   const unsigned ep_fault, const unsigned host_fault, const unsigned stale)
 {
-    const unsigned rate  = lp_bytes < DFT_RATE_BYTES / DFT_BUFS ? DFT_RATE_BYTES / lp_bytes : DFT_BUFS;
-    const unsigned bufs  = (ep_fault || host_fault) ? DFT_BUFS : rate;
-    const unsigned words = bufs * lp_bytes / 8;
-    const uint32_t ctrl  = dft_ctrl(g);
+    const unsigned rate  = lp_bytes < DFT_RATE_BYTES / DFT_RUN_BUFS ? DFT_RATE_BYTES / lp_bytes : DFT_RUN_BUFS;
+    const unsigned bufs  = (ep_fault || host_fault || stale) ? DFT_RUN_BUFS : rate;
+    const unsigned bw    = lp_bytes / 8;   // words a buffer
+    const uint32_t ctrl  = dft_ctrl(g) | DFT_CTRL_BUFW;
+    unsigned       nst   = 0;              // stale buffers written
     char           what[160];
 
     DftWr(pcie, DFT_CTRL, ctrl);   // both off
     DftWr(pcie, DFT_FAULT, ep_fault ? (ep_fault | 2u << 16) : 0);
+    DftWr(pcie, DFT_BSIZE, lp_bytes);
 
     // the Reader's buffers: frames as dma-frame-test sends them, and the
     // host's checker over the same words
@@ -150,21 +157,41 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
     if (h2c)
     {
         uint64_t *f = (uint64_t *)malloc(8 * (dft_words(g) + 1));
+        uint64_t *b = (uint64_t *)malloc(8 * bw), *prev = (uint64_t *)calloc(bw, 8);
         unsigned  n = 0, at = 0;
         dft_gen_start(&gen, g, host_fault, host_fault ? 2 : 0);
-        for (unsigned i = 0; i < words; i++)
+        for (unsigned k = 0; k < bufs; k++)
         {
-            if (at == n)
+            b[0] = dft_bufw(k);
+            for (unsigned i = 1; i < bw; i++)
             {
-                n  = dft_gen_frame(&gen, f);
-                at = 0;
+                if (at == n)
+                {
+                    n  = dft_gen_frame(&gen, f);
+                    at = 0;
+                }
+                b[i] = f[at++];
             }
-            dft_chk_word(&ref, f[at]);
-            pcie->writeRamWord(lp_tx_base + 8 * i, (uint32_t)f[at], 1);
-            pcie->writeRamWord(lp_tx_base + 8 * i + 4, (uint32_t)(f[at] >> 32), 1);
-            at++;
+            const bool      st = stale && k % stale == stale - 1;
+            const uint64_t *o  = st ? prev : b;
+            dft_chk_bstart(&ref, k);
+            dft_chk_buf(&ref, o[0]);
+            for (unsigned i = 0; i < bw; i++)
+            {
+                if (i)
+                {
+                    dft_chk_word(&ref, o[i]);
+                }
+                uint64_t a = lp_tx_base + (uint64_t)k * lp_bytes + 8 * i;
+                pcie->writeRamWord(a, (uint32_t)o[i], 1);
+                pcie->writeRamWord(a + 4, (uint32_t)(o[i] >> 32), 1);
+            }
+            memcpy(prev, b, 8 * bw);
+            nst += st;
         }
         free(f);
+        free(b);
+        free(prev);
     }
 
     // the engines set up: the Writer waits for words, the Reader for its
@@ -205,18 +232,29 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
         Check(what, w, bufs);
         static dft_chk_t chk;
         dft_chk_start(&chk, g);
-        for (unsigned i = 0; i < words; i++)
+        for (unsigned i = 0; i < bufs * bw; i++)
         {
             uint64_t v = pcie->readRamWord(lp_rx_base + 8 * i, 1) |
                          (uint64_t)pcie->readRamWord(lp_rx_base + 8 * i + 4, 1) << 32;
-            dft_chk_word(&chk, v);
+            if (i % bw == 0)
+            {
+                dft_chk_bstart(&chk, i / bw);
+                dft_chk_buf(&chk, v);
+            }
+            else
+            {
+                dft_chk_word(&chk, v);
+            }
         }
         uint32_t planted = DftRd(pcie, DFT_PLANTED);
         VPrint("===> DMA test, EP to host: %llu frames, %.1f MB/s; errors sync %llu, seq %llu, geom %llu, sum %llu, pixel "
-               "words %llu; %s faults planted %u\n",
+               "words %llu, bseq %llu of %llu buffers; %s faults planted %u\n",
                (unsigned long long)chk.frames, DftRate(&pw), (unsigned long long)chk.sync,
                (unsigned long long)chk.seqe, (unsigned long long)chk.geom, (unsigned long long)chk.sum,
-               (unsigned long long)chk.pixe, dft_fault_name[ep_fault], planted);
+               (unsigned long long)chk.pixe, (unsigned long long)chk.bseqe, (unsigned long long)chk.bufs,
+               dft_fault_name[ep_fault], planted);
+        Check("DMA test, EP to host: buffers checked", (uint32_t)chk.bufs, bufs);
+        Check("DMA test, EP to host: buffer words wrong (bseq)", (uint32_t)chk.bseqe, 0);
         if (ep_fault)
         {
             snprintf(what, sizeof what, "DMA test, EP to host: %s faults planted %u, caught", dft_fault_name[ep_fault], planted);
@@ -230,26 +268,51 @@ static void DftRun(pcieModelClass *pcie, const dft_geom_t *g, const bool c2h, co
     }
     if (h2c)
     {
-        snprintf(what, sizeof what, "DMA test, host to EP (fault %s): Reader buffers", dft_fault_name[host_fault]);
+        snprintf(what, sizeof what, "DMA test, host to EP (fault %s%s): Reader buffers", dft_fault_name[host_fault],
+                 stale ? ", stale buffers" : "");
         Check(what, r, bufs);
         uint32_t e = DftRd(pcie, DFT_ERRS), fr = DftRd(pcie, DFT_FRAMES), pix = DftRd(pcie, DFT_PIX);
         uint32_t fs = DftRd(pcie, DFT_FIRST_SEQ), fp = DftRd(pcie, DFT_FIRST_POS);
+        uint32_t nb = DftRd(pcie, DFT_BUFS), be = DftRd(pcie, DFT_BERRS);
         uint32_t ee = 0;
         uint64_t s[4] = {ref.sync, ref.seqe, ref.geom, ref.sum};
         for (unsigned i = 0; i < 4; i++)
         {
             ee |= (uint32_t)(s[i] > 255 ? 255 : s[i]) << (8 * i);
         }
-        VPrint("===> DMA test, host to EP: %u frames, %.1f MB/s; errors 0x%08x (sync, seq, geom, sum), pixel words %u; "
-               "%s faults planted %llu\n",
-               fr, DftRate(&pr), e, pix, dft_fault_name[host_fault],
-               (unsigned long long)gen.planted);
+        VPrint("===> DMA test, host to EP: %u frames, %.1f MB/s; errors 0x%08x (sync, seq, geom, sum), pixel words %u, "
+               "bseq %u of %u buffers; %s faults planted %llu, %u stale buffers\n",
+               fr, DftRate(&pr), e, pix, be & 0xffu, nb, dft_fault_name[host_fault],
+               (unsigned long long)gen.planted, nst);
         Check("DMA test, host to EP: frames checked", fr, (uint32_t)ref.frames);
         Check("DMA test, host to EP: errors sync, seq, geom, sum", e, ee);
         Check("DMA test, host to EP: pixel words wrong", pix, (uint32_t)ref.pixe);
         Check("DMA test, host to EP: first bad frame", fs, ref.first_vld ? ref.first_seq : 0);
         Check("DMA test, host to EP: first bad word", fp, ref.first_vld ? (0x80000000u | ref.first_pos) : 0);
-        if (host_fault)
+        Check("DMA test, host to EP: buffers checked", nb, (uint32_t)ref.bufs);
+        Check("DMA test, host to EP: bseq", be & 0xffu, (uint32_t)ref.bseqe);
+        Check("DMA test, host to EP: first bad buffer", DftRd(pcie, DFT_BFIRST_EXP), ref.bfirst_vld ? ref.bfirst_exp : 0);
+
+        // the first-error record: as the host's
+        uint32_t rec = DftRd(pcie, DFT_REC);
+        Check("DMA test, host to EP: record valid, kind",
+              rec & 0x80000007u, ref.rec_vld ? (0x80000000u | ref.rec_kind) : 0);
+        if (ref.rec_vld)
+        {
+            uint64_t exp = DftRd(pcie, DFT_REC_EXP) | (uint64_t)DftRd(pcie, DFT_REC_EXP + 4) << 32;
+            uint64_t rcv = DftRd(pcie, DFT_REC_RCV) | (uint64_t)DftRd(pcie, DFT_REC_RCV + 4) << 32;
+            Check("DMA test, host to EP: record, word expected (low)", (uint32_t)exp, (uint32_t)ref.rec_exp);
+            Check("DMA test, host to EP: record, word expected (high)", (uint32_t)(exp >> 32), (uint32_t)(ref.rec_exp >> 32));
+            Check("DMA test, host to EP: record, word received (low)", (uint32_t)rcv, (uint32_t)ref.rec_rcv);
+            Check("DMA test, host to EP: record, word received (high)", (uint32_t)(rcv >> 32), (uint32_t)(ref.rec_rcv >> 32));
+            Check("DMA test, host to EP: record, buffer", DftRd(pcie, DFT_REC_BUF), ref.rec_buf);
+            Check("DMA test, host to EP: record, word in it", DftRd(pcie, DFT_REC_BOFF), ref.rec_boff);
+        }
+        if (stale)
+        {
+            Check("DMA test, host to EP: each stale buffer in bseq", nst > 0 && (be & 0xffu) == nst, 1);
+        }
+        else if (host_fault)
         {
             Check("DMA test, host to EP: a planted fault caught", gen.planted > 0 && dft_chk_count(&ref, host_fault) > 0, 1);
         }
@@ -273,21 +336,22 @@ static void DmaFrameTest(pcieModelClass *pcie)
     }
     dft_geom_t g = {64, 16, DFT_LOGOS, 1, 0, 0, (id & DFT_ID_LOGOS) ? 1u : 0u};
     VPrint("===> DMA test: %ux%u, scene %s%s, frames of %u bytes, %u buffers of %u bytes a run\n", g.w, g.h,
-           dft_scene_name[g.scene], g.logos ? " (logos built in)" : "", 8 * dft_words(&g), DFT_BUFS, lp_bytes);
+           dft_scene_name[g.scene], g.logos ? " (logos built in)" : "", 8 * dft_words(&g), DFT_RUN_BUFS, lp_bytes);
     LpWr(pcie, LP_DMA0 + LP_DMA_LOOPBACK, 0);
     DftWr(pcie, DFT_SIZE, g.w | g.h << 16);
     DftWr(pcie, DFT_LIMIT, 0);
 
-    DftRun(pcie, &g, true, false, DFT_F_OFF, DFT_F_OFF);
-    DftRun(pcie, &g, false, true, DFT_F_OFF, DFT_F_OFF);
+    DftRun(pcie, &g, true, false, DFT_F_OFF, DFT_F_OFF, 0);
+    DftRun(pcie, &g, false, true, DFT_F_OFF, DFT_F_OFF, 0);
+    DftRun(pcie, &g, false, true, DFT_F_OFF, DFT_F_OFF, 4);   // every 4th buffer stale: bseq
     for (unsigned f = 1; f < DFT_F_KINDS; f++)
     {
-        DftRun(pcie, &g, true, false, f, DFT_F_OFF);
-        DftRun(pcie, &g, false, true, DFT_F_OFF, f);
+        DftRun(pcie, &g, true, false, f, DFT_F_OFF, 0);
+        DftRun(pcie, &g, false, true, DFT_F_OFF, f, 0);
     }
     g.scene = DFT_BALL;   // both ways at once, another scene, no overlay
     g.overlay = 0;
-    DftRun(pcie, &g, true, true, DFT_F_OFF, DFT_F_OFF);
+    DftRun(pcie, &g, true, true, DFT_F_OFF, DFT_F_OFF, 0);
 }
 
 #define EP_CASE_LIST          {"dma-frame", DmaFrameTest},

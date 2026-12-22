@@ -289,7 +289,10 @@ The scene slides top to bottom, then left to right a word (4 pixels) a step with
 <tr><td><sub><code>sum</code></sub></td><td><sub>a wrong trailer</sub></td><td><sub>sum</sub></td></tr>
 <tr><td><sub><code>drop</code></sub></td><td><sub>the last pixel word lost</sub></td><td><sub>sync, sum</sub></td></tr>
 <tr><td><sub><code>dup</code></sub></td><td><sub>the first pixel word sent twice</sub></td><td><sub>sum, pixel words</sub></td></tr>
+<tr><td><sub>stale buffer (<code>-S</code> and benches only)</sub></td><td><sub>a DMA buffer that repeats the one before</sub></td><td><sub>bseq (and sync, sum)</sub></td></tr>
 </table>
+
+**Which side?** Word 0 of every DMA buffer carries its number (frame format v2). A wrong number (bseq) is the host's side: a stale, skipped or repeated buffer. Frame errors with bseq 0: the data changed in the card or on the link. Each checker keeps its first error: kind, the word expected and received, the buffer and the word in it, the time and the link counters. `-x` stops there: the EP halts its DMA, and the tool dumps the bad buffer from host memory ([record](../2.rtl/8.dma/test/README.md#registers)).
 
 **Run it.** Build with `PLUS_DMA = 1` and `PLUS_DMA_TEST = 1` in [`top_pkg`](../2.rtl/top_pkg.sv), and set up the driver as for [`dma_test`](#dma-litepcie). Build the tool in LitePCIe's `software/user`, with [`dma-frame-test.c`](1.sw/host/dma-frame-test.c), [`dma_frame.h`](1.sw/host/dma_frame.h) and [`dma_frame_logos.h`](1.sw/host/dma_frame_logos.h) copied in:
 
@@ -297,6 +300,7 @@ The scene slides top to bottom, then left to right a word (4 pixels) a step with
 gcc -O2 -I../kernel -Iliblitepcie -o dma-frame-test dma-frame-test.c liblitepcie/liblitepcie.a
 sudo ./dma-frame-test -d both -t 60          # both ways; PASS: 0 errors, frames > 0
 sudo ./dma-frame-test -f drop:16 -F pix:16   # planted faults: each must be caught
+sudo ./dma-frame-test -d h2c -x -t 3600      # stop at the first error, dump its buffer
 ./dma-frame-test -S                          # no board: the checker against the generator
 ```
 
@@ -314,8 +318,8 @@ It prints MPS, MRRS, MB/s and the counts; it exits 0 only with 0 errors and fram
 
 <table>
 <tr><th><sub>Run</sub></th><th><sub>What</sub></th><th><sub>Result</sub></th></tr>
-<tr><td><sub><code>dma-frame-test -S</code></sub></td><td><sub>the host's checker against its generator: 5 scenes, clean and each fault kind</sub></td><td><sub>✅ 40 of 40</sub></td></tr>
-<tr><td><sub><a href="../2.rtl/8.dma/test/sim/run-frame.sh"><code>run-frame.sh</code></a></sub></td><td><sub>generator and checker RTL against the model: random sizes, scenes, pace, demo, gaps; each fault kind both ways</sub></td><td><sub>✅; 8 of 8 mutants caught</sub></td></tr>
+<tr><td><sub><code>dma-frame-test -S</code></sub></td><td><sub>the host's checker against its generator, in buffers: 5 scenes, clean, each fault kind, stale buffers</sub></td><td><sub>✅ 45 of 45</sub></td></tr>
+<tr><td><sub><a href="../2.rtl/8.dma/test/sim/run-frame.sh"><code>run-frame.sh</code></a></sub></td><td><sub>generator and checker RTL against the model: random sizes, scenes, pace, demo, gaps; each fault kind both ways; stale buffers, the record, stop</sub></td><td><sub>✅; 16 of 16 mutants caught</sub></td></tr>
 <tr><td><sub>co-simulation, case <code>dma-frame</code></sub></td><td><sub>through the whole stack, the RC model as host: each way clean, each fault kind each way, both at once</sub></td><td><sub>✅ 0 violations; MPS 256, no host limit (<code>max_perf</code>): 215 MB/s EP → host, 224 host → EP; behind the CM5 model (<code>cm5_rpi</code>): 215 and 179 (<a href="../2.rtl/8.dma/test/README.md#simulation">all hosts</a>)</sub></td></tr>
 </table>
 
