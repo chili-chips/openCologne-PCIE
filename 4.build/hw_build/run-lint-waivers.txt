@@ -165,3 +165,7 @@ checkrtl ^2\.rtl/7\.soc/soc_top\.sv:[0-9]+: 'u_pcie_top\.u_soc\.imem_rdat \[[0-9
 # strobe: in AER, ce is Correctable Error, not a clock enable: the CE status
 # bits (ce, ce_all, aer_ce) and wr_ce, the write to that register
 strobe ^2\.rtl/5\.tlp/(aer_cap|config_space)\.sv:[0-9]+: '([a-z0-9]+_)*ce(_[a-z0-9]+)*' clock enable:
+# strobe: the eduBOS5 copy (follows eduBOS5 master): the core's mul_ce, div_ce
+# and dmem_strobe are decoded from the instruction in EXECUTE, not flopped.
+# Timing is met; accepted by the maintainer 2026-12-22
+strobe ^2\.rtl/7\.soc/CPU\.eduBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce|dmem_strobe)' (clock enable|tick or strobe): driven by

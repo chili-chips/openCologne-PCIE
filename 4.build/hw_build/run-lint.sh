@@ -34,9 +34,7 @@
 #                PERST#) waived by name
 #     strobe     the reset phase's netlists and run-lint-strobe.py: every tick,
 #                strobe and clock enable (by name: tick, *_stb, strobe*,
-#                *_pulse, *_ce, clk_en, ...) is a flop's Q, not logic. The
-#                eduBOS5 copy's findings are shown, not counted: eduBOS5
-#                master owns them
+#                *_pulse, *_ce, clk_en, ...) is a flop's Q, not logic
 #     checkrtl   Yosys plugin checkrtl (chipsalliance/uhdm2rtlil) on the netlist
 #                of top: clock and reset domain crossings, reset synchronizers,
 #                logic on asynchronous resets, clocks used as data, gated
@@ -438,13 +436,12 @@ run_iob() {
 # Ticks, strobes and clock enables must be flopped: a compare in their place
 # adds itself and its fan-out to every path they gate (run-lint-strobe.py).
 # The reset phase's two netlists, top and eduBOS5 alone, when this run made
-# them. Findings in the eduBOS5 copy are listed, not counted: its mul_ce,
-# div_ce and dmem_strobe are logic, and the fix goes to eduBOS5 first
+# them
 run_strobe() {
   [ -z "$SIM" ] || { skip strobe "sim view: the SerDes BFM is behavioural, not for synthesis tools"; return; }
   have "$YOSYS" || { skip strobe "$YOSYS not found"; return; }
   bb || { skip strobe "no GateMate stubs"; return; }
-  local rc cpu=2.rtl/7.soc/CPU.eduBOS5/
+  local rc
   if [[ " $PHASES " != *" reset "* ]] || [ ! -s reset.json ] || [ ! -s reset.cpu.json ]; then
     "$YOSYS" $YOSYS_ARGS -q -l strobe.log -p "read_slang $SL_DEFS --top $TOP bb.v $SV; \
         hierarchy -check -top $TOP; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
@@ -460,13 +457,7 @@ run_strobe() {
   fi
   { "$PYTHON" "$HERE/run-lint-strobe.py" reset.json && "$PYTHON" "$HERE/run-lint-strobe.py" reset.cpu.json; } \
     > strobe.out 2>> strobe.log || { failed strobe "netlist check failed"; return; }
-  sed -E 's#^(\.\./)+[^ ]*/(2\.rtl)/#\2/#' strobe.out | sort -u > strobe.paths
-  found strobe < <(grep -v -F "$cpu" strobe.paths)
-  grep -F "$cpu" strobe.paths > strobe.cpu || true
-  if [ -s strobe.cpu ]; then  # report only
-    sed 's/^/   eduBOS5 copy: /' strobe.cpu
-    RESULT[strobe]+="; $(wc -l < strobe.cpu) in the eduBOS5 copy, report only"
-  fi
+  found strobe < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl)/#\2/#' strobe.out | sort -u)
 }
 
 # CDC, reset and clock checks with the checkrtl plugin, on the netlist of top
