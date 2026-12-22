@@ -627,13 +627,13 @@ See [7.litex/README.md](7.litex/README.md)
 > - ⬜ Board test with openPCIE's RC
 
 - 🎁 🟠 [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible: its Linux driver and `dma_test` run unchanged
-> - ✅ 🎁 MSI; Bus Master Enable; 🎁 MPS and MRRS to the core
+> - 🎁 ✅ MSI; Bus Master Enable; 🎁 MPS and MRRS to the core
 > - ✅ Tags and Completion reassembly
 > - ✅ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
 > - ✅ Co-simulation: a model of LitePCIe's driver and `dma_test`, end to end
 > - ✅ Timing closure with the DMA in
-> - ✅ 🎁 Max_Payload_Size 256
-> - ✅ 🎁 DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster
+> - 🎁 ✅ Max_Payload_Size 256
+> - 🎁 ✅ DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster
 > - ✅ Board test with LitePCIe's driver: Raspberry Pi CM5, 32-bit DMA window ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 > - ✅ Board test of `PLUS_DMA_ADDR64` on the CM5 without the 32-bit overlay: 4 of 4 loads, `dma_test` 0 errors; LitePCIe's driver needs a [one-line fix](2.rtl/8.dma/README.md#64-bit-addresses)
 

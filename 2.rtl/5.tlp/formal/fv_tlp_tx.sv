@@ -102,13 +102,13 @@ module fv_tlp_tx
   logic  rd_in;  // a read's first word is written
   assign rd_in = we & first & ~u_post & u_req;
   always_comb begin
-    word          = '0;
-    word.fc_class = (first ? u_post : t_post) ? FC_P : FC_NP;
-    word.req      = first ? u_req : t_req;
-    word.credits  = 9'd1;
-    word.first    = first;
-    word.last     = last;
-    word.data     = {1'b1, 59'd0, w_no};  // [63]: the user's
+    word               = '0;
+    word.user.fc_class = (first ? u_post : t_post) ? FC_P : FC_NP;
+    word.user.req      = first ? u_req : t_req;
+    word.user.credits  = 9'd1;
+    word.user.first    = first;
+    word.last          = last;
+    word.data          = {1'b1, 59'd0, w_no};  // [63]: the user's
   end
 
   always_ff @(posedge clk) begin
@@ -156,7 +156,15 @@ module fv_tlp_tx
 
   // ---- cpl_gen: one TLP at a time, held until taken ---------------------------------------
   // A Completion shows the clock after its request is taken, as from tlp_rx_dispatch
-  tl_src_t    int_src;
+  struct packed {
+    logic        valid;
+    logic        first;
+    logic        last;
+    logic        half;
+    fc_class_e   fc_class;
+    fc_data_t    data_credits;
+    logic [63:0] data;
+  } int_src;  // onto int_tlp (tuser: tl_src_user_t)
   logic       int_ready;
   logic       i_on, i_three, i_is_cpl;
   logic [1:0] i_pos;  // its word
@@ -184,6 +192,28 @@ module fv_tlp_tx
     int_src.data_credits = 12'd1;
     int_src.data         = {1'b0, 59'd0, i_no};
   end
+
+  // the two sources as streams to tlp_tx
+  axis_if #(.USER_W($bits(tl_src_user_t))) int_tlp ();
+  axis_if #(.USER_W($bits(tl_txq_user_t))) app_txq ();
+
+  assign int_tlp.tvalid = int_src.valid;
+  assign int_tlp.tlast  = int_src.last;
+  assign int_tlp.tkeep  = TLP_KEEP_ALL;
+  assign int_tlp.tuser  = tl_src_user_t'{
+          first: int_src.first,
+          half: int_src.half,
+          fc_class: int_src.fc_class,
+          data_credits: int_src.data_credits
+      };
+  assign int_tlp.tdata  = int_src.data;
+  assign int_ready      = int_tlp.tready;
+  assign app_txq.tvalid = app_valid;
+  assign app_txq.tlast  = app_head.last;
+  assign app_txq.tkeep  = TLP_KEEP_ALL;
+  assign app_txq.tuser  = app_head.user;
+  assign app_txq.tdata  = app_head.data;
+  assign app_tx_ready   = app_txq.tready;
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin
@@ -281,11 +311,8 @@ module fv_tlp_tx
       .dl_up             (rst_n),
       .dl_inactive       (1'b0),
       .rx_dllp           (ENV ? init_dllp : rx_dllp),
-      .int_src           (int_src),
-      .int_ready         (int_ready),
-      .app_valid         (app_valid),
-      .app_head          (app_head),
-      .app_tx_ready      (app_tx_ready),
+      .s_axis_int        (int_tlp),
+      .s_axis_app        (app_txq),
       .app_p_in          (we & first & u_post),
       .app_np_in         (rd_in),
       .fc_nph            (fc_nph),
@@ -326,12 +353,12 @@ module fv_tlp_tx
   end
 
   always_ff @(posedge clk) begin
-    if (app_tx_ready && app_head.first) begin
-      p_post <= (app_head.fc_class == FC_P);
+    if (app_tx_ready && app_head.user.first) begin
+      p_post <= (app_head.user.fc_class == FC_P);
       p_drop <= rd_sent;
-      p_req  <= app_head.req;
+      p_req  <= app_head.user.req;
     end
-    if (popped && popped_w.first) begin
+    if (popped && popped_w.user.first) begin
       p_gone <= !tx_app;
     end
   end
@@ -346,14 +373,15 @@ module fv_tlp_tx
   logic       tx_now;  // a user word on tx is last clock's
   logic       tx_sh;  // ... or the parked read's
 
-  assign tx_now = popped && (tx.data[3:0] == popped_w.data[3:0]) && (tx.first == popped_w.first);
+  assign tx_now = popped && (tx.data[3:0] == popped_w.data[3:0])
+                && (tx.first == popped_w.user.first);
   assign tx_sh  = sh_v && (tx.data[3:0] == sh_no);
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin
       sh_v <= 1'b0;
     end
-    else if (popped && popped_w.first && !tx_app && !p_post && !p_drop) begin
+    else if (popped && popped_w.user.first && !tx_app && !p_post && !p_drop) begin
       sh_v     <= 1'b1;
       sh_no    <= popped_w.data[3:0];
       sh_first <= 1'b1;
@@ -376,10 +404,10 @@ module fv_tlp_tx
         a_tx_popped : assert (tx_now || (tx_sh && (tx.first == sh_first)));
       end
       // a word that left and is not on tx: its TLP is a request, whole
-      if (popped && popped_w.first && !tx_app) begin
+      if (popped && popped_w.user.first && !tx_app) begin
         a_drop_preq : assert (p_req);
       end
-      if (popped && !popped_w.first) begin
+      if (popped && !popped_w.user.first) begin
         a_drop_whole : assert (tx_app == !p_gone);
       end
       // cpl_gen's TLPs go out in order
@@ -401,7 +429,7 @@ module fv_tlp_tx
   logic       cpl_first;  // the Completion's first word is taken
   logic [4:0] waited;  // clocks the tracked Completion has waited, none ahead_t
 
-  assign p_out     = app_tx_ready & app_head.first & (app_head.fc_class == FC_P);
+  assign p_out     = app_tx_ready & app_head.user.first & (app_head.user.fc_class == FC_P);
   assign cpl_first = int_ready & int_src.first & i_is_cpl;
 
   always_ff @(posedge clk) begin
@@ -466,10 +494,10 @@ module fv_tlp_tx
   logic [4:0] h_wait;
   logic       h_np;  // the head is a read, and a read is parked
 
-  assign h_np = app_head.req & (app_head.fc_class == FC_NP) & sh_v;
+  assign h_np = app_head.user.req & (app_head.user.fc_class == FC_NP) & sh_v;
 
   always_ff @(posedge clk) begin
-    if (!rst_n || !app_valid || !app_head.first || app_tx_ready || (init_no != 2'd3)) begin
+    if (!rst_n || !app_valid || !app_head.user.first || app_tx_ready || (init_no != 2'd3)) begin
       h_wait <= '0;
     end
     else begin

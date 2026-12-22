@@ -99,7 +99,6 @@ module tl_top
   logic               app_q_mid_next;
   logic               tx_room;
   logic               app_tx_ready;
-  tl_app_rx_t         app_rx;
 
   fc_rel_t            dp_rel;
   tl_err_t            err;
@@ -117,8 +116,22 @@ module tl_top
   logic               cpl_hold;
   logic               cpl_req;
   tl_cpl_t            cpl;
-  tl_src_t            int_src;
-  logic               int_ready;
+
+  // The inner TLP streams, a 64-bit word a beat (tl_pkg). TX: cpl_gen's
+  // and the TX queue's head to tlp_tx. RX: to the user, on to trn_rx
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(tl_src_user_t))
+  ) int_tlp ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(tl_txq_user_t))
+  ) app_txq ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(tl_app_user_t))
+  ) app_rx ();
+  tl_app_user_t app_rx_user;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -146,16 +159,16 @@ module tl_top
   // the way into the RAM
   assign app_in = trn_tx.vld & trn_tx.rdy;
   assign app_kind = tlp_kind(app_q_dw01.dw0);
-  assign app_word.fc_class = tlp_class(app_kind);
-  assign app_word.req      = (app_kind == K_MRD)
-                           | (app_kind == K_MRDLK)
-                           | (app_kind == K_MWR)
-                           | (app_kind == K_IORD)
-                           | (app_kind == K_IOWR)
-                           | (app_kind == K_ATOMIC);
-  assign app_word.half = tlp_last_half(app_q_dw01.dw0);
-  assign app_word.credits = 9'(tlp_data_credits(app_q_dw01.dw0));
-  assign app_word.first = app_q_first;
+  assign app_word.user.fc_class = tlp_class(app_kind);
+  assign app_word.user.req      = (app_kind == K_MRD)
+                                | (app_kind == K_MRDLK)
+                                | (app_kind == K_MWR)
+                                | (app_kind == K_IORD)
+                                | (app_kind == K_IOWR)
+                                | (app_kind == K_ATOMIC);
+  assign app_word.user.half = tlp_last_half(app_q_dw01.dw0);
+  assign app_word.user.credits = 9'(tlp_data_credits(app_q_dw01.dw0));
+  assign app_word.user.first = app_q_first;
   assign app_word.last = app_q_last;
   assign app_word.data = app_q_dw01;
 
@@ -178,12 +191,12 @@ module tl_top
 
   // room for a whole TLP at its first beat: free after this clock's write,
   // without the beats the queue reads out (an underestimate, never over)
-  assign app_commit     = app_we & app_q_last;
-  assign app_p_in       = app_we & app_q_first & (app_word.fc_class == FC_P);
-  assign app_np_in      = app_we & app_q_first & app_word.req & (app_word.fc_class == FC_NP);
+  assign app_commit = app_we & app_q_last;
+  assign app_p_in = app_we & app_q_first & (app_word.user.fc_class == FC_P);
+  assign app_np_in = app_we & app_q_first & app_word.user.req & (app_word.user.fc_class == FC_NP);
   assign app_q_mid_next = app_in ? ~trn_tx.eof : app_q_mid;
-  assign app_free_next  = app_free - trn_words_t'(app_in);
-  assign tx_room        = app_q_mid_next | (app_free_next >= trn_words_t'(TRN_TLP_MAX_BEATS));
+  assign app_free_next = app_free - trn_words_t'(app_in);
+  assign tx_room = app_q_mid_next | (app_free_next >= trn_words_t'(TRN_TLP_MAX_BEATS));
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -206,20 +219,23 @@ module tl_top
   assign trn_tx.free_words = app_free;
   assign cfg.nph_in        = app_np_in;  // the DMA's read gate (dma_tx)
 
-  assign trn_rx.dat        = trn_dw_swap(app_rx.data);
-  assign trn_rx.eof        = app_rx.last;
-  assign trn_rx.vld        = app_rx.valid;
-  assign trn_rx.cpl        = app_rx.cpl;
+  // the received TLPs onto TRN RX; tkeep unused: TLP_KEEP_ALL
+  assign app_rx_user       = tl_app_user_t'(app_rx.tuser);
+  assign trn_rx.dat        = trn_dw_swap(app_rx.tdata);
+  assign trn_rx.eof        = app_rx.tlast;
+  assign trn_rx.vld        = app_rx.tvalid;
+  assign trn_rx.cpl        = app_rx_user.cpl;
+  assign app_rx.tready     = trn_rx.rdy;
 
   // The BAR of a request (UG477 trn_rbar_hit): BAR1 or BAR2 as tlp_rx marked
   // it (only those with a hw_pio), else BAR0; none for a Completion
   logic [1:0] rx_hit;  // BAR1, BAR2
-  assign      rx_hit = 2'(app_rx.hit) & {PLUS_BAR1_PIO, PLUS_BAR2_BURSTPIO};
+  assign      rx_hit = 2'(app_rx_user.hit) & {PLUS_BAR1_PIO, PLUS_BAR2_BURSTPIO};
   assign trn_rx.bar_hit = '{
           rom: 1'b0,
-          bar: {3'b000, rx_hit[0], rx_hit[1], ~app_rx.cpl & ~|rx_hit}
+          bar: {3'b000, rx_hit[0], rx_hit[1], ~app_rx_user.cpl & ~|rx_hit}
       };
-  assign trn_rx.dma_csr = app_rx.dma_csr;
+  assign trn_rx.dma_csr = app_rx_user.dma_csr;
 
   assign cfg.id = tl_cfg.id;
   assign cfg.msi_en = msi.enable;
@@ -228,7 +244,15 @@ module tl_top
 
   // a posted TLP's first word leaves the TX queue, sent or dropped: the MSI
   // waits for those queued before its request (cpl_gen, 2.4.1)
-  assign app_p_out = app_tx_ready & app_head.first & (app_head.fc_class == FC_P);
+  assign app_p_out = app_tx_ready & app_head.user.first & (app_head.user.fc_class == FC_P);
+
+  // the TX queue's head word as a beat to tlp_tx; tready only with tvalid
+  assign app_txq.tvalid = app_valid;
+  assign app_txq.tlast = app_head.last;
+  assign app_txq.tkeep = TLP_KEEP_ALL;
+  assign app_txq.tuser = app_head.user;
+  assign app_txq.tdata = app_head.data;
+  assign app_tx_ready = app_txq.tready;
 
   tlp_rx u_rx (
       .clk           (clk),
@@ -346,8 +370,7 @@ module tl_top
       .q_pop         (q_pop),
       .p_commit      (p_kept),
       .np_commit     (np_kept),
-      .app_rx        (app_rx),
-      .app_rx_ready  (trn_rx.rdy),
+      .m_axis_app    (app_rx),
       .cfg_acc       (cfg_acc),
       .cfg_rdata     (cfg_rdata),
       .id            (id),
@@ -406,8 +429,7 @@ module tl_top
       .app_p_out  (app_p_out),
       .int_req    (cfg.int_req),
       .int_rdy    (cfg.int_rdy),
-      .src        (int_src),
-      .src_ready  (int_ready)
+      .m_axis_tlp (int_tlp)
   );
 
   tlp_tx u_tx (
@@ -416,11 +438,8 @@ module tl_top
       .dl_up             (dl_up),
       .dl_inactive       (dl_inactive),
       .rx_dllp           (dll.rx_dllp),
-      .int_src           (int_src),
-      .int_ready         (int_ready),
-      .app_valid         (app_valid),
-      .app_head          (app_head),
-      .app_tx_ready      (app_tx_ready),
+      .s_axis_int        (int_tlp),
+      .s_axis_app        (app_txq),
       .app_p_in          (app_p_in),
       .app_np_in         (app_np_in),
       .fc_nph            (cfg.fc_nph),

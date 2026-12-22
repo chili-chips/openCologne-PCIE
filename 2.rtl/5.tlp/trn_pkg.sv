@@ -46,7 +46,7 @@ package trn_pkg;
     logic [5:0] bar;  // [5:0] BAR0..5
   } bar_hit_t;
 
-  // BARs above BAR0 that the TL marks for a hw_pio (tl_rxq_t, tl_app_rx_t):
+  // BARs above BAR0 that the TL marks for a hw_pio (tl_rxq_t, tl_app_user_t):
   // [0] BAR2, [1] BAR1 only with PLUS_BAR1_PIO (a wider queue RAM). Neither:
   // BAR0.
   localparam int PIO_HIT_W = 1 + PLUS_BAR1_PIO;

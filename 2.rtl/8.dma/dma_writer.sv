@@ -72,10 +72,15 @@ module dma_writer
   assign m_axis_wd.tlast = 1'b1;
 
 
-  logic          f_in_vld;
-  logic          f_in_rdy;
-  logic          f_out_vld;
-  logic          f_out_rdy;
+  // the FIFO's streams: data words, tdata only
+  axis_if #(
+      .DATA_W (64),
+      .USER_W (1)
+  ) f_in ();
+  axis_if #(
+      .DATA_W (64),
+      .USER_W (1)
+  ) f_out ();
   logic [LW-1:0] f_level;
   logic          f_clr;  // disabled and idle: empty the FIFO
 
@@ -83,20 +88,21 @@ module dma_writer
       .W     (64),
       .DEPTH (FIFO_DEPTH)
   ) u_fifo (
-      .clk     (clk),
-      .rst_n   (rst_n),
-      .clr     (f_clr),
-      .in_vld  (f_in_vld),
-      .in_rdy  (f_in_rdy),
-      .in_dat  (s_axis_dma.tdata),
-      .out_vld (f_out_vld),
-      .out_rdy (f_out_rdy),
-      .out_dat (m_axis_wd.tdata),
-      .level   (f_level)
+      .clk    (clk),
+      .rst_n  (rst_n),
+      .clr    (f_clr),
+      .s_axis (f_in),
+      .m_axis (f_out),
+      .level  (f_level)
   );
 
-  assign f_in_vld          = s_axis_dma.tvalid & enable;
-  assign s_axis_dma.tready = enable ? f_in_rdy : 1'b1;  // disabled: dropped
+  assign f_in.tvalid       = s_axis_dma.tvalid & enable;
+  assign f_in.tdata        = s_axis_dma.tdata;
+  assign f_in.tkeep        = '1;
+  assign f_in.tuser        = '0;
+  assign f_in.tlast        = 1'b1;
+  assign s_axis_dma.tready = enable ? f_in.tready : 1'b1;  // disabled: dropped
+  assign m_axis_wd.tdata   = f_out.tdata;
 
   typedef enum logic [1:0] {
     W_IDLE = 2'd0,
@@ -123,8 +129,8 @@ module dma_writer
   assign m_axis_wr.tvalid = (st == W_CMD) & enable;
   assign wr.addr          = c_addr;
   assign wr.dw            = dma_dw_t'({c_words, 1'b0});
-  assign m_axis_wd.tvalid = (st == W_DATA) & f_out_vld;
-  assign f_out_rdy        = (st == W_DATA) & m_axis_wd.tready;
+  assign m_axis_wd.tvalid = (st == W_DATA) & f_out.tvalid;
+  assign f_out.tready     = (st == W_DATA) & m_axis_wd.tready;
   assign beat             = m_axis_wd.tvalid & m_axis_wd.tready;
   // the piece's last beat: the next one
   assign s_axis_pc.tready = beat & (left == 10'd1) & ~c_gone & ~clr;

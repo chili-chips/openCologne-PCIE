@@ -327,24 +327,26 @@ package tl_pkg;
     return tlp_total_dw(hdr_dw0) % 12'd2 == 12'd1;
   endfunction
 
-  typedef struct packed {
-    logic                  valid;    // [68]   (one up with PLUS_BAR1_PIO)
-    logic                  last;     // [67]   (one up with PLUS_BAR1_PIO)
-    pio_hit_t              hit;      // [66]   MWr/MRd to BAR2 [0], BAR1 [1], all beats
-    logic                  cpl;      // [65]   a Completion, all its beats
-    logic                  dma_csr;  // [64]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
-    logic [TRN_DATA_W-1:0] data;     // [63:0]
-  } tl_app_rx_t;
+  // ---- The TL's inner TLP streams: axis_if, a 64-bit word a beat ----------------
+  // tlast ends a TLP. tkeep is TLP_KEEP_ALL (dll_pkg): a TLP's flags ride
+  // in tuser, the structs here and tl_txq_user_t (below).
 
+  // tuser of a received TLP to the user (tlp_rx_dispatch), on all its beats
   typedef struct packed {
-    logic                  valid;         // [81]
-    logic                  first;         // [80]
-    logic                  last;          // [79]
-    logic                  half;          // [78]
-    fc_class_e             fc_class;      // [77:76]
-    fc_data_t              data_credits;  // [75:64]
-    logic [TRN_DATA_W-1:0] data;          // [63:0]
-  } tl_src_t;
+    pio_hit_t hit;      // [2]   MWr/MRd to BAR2 [0], BAR1 [1] ([3:2] with PLUS_BAR1_PIO)
+    logic     cpl;      // [1]   a Completion
+    logic     dma_csr;  // [0]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
+  } tl_app_user_t;
+
+  // tuser of cpl_gen's TLPs to tlp_tx. half to data_credits are the TLP's:
+  // tlp_tx takes them at its first beat. first stays a flag: the arbiter's
+  // verdict, a clock late, reads it inside a TLP too.
+  typedef struct packed {
+    logic      first;         // [15]
+    logic      half;          // [14]   the last word has one DW
+    fc_class_e fc_class;      // [13:12]
+    fc_data_t  data_credits;  // [11:0]
+  } tl_src_user_t;
 
   // What is to be done with a received TLP
   typedef enum logic [2:0] {
@@ -434,15 +436,20 @@ package tl_pkg;
     logic [TRN_DATA_W-1:0] data;     // [63:0]
   } tl_rxq_t;
 
-  // ... and in the transmit queue; fc_class to credits is the TLP's, in its first word
+  // ... and in the transmit queue: the beat of its stream to tlp_tx (tuser,
+  // tlast, tdata). fc_class to credits is the TLP's, in its first word
   typedef struct packed {
-    fc_class_e             fc_class;  // [78:77]
-    logic                  req;       // [76]   a request: it waits for Bus Master Enable
-    logic                  half;      // [75]   its last word has one DW
-    logic [8:0]            credits;   // [74:66] data credits, at most 256
-    logic                  first;     // [65]
-    logic                  last;      // [64]
-    logic [TRN_DATA_W-1:0] data;      // [63:0]
+    fc_class_e  fc_class;  // [13:12]
+    logic       req;       // [11]   a request: it waits for Bus Master Enable
+    logic       half;      // [10]   its last word has one DW
+    logic [8:0] credits;   // [9:1]  data credits, at most 256
+    logic       first;     // [0]
+  } tl_txq_user_t;
+
+  typedef struct packed {
+    tl_txq_user_t          user;  // [78:65]
+    logic                  last;  // [64]
+    logic [TRN_DATA_W-1:0] data;  // [63:0]
   } tl_txq_t;
 
   // a count of TLPs in the transmit queue: each has a word at least

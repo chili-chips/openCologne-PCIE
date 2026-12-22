@@ -145,20 +145,36 @@ module dma_table
     end
   end
 
+  // the FIFO's streams: a descriptor a beat, desc_t in tdata
+  axis_if #(
+      .DATA_W ($bits(desc_t)),
+      .USER_W (1)
+  ) f_in ();
+  axis_if #(
+      .DATA_W ($bits(desc_t)),
+      .USER_W (1)
+  ) f_out ();
+
+  assign f_in.tvalid  = push;
+  assign f_in.tdata   = wdata;
+  assign f_in.tkeep   = '1;
+  assign f_in.tuser   = '0;
+  assign f_in.tlast   = 1'b1;
+  assign push_rdy     = f_in.tready;
+  assign head_vld     = f_out.tvalid;
+  assign head         = desc_t'(f_out.tdata);
+  assign f_out.tready = load;
+
   dma_fifo #(
       .W     ($bits(desc_t)),
       .DEPTH (DEPTH + 1)
   ) u_fifo (
-      .clk     (clk),
-      .rst_n   (rst_n),
-      .clr     (ctl.reset_stb),
-      .in_vld  (push),
-      .in_rdy  (push_rdy),
-      .in_dat  (wdata),
-      .out_vld (head_vld),
-      .out_rdy (load),
-      .out_dat (head),
-      .level   (f_level)
+      .clk    (clk),
+      .rst_n  (rst_n),
+      .clr    (ctl.reset_stb),
+      .s_axis (f_in),
+      .m_axis (f_out),
+      .level  (f_level)
   );
 
   // ---- cur, in pieces -------------------------------------------------------------

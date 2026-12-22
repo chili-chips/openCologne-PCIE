@@ -28,17 +28,30 @@ module dma_fifo
 ) (
     input  logic          clk,
     input  logic          rst_n,
-    input  logic          clr,      // empty it
-    input  logic          in_vld,
-    output logic          in_rdy,
-    input  logic [W-1:0]  in_dat,
-
-    output logic          out_vld,
-    input  logic          out_rdy,
-    output logic [W-1:0]  out_dat,
-
+    input  logic          clr,     // empty it
+    axis_if.slave         s_axis,  // words in, W bits of tdata a beat
+    axis_if.master        m_axis,  // the oldest word out
     output logic [LW-1:0] level
 );
+
+  // A word a beat: tdata only, of W bits (the streams' DATA_W). Out: no
+  // tkeep, tuser or tlast
+  logic         in_vld;
+  logic         in_rdy;
+  logic [W-1:0] in_dat;
+  logic         out_vld;
+  logic         out_rdy;
+  logic [W-1:0] out_dat;
+
+  assign in_vld        = s_axis.tvalid;
+  assign in_dat        = s_axis.tdata;
+  assign s_axis.tready = in_rdy;
+  assign m_axis.tvalid = out_vld;
+  assign m_axis.tdata  = out_dat;
+  assign m_axis.tkeep  = '1;
+  assign m_axis.tuser  = '0;
+  assign m_axis.tlast  = 1'b1;
+  assign out_rdy       = m_axis.tready;
 
   logic push;
   logic pop;

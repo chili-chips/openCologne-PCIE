@@ -25,6 +25,8 @@ The user side copies the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.d
 - **tlp_tx**: tracks the partner's credit limits and the credits used, picks `cpl_gen` or the SOC, lets one TLP through the credit gate, and streams it to the DLL. It tells the user how many non-posted header credits are left (`fc_nph`).
 - **tl_pkg**: the TL's types, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...), the configuration registers as structs, and the header and AXI-Stream structs and TRN widths that openPCIE keeps in `pcie_pkg`.
 
+Inside the TL, TLPs also move on `axis_if`, a 64-bit word a beat: `cpl_gen` and the TX buffer's head to `tlp_tx`, and `tlp_rx_dispatch` to `trn_rx`. tlast ends a TLP; its flags ride in tuser (`tl_src_user_t`, `tl_txq_user_t`, `tl_app_user_t`). The queues' write sides stay as they are: a TLP is committed, or dropped, only at its end.
+
 Next to the TL:
 - **hw_pio, msi_doorbell**: PIO in hardware, one `hw_pio` per BAR, and the firmware's MSI doorbell without a CPU ([below](#hw_pio-pio-in-hardware)).
 - **trn_tx_if, trn_rx_if, trn_compat**: the TL's user side, in this folder.

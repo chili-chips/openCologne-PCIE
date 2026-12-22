@@ -58,8 +58,20 @@ module tb_tlp_rx
   // a malformed TLP's credits, freed in tlp_rx
   assign rel_rx = '{valid: u_rx.bad_rel, fc_class: u_rx.bad_rel_np ? FC_NP : FC_P, data: u_rx.bad_rel_data};
   logic err_malformed, err_overflow, ev_ur, ev_ur_np, ev_poison_mwr, ev_poisoned;
-  tl_app_rx_t app;
+  // the user's beat, out of app_rx (tuser: tl_app_user_t)
+  struct packed {
+    logic         valid;
+    logic         last;
+    tl_app_user_t user;
+    logic [63:0]  data;
+  } app;
   logic app_ready = 1'b0, cpl_ready = 1'b0, cpl_hold, cpl_req;
+  axis_if #(.USER_W($bits(tl_app_user_t))) app_rx ();
+  assign app.valid     = app_rx.tvalid;
+  assign app.last      = app_rx.tlast;
+  assign app.user      = tl_app_user_t'(app_rx.tuser);
+  assign app.data      = app_rx.tdata;
+  assign app_rx.tready = app_ready;
   tl_cfg_acc_t acc;
   tl_id_t id;
   tl_sspl_t sspl;
@@ -81,7 +93,7 @@ module tb_tlp_rx
     );
   end
   tlp_rx_dispatch u_dp (
-      .clk(clk), .rst_n(rst_n), .q_head(q_head), .q_valid(q_valid), .q_pop(q_pop), .p_commit(p_commit), .np_commit(q_commit[1]), .app_rx(app), .app_rx_ready(app_ready),
+      .clk(clk), .rst_n(rst_n), .q_head(q_head), .q_valid(q_valid), .q_pop(q_pop), .p_commit(p_commit), .np_commit(q_commit[1]), .m_axis_app(app_rx),
       .cfg_acc(acc), .cfg_rdata(cfg_rdata), .id(id), .sspl(sspl), .cpl_ready(cpl_ready), .cpl_soon(cpl_ready), .cpl_hold(cpl_hold), .cpl_due(),
       .cpl_req(cpl_req), .cpl(cpl), .rel(rel), .ev_ur(ev_ur), .ev_ur_np(ev_ur_np), .ev_poison_mwr(ev_poison_mwr), .ev_poisoned(ev_poisoned)
   );
@@ -159,9 +171,9 @@ module tb_tlp_rx
         in_app = 1;
       end
       for (int k = 0; k < 2; k++) if (ow + k < cur.dw.size() && app.data[32*k+:32] !== cur.dw[ow+k]) fail($sformatf("%s %0d, DW %0d", cur.name, cur.no, ow + k));
-      if (app.hit !== pio_hit_t'(cur.bar2)) fail($sformatf("%s %0d: hit %b", cur.name, cur.no, app.hit));
-      if (app.cpl !== cur.is_cpl) fail($sformatf("%s %0d: cpl %b", cur.name, cur.no, app.cpl));
-      if (app.dma_csr !== cur.dma_csr) fail($sformatf("%s %0d: dma_csr %b", cur.name, cur.no, app.dma_csr));
+      if (app.user.hit !== pio_hit_t'(cur.bar2)) fail($sformatf("%s %0d: hit %b", cur.name, cur.no, app.user.hit));
+      if (app.user.cpl !== cur.is_cpl) fail($sformatf("%s %0d: cpl %b", cur.name, cur.no, app.user.cpl));
+      if (app.user.dma_csr !== cur.dma_csr) fail($sformatf("%s %0d: dma_csr %b", cur.name, cur.no, app.user.dma_csr));
       ow += 2;
       if (app.last !== (ow >= cur.dw.size())) fail($sformatf("%s %0d: last %b at DW %0d of %0d", cur.name, cur.no, app.last, ow, cur.dw.size()));
       if (app.last) begin

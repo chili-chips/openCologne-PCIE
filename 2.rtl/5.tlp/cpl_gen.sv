@@ -44,8 +44,7 @@ module cpl_gen
     input  logic     app_p_out,   // ... and out of it
     input  logic     int_req,     // UG477 cfg_interrupt: held until int_rdy
     output logic     int_rdy,     // UG477 cfg_interrupt_rdy: the MSI is on its way
-    output tl_src_t  src,
-    input  logic     src_ready
+    axis_if.master   m_axis_tlp   // our TLPs to tlp_tx; tuser: tl_src_user_t
 );
 
   typedef enum logic [1:0] {
@@ -106,14 +105,21 @@ module cpl_gen
   assign cpl_ready = (state == IDLE) & ~cpl_req;
   // An MSI or a Message waits for no posted TLP (int_go in tlp_tx): a few clocks
   assign cpl_soon = cpl_ready | ((state != IDLE) & (src_class == FC_P));
-  assign src.valid = (state != IDLE);
-  assign src.first = (state == WORD0);
-  assign src.last = ((state == WORD1) & ~three) | (state == WORD2);
-  assign src.half = half;
-  assign src.fc_class = src_class;
-  assign src.data_credits = src_credits;
-  assign src.data = (state == WORD2) ? {32'h0000_0000, word2_data}
-                  : (state == WORD1) ? word1_hdr_dw23 : word0_hdr_dw01;
+  tl_src_user_t src_user;
+  logic         src_ready;
+
+  assign src_user.first = (state == WORD0);
+  assign src_user.half = half;
+  assign src_user.fc_class = src_class;
+  assign src_user.data_credits = src_credits;
+
+  assign m_axis_tlp.tvalid = (state != IDLE);
+  assign m_axis_tlp.tlast = ((state == WORD1) & ~three) | (state == WORD2);
+  assign m_axis_tlp.tkeep = TLP_KEEP_ALL;
+  assign m_axis_tlp.tuser = src_user;
+  assign m_axis_tlp.tdata  = (state == WORD2) ? {32'h0000_0000, word2_data}
+                           : (state == WORD1) ? word1_hdr_dw23 : word0_hdr_dw01;
+  assign src_ready = m_axis_tlp.tready;
 
   // if/else here and below: Icarus takes no ?: of enum values (#18)
   always_comb begin

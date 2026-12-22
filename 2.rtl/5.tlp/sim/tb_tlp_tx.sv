@@ -35,7 +35,17 @@ module tb_tlp_tx
 
   logic rst_n = 1'b0, dl_up = 1'b0, dl_inactive = 1'b1;
   fc_dllp_t rx_dllp = '0;
-  tl_src_t int_src = '0;
+  // cpl_gen's beat, onto int_tlp (tuser: tl_src_user_t)
+  typedef struct packed {
+    logic        valid;
+    logic        first;
+    logic        last;
+    logic        half;
+    fc_class_e   fc_class;
+    fc_data_t    data_credits;
+    logic [63:0] data;
+  } src_t;
+  src_t int_src = '0;
   // a beat: the user's at the TX queue head, and the DUT's to the DLL
   typedef struct packed {
     logic        valid;
@@ -44,13 +54,24 @@ module tb_tlp_tx
     logic [63:0] data;
   } beat_t;
   beat_t app_tx = '0;
-  tl_txq_t app_info = '0;  // the head's fields, but first, last and data
-  logic app_valid;
-  tl_txq_t app_head;
-  assign app_valid = app_tx.valid;
-  assign app_head = '{fc_class: app_info.fc_class, req: app_info.req, half: app_info.half, credits: app_info.credits,
-                      first: app_tx.first, last: app_tx.last, data: app_tx.data};
+  tl_txq_user_t app_info = '0;  // the head's fields, but first
   logic int_ready, app_tx_ready, tx_half, bme = 1'b1, tx_ready = 1'b0;
+  axis_if #(.USER_W($bits(tl_src_user_t))) int_tlp ();
+  assign int_tlp.tvalid = int_src.valid;
+  assign int_tlp.tlast  = int_src.last;
+  assign int_tlp.tkeep  = TLP_KEEP_ALL;
+  assign int_tlp.tuser  = tl_src_user_t'{first: int_src.first, half: int_src.half, fc_class: int_src.fc_class,
+                                         data_credits: int_src.data_credits};
+  assign int_tlp.tdata  = int_src.data;
+  assign int_ready      = int_tlp.tready;
+  axis_if #(.USER_W($bits(tl_txq_user_t))) app_txq ();
+  assign app_txq.tvalid = app_tx.valid;
+  assign app_txq.tlast  = app_tx.last;
+  assign app_txq.tkeep  = TLP_KEEP_ALL;
+  assign app_txq.tuser  = tl_txq_user_t'{fc_class: app_info.fc_class, req: app_info.req, half: app_info.half,
+                                         credits: app_info.credits, first: app_tx.first};
+  assign app_txq.tdata  = app_tx.data;
+  assign app_tx_ready   = app_txq.tready;
   logic room = 1'b1, in_tlp = 1'b0;  // the DLL model (below): a slot free; a TLP comes in
   logic rd_sent, rd_drop;  // a read went, or was dropped
   logic app_p_in = 1'b0;  // a posted TLP of the user enters the queue
@@ -68,8 +89,7 @@ module tb_tlp_tx
 
   tlp_tx u_dut (
       .clk(clk), .rst_n(rst_n), .dl_up(dl_up), .dl_inactive(dl_inactive), .rx_dllp(rx_dllp),
-      .int_src(int_src), .int_ready(int_ready), .app_valid(app_valid), .app_head(app_head),
-      .app_tx_ready(app_tx_ready), .app_p_in(app_p_in), .app_np_in(app_np_in), .fc_nph(fc_nph), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
+      .s_axis_int(int_tlp), .s_axis_app(app_txq), .app_p_in(app_p_in), .app_np_in(app_np_in), .fc_nph(fc_nph), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
       .bus_master_enable(bme), .m_axis_tlp(tl_dll), .rd_sent(rd_sent), .rd_drop(rd_drop), .rd_tag(  /*LINT:OK*/)
   );
 
@@ -406,8 +426,8 @@ module tb_tlp_tx
         automatic tlp_t t = app_q[0];
         app_tx <= '{valid: 1'b1, first: app_pos == 0, last: app_pos == t.w.size() - 1, data: t.w[app_pos]};
         // the TLP's fields are in its first word; the others carry noise there
-        if (app_pos == 0) app_info <= '{fc_class: t.cls, req: t.req, half: t.half, credits: 9'(t.credits), first: 1'b0, last: 1'b0, data: '0};
-        else app_info <= '{fc_class: fc_class_e'(rnd(3)), req: 1'(urnd()), half: 1'(urnd()), credits: 9'(urnd()), first: 1'b0, last: 1'b0, data: '0};
+        if (app_pos == 0) app_info <= '{fc_class: t.cls, req: t.req, half: t.half, credits: 9'(t.credits), first: 1'b0};
+        else app_info <= '{fc_class: fc_class_e'(rnd(3)), req: 1'(urnd()), half: 1'(urnd()), credits: 9'(urnd()), first: 1'b0};
       end
       else app_tx <= '0;
       if (int_q.size() != 0 && int_q[0].show <= now) begin
