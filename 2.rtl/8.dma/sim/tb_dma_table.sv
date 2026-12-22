@@ -15,8 +15,9 @@
 //   Checked every clock: each piece against the model's head descriptor,
 //   the level, and the loop status after each retirement.
 //   With PLUS_DMA_ADDR64 (top_pkg; run-table.sh --addr64) the addresses are
-//   64-bit, address [63:32] written with table_we, some descriptors across
-//   4 GB; without, table_we's value is random and must be ignored.
+//   64-bit (below 2^60), address [63:32] written with table_we, some
+//   descriptors across 4 GB; without, table_we's value is random and must
+//   be ignored.
 //==========================================================================
 
 module tb_dma_table;
@@ -242,7 +243,7 @@ module tb_dma_table;
     if (PLUS_DMA_ADDR64) begin
       unique case (urnd() % 4)
         1: a[63:32] = 32'(1 + urnd() % 15);
-        2: a[63:32] = urnd();
+        2: a[63:32] = urnd() % 32'h0FFF_FFFF;  // below 2^60: the table keeps 60 bits
         3: a = {32'(1 + urnd() % 15), 32'h0} - 64'(4096 * (1 + urnd() % 2));
         default: ;
       endcase

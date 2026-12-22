@@ -31,10 +31,10 @@ package top_pkg;
   // DMA with 64-bit host addresses, as LitePCIe's address_width 64 (the
   // driver's soc.h: DMA_ADDR_WIDTH 64), for hosts with RAM above 4 GB (CM5).
   // A descriptor's address [63:32] comes with its table_we write; a request
-  // at 4 GB or above gets a 4-DW header (2.2.4.1). Cost, full build: +809
-  // CPE_LT, +193 CPE_FF, +4 RAM_HALF; PCLK 32.96 MHz against 36.40, one seed
-  // each (2026-12-08). Same MB/s: 4 bytes more a TLP, and the DMA does not
-  // fill the line. 0: 32-bit addresses, 3-DW headers only
+  // at 4 GB or above gets a 4-DW header (2.2.4.1). Cost on PLUS_DMA alone:
+  // +496 CPE_LT, +289 CPE_FF, no RAM_HALF; PCLK 41.38 MHz against 42.50, the
+  // median of seeds 1-5 (2026-12-22). Same MB/s: 4 bytes more a TLP, and the
+  // DMA does not fill the line. 0: 32-bit addresses, 3-DW headers only
   localparam bit PLUS_DMA_ADDR64 = 1'b0;
 
   // DMA test, with PLUS_DMA (#58): a generator of moving pictures in front of
@@ -143,8 +143,10 @@ package top_pkg;
   // Completion Timeout counter: 2^N PCLKs a step, 2 to 3 steps: 17 to 25 ms at
   // 18 (dma_tags)
   localparam int DMA_TO_W = 18;
-  localparam int DMA_TABLE_DEPTH = 256;  // descriptors a table, as LitePCIe's
-  localparam int DMA_FIFO_DEPTH = 256;  // the Writer's data FIFO, 64-bit words
+  // Both fill the 40K block they take anyway (512 words, CC_FIFO_40K).
+  // Needed: 256 descriptors (LitePCIe's ring), about 180 FIFO words
+  localparam int DMA_TABLE_DEPTH = 511;  // descriptors a table; its FIFO holds one more
+  localparam int DMA_FIFO_DEPTH = 512;  // the Writer's data FIFO, 64-bit words
   localparam int DMA_TX_BURST = 6;  // dma_tx: DMA TLPs a turn on TX
   localparam int DMA_TX_WINDOW = 4;  // ... clocks the TX side is back below
   localparam int DMA_TX_BACKLOG = 3;  // ... largest TLPs unsent in the TL's TX queue; 0: no limit

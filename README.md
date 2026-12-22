@@ -398,9 +398,9 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,434 `CPE_LT` (49%)** and **5,923 `CPE_FF`**, and runs PCLK at **40.3 MHz**, the mean of seeds 1-5 (38.7 to 41.2), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,506 `CPE_LT` (50%)** and **6,031 `CPE_FF`**, and runs PCLK at **38.3 MHz**, the mean of seeds 1-5 (36.0 to 41.3), all above the 31.25 MHz target.
 
-**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,893 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
+**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,353 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>
@@ -413,7 +413,7 @@ A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 c
 
 Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole block at any depth. Every block and option: [Core budget](4.build/README.md#core-budget).
 
-- **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
+- **DMA64:** its descriptors are 80 bits wide (60-bit addresses), so each table still fits one `CC_FIFO_40K`.
 - **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
 
 2026-12-21, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](6.test/README.md#performance).

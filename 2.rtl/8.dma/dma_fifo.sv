@@ -90,9 +90,16 @@ module dma_fifo
     assign out_vld = hv;
     assign out_dat = f_do[W-1:0];
     assign level   = cnt;
-    assign f_di    = (NB * 80)'(in_dat);
     assign f_bm    = '1;
     assign f_one   = 1'b1;
+
+    // the word, padded to the blocks' width
+    if (W == NB * 80) begin : g_di_full
+      assign f_di = in_dat;
+    end
+    else begin : g_di_pad
+      assign f_di = (NB * 80)'(in_dat);
+    end
 
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin

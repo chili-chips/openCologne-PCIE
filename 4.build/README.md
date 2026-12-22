@@ -61,7 +61,7 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | Icarus Verilog | 14.0 (devel, master `c8785cc6f`, 2026-12-18) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
 | Verilator | 5.055 (devel, master `v5.054-659-g929d7281`; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.40.0 | co-sim (`make SIM=janushdl run`): `EP=model` and `EP=rtl` ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
-| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 40.3 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
+| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 38.3 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
 | gmpack | OSS CAD Suite 2026-12-17 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
 | OSS CAD Suite | 2026-12-17 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
 | openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
@@ -101,7 +101,7 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 | `economy` | 1.0 V ± 50 mV | 1000-2000 MHz |
 | `speed` (default) | 1.1 V ± 50 mV | 1250-2500 MHz |
 
-Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 40.3 MHz, the mean of seeds 1-5 (38.7 to 41.2); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
+Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 38.3 MHz, the mean of seeds 1-5 (36.0 to 41.3); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
 
 ```bash
 SPEED_MODE=economy bash run-pnr.sh     # lowpower | economy | speed
@@ -143,11 +143,11 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,434 `CPE_LT` (49%), 5,923 `CPE_FF`, 52 `RAM_HALF`; PCLK 40.21, 40.19, 41.23, 41.21 and 38.70 MHz on seeds 1-5, mean 40.3, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-21. The build options: [README](../README.md#build-options-size-and-utilization).
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,506 `CPE_LT` (50%), 6,031 `CPE_FF`, 52 `RAM_HALF`; PCLK 36.25, 41.28, 36.67, 36.02 and 41.31 MHz on seeds 1-5, mean 38.3, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-22. The build options: [README](../README.md#build-options-size-and-utilization).
 
 ### Core budget
 
-**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,893 `CPE_LT` (41%)**, **5,072 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 39.1 MHz (seed 1). Measured before AER, which takes about 1,000 `CPE_LT` and 300 `CPE_FF` off the config space and link counters.
+**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,353 `CPE_LT` (40%)**, **4,874 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 42.5 MHz (median of seeds 1-5). Measured before AER, which takes about 1,000 `CPE_LT` and 300 `CPE_FF` off the config space and link counters.
 
 <table>
 <tr><th><sub>Block</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>What holds the RAM</sub></th></tr>
@@ -159,18 +159,18 @@ Then the host tests: [6.test](../6.test/README.md).
 <tr><td><sub>link counters</sub></td><td align="right"><sub>1,220</sub></td><td align="right"><sub>390</sub></td><td align="right"><sub>0</sub></td><td><sub>five 16-bit counters with AER</sub></td></tr>
 <tr><td><sub><code>hw_pio</code> BAR0, <code>msi_doorbell</code></sub></td><td align="right"><sub>1,180</sub></td><td align="right"><sub>370</sub></td><td align="right"><sub>2</sub></td><td><sub>BAR0's 4 KB RAM (two 20K, 64 bits wide)</sub></td></tr>
 <tr><td><sub>trn_bridge</sub></td><td align="right"><sub>100</sub></td><td align="right"><sub>190</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
-<tr><td><sub>DMA</sub></td><td align="right"><sub>4,510</sub></td><td align="right"><sub>1,050</sub></td><td align="right"><sub>8</sub></td><td><sub>tags 2, Reader table 2, Writer table 2, Writer FIFO 2</sub></td></tr>
+<tr><td><sub>DMA</sub></td><td align="right"><sub>4,510</sub></td><td align="right"><sub>1,160</sub></td><td align="right"><sub>8</sub></td><td><sub>tags 2, Reader table 2, Writer table 2, Writer FIFO 2</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;of it tags, CSR, TX</sub></td><td align="right"><sub>1,630, 1,160, 540</sub></td><td align="right"><sub>240, 340, 100</sub></td><td></td><td></td></tr>
 </table>
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Note</sub></th></tr>
-<tr><td><sub><code>PLUS_DMA</code> (vs. the default)</sub></td><td align="right"><sub>+4,445</sub></td><td align="right"><sub>+1,127</sub></td><td align="right"><sub>+8</sub></td><td><sub>the default: 12,448 / 3,945 / 10</sub></td></tr>
+<tr><td><sub><code>PLUS_DMA</code> (vs. the default)</sub></td><td align="right"><sub>+4,474</sub></td><td align="right"><sub>+1,236</sub></td><td align="right"><sub>+8</sub></td><td><sub>the default: 11,879 / 3,638 / 10</sub></td></tr>
 <tr><td><sub><code>PLUS_EDUBOS5</code></sub></td><td align="right"><sub>+2,048</sub></td><td align="right"><sub>+770</sub></td><td align="right"><sub>+8</sub></td><td><sub>CPU and SOC 10, less BAR0's <code>hw_pio</code> 2</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;+ <code>SOC_CPU_2STAGE</code></sub></td><td align="right"><sub>+2,376</sub></td><td align="right"><sub>+994</sub></td><td align="right"><sub>−2</sub></td><td><sub>register file in flops</sub></td></tr>
 <tr><td><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td align="right"><sub>+2,344</sub></td><td align="right"><sub>+387</sub></td><td align="right"><sub><b>+26</b></sub></td><td><sub>64 KB RAM (<code>BAR2_RAM_KB</code>)</sub></td></tr>
 <tr><td><sub><code>PLUS_BAR1_PIO</code></sub></td><td align="right"><sub>+1,141</sub></td><td align="right"><sub>+333</sub></td><td align="right"><sub>+2</sub></td><td></td></tr>
-<tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+807</sub></td><td align="right"><sub>+257</sub></td><td align="right"><sub>+4</sub></td><td><sub>84-bit descriptors: two blocks a table</sub></td></tr>
+<tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+496</sub></td><td align="right"><sub>+289</sub></td><td align="right"><sub>0</sub></td><td><sub>80-bit descriptors: one block a table</sub></td></tr>
 <tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+13,786</b></sub></td><td align="right"><sub>+2,495</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;with <code>DMA_TEST_LOGOS</code> 0</sub></td><td align="right"><sub>+10,359</sub></td><td align="right"><sub>+2,215</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
 <tr><td><sub><code>PLUS_ERR_INJ</code></sub></td><td align="right"><sub>+175</sub></td><td align="right"><sub>+89</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
@@ -178,7 +178,7 @@ Then the host tests: [6.test](../6.test/README.md).
 <tr><td><sub><code>DMA_TAGS</code> 2 / 8</sub></td><td align="right"><sub>−454 / +651</sub></td><td align="right"><sub>−87 / +166</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>host → EP at 2: 186 MB/s instead of 224 (<code>max_perf</code>)</sub></td></tr>
 <tr><td><sub><code>BAR0_RAM_KB</code> 0, <code>BAR0_SOC_IF</code> 1</sub></td><td align="right"><sub>−454</sub></td><td align="right"><sub>−104</sub></td><td align="right"><sub>−2</sub></td><td><sub>all of BAR0 to the user's logic; the doorbell stays</sub></td></tr>
 <tr><td><sub><code>RETRY_ADDR_WIDTH</code> 8 / 10</sub></td><td align="right"><sub>0 / +164</sub></td><td align="right"><sub>0 / +7</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>8: 7 slots at MPS 256, same block</sub></td></tr>
-<tr><td><sub><code>DMA_FIFO_DEPTH</code> 64 to 512, <code>DMA_TABLE_DEPTH</code> 64 to 256, <code>DMA_MAX_DW</code> 64, <code>PCIE_MPS_BYTES</code> 128, <code>DMA_TO_W</code> 12</sub></td><td colspan="3" align="center"><sub>0: within ±100 <code>CPE_LT</code>, no <code>RAM_HALF</code></sub></td><td><sub>one <code>CC_FIFO_40K</code> at any depth up to 512</sub></td></tr>
+<tr><td><sub><code>DMA_FIFO_DEPTH</code> 64 to 512, <code>DMA_TABLE_DEPTH</code> 64 to 511, <code>DMA_MAX_DW</code> 64, <code>PCIE_MPS_BYTES</code> 128, <code>DMA_TO_W</code> 12</sub></td><td colspan="3" align="center"><sub>0: within ±100 <code>CPE_LT</code>, no <code>RAM_HALF</code></sub></td><td><sub>one <code>CC_FIFO_40K</code> at any depth up to 512</sub></td></tr>
 </table>
 
 - **RAM goes by width, not depth.** A 64-bit queue takes a 40K block (2 `RAM_HALF`) whatever its depth, so smaller FIFOs, tables or retry buffers free no RAM.
@@ -190,7 +190,7 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes 75 to 87% of every worst path.
-> - **It meets timing with the DMA in:** 40.3 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
+> - **It meets timing with the DMA in:** 38.3 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
 > - **Register cuts and fan-out copies** on each worst path in turn got it there, many of them Goran Mahovlic's proposals.
 > - **The seed decides which path is critical.** The worst paths sit in all three blocks, within a few levels of each other, so one netlist spans up to 5 MHz between seeds. Data posted on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us** ([our reports](#router-issues-we-reported)): it converges in 7 min; the chart below shows the divergence we reported.
