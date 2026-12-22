@@ -186,6 +186,27 @@ Then the host tests: [6.test](../6.test/README.md).
 
 Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gatemate -noflatten`), scaled to the flat total (within 5%). Options: the base with one setting changed, flat synthesis, packed by nextpnr; one P&R of the base gave the same counts. 2026-12-21, HEAD `bd0b841`, [`run-synth.sh`, `run-pnr.sh`](#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins.
 
+### GateMate has no LUT RAM
+
+**Small memories cost more here.** On AMD and Gowin parts a LUT can also be a tiny RAM: up to 64 words on a LUT4 part (Gowin), up to 256 on a LUT6 part (Artix-7). A GateMate CPE cannot. So every memory is either block RAM (a 20K half, `RAM_HALF`, or a 40K block) or flip-flops with read muxes.
+
+- **In block RAM** a memory takes at least one 20K half, however few words it holds. The CCGM1A1 has 64.
+- **In flip-flops** it takes one per bit, and a mux tree per read port. All of it must be routed, and routing is what limits our clock ([below](#routing-not-logic)).
+- **Block RAM reads on a clock edge.** A memory read in the same clock as its address (asynchronous read) can only be flip-flops.
+
+**Example: eduBOS5's register file.** 32 words of 32 bits, 2 read ports, 1 write port ([`edubos5_rf.sv`](../2.rtl/7.soc/CPU.eduBOS5/edubos5_rf.sv)). The file alone, through Yosys 0.72+25 for each FPGA:
+
+| FPGA, read | The memory | Logic besides |
+|---|---|---|
+| **GateMate, on a clock** (`RF_SYNC_READ`, our build) | 2 `CC_BRAM_20K`, a full copy per read port | 1 LUT |
+| GateMate, asynchronous | 1,024 `CC_DFF` | 640 `CC_MX4`, 64 `CC_MX2`, 36 `CC_L2T4` |
+| Gowin (LUT4), asynchronous | 32 `RAM16SDP4`, 16x4 each | 64 LUT3 |
+| Artix-7 (LUT6), asynchronous | 12 `RAM32M`, 48 LUTs | none |
+
+**Why block RAM wins on GateMate.** Each 1,024-bit copy fills only 5 % of its 20K half, yet the flip-flop form costs far more: in the full build, +2,376 `CPE_LT` and +994 `CPE_FF` for 2 `RAM_HALF` saved (`SOC_CPU_2STAGE`, [Core budget](#core-budget)). The price is the registered read: eduBOS5 runs as its 3-stage core, 1 clock more an instruction and 2 more a jump ([CPU.eduBOS5](../2.rtl/7.soc/CPU.eduBOS5/README.md)).
+
+**How we size memories.** RAM goes by width, not depth ([Core budget](#core-budget)), so a memory may as well fill its block. The DMA's descriptor tables hold 511 entries and the Writer's FIFO 512 words (`DMA_TABLE_DEPTH`, `DMA_FIFO_DEPTH` in [`top_pkg`](../2.rtl/top_pkg.sv)): one `CC_FIFO_40K` each. LiteX keeps its FIFOs small, in LUT RAM ([8.dma](../2.rtl/8.dma/README.md)). [`run-lint.sh ram`](#block-ram-without-read-first) checks how each block RAM maps.
+
 ## Timing closure difficulties
 
 > **At a glance**
@@ -212,7 +233,7 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 ### What helps
 
 1. **An up-to-date nextpnr, the static placer and router2** (`--placer static --router router2`: Goran Mahovlic's flow, and `run-pnr.sh`'s default). The router2 of 2026-11-30 alone gives +3 MHz ([details](#nextpnr-built-from-master)).
-2. **No asynchronous-read memories.** GateMate has no LUT RAM, so such a memory becomes flip-flops and wide muxes, all of which must be routed. Moving eduBOS5's register file to block RAM cut DFF from 1,490 to 466 and MX from 1,101 to 405.
+2. **No asynchronous-read memories.** GateMate has no LUT RAM ([what that means](#gatemate-has-no-lut-ram)), so such a memory becomes flip-flops and wide muxes, all of which must be routed: eduBOS5's register file alone would take 1,024 flip-flops and 704 muxes.
 3. **Fewer logic levels and lower fan-out.** Goran duplicates high-fan-out registers, decodes K symbols a clock early, and uses prefix ANDs, popcount trees, flat matrices and a CRC precomputed from the RAM output. He measures each change on its own, in a shift-register harness.
 4. **Register cuts on the worst paths**, such as a credit verdict registered in `tlp_tx`. Safe there: a limit only grows, and our own consume drops that clock's verdict.
 
@@ -253,7 +274,7 @@ for (int b = 0; b < 4; b++)
 
 Here, the TL queues, the DLL's retry buffer and the SOC RAM (per byte) read X on a collision. A check proves it never happens where the read is used (`a_buffer_rw`, `a_ram_rw`); in the TL queues such a word is not valid yet. Verilator turns X into a constant, so the checks catch what X would show. The SOC RX window uses `else`.
 
-**`run-lint.sh ram` checks it.** It flags every memory that Yosys maps to block RAM with read-first or transparency logic ([`run-lint-ram.py`](hw_build/run-lint-ram.py)). It also holds the size rule our other repos share: LUT RAM up to 64 words on LUT4 parts, 256 on AMD, block RAM deeper. GateMate has no LUT RAM, so block RAM is fine here.
+**`run-lint.sh ram` checks it.** It flags every memory that Yosys maps to block RAM with read-first or transparency logic ([`run-lint-ram.py`](hw_build/run-lint-ram.py)). It also holds the size rule our other repos share: LUT RAM up to 64 words on LUT4 parts, 256 on AMD, block RAM deeper. GateMate has no LUT RAM, so block RAM is fine here ([no LUT RAM](#gatemate-has-no-lut-ram)).
 
 ### Gen2 on the A1
 

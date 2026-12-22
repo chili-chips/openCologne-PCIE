@@ -29,7 +29,7 @@ The TL flags each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dm
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 2 KB FIFO ([`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start, because the driver's stop resets the table under it |
 | [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs a turn (`DMA_TX_BURST`, [why 6](#what-limits-it)). The turn ends after 3 clocks with nothing to send, and after the TLP under way when a read for the blocks below comes in. A MemWr starts only while the TL's TX queue holds fewer than 3 largest TLPs (`DMA_TX_BACKLOG`), so a Completion waits behind few writes (D2a). An MRd starts only while the TL shows a non-posted header credit for it (`cfg_if.fc_nph`, less the requests the TL took but has not counted yet: `nph_in`, [5.tlp](../5.tlp/README.md#transmit-path)), so no read waits at the TL's head and writes and Completions go on (2.4.1). No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_frame_test`](test/dma_frame_test.sv) | (Goran Mahovlic's `PLUS_DMA_FRAMESRC`) | the [DMA test](#dma-test): a frame generator before the Writer, a checker after the Reader, their registers (`PLUS_DMA_TEST`) |
-| [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, it is GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`), with no fabric logic for pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have |
+| [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, it is GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`), with no fabric logic for pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have ([no LUT RAM](../../4.build/README.md#gatemate-has-no-lut-ram)) |
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. Like `hw_pio`, `dma_tx` shows the blocks below no Tx room, then waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
 
@@ -159,11 +159,11 @@ Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no
   |---|---|---|---|---|
   | `max_perf` | 215.0 | 223.9 | 205.4 / 223.0 | 206.2 / 205.9 |
   | `max_perf`, `MSI_EVERY=2` | | | | 200.8 / 196.3 |
-  | `cm5_rpi` | 215.1 | 177.8 | 204.5 / 181.8 | 181.3 / 181.2 |
+  | `cm5_rpi` (2026-12-22) | 215.0 | 227.7 | 199.6 / 206.2 | 206.1 / 205.6 |
   | `linux_pc` (estimated) | 215.0 | 178.5 | 195.3 / 181.1 | 181.3 / 181.2 |
 
-  Both models split their Completions at 64 bytes (RCB): 64 of 84 bytes on the line, so host → EP stops near 178 in them. Their latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
-- **On a board** (Raspberry Pi CM5, MPS 256, MRRS 512, the DMA test, 2026-12-21): EP → host 219.1 MB/s, host → EP 224.3, 0 errors. EP → host matches `cm5_rpi` within 2 %. Host → EP is 26 % above it, as fast as `max_perf`: this CM5 is not held to 64-byte Completions, and the model needs a new fit. All board runs: [README](../../README.md#rates).
+  The host's Completion size sets host → EP. `cm5_rpi` answers in MPS-sized Completions, fitted to the board, so it runs as fast as `max_perf`. `linux_pc` assumes 64-byte ones (its RCB): 64 of 84 bytes on the line, so host → EP stops near 178. Latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
+- **On a board** (Raspberry Pi CM5, MPS 256, MRRS 512, the DMA test, 2026-12-21): EP → host 219.1 MB/s, host → EP 224.3, 0 errors. `cm5_rpi` is within 2 % of both: 215.0 and 227.7. All board runs: [README](../../README.md#rates).
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
 - **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit. Firmware PIO answers bursts only for reads (–: no such access).
 - **Embedded CPU:** not our measurement, but openPCIE's [own](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests): eduBOS5 at 62.5 MHz as the Root Complex, Gen2, another endpoint. Its firmware fills each packet, and that is what takes the time.
@@ -202,17 +202,17 @@ The DMA rows leave out the host's software, which adds microseconds or more. Bol
 
   | `DMA_TX_BURST` | `max_perf`: EP → host alone | both at once | `max_perf`, MPS 128: alone | both | `cm5_rpi`: alone | both | `linux_pc`: alone | both |
   |---|---|---|---|---|---|---|---|---|
-  | **6** | 215.0 | 205.4 / 223.0 | 190.5 | 181.4 / 201.0 | 215.1 | 204.5 / 181.8 | 215.0 | 195.3 / 181.1 |
-  | 16 | 219.4 | 202.3 / 195.3 | | | 219.5 | 208.2 / 179.1 | 219.4 | 201.5 / 181.0 |
-  | 64 | 223.2 | 213.6 / 172.1 | 205.9 | 192.3 / 166.4 | 222.2 | 203.0 / 157.3 | 221.3 | 200.6 / 165.2 |
+  | **6** | 215.0 | 205.4 / 223.0 | 190.5 | 181.4 / 201.0 | 215.0 | 199.6 / 206.2 | 215.0 | 195.3 / 181.1 |
+  | 16 | 219.4 | 202.3 / 195.3 | | | 219.4 | 212.2 / 181.3 | 219.4 | 201.5 / 181.0 |
+  | 64 | 223.2 | 213.6 / 172.1 | 205.9 | 192.3 / 166.4 | 223.6 | 205.8 / 166.9 | 221.3 | 200.6 / 165.2 |
 
-  Host → EP alone does not change: 223.9 (MPS 128: 206.6), 178-180 behind a host. A turn also holds back the blocks below. A read that comes in ends the turn, but a TLP of theirs that misses the window, such as the firmware's slower answer, waits up to a whole turn: about 7 µs at 6, 76 µs at 64. The 76 µs are past the shortest Completion Timeout a host may use, 50 µs (Base 2.1, 2.8). Measured with the [DMA test in the co-simulation](test/README.md#simulation), `SEED=1`.
+  Host → EP alone barely changes: 223.9 (MPS 128: 206.6), 225-228 behind `cm5_rpi`, 178-180 behind `linux_pc`. A turn also holds back the blocks below. A read that comes in ends the turn, but a TLP of theirs that misses the window, such as the firmware's slower answer, waits up to a whole turn: about 7 µs at 6, 76 µs at 64. The 76 µs are past the shortest Completion Timeout a host may use, 50 µs (Base 2.1, 2.8). Measured with the [DMA test in the co-simulation](test/README.md#simulation), `SEED=1`.
 - **Host → EP: the read size the host allows** (Max_Read_Request_Size). The Reader alone, 4 KB buffers, the lab RC (128-byte Completions): 62 MB/s at 128 bytes, 117 at 256, 169 at 512. At 512 and with no host limit, the DMA test's Reader alone reaches 224 of 232 with MPS-sized (256-byte) Completions. A host's Completion size sets it: 64-byte ones (a typical RCB) about 178, 128-byte ones about 208.
 
 ### Why Loop is slower, and both ways alike
 Loop mode is one data flow: the Reader reads the host's buffers, the loopback FIFO feeds the Writer, the Writer writes them back. The Writer gets only what the Reader read, and the Reader waits while the FIFO is full. So both run at one rate. The table's 206.2 / 205.9 differ only at the end: the Writer's last MSI comes after the Reader's.
 
-PCLKs a 256-byte MemWr takes on the EP's Tx, from the rates (256 × 31.25 / MB/s; 35 on the line): EP → host alone 37.2, Loop 38.9 at an MSI every 64 buffers. The gap is the MSIs: each one, and the driver's reads and writes after it. At an MSI every 2 buffers Loop takes 40.8 (200.8 / 196.3). Behind a host its reads set the pace, so the MSI rate costs little: `cm5_rpi` 177.1 / 176.2 at every 2 buffers, 181.3 / 181.2 at every 32. At MPS 128 the Writer sets the pace either way, and the Reader waits for it.
+PCLKs a 256-byte MemWr takes on the EP's Tx, from the rates (256 × 31.25 / MB/s; 35 on the line): EP → host alone 37.2, Loop 38.9 at an MSI every 64 buffers. The gap is the MSIs: each one, and the driver's reads and writes after it. At an MSI every 2 buffers Loop takes 40.8 (200.8 / 196.3). Behind `cm5_rpi` it costs about as much: 202.7 / 198.8 at every 2 buffers, 206.1 / 205.6 at every 32. At MPS 128 the Writer sets the pace either way, and the Reader waits for it.
 
 ### 8-byte accesses and 32-bit BARs: data width is not address width
 PCIe uses "64-bit" for two different things:

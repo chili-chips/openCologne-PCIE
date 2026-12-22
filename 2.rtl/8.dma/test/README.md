@@ -80,14 +80,14 @@ Mutants caught (`--mutant N`, 16 of 16): the source word's wrap off by one, the 
 <tr><th><sub>Host</sub></th><th><sub>Run</sub></th><th><sub>EP → host, MB/s</sub></th><th><sub>host → EP, MB/s</sub></th></tr>
 <tr><td rowspan="2"><sub><b>none</b> (<code>max_perf</code>)</sub></td><td><sub>one way at a time</sub></td><td><sub><b>215</b></sub></td><td><sub><b>224</b></sub></td></tr>
 <tr><td><sub>both at once</sub></td><td><sub>205</sub></td><td><sub>223</sub></td></tr>
-<tr><td rowspan="2"><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>one way at a time</sub></td><td><sub>215</sub></td><td><sub>178</sub></td></tr>
-<tr><td><sub>both at once</sub></td><td><sub>205</sub></td><td><sub>182</sub></td></tr>
+<tr><td rowspan="2"><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>, 2026-12-22)</sub></td><td><sub>one way at a time</sub></td><td><sub>215</sub></td><td><sub>228</sub></td></tr>
+<tr><td><sub>both at once</sub></td><td><sub>200</sub></td><td><sub>206</sub></td></tr>
 <tr><td rowspan="2"><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>one way at a time</sub></td><td><sub>215</sub></td><td><sub>178</sub></td></tr>
 <tr><td><sub>both at once</sub></td><td><sub>195</sub></td><td><sub>181</sub></td></tr>
 <tr><td colspan="2"><sub>the line's limit, Gen1 x1</sub></td><td><sub>229: 256 of 280 bytes</sub></td><td><sub>232 with 256-byte CplDs; 190 with a host's 64-byte ones (64 of 84 bytes)</sub></td></tr>
 </table>
 
-The board, for comparison (Raspberry Pi CM5, 2026-12-21): 219.1 MB/s EP → host, 224.3 host → EP, 0 errors. Host → EP beats the `cm5_rpi` model: the real CM5 is not held to 64-byte Completions ([Rates](../../../README.md#rates)).
+The board, for comparison (Raspberry Pi CM5, 2026-12-21): 219.1 MB/s EP → host, 224.3 host → EP, 0 errors. The `cm5_rpi` model is within 2 % of both: fitted to the board, it answers our reads in MPS-sized Completions ([Rates](../../../README.md#rates)).
 
 Both at once, each way gives up a little: the EP sends its reads and Acks on the same lane as its writes. At MPS 128, no host limit: one way at a time 191 MB/s EP → host (limit 211) and 207 host → EP; both at once 181 / 201. The Tx turns behind these numbers: [why 6 a turn](../README.md#what-limits-it).
 
