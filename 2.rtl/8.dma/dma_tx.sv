@@ -66,7 +66,7 @@ module dma_tx
     output logic               mrd_rdy,
     input  dma_addr_t          mrd_addr,
     input  logic      [CW-1:0] mrd_dw,
-    input  logic      [   7:0] mrd_tag,
+    input  tlp_tag_t           mrd_tag,
 
     input  logic               wr_vld,
     output logic               wr_rdy,
@@ -175,7 +175,7 @@ module dma_tx
   cnt_t             j;  // the beat
   cnt_t             n_dw;  // its payload DWs (MemWr), or the read's (MRd)
   logic             hdr_beat;
-  logic      [ 7:0] tag;  // the MRd's
+  tlp_tag_t         tag;  // the MRd's
   logic      [29:0] addr;  // its address [31:2]
   logic      [31:0] addr_hi;  // ... [63:32]
   logic             a4;  // a 4-DW header: the address is 4 GB or above
@@ -206,7 +206,7 @@ module dma_tx
     h01.dw0.tlp_type         = TLP_TYPE_MEM;
     h01.dw0.length           = tlp_len_t'(n_dw);
     h01.dw1.req.requester_id = requester_id;
-    h01.dw1.req.tag          = (b == B_MRD) ? tag : 8'h00;
+    h01.dw1.req.tag          = (b == B_MRD) ? tag : '0;
     h01.dw1.req.first_be     = 4'hF;
     h01.dw1.req.last_be      = 4'hF;
     h2                       = '0;

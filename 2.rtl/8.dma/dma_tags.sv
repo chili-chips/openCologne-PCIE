@@ -58,7 +58,7 @@ module dma_tags
     input  logic               to_en,      // the Completion Timeout runs
     input  logic               sent,       // a MemRd went to the link (the TL) ...
     input  logic               sent_drop,  // ... or was dropped there, never sent
-    input  logic      [7:0]    sent_tag,   // ... with this Tag
+    input  tlp_tag_t           sent_tag,   // ... with this Tag
 
     // read requests, from the Reader
     input  logic               req_vld,
@@ -71,7 +71,7 @@ module dma_tags
     input  logic               mrd_rdy,
     output dma_addr_t          mrd_addr,
     output logic      [CW-1:0] mrd_dw,
-    output logic      [   7:0] mrd_tag,
+    output tlp_tag_t           mrd_tag,
 
     trn_rx_if.dst              cpl,        // Completions only
 
@@ -87,7 +87,7 @@ module dma_tags
     output logic               unexpected  // a pulse: a Completion that fits no request, dropped
 );
 
-  typedef logic [TW-1:0] tag_t;
+  typedef logic [TW-1:0] slot_t;  // a tag's buffer: the low TW bits of its Tag
   typedef logic [CW-1:0] cnt_t;
   typedef logic [RW:0] row_t;  // 0 .. MAX_DW/2
 
@@ -106,7 +106,7 @@ module dma_tags
   logic [TAGS-1:0] dropped;  // ... or was dropped: only its timeout ends it
   logic [TAGS-1:0] sent_hit;  // ... from this clock: the Tag is the request's
 
-  tag_t free_tag;
+  slot_t free_tag;
   logic any_free;
   logic issue;
 
@@ -114,13 +114,13 @@ module dma_tags
   assign req_rdy  = mrd_rdy & any_free;
   assign mrd_addr = req_addr;
   assign mrd_dw   = req_dw;
-  assign mrd_tag  = 8'({gen[free_tag], free_tag});
+  assign mrd_tag  = tlp_tag_t'({gen[free_tag], free_tag});
   assign issue    = req_vld & req_rdy;
 
   // the tags in request order: the next to issue, the oldest, and how many live
-  tag_t        q_wr;
-  tag_t        q_rd;
-  logic [TW:0] q_cnt;
+  slot_t        q_wr;
+  slot_t        q_rd;
+  logic  [TW:0] q_cnt;
 
   assign free_tag = q_wr;
   assign any_free = (q_cnt != (TW + 1)'(TAGS));
@@ -147,14 +147,14 @@ module dma_tags
   logic              c_fit;  // its Length is within its Byte Count
   logic       [11:0] c_bc;  // its Byte Count
   cnt_t              c_rem;  // its payload DWs still to come
-  tag_t              c_tag;
+  slot_t             c_tag;
   cnt_t              c_ptr;  // where its next DW goes in the tag's buffer
   logic       [ 4:0] c_la;  // ... its Lower Address [6:2]
   logic              busy;  // DW2's tag has a request waiting for data
   logic              mine;  // ... and the Completion is for it
   logic              part;  // ... and is the part due next
   logic              hit;
-  tag_t              h_tag;
+  slot_t             h_tag;
   cnt_t              c_left;  // the DWs due after it, by its Byte Count
 
   assign cpl.rdy = 1'b1;
@@ -162,22 +162,22 @@ module dma_tags
   assign b_dw0 = dw0_t'(beat[31:0]);
   assign b_dw1 = dw1_cpl_t'(beat[63:32]);
   assign b_dw2 = dw2_cpl_t'(beat[31:0]);
-  assign h_tag = tag_t'(b_dw2.tag);
+  assign h_tag = slot_t'(b_dw2.tag);
   assign c_ok = c_sc & ~c_ep;
   assign busy = live[h_tag] & ~done[h_tag];
-  assign mine = busy & (b_dw2.tag == 8'({gen[h_tag], h_tag})) & (b_dw2.requester_id == id);
+  assign mine = busy & (b_dw2.tag == tlp_tag_t'({gen[h_tag], h_tag})) & (b_dw2.requester_id == id);
   assign part = c_fit
               & (c_bc == 12'({left[h_tag], 2'b00}))
               & (b_dw2.lower_addr == {la[h_tag], 2'b00});
   assign hit = mine & (c_sc ? part : (c_ur | c_ca));
 
   // The DWs this beat writes: a at p, b at p+1 (a row: a DW pair)
-  logic        wa;
-  logic        wb;
-  logic [31:0] da;
-  logic [31:0] db;
-  tag_t        wt;
-  cnt_t        p;
+  logic         wa;
+  logic         wb;
+  logic  [31:0] da;
+  logic  [31:0] db;
+  slot_t        wt;
+  cnt_t         p;
 
   always_comb begin
     wa = 1'b0;
@@ -231,27 +231,27 @@ module dma_tags
 
   // ---- Data out, in request order --------------------------------------------
 
-  tag_t        h;  // the oldest request's tag
-  logic        head;
-  row_t        rptr;  // its next row
-  row_t        rows_len;
-  row_t        rows_got;
-  logic        can_rd;
-  logic        err_out;
-  logic        space;
-  logic        fire_rd;
-  logic        fire_err;
-  logic        retire;
-  logic        last_row;
+  slot_t        h;  // the oldest request's tag
+  logic         head;
+  row_t         rptr;  // its next row
+  row_t         rows_len;
+  row_t         rows_got;
+  logic         can_rd;
+  logic         err_out;
+  logic         space;
+  logic         fire_rd;
+  logic         fire_err;
+  logic         retire;
+  logic         last_row;
 
   // The RAM's read register is the output: a read goes once the beat on the
   // output is taken, or there is none, as in dma_fifo
-  logic [31:0] rd0_q;
-  logic [31:0] rd1_q;
-  logic        hv;  // a beat is on the output
-  logic        hv_last;
-  logic        hv_err;
-  logic        pop;
+  logic  [31:0] rd0_q;
+  logic  [31:0] rd1_q;
+  logic         hv;  // a beat is on the output
+  logic         hv_last;
+  logic         hv_err;
+  logic         pop;
 
   assign h        = q_rd;
   assign head     = (q_cnt != '0);
@@ -297,7 +297,7 @@ module dma_tags
       expire[t]   = (c_st == C_H01) & live[t] & ~done[t] & out[t] & (age[t] == 2'd3);
       // another requester's MRd (the SOC's) never has the Tag of one of ours
       // outstanding (2.2.6.2); a match on one not yet sent is ours
-      sent_hit[t] = sent & (sent_tag == 8'({gen[t], TW'(t)})) & live[t] & ~out[t];
+      sent_hit[t] = sent & (sent_tag == tlp_tag_t'({gen[t], TW'(t)})) & live[t] & ~out[t];
     end
   end
 

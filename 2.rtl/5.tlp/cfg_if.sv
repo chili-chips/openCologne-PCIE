@@ -40,7 +40,7 @@ interface cfg_if
   // it without Bus Master Enable, so it never reached the link.
   logic           rd_sent;
   logic           rd_drop;
-  logic     [7:0] rd_tag;
+  tlp_tag_t       rd_tag;
 
   // Non-posted header credits the user may still use: UG477 fc_nph with
   // fc_sel 100b (Transmit Credits Available Space). Above 0: a request written

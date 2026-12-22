@@ -127,7 +127,7 @@ module hw_pio
   logic        [3:0] h_fbe;
   logic        [3:0] h_lbe;
   pcie_id_t          h_rid;
-  logic        [7:0] h_tag;
+  tlp_tag_t          h_tag;
   logic        [2:0] h_tc;
   logic        [1:0] h_attr;
 
@@ -159,8 +159,8 @@ module hw_pio
       end
 
       if (rx_pos == RX_H01) begin
-        h_wr   <= rx_dw01.dw0.fmt[1];
-        h_4dw  <= rx_dw01.dw0.fmt[0];
+        h_wr   <= tlp_has_data(rx_dw01.dw0);
+        h_4dw  <= tlp_4dw(rx_dw01.dw0);
         h_len  <= {rx_dw01.dw0.length == '0, rx_dw01.dw0.length};
         h_fbe  <= rx_dw01.dw1.req.first_be;
         h_lbe  <= rx_dw01.dw1.req.last_be;

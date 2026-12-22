@@ -205,20 +205,26 @@ module dma_csr
     Q_CHI  = 3'd7   // its second one, and the beat
   } q_state_e;
 
-  q_state_e        st;
-  trn_dat_t        beat;  // first DW in [31:0]
-  dw0_t            q_dw0;
-  dw1_req_t        q_dw1;
-  logic     [14:0] q_off;  // the next register
-  logic     [10:0] q_left;  // DWs still to write, or to read into CplDs
-  logic     [ 5:0] q_cn;  // DWs still to put into this CplD
-  logic            q_hi;  // Q_WR: the beat's second DW is next
-  logic            wr_en;
-  logic     [14:0] wr_off;
-  logic     [31:0] wr_val;
-  logic            take;
+  q_state_e         st;
+  trn_dat_t         beat;  // first DW in [31:0]
+  hdr_dw01_t        b_dw01;  // the beat as header DW0, DW1
+  hdr_dw23_t        b_dw23;  // ... as DW2, DW3
+  logic      [14:0] b_off;  // DW2: the address, a byte offset in BAR0
+  dw0_t             q_dw0;
+  dw1_req_t         q_dw1;
+  logic      [14:0] q_off;  // the next register
+  logic      [10:0] q_left;  // DWs still to write, or to read into CplDs
+  logic      [ 5:0] q_cn;  // DWs still to put into this CplD
+  logic             q_hi;  // Q_WR: the beat's second DW is next
+  logic             wr_en;
+  logic      [14:0] wr_off;
+  logic      [31:0] wr_val;
+  logic             take;
 
-  assign beat = trn_dw_swap(rx.dat);
+  assign beat   = trn_dw_swap(rx.dat);
+  assign b_dw01 = hdr_dw01_t'(beat);
+  assign b_dw23 = hdr_dw23_t'(beat);
+  assign b_off  = b_dw23.dw2.addr_lo[14:0];
 
   // CplDs: the header, then the registers from q_off on, one a clock, from
   // the register mux straight into their half of the output beat. The beats
@@ -288,8 +294,8 @@ module dma_csr
     if (rx.vld) begin
       unique case (st)
         Q_H2: begin
-          wr_en  = tlp_has_data(q_dw0) & ~q_dw0.fmt[0];  // not a 4-DW header's DW2
-          wr_off = beat[14:0];  // DW2: the address
+          wr_en  = tlp_has_data(q_dw0) & ~tlp_4dw(q_dw0);  // not a 4-DW header's DW2
+          wr_off = b_off;
           wr_val = dw_byte_swap(beat[63:32]);
         end
         Q_WR: begin
@@ -322,16 +328,16 @@ module dma_csr
       unique case (st)
         Q_H01: begin
           if (take) begin
-            q_dw0 <= dw0_t'(beat[31:0]);
-            q_dw1 <= dw1_req_t'(beat[63:32]);
+            q_dw0 <= b_dw01.dw0;
+            q_dw1 <= b_dw01.dw1.req;
             st    <= rx.eof ? Q_H01 : Q_H2;
           end
         end
         Q_H2: begin
           if (take) begin
-            q_off <= beat[14:0] + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
+            q_off <= b_off + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
             // a 4-DW header never comes (a_3dw); if one did, it is dropped
-            if (q_dw0.fmt[0]) begin
+            if (tlp_4dw(q_dw0)) begin
               st <= rx.eof ? Q_H01 : Q_DROP;
             end
             else if (tlp_has_data(q_dw0)) begin  // MemWr: its first DW is written now
@@ -558,7 +564,7 @@ module dma_csr
   // tlp_rx sends only 3-DW requests here
   always @(posedge clk or negedge rst_n) begin : a_3dw
     if (rst_n && (st == Q_H2) && take) begin
-      assert (!q_dw0.fmt[0])
+      assert (!tlp_4dw(q_dw0))
       else begin
         $error("dma_csr: a request with a 4-DW header, it gets no Completion");
       end

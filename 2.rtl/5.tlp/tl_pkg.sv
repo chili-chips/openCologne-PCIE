@@ -92,6 +92,7 @@ package tl_pkg;
   typedef logic [10:0] tlp_dw_cnt_t;  // payload DWs, 1 .. 1024
   typedef logic [11:0] tlp_dws_t;  // the whole TLP in DWs: header, payload, digest
   typedef logic [10:0] tlp_words_t;  // the whole TLP in 64-bit words
+  typedef logic [7:0] tlp_tag_t;  // the Tag: tells a requester's requests apart (2.2.6.2)
 
   // DW0, common to all TLPs
   typedef struct packed {
@@ -126,7 +127,7 @@ package tl_pkg;
   // Completion DW2
   typedef struct packed {
     pcie_id_t   requester_id;  // [31:16]
-    logic [7:0] tag;           // [15:8]
+    tlp_tag_t   tag;           // [15:8]
     logic       rsvd0;         // [7]
     logic [6:0] lower_addr;    // [6:0]
   } dw2_cpl_t;
@@ -142,15 +143,15 @@ package tl_pkg;
 
   typedef struct packed {
     pcie_id_t   requester_id;  // [31:16]
-    logic [7:0] tag;           // [15:8]
+    tlp_tag_t   tag;           // [15:8]
     logic [3:0] last_be;       // [7:4]
     logic [3:0] first_be;      // [3:0]
   } dw1_req_t;
 
   typedef struct packed {
-    pcie_id_t   requester_id;  // [31:16]
-    logic [7:0] tag;           // [15:8]
-    msg_code_e  msg_code;      // [7:0]
+    pcie_id_t  requester_id;  // [31:16]
+    tlp_tag_t  tag;           // [15:8]
+    msg_code_e msg_code;      // [7:0]
   } dw1_msg_t;
 
   typedef struct packed {
@@ -475,7 +476,7 @@ package tl_pkg;
     logic [2:0]  tc;            // [93:91]
     logic [1:0]  attr;          // [90:89]
     pcie_id_t    requester_id;  // [88:73]
-    logic [7:0]  tag;           // [72:65]
+    tlp_tag_t    tag;           // [72:65]
     cpl_status_e status;        // [64:62]
     logic [11:0] byte_count;    // [61:50]
     logic [6:0]  lower_addr;    // [49:43]

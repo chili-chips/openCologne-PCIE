@@ -49,7 +49,7 @@ module tlp_tx
 
     output logic           rd_sent,            // a user's non-posted request went out ...
     output logic           rd_drop,            // ... or was dropped, never on the link
-    output logic     [7:0] rd_tag              // ... with this Tag: its Completion Timeout starts
+    output tlp_tag_t       rd_tag              // ... with this Tag: its Completion Timeout starts
 );
 
   typedef enum logic {
@@ -260,13 +260,15 @@ module tlp_tx
   logic pk_pos;  // the park's next word to go: 0 the first
   logic pk_half;  // a 3-DW header
   logic [63:0] pk_w0, pk_w1;
-  logic app_free;  // the user's source is between TLPs
+  logic      app_free;  // the user's source is between TLPs
+  hdr_dw01_t app_dw01;  // the head's first word: header DW0, DW1
 
   // Not drop_go here: pk_go needs Bus Master Enable, a drop its absence
   assign app_free = ~(sending & (sel == SRC_APP)) & ~(start & (cand == SRC_APP)) & ~dropping;
-  // DW0 in [31:0]: Fmt bit 30 0 means no data, a read of 2 words. As for a
-  // drop, flops take the words from the next clock: the head (RAM, no
-  // reset) must not decide its own pop.
+  assign app_dw01 = hdr_dw01_t'(app_head.data);
+  // A TLP without data is a read of 2 words. As for a drop, flops take the
+  // words from the next clock: the head (RAM, no reset) must not decide its
+  // own pop.
   assign pk_go    = ~pk_sel
                   & ~pk_v
                   & ~pk_ld0
@@ -275,7 +277,7 @@ module tlp_tx
                   & app_head.first
                   & app_head.req
                   & (app_head.fc_class == FC_NP)
-                  & ~app_head.data[30]
+                  & ~tlp_has_data(app_dw01.dw0)
                   & bus_master_enable
                   & ~hdr_ok[FC_NP]
                   & app_free
@@ -477,8 +479,8 @@ module tlp_tx
   // credits. A read dropped without Bus Master Enable counts as sent: it
   // never gets its Completion. rd_drop marks it: it never reached the link,
   // so it is not pending (7.8.5). The first word holds DW1 with the Tag (2.2.6.2).
-  logic [7:0] app_tag;  // hdr_dw01_t: DW1 in [63:32], its Tag in [15:8]
-  assign      app_tag = a_head.data[47:40];
+  hdr_dw01_t a_dw01;
+  assign a_dw01 = hdr_dw01_t'(a_head.data);
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -490,7 +492,7 @@ module tlp_tx
       rd_sent <= ((src_take & (cur == SRC_APP) & a_head.first & a_head.req) | drop_go)
               & (a_head.fc_class  == FC_NP);
       rd_drop <= drop_go & (a_head.fc_class == FC_NP);
-      rd_tag <= app_tag;
+      rd_tag <= a_dw01.dw1.req.tag;
     end
   end
 

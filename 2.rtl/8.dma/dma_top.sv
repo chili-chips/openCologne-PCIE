@@ -57,7 +57,7 @@ module dma_top
     input  logic             cto_dis,       // Completion Timeout Disable (Device Control 2)
     input  logic             rd_sent,       // cfg.rd_sent: a MemRd went to the link ...
     input  logic             rd_drop,       // ... or was dropped (cfg.rd_drop)
-    input  logic       [7:0] rd_tag,        // ... with this Tag
+    input  tlp_tag_t         rd_tag,        // ... with this Tag
     input  logic       [7:0] fc_nph,        // cfg.fc_nph: NP header credits for a read
     input  logic             nph_in,        // cfg.nph_in: a request the TL took, not in fc_nph yet
     output cpl_err_t         cpl_err,       // failed reads, to the Status registers
@@ -244,7 +244,7 @@ module dma_top
   logic mrd_vld, mrd_rdy;
   dma_addr_t          mrd_addr;
   logic      [CW-1:0] mrd_dw;
-  logic      [   7:0] mrd_tag;
+  tlp_tag_t           mrd_tag;
 
   dma_reader #(
       .TAGS   (DMA_TAGS),
@@ -403,7 +403,7 @@ module dma_top
   logic  dn_first;  // the next beat down is a TLP's first
   logic  dn_req;
   assign dn_dw0 = dw0_t'(rx_dn.dat[31:0]);
-  assign dn_req = rx_dn.vld & rx_dn.rdy & dn_first & ~dn_dw0.fmt[1];
+  assign dn_req = rx_dn.vld & rx_dn.rdy & dn_first & ~tlp_has_data(dn_dw0);
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       dn_first <= 1'b1;

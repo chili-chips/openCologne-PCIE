@@ -58,8 +58,8 @@ module msi_doorbell
     logic             take;  // a BAR0 beat moves
     logic      [ 1:0] pos;  // its beat in the TLP: 0, 1, 2 and on
     trn_dat_t         beat;  // first DW in [31:0]
-    logic      [ 1:0] fmt;  // the first beat: DW0 Fmt [30:29] (2.2.1): [1] data, [0] 4-DW header
-    tlp_len_t         len;  // ... and Length [9:0]
+    hdr_dw01_t        b_dw01;  // the beat as header DW0, DW1
+    hdr_dw23_t        b_dw23;  // ... as DW2, DW3
     logic             wr_1dw;  // the TLP is a 1-DW MemWr
     logic             four;  // a 4-DW header
     logic             hit_q;  // ... to the doorbell (its address beat)
@@ -93,11 +93,11 @@ module msi_doorbell
     // BAR1 and BAR2 above took theirs: a request here is BAR0's
     assign take = rx_tl.vld & rx_tl.rdy & ~rx_tl.cpl;
     assign beat = trn_dw_swap(rx_tl.dat);
-    assign fmt = beat[30:29];
-    assign len = beat[9:0];
+    assign b_dw01 = hdr_dw01_t'(beat);
+    assign b_dw23 = hdr_dw23_t'(beat);
     // the address beat: DW2 of a 3-DW header, DW3 (the low half) of a 4-DW one
-    assign addr_hit = (four ? beat[47:39] : beat[15:7]) == BAR0_DOORBELL;
-    assign db_now = (pos == 2'd1) ? beat[63:32] : beat[31:0];
+    assign addr_hit = (four ? b_dw23.dw3.addr_lo[15:7] : b_dw23.dw2.addr_lo[15:7]) == BAR0_DOORBELL;
+    assign db_now = (pos == 2'd1) ? b_dw23.dw3.data : beat[31:0];
     assign db_go = take & rx_tl.eof & wr_1dw & msi_en & bme & ((pos == 2'd1) ? addr_hit : hit_q);
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -116,10 +116,12 @@ module msi_doorbell
           pos <= pos + 2'd1;
         end
         if (pos == 2'd0) begin
-          // a whole DW: First DW BE (DW1 [3:0]) 1111, as the firmware takes it
-          wr_1dw <= fmt[1] & (len == tlp_len_t'(1)) & (beat[35:32] == 4'hF);
-          four   <= fmt[0];
-          if (!fmt[1]) begin
+          // a whole DW: First DW BE 1111, as the firmware takes it
+          wr_1dw <= tlp_has_data(b_dw01.dw0)
+                 & (b_dw01.dw0.length == tlp_len_t'(1))
+                 & (b_dw01.dw1.req.first_be == 4'hF);
+          four <= tlp_4dw(b_dw01.dw0);
+          if (!tlp_has_data(b_dw01.dw0)) begin
             pass <= 1'b1;  // a MemRd
           end
         end

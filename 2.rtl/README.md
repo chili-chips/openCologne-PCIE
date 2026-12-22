@@ -249,7 +249,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 
 The TL's `config_space` answers the host's CfgRd0/CfgWr0 in hardware, as AMD's `PCIE_2_1` does in EP mode ([UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)). The firmware never sees them, so enumeration works before it starts, and `trn_compat` stays usable. Each register is one 32-bit word with a write mask, and an RW1C mask where needed. What is done where: [8) HW / SW Partitioning](#8-hw--sw-partitioning).
 
-<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green, not implemented ones (reading 0) in grey" src="5.tlp/0.doc/Config_Space.drawio.png" width="75%"></div>
+<div align="center"><img alt="Type 0 configuration space, 00h to FFFh, with the PM, PCI Express, MSI and Vendor-Specific capabilities and AER at 100h: implemented registers in green, build options (PLUS_...) with a dashed orange border, not implemented ones (reading 0) in grey" src="5.tlp/0.doc/Config_Space.drawio.png" width="75%"></div>
 
 | Capability | Implemented | Notes |
 |---|---|---|
