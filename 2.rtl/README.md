@@ -204,7 +204,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 | Replay timer | ✅ | `REPLAY_TIMER` and `REPLAY_NUM`, which asks the LTSSM to retrain ([#3](https://github.com/chili-chips/openCologne-PCIE/issues/3)); an Ack of a TLP never sent is ignored, a Data Link Protocol Error |
 | Errors to the TL | ✅ | Receiver Error, Bad TLP, Bad DLLP, replay errors, Data Link Protocol Error ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | DL Init FSM | ✅ | `DL_Inactive` → `DL_Init` (`DL_INITFC1`, `DL_INITFC2`) → `DL_Active` |
-| 🎁 Error injection | 🟠 | an option (`PLUS_ERR_INJ`): one TLP in N sent with an LCRC bit flipped, or an LCRC symbol sent as an invalid 8b/10b code, first transmission only; set in the Vendor-Specific Capability ([6.test](../6.test/README.md#error-injection)); simulated, board run pending |
+| 🎁 Error injection | ✅ | an option (`PLUS_ERR_INJ`): one TLP in N sent with an LCRC bit flipped, or an LCRC symbol sent as an invalid 8b/10b code, first transmission only; set in the Vendor-Specific Capability ([6.test](../6.test/README.md#error-injection)); simulated, and on a Raspberry Pi CM5 (2026-12-21) |
 
 The TL starts a TLP only while `tx_tlp_ready` is high, and marks the last word of an odd-DW TLP with `tx_tlp.half`.
 
@@ -243,7 +243,7 @@ The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived 
 | Flow control | ✅ | transmit gating per 2.6.1.1; an UpdateFC on every credit release |
 | ECRC | ❌ | a digest is counted in the length, not checked |
 | Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
-| Error handling | ✅ | without AER (Figure 6-2). Fatal: Malformed TLP, Receiver Overflow, Data Link Protocol Error. Non-Fatal: a posted Unsupported Request, a discarded poisoned MWr, the DMA's Completion Timeout. Correctable (ERR_COR): the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors. Other poisoned TLPs are Advisory, Detected Parity Error only ([5.tlp](5.tlp/README.md#error-handling)) |
+| Error handling | ✅ | with AER (Figure 6-2, [`aer_cap`](5.tlp/aer_cap.sv) at 100h: sticky status, First Error Pointer, fixed masks and severities). Fatal: Malformed TLP, Receiver Overflow, Data Link Protocol Error. Non-Fatal: a posted Unsupported Request, a discarded poisoned MWr, the DMA's Completion Timeout. Correctable (ERR_COR): the DLL's Receiver Error, Bad TLP, Bad DLLP and replay errors. Advisory Non-Fatal (masked, no Message): a non-posted UR, other poisoned TLPs, an Unexpected Completion ([5.tlp](5.tlp/README.md#error-handling)) |
 
 ## 5) Type 0 Configuration Space
 
@@ -257,8 +257,9 @@ The TL's `config_space` answers the host's CfgRd0/CfgWr0 in hardware, as AMD's `
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size Supported 256 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
 | MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
-| Vendor-Specific | ✅ | our [link counters](../6.test/README.md#link-counters), 32 bits that wrap: retrains, link downs, 8b/10b errors, Bad TLPs and DLLPs, Naks, replays. [`link_counters`](link_counters.sv), reset by PERST# only, so after a link drop they tell what led to it |
-| AER, other extended capabilities | ❌ | |
+| Vendor-Specific | ✅ | five 16-bit [link counters](../6.test/README.md#the-a0h-register-block) that wrap: 8b/10b errors, Naks received, Recoveries, replay timeouts, link downs. [`link_counters`](link_counters.sv), reset by PERST# only, so after a link drop they tell what led to it |
+| 🎁 AER | ✅ | at 100h, the only extended capability ([5.tlp](5.tlp/README.md#aer-capability-100h)) |
+| Other extended capabilities | ❌ | |
 
 The rest of the logic gets, through `cfg_if`: Bus and Device Number, Bus Master Enable, MSI Enable, and the Command and Device Control registers whole (Max_Payload_Size, Max_Read_Request_Size). Register list: [5.tlp](5.tlp/README.md#configuration-space).
 
@@ -529,10 +530,10 @@ One bench per layer, each against a link partner that shares none of its code. E
 | MAC | [`3.mac/sim`](3.mac/sim) `run-mac.sh` | the MAC's receive and transmit paths | SKP, TS1 and TS2 of either polarity, whole or broken, other symbols: what the LTSSM and the DLL get | Verilator | no | passes |
 | TL, receive side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-rx.sh` | `tlp_rx`, the queues and `tlp_rx_dispatch`, fed as the DLL does | random TLPs, good and bad; a model of the spec says what must come of each, in which order | Verilator | no | passes |
 | TL, transmit side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-tx.sh` | `tlp_tx`, between `cpl_gen`'s TLPs, the SOC's and the DLL | random TLPs from both sources, a host that gives credits back late, DLLPs to ignore; a model of the spec checks the credit gate, the order and that no TLP waits for ever | Verilator | no | passes |
-| TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a bench playing DLL, host and PIO application: configuration space, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
+| TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a bench playing DLL, host and PIO application: configuration space, AER, the link counters' registers, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
 | PIO in hardware | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `hw_pio` with `trn_bridge`, at TRN and AXI-Stream; RAM, RAM + soc_if, soc_if | a TL model, a reference memory and a soc_if memory model: random MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
 | MSI doorbell | [`5.tlp/sim`](5.tlp/sim) `run-db.sh` | `msi_doorbell` | which 1-DW MemWrs ring it (address, First DW BE, MSI Enable, Bus Master Enable; 3DW and 4DW): one MWr to BAR0_MSI_MARKER and one MSI each, every write on to hw_pio | Verilator | no | passes |
-| Link counters | [`5.tlp/sim`](5.tlp/sim) `run-cnt.sh` | `link_counters` | a model, every clock: random events and clears, the wrap from FFFF_FFFFh to 0, 8b/10b errors only in L0 | Verilator | no | passes |
+| Link counters | [`5.tlp/sim`](5.tlp/sim) `run-cnt.sh` | `link_counters` | a model, every clock: all five counters, random events and clears, the wrap from FFFFh to 0, 8b/10b errors only in L0 | Verilator | no | passes |
 | DMA | [`8.dma/sim`](8.dma/sim) `run-table.sh`, `run-loop.sh`, `run-tags.sh`, `run-tx.sh`, `run-csr.sh` (all but `run-tags.sh` also `--addr64`) | the DMA's tables, engines end to end, tags, TX and registers ([8.dma](8.dma/README.md)) | models of the driver and the host: every buffer word, every TLP, the CplDs of register reads (MPS, RCB, Byte Count, Lower Address); `run-loop.sh` and `run-table.sh` also with `PLUS_CC_FIFO_HM` 0 (run-regression.sh) | Verilator | no | passes |
 | MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, MSI, faults; [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model)) | Verilator or Icarus (`EP=rtl`: Verilator and Icarus) | 1.9.3: RC (host), EP (model) | the EP model and our EP pass, tester and `A7RC=1`; 100 seeds on the EP model |
 

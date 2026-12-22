@@ -53,6 +53,7 @@
     "2.rtl/5.tlp/tlp_queue.sv",
     "2.rtl/5.tlp/tlp_rx_dispatch.sv",
     "2.rtl/5.tlp/config_space.sv",
+    "2.rtl/5.tlp/aer_cap.sv",
     "2.rtl/5.tlp/cpl_gen.sv",
     "2.rtl/5.tlp/tlp_tx.sv",
     "2.rtl/6.trn_bridge/trn_top.sv",

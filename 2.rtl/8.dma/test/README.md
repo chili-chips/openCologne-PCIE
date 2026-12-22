@@ -64,7 +64,7 @@ Mutants caught (`--mutant N`, 8 of 8): the source word's wrap off by one, the ge
 <tr><td colspan="2"><sub>the line's limit, Gen1 x1</sub></td><td><sub>229: 256 of 280 bytes</sub></td><td><sub>232 with 256-byte CplDs; 190 with a host's 64-byte ones (64 of 84 bytes)</sub></td></tr>
 </table>
 
-The board, for comparison: a frame generator in front of the Writer held 181.71 MB/s EP → host on the CM5 ([fit of the model](../../../README.md#rates)).
+The board, for comparison (Raspberry Pi CM5, 2026-12-21): 219.1 MB/s EP → host, 224.3 host → EP, 0 errors. Host → EP beats the `cm5_rpi` model: the real CM5 is not held to 64-byte Completions ([Rates](../../../README.md#rates)).
 
 Both at once, each way gives up a little: the EP sends its reads and Acks on the same lane as its writes. At MPS 128, no host limit: one way at a time 191 MB/s EP → host (limit 211) and 207 host → EP; both at once 181 / 201. The Tx turns behind these numbers: [why 6 a turn](../README.md#what-limits-it).
 

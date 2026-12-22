@@ -56,8 +56,8 @@ package top_pkg;
   // Error injection, a test of the host (#58): on its command the EP corrupts
   // the first transmission of one TLP in N (mode 1: an LCRC bit, mode 2: an
   // invalid 8b/10b symbol); the host must Nak and count each. Controlled in
-  // the Vendor-Specific Capability, revision 3 (6.test README). 0: no logic,
-  // revision 2
+  // the Vendor-Specific Capability, revision 5 (6.test README). 0: no logic,
+  // revision 4
   localparam bit PLUS_ERR_INJ = 1'b0;
 
   // The CPU. 1: eduBOS5 and its firmware (soc_top) answer BAR0. 0: no CPU or

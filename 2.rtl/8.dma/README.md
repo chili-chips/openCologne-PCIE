@@ -114,7 +114,7 @@ Addresses are 8-byte aligned: 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 | A descriptor across 4 GB | the Splitter adds over the whole address | the same: the pieces count on over all bits |
 | The driver | writes `table_we` with `handle >> 32` in both widths | unchanged; a 32-bit build ignores that value |
 
-**The driver needs one line.** Even with `DMA_ADDR_WIDTH 64` in our `soc.h`, LitePCIe's driver still fails the probe with -12. `dma_set_mask()` sets only the streaming mask, while the driver allocates its buffers with `dmam_alloc_coherent()`, which follows the coherent mask, still 32 bits. The fix, in `software/kernel/main.c`: call `dma_set_mask_and_coherent(&dev->dev, DMA_BIT_MASK(DMA_ADDR_WIDTH))` instead of `dma_set_mask()` (not yet in LitePCIe). With it, on a CM5 without the 32-bit DMA overlay (main `1762a03`, 2026-12-10): 4 of 4 loads, `dma_test` 0 errors, 176.2 MB/s at MPS 256.
+**The driver needs one line.** Even with `DMA_ADDR_WIDTH 64` in our `soc.h`, LitePCIe's driver still fails the probe with -12. `dma_set_mask()` sets only the streaming mask, while the driver allocates its buffers with `dmam_alloc_coherent()`, which follows the coherent mask, still 32 bits. The fix, in `software/kernel/main.c`: call `dma_set_mask_and_coherent(&dev->dev, DMA_BIT_MASK(DMA_ADDR_WIDTH))` instead of `dma_set_mask()` (not yet in LitePCIe). With it, on a CM5 without the 32-bit DMA overlay (main `1762a03`, 2026-12-10): 4 of 4 loads, `dma_test` 0 errors at MPS 256.
 
 **MSI.** Our MSI Capability is 64-bit capable (an Endpoint must be, 7.7), and the MSI gets a 4-DW header when Message Upper Address is not 0 ([`cpl_gen`](../5.tlp/cpl_gen.sv)). The MSI address is the host's interrupt doorbell, not RAM. Some hosts put it above 4 GB, and Linux then refuses a function with 32-bit MSI only. Ours works either way, with nothing to change. The 64-bit co-simulation puts the MSI at `0xF_FFFF_FFFC`.
 
@@ -124,7 +124,6 @@ Addresses are 8-byte aligned: 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 |---|---|---|---|
 | DMA, MPS 128 | 184.8 / 184.7 | 178.0 / 177.8 | -3.7% |
 | DMA, MPS 256 | 206.2 / 205.9 | 202.3 / 202.0 | -1.9% |
-| DMA on a board, MPS 256 (`dma_rate`, CM5, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), on `1762a03`) | 176.2 | 176.2 | none: the CM5's 64-byte Completions set it |
 
 On the line, a 4-DW header adds 4 bytes per MemWr and per MRd. The line limit drops 1.4% at MPS 256 (256 of 284 bytes instead of 280) and 2.6% at 128. The DMA runs close to that limit, so it loses about as much. The data needs no realigning either: behind a 4-DW header it stays 8-byte aligned, as it comes from the FIFO.
 
@@ -163,8 +162,8 @@ Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no
   | `cm5_rpi` | 215.1 | 177.8 | 204.5 / 181.8 | 181.3 / 181.2 |
   | `linux_pc` (estimated) | 215.0 | 178.5 | 195.3 / 181.1 | 181.3 / 181.2 |
 
-  Both hosts split their Completions at 64 bytes (RCB): 64 of 84 bytes on the line, so host → EP stops near 178. Their latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
-- **On a board** (Raspberry Pi CM5, MPS 256, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), on `1762a03`, before `dma_tx` kept its turn: DMA 176.2 MB/s (`dma_rate`); EP → host with a frame generator in front of the Writer, 181.71 MB/s for 30 minutes. `cm5_rpi` with that `dma_tx`: 177.3 / 176.3 and 184.6, within 1.6 %, at an MSI every 2 buffers. At the driver's 32 it gives 181.3 / 181.1, 2.9 % above the board.
+  Both models split their Completions at 64 bytes (RCB): 64 of 84 bytes on the line, so host → EP stops near 178 in them. Their latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
+- **On a board** (Raspberry Pi CM5, MPS 256, MRRS 512, the DMA test, 2026-12-21): EP → host 219.1 MB/s, host → EP 224.3, 0 errors. EP → host matches `cm5_rpi` within 2 %. Host → EP is 26 % above it, as fast as `max_perf`: this CM5 is not held to 64-byte Completions, and the model needs a new fit. All board runs: [README](../../README.md#rates).
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
 - **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit. Firmware PIO answers bursts only for reads (–: no such access).
 - **Embedded CPU:** not our measurement, but openPCIE's [own](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests): eduBOS5 at 62.5 MHz as the Root Complex, Gen2, another endpoint. Its firmware fills each packet, and that is what takes the time.

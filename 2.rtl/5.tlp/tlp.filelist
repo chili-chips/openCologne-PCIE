@@ -20,5 +20,6 @@ tlp_rx.sv
 tlp_queue.sv
 tlp_rx_dispatch.sv
 config_space.sv
+aer_cap.sv
 cpl_gen.sv
 tlp_tx.sv

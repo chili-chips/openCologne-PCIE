@@ -94,10 +94,8 @@ module pcie_core
   // After that, Icarus 14 reads no member of it here
   logic       pclk;
   rx_status_e rx_status;
-  logic  rx_buf_err;
-  assign pclk       = pipe.pclk;
-  assign rx_status  = pipe.rx_status;
-  assign rx_buf_err = pipe.rx_buf_err;
+  assign pclk      = pipe.pclk;
+  assign rx_status = pipe.rx_status;
 
   mac_top u_mac (
       .rst_n (mac_rst_n),
@@ -127,24 +125,20 @@ module pcie_core
     end
   end
 
-  // what goes wrong on the link, counted past a link down, for the host
+  // five link events, counted past a link down, for the host
   link_cnt_t                  link_cnt;
   logic      [LINK_CNT_N-1:0] link_cnt_clr;
 
   link_counters u_link_counters (
-      .clk             (pclk),
-      .rst_n           (mac_rst_n),
-      .ltssm_state     (mac.ltssm_state),
-      .link_up         (mac.link_up),
-      .rx_status       (rx_status),
-      .rx_buf_err      (rx_buf_err),
-      .bad_tlp         (dll.dl_err.bad_tlp),
-      .bad_dllp        (dll.dl_err.bad_dllp),
-      .replay_timeout  (dll.dl_err.replay_timeout),
-      .replay_rollover (dll.dl_err.replay_rollover),
-      .dl_ev           (dll.dl_ev),
-      .clr             (link_cnt_clr),
-      .cnt             (link_cnt)
+      .clk            (pclk),
+      .rst_n          (mac_rst_n),
+      .ltssm_state    (mac.ltssm_state),
+      .link_up        (mac.link_up),
+      .rx_status      (rx_status),
+      .nak_rcvd       (dll.dl_ev.nak_rcvd),
+      .replay_timeout (dll.dl_err.replay_timeout),
+      .clr            (link_cnt_clr),
+      .cnt            (link_cnt)
   );
 
   logic     dma_msi_req;

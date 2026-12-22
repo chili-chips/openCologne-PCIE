@@ -4,7 +4,7 @@ Tests of our EndPoint on a board, run from the Linux host it plugs into (a Raspb
 
 | File | What it does |
 |---|---|
-| [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) |
+| [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) and [AER](#aer) status |
 | [`1.sw/host/test-ep-link-test.sh`](1.sw/host/test-ep-link-test.sh) | `ep-link-test` against a mock sysfs tree, no board needed: each fault (a dead EP, a retrain, an uncorrectable error, ...) must fail it |
 | [`1.sw/host/dma-frame-test.c`](1.sw/host/dma-frame-test.c) | the [DMA test](#dma-test-plus_dma_test): frames both ways over LitePCIe's DMA, every pixel checked; a live picture for ffplay |
 
@@ -16,10 +16,10 @@ What finds a fault, and what proves there is none. ✅ done, 🟠 partly, ⬜ pl
 
 | Feature | For | Turn it on | It proves | Status |
 |---|---|---|---|---|
-| [Link counters](#link-counters) | the EP's view of the link: 12 counters of errors, retrains, replays | always in: Vendor-Specific Capability (`CAP_VNDR`), revision 2 (3 with error injection). `ep-link-test -c` prints them; every run reads them each second | which side fails: the host → EP signal, the EP → host signal, or our logic | ✅ |
+| [Link counters](#link-counters), [AER](#aer) | the EP's view of the link: five 16-bit counters at A0h, and its AER status at 100h | always in: Vendor-Specific Capability (`CAP_VNDR`), revision 4 (5 with error injection). `ep-link-test -c` prints both; every run reads them each second | which side fails: the host → EP signal, the EP → host signal, or our logic | ✅ |
 | [Bit error rate](#bit-error-rate) | the line against the spec's 1e-12 | `ep-link-test -i 1200 -t 60` (20 min of link time) | host → EP from our counters; EP → host from the root port's errors, once error injection shows it counts them | ✅ host → EP, both cards below 1e-12; 🟠 EP → host |
-| [Error injection](#error-injection) | errors on purpose, EP → host | build with `PLUS_ERR_INJ = 1` ([`top_pkg`](../2.rtl/top_pkg.sv)); run `ep-link-test -e MODE[:N]` | the root port Naks and counts each corrupted TLP, so its count can be trusted | 🟠 simulated; board run pending |
-| [DMA test](#dma-test-plus_dma_test) | a frame generator and checker in the EP, both ways over the DMA: a picture sliding top to bottom, then left to right in negative | build with `PLUS_DMA = 1`, `PLUS_DMA_TEST = 1`; run `dma-frame-test` | the DMA path end to end, every pixel, seen on a screen | 🟠 simulated, board run pending; built from @goran-mahovlic's seed ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
+| [Error injection](#error-injection) | errors on purpose, EP → host | build with `PLUS_ERR_INJ = 1` ([`top_pkg`](../2.rtl/top_pkg.sv)); run `ep-link-test -e MODE[:N]` | the root port Naks and counts each corrupted TLP, so its count can be trusted | ✅ simulated, and on a Raspberry Pi CM5 (2026-12-21) |
+| [DMA test](#dma-test-plus_dma_test) | a frame generator and checker in the EP, both ways over the DMA: a picture sliding top to bottom, then left to right in negative | build with `PLUS_DMA = 1`, `PLUS_DMA_TEST = 1`; run `dma-frame-test` | the DMA path end to end, every pixel, seen on a screen | ✅ simulated, and on a Raspberry Pi CM5 (2026-12-21); built from @goran-mahovlic's seed ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 | [Eye scan](#eye-scan-jitter-and-protocol-analysis) | the eye at the SerDes receiver, and the jitter behind it | JTAG only, any build: SerDes register file, instructions `0x25`/`0x26` | why a setting gives clean loads, not only that it does | ⬜ planned, with Goran Mahovlic and Cologne Chip ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 
 **In simulation**
@@ -45,13 +45,13 @@ A long run in two phases against the EP's BAR0, its 4 KB PIO memory, or with `-b
 | Inject (`-e` only) | as traffic | the EP corrupts one TLP in N it sends, while the host reads 1,000 times a second ([error injection](#error-injection)) |
 | Traffic | 600 s | every 5 s: a burst of 20,000 posted 1-DW writes to BAR0, timed (MB/s) and read back; then a write of a known value and 500 single reads of it, 20 µs apart, each timed (latency) and checked |
 
-Every second it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status (a retrain or a link drop). Our EP has no AER, so the root port is where the host sees errors. Of our receiver's errors, the host sees only `CorrErr+` in our Device Status (`lspci -vvv`); [the link counters](#link-counters) show the rest.
+Every second it reads the root port's AER (receiver error, bad TLP, bad DLLP, replay rollover, replay timeout, uncorrectable) and its Link Status (a retrain or a link drop). It reads [our EP's AER](#aer) too, and [the link counters](#link-counters).
 
-When Linux's AER driver owns the root port (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing. The driver clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C).
+When Linux's AER driver owns a device (it has `aer_dev_*` files in sysfs), the tool reads that driver's counters and writes nothing. The driver clears the status registers itself, and a second reader clearing them would hide errors from it. Without the driver, the tool reads the status registers and clears them (RW1C; the EP's only when a bit is set).
 
-Each phase ends with one report line: AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, reads checked and mismatches (an all-ones read, no answer, counts as one). Traffic adds the burst rate and the read latency (min / mean / max). The link counters add what they grew by, and the EP receiver's bits and [BER bound](#bit-error-rate).
+Each phase ends with one report line: the root port's AER (the driver's event counts, or the seconds with each flag set), retrains and link-down seconds, reads checked and mismatches (an all-ones read, no answer, counts as one). Traffic adds the burst rate and the read latency (min / mean / max). The EP's AER adds its counts; the link counters add what they grew by, and the EP receiver's bits and [BER bound](#bit-error-rate).
 
-**PASS** (exit 0) needs all of these: the link held (no drop, no retrain), the root port saw no uncorrectable error, none of the EP's twelve link counters grew, and every read checked came back right (at least one). Otherwise it exits 1, with the reasons.
+**PASS** (exit 0) needs all of these: the link held (no drop, no retrain), the root port saw no uncorrectable error, the EP's AER no error, none of its five link counters grew, and every read checked came back right (at least one). Otherwise it exits 1, with the reasons.
 
 No board at hand? `bash 1.sw/host/test-ep-link-test.sh` runs the tool against a mock sysfs tree, one fault at a time.
 
@@ -73,7 +73,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 | `-i S`, `-t S` | 600, 600 | idle and traffic phase, seconds |
 | `-n N` | 20000 | posted writes in a burst |
 | `-m N`, `-g US` | 500, 20 | reads after a burst, and the gap between them |
-| `-c` | | print the EP's [link counters](#link-counters) and end |
+| `-c` | | print the EP's [link counters](#link-counters) and [AER](#aer) status, and end |
 | `-e MODE[:N]` | N = 100 | [error injection](#error-injection): an inject phase between idle and traffic |
 
 ### What to compare with
@@ -81,7 +81,7 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 - **Write rate:** 1-DW writes at Gen1 x1 carry 4 bytes in 24 symbols, so the line limit is 41.7 MB/s. The RC model's tester measures the same in simulation (`5.sim`, `make BURST=2400`; the `===> Probe: posted burst` line). A rate far below the limit points at the EP's credits or its receive buffer ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)).
 - **Read latency:** the host's view, from the MRd to the CplD; the RC model prints its own (`===> Probe: read`).
 - **AER:** a replay timeout or rollover means the EP's TLPs needed a replay. A bad TLP or DLLP means the line or our framing (the EP's side: [its link counters](#link-counters)).
-- **A board, for reference** (Raspberry Pi CM5, [Board campaign](#board-campaign-2026-12-10)): the root port's AER stays clear; DMA 176.2 MB/s at MPS 256 (`litepcie_util dma_rate`; the CM5 model in simulation, `cm5_rpi`: 177.3 / 176.3 with that build's `dma_tx`); 64-byte write-combined writes to BAR2 182 MB/s.
+- **A board, for reference** (Raspberry Pi CM5): the root port's AER stays clear ([Board campaign](#board-campaign-2026-12-10)); DMA at MPS 256, 219.1 MB/s EP → host and 224.3 host → EP ([the DMA test](#dma-test-plus_dma_test), [Rates](../README.md#rates)); 64-byte write-combined writes to BAR2 182 MB/s.
 
 ## Link counters
 
@@ -91,41 +91,43 @@ sudo ./ep-link-test -d 0001:01:00.0 -i 60 -t 60
 sudo ./ep-link-test -c
 ```
 
-It prints twelve counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)). They survive a link drop: only PERST#, a new bitstream or a write clears them. So after a drop, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. A normal run reads them every second and reports what they grew by, beside the root port's AER. It never clears them: a clear would lose the events between the read and the write.
-
-Here is what it looks like, with values from our serial co-simulation, where the host injects one fault of each kind and retrains the link (not from a board):
+It prints five counters that our EP keeps in hardware ([`link_counters`](../2.rtl/link_counters.sv), [#27](https://github.com/chili-chips/openCologne-PCIE/issues/27)), then the EP's [AER](#aer) status. The counters tell how often; AER tells which errors happened. They survive a link drop, so after one, bring the link back (`echo 1 > /sys/bus/pci/rescan`) and read what led to it. A normal run reads them every second and reports what they grew by. It never clears them: a clear would lose the events between the read and the write.
 
 ```
-L0 exits             9
-link downs           0
-code errors          1
-disparity errors     1
-bad TLPs             2
-bad DLLPs            1
-Naks sent            4
-duplicate TLPs       2
-Naks received        2
-replay timeouts     12
-replay rollovers     1
-RX buffer errors     0
+code errors                 0
+Naks received               0
+Recoveries                  2
+replay timeouts             0
+link downs                  0
+AER uncorrectable  0x00000000
+AER correctable    0x00000000
 ```
 
-**On a healthy link everything but L0 exits stays 0.**
+**On a healthy link all five stay 0 after boot.** The host may retrain a few times at boot, for its settings.
 
-| Counter | It means | Look at |
-|---|---|---|
-| L0 exits | the link retrained (Recovery), or dropped | a few at boot are normal: the host retrains for its settings |
-| link downs | the link was lost, and trained anew from Detect | power, PERST#, the signal |
-| code errors, disparity errors | a symbol arrived damaged, in L0 (8b/10b) | **the host → EP signal**: eye, REFCLK, our receiver's settings |
-| Bad TLPs, Bad DLLPs | a packet with a wrong checksum | the same, if there are 8b/10b errors too; without them, our receive logic |
-| Naks sent | we asked for a packet again | follows the Bad TLPs |
-| duplicate TLPs | the host sent a packet again that we had | our Acks got lost, or came too late for it |
-| Naks received | the host got a bad packet from us | **the EP → host signal**: TX settings, or our transmit logic |
-| replay timeouts | no answer from the host to a packet in time | the EP → host signal, or a host with slow Acks |
-| replay rollovers | four replays in a row with no answer: we retrained the link | the same, much worse |
-| RX buffer errors | the SerDes receive buffer ran over or empty | the two ends do not share REFCLK |
+#### The A0h register block
 
-Each counter is 32 bits and wraps, so the tool takes differences mod 2^32. Even at an event every clock, a wrap takes 137 s, so a read a second misses none. An older bitstream (capability revision 1) has 8-bit counters that stop at 255. The tool prints them, `+` marking one that reached 255, but neither judges them nor computes a BER from them. When the host drops the link by itself, the last symbols may be damaged, so a few code errors next to a link down are no sign of a bad signal.
+A stable layout: the host tool may rely on it across builds. The Vendor-Specific Capability is at `A0h` (`CAP_VNDR`), the last one on the list.
+
+<table>
+<tr><th><sub>Offset</sub></th><th><sub>Bits</sub></th><th><sub>Counter</sub></th><th><sub>What it counts</sub></th><th><sub>Look at</sub></th></tr>
+<tr><td><sub><code>A0h</code></sub></td><td><sub>[31:0]</sub></td><td><sub>header</sub></td><td><sub><code>04100009</code>: ID 09h, Next 00h, 16 bytes, revision 4. With <a href="#error-injection">error injection</a>: <code>05180009</code>, 24 bytes, revision 5</sub></td><td></td></tr>
+<tr><td><sub><code>A4h</code></sub></td><td><sub>[15:0]</sub></td><td><sub>Code</sub></td><td><sub>a word with an 8b/10b code or disparity error, in L0</sub></td><td><sub><b>the host → EP signal</b>: eye, REFCLK, our receiver's settings</sub></td></tr>
+<tr><td><sub><code>A4h</code></sub></td><td><sub>[31:16]</sub></td><td><sub>Nak RX</sub></td><td><sub>a Nak received: the host got a bad TLP from us</sub></td><td><sub><b>the EP → host signal</b>: TX settings, or our transmit logic</sub></td></tr>
+<tr><td><sub><code>A8h</code></sub></td><td><sub>[15:0]</sub></td><td><sub>Recovery</sub></td><td><sub>L0 left for Recovery: the link retrained</sub></td><td><sub>either signal; a few at boot are normal</sub></td></tr>
+<tr><td><sub><code>A8h</code></sub></td><td><sub>[31:16]</sub></td><td><sub>Replay timeout</sub></td><td><sub>our Replay Timer expired: no Ack in time</sub></td><td><sub>the EP → host signal, or a host with slow Acks</sub></td></tr>
+<tr><td><sub><code>ACh</code></sub></td><td><sub>[15:0]</sub></td><td><sub>Link down</sub></td><td><sub>the link was lost, and trained anew from Detect</sub></td><td><sub>power, PERST#, the signal</sub></td></tr>
+<tr><td><sub><code>ACh</code></sub></td><td><sub>[31:16]</sub></td><td><sub>reserved</sub></td><td><sub>reads 0</sub></td><td></td></tr>
+<tr><td><sub><code>B0h</code>, <code>B4h</code></sub></td><td><sub>[31:0]</sub></td><td><sub>error injection</sub></td><td><sub>revision 5 only: <a href="#error-injection">control and count</a></sub></td><td></td></tr>
+</table>
+
+- **Width, wrap:** 16 bits each. They wrap, never saturate: the host takes differences mod 2^16.
+- **Since when:** totals since the counters' reset, PERST# (and power-up, a new bitstream). A link down or a hot reset does not clear them.
+- **Clear:** optional. A config write clears the counter under its byte enables: `setpci -s <BDF> CAP_VNDR+4.W=0` clears Code.
+- **Read order:** any. Each 32-bit read is one snapshot of two counters; the three words are read one after another, so an event may land between them.
+- **Rates:** the hardware keeps no window. A host tool reads every 60 s and subtracts: the 60 s figure is that difference. A counter must not grow by 65,536 between two reads, so above about 1,000 events a second, read more often.
+
+A word holds 8 symbols, so several errors in one count once. Errors while the link trains are normal and not counted. When the host drops the link by itself, the last symbols may be damaged, so a few code errors next to a link down are no sign of a bad signal. An older bitstream (revisions 1 to 3, twelve counters) has another layout: the tool says so and does not read them.
 
 **On a board** ([Board campaign](#board-campaign-2026-12-10)), read every 0.2 s, the error counters stayed at 0 on 18 of 20 loads of five bitstreams (the other 2: 1 and 2 errors). Another bitstream gave code errors on 7 of 8 loads while `dma_test` saw none. So judge a bitstream by its counters over several loads ([how the lab qualifies one](#how-the-lab-loads-and-qualifies-a-bitstream)), not by its data alone.
 
@@ -152,17 +154,36 @@ On the board so far, by Goran Mahovlic. He divides 3.69 by the bits: the upper l
 
 Both cards meet the spec, both at 1.1 V. A bound from clean loads falls with the bits counted, so the two bounds rank the link time, not the cards ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
-Without the tool, as root, `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L ...` reads the counters, one to a word; a write to a word clears its counter. `CAP_VNDR.L` reads `02340009` for revision 2 (52 bytes), `033C0009` for revision 3 with [error injection](#error-injection) (60 bytes), and `01100009` for revision 1 (the twelve counters a byte each in `+4` to `+C`):
-
-| Word | Counter | Word | Counter | Word | Counter |
-|---|---|---|---|---|---|
-| `+4` | L0 exits | `+14` | Bad TLPs | `+24` | Naks received |
-| `+8` | link downs | `+18` | Bad DLLPs | `+28` | replay timeouts |
-| `+C` | code errors | `+1C` | Naks sent | `+2C` | replay rollovers |
-| `+10` | disparity errors | `+20` | duplicate TLPs | `+30` | RX buffer errors |
-| `+34` | error injection: control (revision 3) | `+38` | error injection: TLPs corrupted | | |
+Without the tool, as root: `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L CAP_VNDR+C.L` reads the three words ([the layout](#the-a0h-register-block)).
 
 **If the link never comes up,** the host cannot read them: that takes a logic analyzer ([#31](https://github.com/chili-chips/openCologne-PCIE/issues/31)).
+
+### AER
+
+Our EP has Advanced Error Reporting at `100h` (PCIe 2.1, 7.10; [5.tlp](../2.rtl/5.tlp/README.md#error-handling)). It sets a status bit for each error it detects, and sends the error Message the host enables.
+
+| Register | Bits we set |
+|---|---|
+| Uncorrectable Status (`104h`) | Data Link Protocol 4, Poisoned TLP 12, Completion Timeout 14, Receiver Overflow 17, Malformed TLP 18, Unsupported Request 20 |
+| Correctable Status (`110h`) | Receiver Error 0, Bad TLP 6, Bad DLLP 7, REPLAY_NUM Rollover 8, Replay Timer Timeout 12, Advisory Non-Fatal 13 |
+
+The bits are sticky: only PERST# clears them, or a write of 1. Masks and severities are fixed at the spec's defaults; Advisory Non-Fatal (a non-posted UR, an Unexpected Completion) is masked, so it sends no Message.
+
+How Linux shows it:
+- `lspci -vvv -s <BDF>`: the `Capabilities: [100 v1] Advanced Error Reporting` block, `UESta:` and `CESta:` with a `+` on each bit set.
+- The AER driver, when the root port has it: it reads and clears the bits on each Message, counts them in `/sys/bus/pci/devices/<BDF>/aer_dev_correctable`, `aer_dev_nonfatal` and `aer_dev_fatal`, and logs `AER: ... error received` with the bit names in `dmesg`.
+- Without the driver: `setpci -s <BDF> ECAP_AER+4.L ECAP_AER+10.L` reads the two status words; writing them back clears them.
+
+`ep-link-test` reads the EP's AER every second beside the root port's (the driver's counters if it has them, else the status words, cleared). Any EP AER error fails the run. `-c` prints both words.
+
+### On the board
+
+Which build: any; with error injection for step 3.
+
+1. `sudo ./ep-link-test -c`: after boot, all five counters 0 (a few Recoveries are fine) and both AER words 0.
+2. `sudo ./ep-link-test -i 1200 -t 60`: the counters and the EP's AER must not grow, and gives the [BER bound](#bit-error-rate).
+3. `sudo ./ep-link-test -e 1:100 -i 60 -t 600`: each TLP the EP corrupts must grow its Nak RX by one and the root port's Bad TLP count by one ([error injection](#error-injection)); Replay timeout stays.
+4. For a 60 s rate, read `-c` (or the three words) every 60 s and subtract, mod 2^16.
 
 ### Error injection
 
@@ -170,10 +191,10 @@ A root port that counts no error proves little: it may not count them at all ([#
 
 | Word | Bits | Meaning |
 |---|---|---|
-| `+34` control | `[31:16]` N, `[1:0]` mode | one TLP in N (1 to 65535); mode 0 off, 1 an LCRC bit flipped, 2 an LCRC symbol sent as an invalid 8b/10b code |
-| `+38` count | `[31:0]` | the TLPs corrupted, read-only; it wraps |
+| `B0h` (`+10`) control | `[31:16]` N, `[1:0]` mode | one TLP in N (1 to 65535); mode 0 off, 1 an LCRC bit flipped, 2 an LCRC symbol sent as an invalid 8b/10b code |
+| `B4h` (`+14`) count | `[31:0]` | the TLPs corrupted, read-only; it wraps |
 
-Both clear when the link goes down. One corruption at a time: the next waits until the host has Acked the last, so the Naks received grow by exactly the count. The root port counts mode 1 as a bad TLP, mode 2 as a receiver error.
+Both clear when the link goes down. One corruption at a time: the next waits until the host has Acked the last, so Nak RX (`A4h [31:16]`) grows by exactly the count, mod 2^16. The root port counts mode 1 as a bad TLP, mode 2 as a receiver error.
 
 On the board, one bitstream:
 
@@ -182,7 +203,7 @@ sudo ./ep-link-test -e 1:100 -i 60 -t 1200   # mode 1, then 20 min clean
 sudo ./ep-link-test -e 2:100 -i 60 -t 60
 ```
 
-The inject phase reads the PIO 1,000 times a second for `-t` seconds. To pass, the count must equal the EP's Naks received and the root port's bad TLPs (mode 1) or receiver errors (mode 2), and not be 0. The clean phase after it prints `host RX (EP -> root port, injection off): ... BER < ...`, a bound over the root port's receiver errors, bad TLPs and bad DLLPs. It is called a bound only when the inject phase passed. Without the tool: `setpci -s <BDF> CAP_VNDR+34.L=00640001` (N 100, mode 1), `CAP_VNDR+38.L` to read the count, `CAP_VNDR+34.L=0` to stop.
+The inject phase reads the PIO 1,000 times a second for `-t` seconds. To pass, the count must equal the EP's Naks received and the root port's bad TLPs (mode 1) or receiver errors (mode 2), and not be 0. The clean phase after it prints `host RX (EP -> root port, injection off): ... BER < ...`, a bound over the root port's receiver errors, bad TLPs and bad DLLPs. It is called a bound only when the inject phase passed. Without the tool: `setpci -s <BDF> CAP_VNDR+10.L=00640001` (N 100, mode 1), `CAP_VNDR+14.L` to read the count, `CAP_VNDR+10.L=0` to stop.
 
 In simulation: `tb_dll_phy` step 11 ([4.dll](../2.rtl/4.dll/README.md)), and the RC model's testcase `err-inj` ([5.sim](../5.sim/README.md)), on PIPE (mode 1) and the serial line (both modes).
 
@@ -220,7 +241,7 @@ Compare the two report lines. The write rate stays near the 1-DW line limit (41.
 
 ## DMA (LitePCIe)
 
-**It runs on a board:** a Raspberry Pi CM5 host, 0 errors, 176.2 MB/s at MPS 256 ([Board campaign](#board-campaign-2026-12-10)). That holds with 32-bit DMA addresses and a 32-bit DMA window (`dtoverlay=pcie-32bit-dma-pi5`), and with `PLUS_DMA_ADDR64` without that overlay (4 of 4 loads), once the driver has the fix in step 2.
+**It runs on a board:** a Raspberry Pi CM5 host, 0 errors at MPS 256 ([Board campaign](#board-campaign-2026-12-10); rates: [README](../README.md#rates)). That holds with 32-bit DMA addresses and a 32-bit DMA window (`dtoverlay=pcie-32bit-dma-pi5`), and with `PLUS_DMA_ADDR64` without that overlay (4 of 4 loads), once the driver has the fix in step 2.
 
 Our DMA ([8.dma](../2.rtl/8.dma/README.md)) keeps LitePCIe's register map, so the test is LitePCIe's own: its Linux driver and `litepcie_util dma_test`, unchanged. The data goes host TX buffers → MemRd → our Reader → loopback → our Writer → MemWr → host RX buffers, and `dma_test` checks it.
 
@@ -234,9 +255,9 @@ In simulation, the same steps run in the co-simulation's LitePCIe stage ([8.dma,
 
 ### DMA test (`PLUS_DMA_TEST`)
 
-🟠 Simulated; board run pending. `dma_test` checks a loop. This checks each direction alone or both at once, at full rate, every pixel, with pictures worth showing.
+✅ Simulated, and run on a Raspberry Pi CM5 (2026-12-21): 219.1 MB/s EP → host, 224.3 host → EP, 0 errors; the checker caught 14 of 14 planted errors ([Rates](../README.md#rates)). `dma_test` checks a loop. This checks each direction alone or both at once, at full rate, every pixel, with pictures worth showing.
 
-**Credit.** The idea and the first seed are Goran Mahovlic's (Intergalaktik): `PLUS_DMA_FRAMESRC`, a frame source in front of the DMA Writer, and his host checker. On a Raspberry Pi CM5, EP → host, it held 181.71 MB/s for 30 minutes: 327 GB, 0 bad frames, for +1,621 CPE. We built ours from that seed. The scenes come from eduBOS5's HDMI labs ([02.HDMI123](https://github.com/chili-chips/eduBOS5), BSD-3, same owner).
+**Credit.** The idea and the first seed are Goran Mahovlic's (Intergalaktik): `PLUS_DMA_FRAMESRC`, a frame source in front of the DMA Writer, and his host checker. On a Raspberry Pi CM5, EP → host, it ran 30 minutes: 327 GB, 0 bad frames, for +1,621 CPE. We built ours from that seed. The scenes come from eduBOS5's HDMI labs ([02.HDMI123](https://github.com/chili-chips/eduBOS5), BSD-3, same owner).
 
 <table>
 <tr><th><sub>Direction</sub></th><th><sub>Source</sub></th><th><sub>Checker</sub></th><th><sub>Result</sub></th></tr>
@@ -372,8 +393,8 @@ This is @goran-mahovlic's routine ([#58](https://github.com/chili-chips/openColo
 ## Board campaign, 2026-12-10
 44 loads on a Raspberry Pi CM5 host, main `1762a03`, 2.5 GT/s x1, PIO and DMA in each. Two builds (32-bit DMA, and `PLUS_DMA_ADDR64`), three placement seeds each, 132 `lspci -vvv` snapshots of both ends. By @goran-mahovlic ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
-- 💪 **The error handling holds under real line errors.** On one bitstream our receiver saw up to 902 code errors in a load, a bit error rate up to 3.6e-9: over 3,000 times what the spec allows. The data still came through whole: `dma_test` 0 errors, 176.2 MB/s, the link at 2.5 GT/s x1 in every snapshot, and the host's AER clean. Each bad symbol becomes EDB (8.15.1), the DLL drops the TLP and Naks it, and the host replays it. The line errors cost a few replays, nothing more.
-- **64-bit DMA addresses cost no throughput** on the board: 176.2 MB/s with `PLUS_DMA_ADDR64` and without; there the CM5's 64-byte Completions set the rate. In simulation with no host limit the longer headers cost 1.9 % at MPS 256, 3.7 % at 128 ([the cost](../2.rtl/8.dma/README.md#64-bit-addresses)).
+- 💪 **The error handling holds under real line errors.** On one bitstream our receiver saw up to 902 code errors in a load, a bit error rate up to 3.6e-9: over 3,000 times what the spec allows. The data still came through whole: `dma_test` 0 errors, the link at 2.5 GT/s x1 in every snapshot, and the host's AER clean. Each bad symbol becomes EDB (8.15.1), the DLL drops the TLP and Naks it, and the host replays it. The line errors cost a few replays, nothing more.
+- **64-bit DMA addresses cost no throughput** on the board: the same `dma_rate` with `PLUS_DMA_ADDR64` and without. In simulation with no host limit the longer headers cost 1.9 % at MPS 256, 3.7 % at 128 ([the cost](../2.rtl/8.dma/README.md#64-bit-addresses)).
 - **The errors come during traffic,** not only at link training: in one load right after link-up, otherwise only once traffic ran.
 - **The host's receiver is near clean.** Its AER error status was clear in all 132 snapshots; sampled every 0.2 s during traffic, one sample in 44 loads showed a bit.
 - **The bit error rate was not yet shown to meet the spec.** A clean load proved below 1.5e-11; 1e-12 takes about 20 minutes of link time ([Bit error rate](#bit-error-rate)). Shown since: both cards below 1e-12.

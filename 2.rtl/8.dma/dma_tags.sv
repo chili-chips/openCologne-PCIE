@@ -403,7 +403,8 @@ module dma_tags
           C_H2: begin
             c_tag <= h_tag;
             if (!hit) begin
-              unexpected <= 1'b1;
+              unexpected         <= 1'b1;
+              cpl_err.unexpected <= 1'b1;  // the same, for AER
             end
             else if (!c_ok) begin
               cpl_err.ur       <= c_ur;

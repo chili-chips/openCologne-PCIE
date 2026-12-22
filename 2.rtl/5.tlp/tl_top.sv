@@ -24,7 +24,8 @@
 //
 //   DL_Down (dl_up low) resets the TL, config space included (tlp_tx's
 //   credits clear in DL_Inactive). trn_bridge and the SOC reset on the same
-//   edge, so no TLP is cut short on TRN RX.
+//   edge, so no TLP is cut short on TRN RX. Only AER's sticky status stays:
+//   it runs on rst_n (aer_cap).
 //==========================================================================
 
 module tl_top
@@ -42,7 +43,7 @@ module tl_top
     trn_rx_if.src trn_rx,  // TLPs to trn_bridge
 
     // the DMA (dma_top), 0 without it
-    input cpl_err_t cpl_err,  // its failed reads, for the Status registers
+    input cpl_err_t cpl_err,  // its failed reads, Unexpected Completions: Status, AER
     input logic     rd_pend,  // it has reads outstanding: Transactions Pending
 
     // the link counters (link_counters), for configuration space
@@ -377,6 +378,7 @@ module tl_top
   config_space u_cfg_space (
       .clk          (clk),
       .rst_n        (dl_up),
+      .rst_sticky_n (rst_n),
       .acc          (cfg_acc),
       .rdata        (cfg_rdata),
       .id           (id),

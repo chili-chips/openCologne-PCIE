@@ -283,7 +283,7 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), plus
 
 ## Configuration space
 
-<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability, MSI capability at 90h, Vendor-Specific capability at A0h with twelve 32-bit link counters at A4h to D0h; drawn before BAR2 and, for the DMA, Device Capabilities 2 and Device Control 2, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, 84h-8Ch, D4h-FFh, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
+<div align="center"><img alt="Type 0 configuration space, 00h to FFFh: implemented registers in green (IDs, Command, Status, Class Code, Header Type, Cache Line Size, BAR0, Subsystem IDs, Capabilities Pointer, Interrupt Line, PM capability with PMCSR D0/D3hot, PCI Express capability, MSI capability at 90h, Vendor-Specific capability at A0h with twelve 32-bit link counters at A4h to D0h; drawn before BAR2, the DMA's Device Capabilities 2 and Device Control 2, the five 16-bit counters at A4h to ACh and AER at 100h, which are implemented now); not implemented, reading 0, in grey (BIST, Latency Timer, BAR1 and BAR3-5, CardBus CIS, Expansion ROM, Max_Lat, Min_Gnt, Interrupt Pin, PM Data, Slot and Root registers, Device Capabilities/Control/Status 2, Link Capabilities 2 and Link Status 2, 84h-8Ch, D4h-FFh, extended space)" src="./0.doc/Config_Space.drawio.png" width="75%"></div>
 
 | Register                 | Notes                                                                                   |
 |:------------------------ |:--------------------------------------------------------------------------------------- |
@@ -302,26 +302,27 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), plus
 | Link Capabilities        | 2.5 GT/s, x1, ASPM support and exit latencies are parameters                            |
 | Link Control / Link Control 2 | ASPM Control, RCB, Common Clock, Extended Synch / Target Link Speed and the test fields |
 | MSI (90h)                | One vector, 64-bit Message Address, no per-vector masking. MSI Enable, Multiple Message Enable, Message Address, Upper Address and Data are writable. The TL sends the MWr itself on `cfg_if.int_req` (`trn_compat`: `cfg_interrupt`), with Bus Master Enable, behind the user's posted TLPs queued before the request (2.4.1). Later ones never hold it, so a running DMA does not starve it. It never takes `cpl_gen` in the clock a request the TL answers is taken. A request while MSI Enable or Bus Master Enable is clear is dropped: `int_rdy`, no MSI (holding it would stall its user, as msi_doorbell takes no RX meanwhile) |
-| Vendor-Specific (A0h) | 52 bytes (A0h to D3h), revision 2: twelve 32-bit [link counters](../../6.test/README.md#link-counters) ([`link_counters`](../link_counters.sv)), a DW each from A4h, that wrap; a write to a counter's DW clears it. The last capability: Next 00h. Revision 1 (an older bitstream): 16 bytes, twelve 8-bit counters that stop at 255 |
+| Vendor-Specific (A0h) | 16 bytes, revision 4 (24 bytes, revision 5, with `PLUS_ERR_INJ`): five 16-bit [link counters](../../6.test/README.md#the-a0h-register-block) ([`link_counters`](../link_counters.sv)), two a DW at A4h to ACh, that wrap; a write clears the counter under its byte enables. The last capability: Next 00h |
+| AER (100h) | the [AER capability](#aer-capability-100h): sticky status, fixed masks and severities, First Error Pointer |
 
 Each register is one 32-bit word with a write mask (and an RW1C mask where needed), merged with the configuration write's byte enables (`cfg_write_merge`, `cfg_w1c` in `tl_pkg`). The Bus and Device Number are captured from every Type 0 configuration write to function 0, before its completion is built. They serve as Completer ID and Requester ID.
 
 ## Error handling
-There is no Advanced Error Reporting, so errors follow Figure 6-2 for a function without AER. In one place the spec contradicts itself. Figure 6-2 ends an Advisory Non-Fatal error before any Device Status bit, but 7.8.5 (bit 3, "... regardless of whether error reporting is enabled") and 6.2.6 ("the appropriate status bit(s) must be set") ask for UR Detected. So a non-posted UR sets UR Detected and nothing else: no other Detected bit, and no Message (6.2.3.2.4: none without AER).
+Errors follow Figure 6-2 (6.2.5) with Advanced Error Reporting. Each error sets its Device Status bit, whatever the masks, and its AER status bit. Then, if unmasked, it updates the First Error Pointer and sends the Message its severity and the enables allow. An Advisory Non-Fatal error (6.2.3.2.4) is handled as correctable: Correctable Error Detected, UR Detected for a UR (7.8.5), and AER's Advisory Non-Fatal bit. That bit is masked by default, so it sends no Message.
 
-| Error                                    | Severity            | Device Status            | Message, if enabled |
-|:---------------------------------------- |:------------------- |:------------------------ |:------------------- |
-| Malformed TLP                            | Fatal               | Fatal Error Detected     | ERR_FATAL           |
-| Receiver Overflow                        | Fatal               | Fatal Error Detected     | ERR_FATAL           |
-| Data Link Protocol Error (the DLL)       | Fatal               | Fatal Error Detected     | ERR_FATAL           |
-| Unsupported Request, posted              | Non-Fatal           | Non-Fatal, UR Detected   | ERR_NONFATAL        |
-| Unsupported Request, completion sent     | Advisory Non-Fatal  | UR Detected (7.8.5, 6.2.6) | none              |
-| Poisoned MWr to any BAR, discarded       | Non-Fatal           | Non-Fatal; Status: Detected Parity Error | ERR_NONFATAL |
-| Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Status: Detected Parity Error | none |
-| Completion Timeout (the DMA)             | Non-Fatal           | Non-Fatal                | ERR_NONFATAL        |
-| The DMA's read answered with Unsupported Request, Completer Abort or poisoned data | the driver's to handle | Status: Received Master Abort, Received Target Abort, or Master Data Parity Error (with Parity Error Response) | none |
-| Unexpected Completion (the DMA)          | Advisory Non-Fatal  | not logged               | none                |
-| Receiver Error, Bad TLP, Bad DLLP, REPLAY_NUM Rollover, Replay Timer Timeout (the DLL) | Correctable | Correctable Error Detected | ERR_COR |
+| Error                                    | Severity            | Device Status            | AER status bit | Message, if enabled |
+|:---------------------------------------- |:------------------- |:------------------------ |:-------------- |:------------------- |
+| Malformed TLP                            | Fatal               | Fatal Error Detected     | UE 18          | ERR_FATAL           |
+| Receiver Overflow                        | Fatal               | Fatal Error Detected     | UE 17          | ERR_FATAL           |
+| Data Link Protocol Error (the DLL)       | Fatal               | Fatal Error Detected     | UE 4           | ERR_FATAL           |
+| Unsupported Request, posted              | Non-Fatal           | Non-Fatal, UR Detected   | UE 20          | ERR_NONFATAL        |
+| Unsupported Request, completion sent     | Advisory Non-Fatal  | Correctable, UR Detected | CE 13          | none (masked)       |
+| Poisoned MWr to any BAR, discarded       | Non-Fatal           | Non-Fatal; Status: Detected Parity Error | UE 12 | ERR_NONFATAL |
+| Other poisoned TLP (CfgWr: UR completion; CplD: to the SOC) | Advisory Non-Fatal | Correctable; Status: Detected Parity Error | CE 13 | none (masked) |
+| Completion Timeout (the DMA)             | Non-Fatal           | Non-Fatal                | UE 14          | ERR_NONFATAL        |
+| The DMA's read answered with Unsupported Request, Completer Abort or poisoned data | the driver's to handle | Status: Received Master Abort, Received Target Abort, or Master Data Parity Error (with Parity Error Response) | none | none |
+| Unexpected Completion (the DMA)          | Advisory Non-Fatal  | Correctable              | CE 13          | none (masked)       |
+| Receiver Error, Bad TLP, Bad DLLP, REPLAY_NUM Rollover, Replay Timer Timeout (the DLL) | Correctable | Correctable Error Detected | CE 0, 6, 7, 8, 12 | ERR_COR |
 
 When the messages go out:
 - **ERR_FATAL**: Fatal Error Reporting Enable or SERR# Enable is set.
@@ -330,10 +331,28 @@ When the messages go out:
 
 Sending ERR_FATAL or ERR_NONFATAL with SERR# Enable set also sets Signaled System Error. With several pending, one of each kind goes, the most severe first. The DLL reports its errors on `dll_if.dl_err` ([4.dll](../4.dll/README.md#errors-to-the-tl)).
 
+### AER capability (100h)
+
+[`aer_cap`](aer_cap.sv), PCIe 2.1 7.10, version 1, the only extended capability (Next 000h). Its status is sticky: it runs on the fundamental reset (`mac_rst_n`: PERST#), not on the link, so the host can read it after a link down.
+
+| Offset | Register | Here |
+|:------ |:-------- |:---- |
+| 100h | Enhanced Capability Header | `00010001`: ID 0001h, version 1, Next 000h |
+| 104h | Uncorrectable Error Status | RW1CS: bits 4, 12, 14, 16, 17, 18, 20 ([the table](#error-handling)); the rest 0 |
+| 108h | Uncorrectable Error Mask | 0, read-only: all unmasked |
+| 10Ch | Uncorrectable Error Severity | `00462030`, read-only: the spec's defaults |
+| 110h | Correctable Error Status | RW1CS: bits 0, 6, 7, 8, 12, 13 |
+| 114h | Correctable Error Mask | `00002000`, read-only: Advisory Non-Fatal masked |
+| 118h | Advanced Error Capabilities and Control | First Error Pointer [4:0], ROS; no ECRC |
+| 11Ch-128h | Header Log | 0 |
+
+To save gates the masks and severities are fixed at their defaults, and there is no Header Log. A host that writes them sees its write ignored. With Advisory Non-Fatal masked, an Unexpected Completion never sets UE 16: it is an Advisory Non-Fatal error while its severity is Non-Fatal.
+
 ## Where it departs from PCIe 2.1
 
 | What | Base 2.1 | Issue |
 |---|---|---|
+| AER: Uncorrectable Error Mask and Severity, Correctable Error Mask read-only at their defaults (RWS in the spec); no Header Log (reads 0), no ECRC | 7.10.3-7.10.8 | |
 | Error Messages coalesce: while one of a kind waits to be sent, more errors of that kind send no more (Figure 6-2: one per error) | 6.2.5 | |
 | No ASPM: Link Capabilities ASPM Support 00b, Reserved in Base 2.1 (L0s support required), No ASPM Support from Base 3.0 | 5.4.1, 7.8.6 | [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11) |
 | PM_Enter_L1 is never sent: D3hot does not take the link to L1 | 5.3.2.1 | |

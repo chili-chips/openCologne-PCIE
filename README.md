@@ -169,7 +169,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | DLL | 🎁 Large retry buffer | ✅ | 14 TLPs in flight: EP → host 3 times faster |
 | DLL | Flow control: InitFC, UpdateFC | ✅ | |
 | DLL | Power management DLLPs | ❌ | no ASPM, no L1 |
-| DLL | 🎁 [Error injection](6.test/README.md#error-injection) | 🟠 | corrupts one TLP in N to the host (LCRC or 8b/10b), to prove the host's error count; `PLUS_ERR_INJ`, simulated; [all test and debug features](6.test/README.md#test-and-debug-features) |
+| DLL | 🎁 [Error injection](6.test/README.md#error-injection) | ✅ | corrupts one TLP in N to the host (LCRC or 8b/10b), to prove the host's error count; `PLUS_ERR_INJ`, simulated, and on a Raspberry Pi CM5 (2026-12-21); [all test and debug features](6.test/README.md#test-and-debug-features) |
 | TL | Memory Read and Write | ✅ | 3- and 4-DW headers; BAR0 32-bit; BAR2 64-bit prefetchable when it is only RAM |
 | TL | Configuration Type 0 | ✅ | in RTL, no firmware needed |
 | TL | I/O, Locked, AtomicOp, Configuration Type 1 | ❌ | Unsupported Request |
@@ -183,13 +183,13 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | TL | 🎁 User interface: TRN, Artix-7 compatible | ✅ | as Artix-7 `PCIE_2_1` (`trn_compat`) |
 | Config | 🎁 MSI | ✅ | one vector, 64-bit; no INTx, no MSI-X |
 | Config | 🎁 Power Management | 🟠 | D0, D3hot |
-| Config | AER | ❌ | errors reported as ERR_* messages |
-| Config | 🎁 Vendor-Specific: [link counters](6.test/README.md#link-counters) | ✅ | errors, retrains, replays |
+| Config | 🎁 [AER](#-aer-and-link-counters) | ✅ | sticky status and First Error Pointer at 100h; masks and severities fixed at their defaults, no Header Log |
+| Config | 🎁 Vendor-Specific: [link counters](#-aer-and-link-counters) | ✅ | five 16-bit counters at A0h: 8b/10b errors, Naks received, Recoveries, replay timeouts, link downs |
 | Data | Singular PIO: BAR0, firmware on eduBOS5 (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR; control only while DMA runs ([why](#access-types)) |
 | Data | 🎁 Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | ✅ | the default build; 4 KB, aliased over the BAR |
 | Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | 🎁 [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; `PLUS_DMA`, run on a board |
-| Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | 🟠 | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST`; simulated, board run pending; built from @goran-mahovlic's seed |
+| Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | ✅ | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST`; simulated, and on a Raspberry Pi CM5 (2026-12-21); built from @goran-mahovlic's seed |
 | Test | 🎁 [QEMU](#-qemu-for-driver-development-and-ci): real Linux drivers on our RTL | ✅ | a QEMU Linux guest sees our EP as a PCIe card; `lspci`, `litepcie.ko`, DMA and MSI run on the RTL under Verilator; in CI ([qemu.yml](.github/workflows/qemu.yml)); emulator by Goran Mahovlic / [Intergalaktik](https://intergalaktik.eu), CI by Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com) |
 | Test | 🎁 [IBERT in ngscopeclient](6.test/README.md#eye-scan-jitter-and-protocol-analysis): the SerDes eye scan | ⬜ | a 2-D eye at the receiver, swept over JTAG on a live link, no logic in the FPGA |
 | SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe for GateMate, our core with a thin gasket | 🟠 | in review ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)) |
@@ -204,16 +204,17 @@ The original scope was a minimal EndPoint with PIO. Everything below goes beyond
 <table>
 <tr><th><sub>Bonus</sub></th><th><sub>What it gives</sub></th><th><sub>Status</sub></th></tr>
 <tr><td><sub><a href="2.rtl/README.md#burst-pio-bar2-in-hardware">Burst PIO</a></sub></td><td><sub>BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU</sub></td><td><sub>✅ simulation and Raspberry Pi CM5; openPCIE RC to come</sub></td></tr>
-<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 206 MB/s each way in simulation with no host limit, 176.2 on a Raspberry Pi CM5</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
+<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 206 MB/s each way in simulation with no host limit; on a Raspberry Pi CM5, 219.1 EP to host and 224.3 host to EP</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
 <tr><td><sub>Singular PIO in hardware (<a href="2.rtl/README.md#without-the-cpu-plus_edubos5--0"><code>hw_pio</code></a>)</sub></td><td><sub>BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub>Spec extras</sub></td><td><sub>MSI (one vector, 64-bit) ✅, requests only with Bus Master Enable ✅, Messages 🟠, Completion Timeout 🟠, Power Management 🟠: details in the <a href="#feature-matrix">Feature Matrix</a></sub></td><td><sub>✅ / 🟠</sub></td></tr>
 <tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>LitePCIe for GateMate: our core with a thin gasket</sub></td><td><sub>🟠 in review (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/73">PR #73</a>)</sub></td></tr>
 <tr><td><sub><a href="2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source">Artix-7 compatibility</a></sub></td><td><sub>the TL's user interface is TRN, as the Artix-7 <code>PCIE_2_1</code> hard macro; <code>trn_compat</code> maps it back for logic written for it</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub><a href="2.rtl/3.mac/README.md#a-disturbed-link-back-without-going-down">Extended Synch</a></sub></td><td><sub>with Link Control bit 7 set, Recovery sends at least 1024 TS1, so a protocol analyzer can lock</sub></td><td><sub>✅ simulation</sub></td></tr>
 <tr><td><sub>Performance</sub></td><td><sub>Max_Payload_Size 256, Max_Read_Request_Size up to 512, a retry buffer of 14 TLPs (EP → host 3 times faster)</sub></td><td><sub>✅</sub></td></tr>
-<tr><td><sub>Robust error handling</sub></td><td><sub>a bad symbol becomes EDB, the DLL Naks the TLP, the host replays it. No data lost at a bit error rate of 3.6e-9 on a board (<a href="6.test/README.md#board-campaign-2026-12-10">board campaign</a>). <a href="6.test/README.md#link-counters">Link counters</a> for errors, retrains and replays</sub></td><td><sub>✅</sub></td></tr>
-<tr><td><sub><a href="6.test/README.md#error-injection">Error injection</a></sub></td><td><sub>the EP corrupts one TLP in N it sends (an LCRC bit or a bad 8b/10b code), never the replay. The host must Nak and count each, so a clean count from it is a real EP → host error bound (<code>PLUS_ERR_INJ</code>; <a href="6.test/README.md#test-and-debug-features">all test and debug features</a>)</sub></td><td><sub>🟠 simulated; board run pending</sub></td></tr>
-<tr><td><sub><a href="6.test/README.md#dma-test-plus_dma_test">DMA test</a></sub></td><td><sub>a picture generator before the DMA writer, a checker after the reader: every pixel checked, both ways, at full rate, and shown on a screen (<code>PLUS_DMA_TEST</code>)</sub></td><td><sub>🟠 simulated, board run pending; built from @goran-mahovlic's seed (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
+<tr><td><sub>Robust error handling</sub></td><td><sub>a bad symbol becomes EDB, the DLL Naks the TLP, the host replays it. No data lost at a bit error rate of 3.6e-9 on a board (<a href="6.test/README.md#board-campaign-2026-12-10">board campaign</a>). <a href="#-aer-and-link-counters">AER and link counters</a> tell the host which errors happened, and how often</sub></td><td><sub>✅</sub></td></tr>
+<tr><td><sub><a href="#-aer-and-link-counters">AER and link counters</a></sub></td><td><sub>AER at 100h: a sticky status bit per error, the first one, ERR_* Messages, seen by <code>lspci</code> and Linux's AER driver. Five 16-bit counters at A0h (Code, Nak RX, Recovery, Replay timeout, Link down), read by <code>ep-link-test</code></sub></td><td><sub>✅ simulation</sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#error-injection">Error injection</a></sub></td><td><sub>the EP corrupts one TLP in N it sends (an LCRC bit or a bad 8b/10b code), never the replay. The host must Nak and count each, so a clean count from it is a real EP → host error bound (<code>PLUS_ERR_INJ</code>; <a href="6.test/README.md#test-and-debug-features">all test and debug features</a>)</sub></td><td><sub>✅ simulated, and on a Raspberry Pi CM5 (2026-12-21)</sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#dma-test-plus_dma_test">DMA test</a></sub></td><td><sub>a picture generator before the DMA writer, a checker after the reader: every pixel checked, both ways, at full rate, and shown on a screen (<code>PLUS_DMA_TEST</code>)</sub></td><td><sub>✅ simulated, and on a Raspberry Pi CM5 (2026-12-21); built from @goran-mahovlic's seed (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
 <tr><td><sub><a href="#-qemu-for-driver-development-and-ci">QEMU</a></sub></td><td><sub>real Linux drivers (<code>lspci</code>, <code>litepcie.ko</code>, <code>dma_test</code>) in a QEMU guest, on our RTL under Verilator: DMA and MSI included, before any board</sub></td><td><sub>✅ simulation, in CI (<a href=".github/workflows/qemu.yml">qemu.yml</a>); emulator by Goran Mahovlic / <a href="https://intergalaktik.eu">Intergalaktik</a>, CI by Milan Mitch Jelicanin / <a href="https://www.fractas.com">Fractas Labs</a></sub></td></tr>
 <tr><td><sub><a href="6.test/README.md#eye-scan-jitter-and-protocol-analysis">IBERT in ngscopeclient</a></sub></td><td><sub>the SerDes eye, swept over JTAG on a live link (phase × threshold), shown in ngscopeclient as a BERT: a step toward a GateMate PCIe protocol analyzer</sub></td><td><sub>⬜ planned (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/58">#58</a>)</sub></td></tr>
 </table>
@@ -397,12 +398,25 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **21,444 `CPE_LT` (52%)** and **6,230 `CPE_FF`**, and runs PCLK at **40.8 MHz**, the mean of seeds 1-5 (39.2 to 41.5), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,434 `CPE_LT` (49%)** and **5,923 `CPE_FF`**, and runs PCLK at **40.3 MHz**, the mean of seeds 1-5 (38.7 to 41.2), all above the 31.25 MHz target.
+
+**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,893 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
+
+<table>
+<tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>
+<tr><td><sub>DMA test (<code>PLUS_DMA_TEST</code>)</sub></td><td align="right"><sub>13,786</sub></td><td align="right"><sub>4</sub></td><td><sub>nothing lost: build it only for ceiling runs</sub></td></tr>
+<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>2,344</sub></td><td align="right"><sub><b>26</b></sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
+<tr><td><sub>CPU (<code>PLUS_EDUBOS5</code>)</sub></td><td align="right"><sub>2,048</sub></td><td align="right"><sub>8</sub></td><td><sub>no firmware; <code>hw_pio</code> answers the host</sub></td></tr>
+<tr><td><sub>BAR0's 4 KB RAM (<code>BAR0_RAM_KB</code> 0)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>2</sub></td><td><sub>your logic answers BAR0</sub></td></tr>
+<tr><td><sub>DMA tags 2 instead of 4 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>0</sub></td><td><sub>host to EP falls from 224 to 186 MB/s</sub></td></tr>
+</table>
+
+Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole block at any depth. Every block and option: [Core budget](4.build/README.md#core-budget).
 
 - **DMA64:** its descriptors are 84 bits wide, so each table takes a second FIFO_40K.
 - **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
 
-2026-12-19, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
+2026-12-21, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](#performance-metrics).
 
 --------------------
 
@@ -442,6 +456,18 @@ How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-1
 - [openCologne-PCIe-linux-pio-tools](https://github.com/fractaslabs/openCologne-PCIe-linux-pio-tools) (Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com)): `blink.py`, a first PIO check from a Linux host, tested on a Linux PC and a Raspberry Pi: finds the card in sysfs, maps BAR0 through `resource0`, writes and reads back one word
 - More, for the lab test: [6.test](6.test/README.md#references)
 
+## 🎁 AER and link counters
+
+🎁 **bonus** ([Bonus Features](#bonus-features)). Two views of the EP's errors, both readable from the host:
+
+<table>
+<tr><th><sub>What</sub></th><th><sub>Where</sub></th><th><sub>It tells</sub></th><th><sub>The host sees it</sub></th></tr>
+<tr><td><sub><a href="6.test/README.md#aer">AER</a></sub></td><td><sub>extended capability at <code>100h</code></sub></td><td><sub><b>which</b> errors: a sticky status bit per error (Receiver Error, Bad TLP, Bad DLLP, replays, Poisoned TLP, UR, Malformed, ...), and the first one</sub></td><td><sub><code>lspci -vvv</code>: <code>UESta</code>, <code>CESta</code>; the AER driver's <code>aer_dev_correctable</code>, <code>aer_dev_nonfatal</code>, <code>aer_dev_fatal</code> in sysfs; the <code>ERR_*</code> Messages, logged in <code>dmesg</code></sub></td></tr>
+<tr><td><sub><a href="6.test/README.md#the-a0h-register-block">Link counters</a></sub></td><td><sub>Vendor-Specific Capability at <code>A0h</code></sub></td><td><sub><b>how often</b>: five 16-bit counters, Code, Nak RX, Recovery, Replay timeout, Link down</sub></td><td><sub><code>sudo ep-link-test -c</code>, or <code>setpci -s &lt;BDF&gt; CAP_VNDR+4.L CAP_VNDR+8.L CAP_VNDR+C.L</code></sub></td></tr>
+</table>
+
+Both survive a link down; only PERST# clears them. The counters wrap and keep no time window: for a rate over 60 s, the host reads them every 60 s and subtracts, mod 2^16. The layout, the board test procedure and what a clean link reads: [6.test](6.test/README.md#link-counters).
+
 ## DMA testing: Video over our PCIE. Perf is limited by RPi
 
 https://github.com/user-attachments/assets/0b3a61e7-79f8-4700-b701-1464db311722
@@ -453,14 +479,22 @@ A camera's 1920×1080 video (YUYV, through an ISP) goes from the card to the hos
 - **148 MB/s,** 35 frames a second, 117.75 GB moved.
 - **0 errors:** CRC 0, sequence gaps 0, buffers lost 0, frames dropped 0, 28,312 frames checked.
 
-> **The camera and the Raspberry Pi set this rate, not our core.** 1080p YUYV at 35 frames a second is 145 MB/s, all the camera sends. Our DMA writer does 215 MB/s toward the host in simulation, and held 181.71 MB/s on this board (below).
+> **The camera and the Raspberry Pi set this rate, not our core.** 1080p YUYV at 35 frames a second is 145 MB/s, all the camera sends. Our DMA writer does 215 MB/s toward the host in simulation, and 219.1 MB/s on this board (below).
 
 ### Rates
 
-- **EP to host,** a frame generator before the DMA writer held **181.71 MB/s** for 30 minutes: 327 GB, 0 bad frames ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
-- **`dma_rate`: 176.2 MB/s** (`dma_test`, both ways at once, MPS 256), measured on `1762a03`.
+<div align="center">
+  <img alt="DMA throughput measured on the board, 2026-12-21: the ulx5-PCIe-1x card (GateMate, openCologne-PCIE, Gen1 x1, MPS 256, MRRS 512) in a Raspberry Pi CM5 IO board. EP to host with the PLUS_DMA_TEST frame generator: 219.1 MB/s, 0 errors, 3 loads of 60 s. Host to EP: 224.3 MB/s for 60 s, 224.0 MB/s for 30 min with 0 link errors. Both ways for 31 min: 216.6 MB/s host to EP, 0 errors on 2,619,216 buffers. Error injection: the checker caught 14 of 14. Camera with a mask plane: 193.1 MB/s, 32,463 of 32,463 frames clean in 30 min. Camera with the analysis on the card: 216.7 MB/s, 3 x 30 min, 0 frames cut or dropped, the card's analysis equal to the host's on 97,389 frames; the CM5's CPU load fell from 28.7 to 23.5 of 400 %" width="85%" src="0.doc/1.pcb/test-results/Intergalaktik---2026-12-21/DMA-throughput-2026-12-21.png">
+  <br><em>DMA on the board, 2026-12-21 (Intergalaktik): up to 224 MB/s host to EP and 219 MB/s EP to host, 0 errors; the camera with the analysis moved to the card at 216.7 MB/s</em>
+</div>
 
-The same runs in simulation, behind a model of this host ([`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)), with that commit's `dma_tx` and an MSI every 2 buffers: 184.6 MB/s EP to host (+1.6 %), 177.3 / 176.3 for `dma_rate` (+0.6 / +0.1 %). The CM5 answers our reads in 64-byte Completions (RCB 64), and they cap host to EP near 178 MB/s. Our own limit, with no host in the way, is higher: [below](#performance-metrics).
+What the rows mean:
+
+- **Ceiling:** a test pattern made on the card (`PLUS_DMA_TEST`) instead of the camera, so only the link, our core and the host set the rate. Gen1 x1 moves 250 MB/s raw; packet headers and acknowledgements take the rest.
+- **Error injection:** the test corrupts data on purpose, to prove the checker would see a real error: "0 errors" means something only if a planted one is caught.
+- **Analysis on the card:** the FPGA computes each frame's statistics on the way and sends them with the frame, so the host's CPU does less.
+
+**The board is faster than our model of this host.** EP to host, the board's 219.1 MB/s matches simulation (215 behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)). Host to EP, the model answers our reads in 64-byte Completions (RCB 64), which caps it near 178 MB/s. The board moved 224.3, as much as our core does with no host in the way ([below](#performance-metrics)). So this CM5 likely sends larger Completions, and the model needs a new fit.
 
 --------------------
 # Performance Metrics
@@ -496,17 +530,17 @@ Measured 2026-12-18 in co-simulation, our RTL against openPCIE_BFM's Root Comple
 
 #### With a real host
 
-The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. Both hosts answer our reads in 64-byte Completions (their RCB), so host to EP stops near 178. Their memory latency (0.5-1 µs) costs nothing: our 4 reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
+The same RTL behind a model of a host ([host profiles](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. Both models answer our reads in 64-byte Completions (their RCB), so host to EP stops near 178 in them; the real CM5 is not held there (the board row). Their memory latency (0.5-1 µs) costs nothing: our 4 reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
 
 <table>
 <tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
 <tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>206.2 / 205.9</sub></td></tr>
 <tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>)</sub></td><td><sub>215.1</sub></td><td><sub>177.8</sub></td><td><sub>204.5 / 181.8</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
-<tr><td><sub><b>The CM5 board</b> (older <code>dma_tx</code>)</sub></td><td><sub>181.71 (frame generator)</sub></td><td><sub>–</sub></td><td><sub>–</sub></td><td><sub>176.2 (<code>dma_rate</code>)</sub></td></tr>
+<tr><td><sub><b>The CM5 board</b> (<code>PLUS_DMA_TEST</code>, 2026-12-21)</sub></td><td><sub>219.1</sub></td><td><sub>224.3</sub></td><td><sub>– / 216.6</sub></td><td><sub>–</sub></td></tr>
 <tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>195.3 / 181.1</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 </table>
 
-The board ran an older `dma_tx`; the model with that `dma_tx` matches it within 1.6 % ([Rates](#rates), [fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
+EP to host, the board matches the model within 2 %. Host to EP it beats `cm5_rpi` by 26 %: the model's 64-byte Completions do not hold on this CM5 ([Rates](#rates), [fit](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
 
 The CM5's CPU, build +BAR2 +DMA, on BAR2:
 
@@ -601,14 +635,14 @@ See [7.litex/README.md](7.litex/README.md)
 > - ✅ 🎁 Max_Payload_Size 256
 > - ✅ 🎁 DLL retry buffer for several TLPs ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)): EP → host 3 times faster
 > - ✅ Board test with LitePCIe's driver: Raspberry Pi CM5, 32-bit DMA window ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
-> - ✅ Board test of `PLUS_DMA_ADDR64` on the CM5 without the 32-bit overlay: 4 of 4 loads, `dma_test` 0 errors, 176.2 MB/s; LitePCIe's driver needs a [one-line fix](2.rtl/8.dma/README.md#64-bit-addresses)
+> - ✅ Board test of `PLUS_DMA_ADDR64` on the CM5 without the 32-bit overlay: 4 of 4 loads, `dma_test` 0 errors; LitePCIe's driver needs a [one-line fix](2.rtl/8.dma/README.md#64-bit-addresses)
 
 - ✅ Implement it all in GateMate, pushing through PNR and timing closure
 > - ✅ Work with nextpnr/ProjectPeppercorn developers to identify and resolve issues
 
 - 🎁 ✅ Artix-7 compatibility: the TRN user interface and `trn_compat` ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source))
 
-- 🎁 ✅ Robust error handling: no data lost at a bit error rate of 3.6e-9 on a board ([board campaign](6.test/README.md#board-campaign-2026-12-10)); link counters
+- 🎁 ✅ Robust error handling: no data lost at a bit error rate of 3.6e-9 on a board ([board campaign](6.test/README.md#board-campaign-2026-12-10)); [AER and link counters](#-aer-and-link-counters)
 
 - 🎁 🟠 Port to LiteX: LitePCIe for GateMate, our core with a thin gasket; part 1 in review ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73))
 

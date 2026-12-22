@@ -512,10 +512,19 @@ package tl_pkg;
     R_MSI_UADDR = 10'h026,  // Message Upper Address
     R_MSI_DATA  = 10'h027,  // Message Data [15:0]
     R_VSC       = 10'h028,  // Vendor-Specific Capability, A0h: the link counters
-    R_CNT_FIRST = 10'h029,  // ... a DW each, A4h to D0h, in link_cnt_t's order
-    R_CNT_LAST  = 10'h034,
-    R_INJ_CTL   = 10'h035,  // error injection (PLUS_ERR_INJ, revision 3), D4h: its control word
-    R_INJ_CNT   = 10'h036   // ... D8h: the TLPs corrupted, read-only
+    R_CNT0      = 10'h029,  // ... A4h to ACh: the counters, two a DW, link_cnt_t
+    R_CNT1      = 10'h02A,
+    R_CNT2      = 10'h02B,
+    R_INJ_CTL   = 10'h02C,  // error injection (PLUS_ERR_INJ, revision 5), B0h: its control word
+    R_INJ_CNT   = 10'h02D,  // ... B4h: the TLPs corrupted, read-only
+    // AER, the Advanced Error Reporting Extended Capability at 100h (7.10)
+    R_AER       = 10'h040,  // 100h: its header
+    R_AER_UE    = 10'h041,  // 104h: Uncorrectable Error Status
+    R_AER_UE_M  = 10'h042,  // 108h: ... Mask
+    R_AER_UE_S  = 10'h043,  // 10Ch: ... Severity
+    R_AER_CE    = 10'h044,  // 110h: Correctable Error Status
+    R_AER_CE_M  = 10'h045,  // 114h: ... Mask
+    R_AER_CTL   = 10'h046   // 118h: Capabilities and Control. 11Ch-128h: Header Log, 0
   } cfg_reg_e;
 
   // Max_Payload_Size, Max_Read_Request_Size (PCIe 2.1 7.8.3, 7.8.4); 6, 7 reserved
@@ -594,11 +603,51 @@ package tl_pkg;
 
   // A requester's (the DMA's) failed reads, a pulse each
   typedef struct packed {
-    logic timeout;   // [3]   Completion Timeout (2.8)
-    logic ur;        // [2]   a Completion with Unsupported Request status
-    logic ca;        // [1]   ... with Completer Abort
-    logic poisoned;  // [0]   a poisoned CplD
+    logic unexpected;  // [4]   an Unexpected Completion: it fits no request, dropped
+    logic timeout;     // [3]   Completion Timeout (2.8)
+    logic ur;          // [2]   a Completion with Unsupported Request status
+    logic ca;          // [1]   ... with Completer Abort
+    logic poisoned;    // [0]   a poisoned CplD
   } cpl_err_t;
+
+  // AER: the Uncorrectable Error registers, bit for bit (7.10.2). Status,
+  // Mask and Severity share it. We detect 7 of these; the rest read 0.
+  typedef struct packed {
+    logic [5:0] rsvd26;          // [31:26]
+    logic       prefix_blocked;  // [25]   TLP Prefix Blocked
+    logic       atomic_blocked;  // [24]   AtomicOp Egress Blocked
+    logic       mc_blocked;      // [23]   MC Blocked TLP
+    logic       internal;        // [22]   Uncorrectable Internal Error
+    logic       acs;             // [21]   ACS Violation
+    logic       ur;              // [20]   Unsupported Request
+    logic       ecrc;            // [19]   ECRC Error
+    logic       malformed;       // [18]   Malformed TLP
+    logic       overflow;        // [17]   Receiver Overflow
+    logic       unexp_cpl;       // [16]   Unexpected Completion
+    logic       ca;              // [15]   Completer Abort
+    logic       cpl_timeout;     // [14]   Completion Timeout
+    logic       fc_protocol;     // [13]   Flow Control Protocol Error
+    logic       poisoned;        // [12]   Poisoned TLP
+    logic [5:0] rsvd6;           // [11:6]
+    logic       surprise_down;   // [5]
+    logic       dl_protocol;     // [4]    Data Link Protocol Error
+    logic [3:0] rsvd0;           // [3:0]
+  } aer_ue_t;
+
+  // ... and the Correctable Error registers (7.10.5)
+  typedef struct packed {
+    logic [15:0] rsvd16;           // [31:16]
+    logic        hdr_overflow;     // [15]   Header Log Overflow
+    logic        internal;         // [14]   Corrected Internal Error
+    logic        advisory;         // [13]   Advisory Non-Fatal Error
+    logic        replay_timeout;   // [12]   Replay Timer Timeout
+    logic [2:0]  rsvd9;            // [11:9]
+    logic        replay_rollover;  // [8]    REPLAY_NUM Rollover
+    logic        bad_dllp;         // [7]
+    logic        bad_tlp;          // [6]
+    logic [4:0]  rsvd1;            // [5:1]
+    logic        receiver;         // [0]    Receiver Error
+  } aer_ce_t;
 
   // MSI, from its capability (6.1.4, 7.7): what an interrupt sends
   typedef struct packed {
@@ -720,23 +769,18 @@ package tl_pkg;
     dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS
   } tl_cfg_t;
 
-  // The link counters (link_counters), as the host reads them: a DW each
+  // The link counters (link_counters), as the host reads them: 16 bits
+  // each, two to a DW from A4h
   typedef struct packed {
-    logic [31:0] rx_buf_err;       // [383:352] D0h
-    logic [31:0] replay_rollover;  // [351:320] CCh
-    logic [31:0] replay_timeout;   // [319:288] C8h
-    logic [31:0] nak_rcvd;         // [287:256] C4h
-    logic [31:0] dup_tlp;          // [255:224] C0h
-    logic [31:0] nak_sent;         // [223:192] BCh
-    logic [31:0] bad_dllp;         // [191:160] B8h
-    logic [31:0] bad_tlp;          // [159:128] B4h
-    logic [31:0] disp_err;         // [127:96] B0h
-    logic [31:0] code_err;         // [95:64] ACh
-    logic [31:0] link_down;        // [63:32] A8h
-    logic [31:0] l0_exit;          // [31:0]  A4h
+    logic [15:0] rsvd;            // [95:80] ACh [31:16], reads 0
+    logic [15:0] link_down;       // [79:64] ACh [15:0]
+    logic [15:0] replay_timeout;  // [63:48] A8h [31:16]
+    logic [15:0] recovery;        // [47:32] A8h [15:0]
+    logic [15:0] nak_rcvd;        // [31:16] A4h [31:16]
+    logic [15:0] code_err;        // [15:0] A4h [15:0]
   } link_cnt_t;
 
-  localparam int LINK_CNT_N = $bits(link_cnt_t) / 32;
+  localparam int LINK_CNT_N = 5;  // the counters, a clear bit each: [0] code_err
 
   typedef struct packed {
     logic [7:0]  port_number;            // [31:24]

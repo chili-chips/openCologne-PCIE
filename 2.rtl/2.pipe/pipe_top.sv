@@ -345,7 +345,6 @@ module pipe_top
   assign pipe.phy_status   = phy_status;
   assign pipe.rx_valid     = (wait_cnt == '0);
   assign pipe.rx_elec_idle = ei_sync;
-  assign pipe.rx_buf_err   = rx_buf_err_q;
   assign pipe.rx.data      = rx_out;
   assign pipe.rx.kcode     = rx_q.kcode;
 

@@ -93,12 +93,10 @@ module tb_tl_top
     cfg_if cfg ();
     cpl_err_t cpl_err = '0;  // the DMA's, as dma_top drives them
     logic     rd_pend = 1'b0;
-    // link_counters': counter i holds cnt_val(i)
-    function automatic logic [31:0] cnt_val(input int i);
-        return 32'h0102_0304 * 32'(i + 1);
-    endfunction
-    link_cnt_t link_cnt;
-    initial for (int i = 0; i < LINK_CNT_N; i++) link_cnt[32*i+:32] = cnt_val(i);
+    // link_counters': fixed values, to read back
+    localparam link_cnt_t LINK_CNT = '{rsvd: 16'h0000, link_down: 16'h0506, replay_timeout: 16'h0708,
+                                       recovery: 16'h090A, nak_rcvd: 16'h0B0C, code_err: 16'h0D0E};
+    link_cnt_t link_cnt = LINK_CNT;
     logic [LINK_CNT_N-1:0] link_cnt_clr;
     logic [LINK_CNT_N-1:0] clr_seen = '0;
     always @(posedge clk) clr_seen <= clr_seen | link_cnt_clr;
@@ -417,8 +415,8 @@ module tb_tl_top
     endtask
 
     // The DLL reports errors: a one-PCLK pulse of dl_err_t bits
-    // a pulse on cpl_err: {timeout, ur, ca, poisoned}
-    task cpl_error(input [3:0] e);
+    // a pulse on cpl_err: {unexpected, timeout, ur, ca, poisoned}
+    task cpl_error(input [4:0] e);
         begin
             @(negedge clk);
             cpl_err = cpl_err_t'(e);
@@ -950,6 +948,31 @@ module tb_tl_top
         end
     endtask
 
+    // AER (100h): Uncorrectable (104h) and Correctable Error Status (110h)
+    task aer_check(input [255:0] what, input [31:0] ue, input [31:0] ce);
+        reg [31:0] v;
+        begin
+            cfg_read(10'h041, v);
+            if (v !== ue) begin
+                errors = errors + 1;
+                $display("[%0t] ERROR: %0s: Uncorrectable Error Status %h, expected %h", $time, what, v, ue);
+            end
+            cfg_read(10'h044, v);
+            if (v !== ce) begin
+                errors = errors + 1;
+                $display("[%0t] ERROR: %0s: Correctable Error Status %h, expected %h", $time, what, v, ce);
+            end
+        end
+    endtask
+
+    // ... both cleared: a 1 written to every bit (RW1C)
+    task aer_clear;
+        begin
+            cfg_write(10'h041, 4'b1111, 32'hFFFF_FFFF);
+            cfg_write(10'h044, 4'b1111, 32'hFFFF_FFFF);
+        end
+    endtask
+
     task wait_cycles(input integer n);
         begin
             repeat (n) @(posedge clk);
@@ -1022,6 +1045,9 @@ module tb_tl_top
 
     integer n;
     integer m;
+    integer walk;     // Step 3: the extended capabilities
+    reg [31:0] aer_ue_seen;  // Step 20: AER's status before DL_Down
+    reg [31:0] aer_ce_seen;
     integer seed;
     reg [31:0] rnd_main;
     reg [31:0] rnd_ready;
@@ -1162,23 +1188,30 @@ module tb_tl_top
         cfg_read(10'h024, rd_val);
         check("MSI cap id/next, 64-bit, 1 vector, off", rd_val, 32'h0080_A005);
         cfg_read(10'h028, rd_val);
-        check("Vendor-Specific cap: rev 2, 52 bytes, last, id", rd_val, 32'h0234_0009);
-        // the link counters, a DW each at A4h to D0h (regnum 29h to 34h)
-        for (int i = 0; i < LINK_CNT_N; i++) begin
+        // revision 4, 16 bytes; 5 and 24 bytes with the error injection's 2 DWs
+        check("Vendor-Specific cap: revision, length, last, id", rd_val,
+              PLUS_ERR_INJ ? 32'h0518_0009 : 32'h0410_0009);
+        // the link counters, two a DW at A4h to ACh (regnum 29h to 2Bh)
+        for (int i = 0; i < 3; i++) begin
             cfg_read(10'(10'h029 + i), rd_val);
-            check("link counters: a counter's DW", rd_val, cnt_val(i));
+            check("link counters: a DW", rd_val, LINK_CNT[32*i+:32]);
         end
-        cfg_read(10'h035, rd_val);
-        check("link counters: none past D3h", rd_val, 32'h0);
-        check("link counters: none cleared by a read", clr_seen, 12'h000);
-        cfg_write(10'h029, 4'b0001, 32'h0);
-        cfg_write(10'h034, 4'b1010, 32'hFFFF_FFFF);
-        check("link counters: a write, any byte, clears its counter", clr_seen, 12'h801);
-        cfg_write(10'h035, 4'b1111, 32'h0);
+        cfg_read(10'h02C, rd_val);
+        check("link counters: nothing past them", rd_val, 32'h0);  // or injection off
+        check("link counters: none cleared by a read", clr_seen, 5'b00000);
+        cfg_write(10'h029, 4'b0010, 32'h0);
+        check("link counters: A4h [15:0], Code", clr_seen, 5'b00001);
         cfg_write(10'h028, 4'b1111, 32'h0);
-        check("link counters: a write past them or to the header clears none", clr_seen, 12'h801);
-        cfg_write(10'h02C, 4'b1111, 32'h0);
-        check("link counters: a whole DW", clr_seen, 12'h809);
+        cfg_write(10'h02E, 4'b1111, 32'h0);
+        check("link counters: a write past them or to the header clears none", clr_seen, 5'b00001);
+        cfg_write(10'h02A, 4'b1000, 32'h0);
+        check("link counters: A8h [31:16], Replay timeouts", clr_seen, 5'b01001);
+        cfg_write(10'h02B, 4'b1100, 32'h0);
+        check("link counters: ACh [31:16] holds none", clr_seen, 5'b01001);
+        cfg_write(10'h02B, 4'b0001, 32'h0);
+        cfg_write(10'h029, 4'b1000, 32'h0);
+        cfg_write(10'h02A, 4'b0001, 32'h0);
+        check("link counters: each one", clr_seen, 5'b11111);
         cfg_read(10'h015, rd_val);
         check("DevCap MPS", rd_val[2:0], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
         check("DevCap RBER", rd_val[15], 1'b1);
@@ -1202,19 +1235,30 @@ module tb_tl_top
         check("LinkCap ASPM", rd_val[11:10], 2'b00);
         cfg_read(10'h018, rd_val);
         check("LinkSta speed/width", rd_val[25:16], 10'h011);
-        cfg_read(10'h040, rd_val);
-        check("Extended capability header", rd_val, 32'h0);
+        // the extended capability list, walked as Linux does (pci_find_ext_capability):
+        // AER at 100h, the last one
+        walk = 0;
+        for (n = 10'h040; n != 0 && walk < 8; walk = walk + 1) begin
+            cfg_read(10'(n), rd_val);
+            if (rd_val[15:0] == 16'h0001) break;
+            n = rd_val[31:22];
+        end
+        check("AER found at 100h", n, 10'h040);
+        check("AER header: ID 0001h, version 1h, next 000h", rd_val, 32'h0001_0001);
+        aer_check("AER: no error yet", 32'h0, 32'h0);
 
         $display("=== Step 4: memory read while Memory Space is disabled ===");
         mem_rd(BAR0 + 32'h10, 1, 8'h04, 4'b1111, 4'b0000);
         expect_cpl(8'h04, 3'b001, 1'b0, 32'h0, 12'd4, 7'h10, 16'h0300);
-        // a non-posted UR: UR Detected (Base 2.1, 7.8.5, 6.2.6), but no Non-Fatal
-        // Error Detected and no Message: Advisory Non-Fatal, no AER (6.2.3.2.4.1)
+        // a non-posted UR: Advisory Non-Fatal (6.2.3.2.4.1), the correctable
+        // way with AER (Figure 6-2): UR Detected and Correctable Error Detected,
+        // no Non-Fatal. AER: Advisory Non-Fatal; it is masked, so no UR bit
         cfg_read(10'h016, rd_val);
-        check("DevSta after advisory UR", rd_val[19:16], 4'b1000);
-        cfg_write(10'h016, 4'b0100, 32'h0008_0000);
+        check("DevSta after advisory UR", rd_val[19:16], 4'b1001);
+        aer_check("advisory UR", 32'h0, 32'h0000_2000);
+        cfg_write(10'h016, 4'b0100, 32'h0009_0000);
         cfg_read(10'h016, rd_val);
-        check("DevSta UR Detected cleared", rd_val[19:16], 4'b0000);
+        check("DevSta UR, Correctable cleared", rd_val[19:16], 4'b0000);
 
         $display("=== Step 5: memory writes and reads through the application ===");
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
@@ -1282,8 +1326,8 @@ module tb_tl_top
         rx_send;
         expect_cpl(8'h0D, 3'b001, 1'b0, 32'h0, 12'd4, 7'd0, 16'h0300);
         cfg_read(10'h016, rd_val);
-        check("DevSta after advisory URs", rd_val[19:16], 4'b1000);
-        cfg_write(10'h016, 4'b0100, 32'h0008_0000);
+        check("DevSta after advisory URs", rd_val[19:16], 4'b1001);
+        cfg_write(10'h016, 4'b0100, 32'h0009_0000);
 
         $display("=== Step 7: posted unsupported requests and ERR_NONFATAL ===");
         base_app = app_wr;
@@ -1292,6 +1336,10 @@ module tb_tl_top
         check("app untouched by MWr miss", app_wr, base_app);
         cfg_read(10'h016, rd_val);
         check("DevSta UR+NonFatal", rd_val[19:16], 4'b1010);
+        // AER: the UR bit; the first error since power-up (First Error Pointer)
+        aer_check("posted UR", 32'h0010_0000, 32'h0000_2000);
+        cfg_read(10'h046, rd_val);
+        check("AER First Error Pointer: UR", rd_val, 32'd20);
         cfg_write(10'h016, 4'b0001, 32'h0000_000A);
         mem_wr(BAR0_END, 1, 32'h0BAD_0BAD);
         expect_msg(8'h31, 3'b000, 16'h0300);
@@ -1580,6 +1628,12 @@ module tb_tl_top
         check_updatefc;
 
         $display("=== Step 20: DL_Down resets the TL, finite completion credits ===");
+        // AER's status so far: Steps 7-14 made URs, Malformed TLPs and a
+        // Receiver Overflow; the advisory URs set Advisory Non-Fatal
+        cfg_read(10'h041, aer_ue_seen);
+        cfg_read(10'h044, aer_ce_seen);
+        check("AER before DL_Down: UR, Malformed, Receiver Overflow", aer_ue_seen & 32'h0016_0000, 32'h0016_0000);
+        check("AER before DL_Down: Advisory Non-Fatal", aer_ce_seen, 32'h0000_2000);
         @(posedge clk);
         #1ns dl_up = 1'b0;
         dl_state = DL_INACTIVE;
@@ -1634,9 +1688,24 @@ module tb_tl_top
         check("SOC TLPs: the cut one gone, the next one", app_wr - base_app, 1);
         check("next TLP whole", app_len[base_app % APP_SLOTS], 3);
         check("next TLP data", word_dw(base_app % APP_SLOTS, 3), 32'h1111_2222);
+        // AER is sticky (RW1CS, ROS): three DL_Downs since Step 20 kept it all
+        aer_check("AER after DL_Down: sticky", aer_ue_seen, aer_ce_seen);
+        cfg_read(10'h046, rd_val);
+        check("FEP after DL_Down: sticky", rd_val, 32'd20);
+        cfg_read(10'h016, rd_val);
+        check("DevSta after DL_Down: cleared", rd_val[19:16], 4'b0000);
+        // RW1C: a 0 keeps a bit, a 1 clears it, only under its byte enable
+        cfg_write(10'h041, 4'b1011, 32'hFFFF_FFFF);
+        cfg_write(10'h044, 4'b1101, 32'hFFFF_FFFF);
+        aer_check("AER RW1C by byte enable", aer_ue_seen & 32'h00FF_0000, 32'h0000_2000);
+        cfg_write(10'h041, 4'b1111, 32'hFFEF_FFFF);
+        aer_check("AER RW1C: a 0 keeps", 32'h0010_0000 & aer_ue_seen, 32'h0000_2000);
+        aer_clear;
+        aer_check("AER cleared", 32'h0, 32'h0);
 
-        // #13: Figure 6-2 (PCIe 2.1, 6.2.5) without AER
+        // #13: Figure 6-2 (PCIe 2.1, 6.2.5) with AER
         $display("=== Step 22: poisoned MWr, DLL errors, ERR_COR and ERR_FATAL ===");
+        aer_check("AER before Step 22", 32'h0, 32'h0);
         base_app  = app_wr;
         cfg_write(10'h016, 4'b0001, 32'h0000_0008);  // UR Reporting Enable only
         // a poisoned MWr to BAR0, built after the configuration writes (they use tlp_dw)
@@ -1650,6 +1719,10 @@ module tb_tl_top
         check("poisoned MWr dropped", app_wr, base_app);
         cfg_read(10'h016, rd_val);
         check("DevSta poisoned MWr: Non-Fatal", rd_val[19:16], 4'b0010);
+        aer_check("poisoned MWr: Poisoned TLP, not Advisory", 32'h0000_1000, 32'h0);
+        cfg_read(10'h046, rd_val);
+        check("AER First Error Pointer: Poisoned TLP", rd_val, 32'd12);
+        aer_clear;
         cfg_read(10'h001, rd_val);
         check("Status.DPE after poisoned MWr", rd_val[31], 1'b1);
         cfg_write(10'h001, 4'b1000, 32'h8000_0000);
@@ -1675,11 +1748,16 @@ module tb_tl_top
             dl_error(6'b100000 >> b);
             expect_msg(8'h30, 3'b000, 16'h0300);
         end
+        // AER: Receiver Error [0], Bad TLP [6], Bad DLLP [7], REPLAY_NUM Rollover [8],
+        // Replay Timer Timeout [12]
+        aer_check("the DLL's errors", 32'h0000_1000, 32'h0000_11C1);  // and the 2nd poisoned MWr
+        aer_clear;
         cfg_write(10'h016, 4'b0101, 32'h000F_0004);  // Fatal Error Reporting Enable only
         dl_error(6'b000001);                        // Data Link Protocol Error
         expect_msg(8'h33, 3'b000, 16'h0300);
         cfg_read(10'h016, rd_val);
         check("DevSta Fatal: DL Protocol Error", rd_val[19:16], 4'b0100);
+        aer_check("Data Link Protocol Error", 32'h0000_0010, 32'h0);
         dl_error(6'b010000);                        // Bad TLP, ERR_COR off
         expect_no_tx(100);
         cfg_write(10'h016, 4'b0101, 32'h000F_0005);  // ERR_COR and ERR_FATAL
@@ -1891,6 +1969,66 @@ module tb_tl_top
         check("... with a CplD, not a held MWr", {t0[7:0], t1[23:16]}, {8'h4A, 8'h25});
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
         expect_no_tx(300);
+
+        $display("=== Step 26: AER: fixed masks and severity, First Error Pointer, Advisory Non-Fatal ===");
+        cfg_write(10'h016, 4'b0101, 32'h000F_0000);  // all reporting off, DevSta cleared
+        aer_clear;
+        aer_check("AER cleared", 32'h0, 32'h0);
+        // Masks, Severity and Control read-only: written, they keep their defaults
+        cfg_write(10'h042, 4'b1111, 32'hFFFF_FFFF);
+        cfg_write(10'h043, 4'b1111, 32'h0000_0000);
+        cfg_write(10'h045, 4'b1111, 32'h0000_0000);
+        cfg_write(10'h046, 4'b1111, 32'hFFFF_FFE0);
+        cfg_read(10'h042, rd_val);
+        check("AER Uncorrectable Error Mask: none", rd_val, 32'h0);
+        cfg_read(10'h043, rd_val);
+        check("AER Uncorrectable Error Severity: the defaults", rd_val, 32'h0046_2030);
+        cfg_read(10'h045, rd_val);
+        check("AER Correctable Error Mask: Advisory Non-Fatal", rd_val, 32'h0000_2000);
+        cfg_read(10'h046, rd_val);
+        check("AER Control: no ECRC, no multiple headers", rd_val[31:5], 27'h0);
+        for (n = 10'h047; n <= 10'h04B; n = n + 1) begin
+            cfg_read(10'(n), rd_val);
+            check("AER Header Log: none, 0", rd_val, 32'h0);
+        end
+        // First Error Pointer: the first error, until its Status bit is cleared
+        dl_error(6'b000001);                         // Data Link Protocol Error
+        cpl_error(5'b01000);                         // Completion Timeout
+        aer_check("DL Protocol Error, then Completion Timeout", 32'h0000_4010, 32'h0);
+        cfg_read(10'h046, rd_val);
+        check("AER First Error Pointer: the first, DL Protocol", rd_val, 32'd4);
+        cfg_write(10'h041, 4'b0001, 32'h0000_0010);  // its bit cleared: the pointer is free
+        cpl_error(5'b01000);
+        aer_check("DL Protocol Error cleared", 32'h0000_4000, 32'h0);
+        cfg_read(10'h046, rd_val);
+        check("AER First Error Pointer: the next error", rd_val, 32'd14);
+        aer_clear;
+        // Severity picks the Message: Completion Timeout Non-Fatal, DL Protocol Fatal
+        cfg_write(10'h016, 4'b0101, 32'h000F_0004);  // Fatal Error Reporting Enable only
+        cpl_error(5'b01000);
+        expect_no_tx(100);
+        cfg_write(10'h016, 4'b0101, 32'h000F_0002);  // Non-Fatal only
+        dl_error(6'b000001);
+        expect_no_tx(100);
+        cpl_error(5'b01000);
+        expect_msg(8'h31, 3'b000, 16'h0300);
+        // Advisory Non-Fatal: an Unexpected Completion, a non-posted UR. Masked:
+        // its Status bit and Correctable Error Detected, no Message
+        cfg_write(10'h016, 4'b0101, 32'h000F_000F);  // all reporting on
+        aer_clear;
+        cpl_error(5'b10000);
+        expect_no_tx(100);
+        cfg_read(10'h016, rd_val);
+        check("DevSta Unexpected Completion: Correctable", rd_val[19:16], 4'b0001);
+        aer_check("Unexpected Completion: Advisory Non-Fatal", 32'h0, 32'h0000_2000);
+        mem_rd(BAR0_END + 32'h4, 1, 8'h26, 4'b1111, 4'b0000);
+        expect_cpl(8'h26, 3'b001, 1'b0, 32'h0, 12'd4, 7'h04, 16'h0300);
+        expect_no_tx(100);
+        cfg_read(10'h016, rd_val);
+        check("DevSta non-posted UR: UR, Correctable", rd_val[19:16], 4'b1001);
+        aer_check("non-posted UR: Advisory Non-Fatal", 32'h0, 32'h0000_2000);
+        cfg_write(10'h016, 4'b0101, 32'h000F_0000);
+        aer_clear;
 
         wait_cycles(20);
         $display("=== SUMMARY: %0d errors ===", errors);
