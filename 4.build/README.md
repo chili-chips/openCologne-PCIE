@@ -147,7 +147,7 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ### Core budget
 
-**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,181 `CPE_LT` (40%)**, **4,768 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 39.6 MHz (median of seeds 1-5). Measured before AER, which takes about 1,000 `CPE_LT` and 300 `CPE_FF` off the config space and link counters.
+**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,324 `CPE_LT` (40%)**, **4,768 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 39.6 MHz (median of seeds 1-5). The block rows were measured before AER, which takes about 1,000 `CPE_LT` and 300 `CPE_FF` off the config space and link counters; the option rows with it.
 
 <table>
 <tr><th><sub>Block</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>What holds the RAM</sub></th></tr>
@@ -165,20 +165,20 @@ Then the host tests: [6.test](../6.test/README.md).
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Note</sub></th></tr>
-<tr><td><sub><code>PLUS_DMA</code> (vs. the default)</sub></td><td align="right"><sub>+4,302</sub></td><td align="right"><sub>+1,130</sub></td><td align="right"><sub>+8</sub></td><td><sub>the default: 11,879 / 3,638 / 10</sub></td></tr>
-<tr><td><sub><code>PLUS_EDUBOS5</code></sub></td><td align="right"><sub>+2,048</sub></td><td align="right"><sub>+770</sub></td><td align="right"><sub>+8</sub></td><td><sub>CPU and SOC 10, less BAR0's <code>hw_pio</code> 2</sub></td></tr>
-<tr><td><sub>&nbsp;&nbsp;+ <code>SOC_CPU_2STAGE</code></sub></td><td align="right"><sub>+2,376</sub></td><td align="right"><sub>+994</sub></td><td align="right"><sub>−2</sub></td><td><sub>register file in flops</sub></td></tr>
+<tr><td><sub><code>PLUS_DMA</code> (vs. the default)</sub></td><td align="right"><sub>+4,567</sub></td><td align="right"><sub>+1,130</sub></td><td align="right"><sub>+8</sub></td><td><sub>the default: 11,757 / 3,638 / 10</sub></td></tr>
+<tr><td><sub><code>PLUS_EDUBOS5</code></sub></td><td align="right"><sub>+1,883</sub></td><td align="right"><sub>+768</sub></td><td align="right"><sub>+8</sub></td><td><sub>CPU and SOC 10, less BAR0's <code>hw_pio</code> 2</sub></td></tr>
+<tr><td><sub>&nbsp;&nbsp;+ <code>SOC_CPU_2STAGE</code></sub></td><td align="right"><sub>+2,147</sub></td><td align="right"><sub>+994</sub></td><td align="right"><sub>−2</sub></td><td><sub>register file in flops</sub></td></tr>
 <tr><td><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td align="right"><sub>+1,337</sub></td><td align="right"><sub>+361</sub></td><td align="right"><sub>+2</sub></td><td><sub>4 KB RAM (<code>BAR2_RAM_KB</code>), aliased over the 64 KB BAR</sub></td></tr>
-<tr><td><sub><code>PLUS_BAR1_PIO</code></sub></td><td align="right"><sub>+1,141</sub></td><td align="right"><sub>+333</sub></td><td align="right"><sub>+2</sub></td><td></td></tr>
-<tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+412</sub></td><td align="right"><sub>+233</sub></td><td align="right"><sub>0</sub></td><td><sub>80-bit descriptors: one block a table</sub></td></tr>
-<tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+13,786</b></sub></td><td align="right"><sub>+2,495</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
-<tr><td><sub>&nbsp;&nbsp;with <code>DMA_TEST_LOGOS</code> 0</sub></td><td align="right"><sub>+10,359</sub></td><td align="right"><sub>+2,215</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
-<tr><td><sub><code>PLUS_ERR_INJ</code></sub></td><td align="right"><sub>+175</sub></td><td align="right"><sub>+89</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
-<tr><td><sub><code>PLUS_CC_FIFO_HM</code> 0</sub></td><td align="right"><sub>+772</sub></td><td align="right"><sub>+391</sub></td><td align="right"><sub>0</sub></td><td><sub>FIFO logic in the fabric</sub></td></tr>
-<tr><td><sub><code>DMA_TAGS</code> 2 / 8</sub></td><td align="right"><sub>−454 / +651</sub></td><td align="right"><sub>−87 / +166</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>host → EP at 2: 186 MB/s instead of 224 (<code>max_perf</code>)</sub></td></tr>
-<tr><td><sub><code>BAR0_RAM_KB</code> 0, <code>BAR0_SOC_IF</code> 1</sub></td><td align="right"><sub>−454</sub></td><td align="right"><sub>−104</sub></td><td align="right"><sub>−2</sub></td><td><sub>all of BAR0 to the user's logic; the doorbell stays</sub></td></tr>
-<tr><td><sub><code>RETRY_ADDR_WIDTH</code> 8 / 10</sub></td><td align="right"><sub>0 / +164</sub></td><td align="right"><sub>0 / +7</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>8: 7 slots at MPS 256, same block</sub></td></tr>
-<tr><td><sub><code>DMA_FIFO_DEPTH</code> 64 to 512, <code>DMA_TABLE_DEPTH</code> 64 to 511, <code>DMA_MAX_DW</code> 64, <code>PCIE_MPS_BYTES</code> 128, <code>DMA_TO_W</code> 12</sub></td><td colspan="3" align="center"><sub>0: within ±100 <code>CPE_LT</code>, no <code>RAM_HALF</code></sub></td><td><sub>one <code>CC_FIFO_40K</code> at any depth up to 512</sub></td></tr>
+<tr><td><sub><code>PLUS_BAR1_PIO</code></sub></td><td align="right"><sub>+1,233</sub></td><td align="right"><sub>+333</sub></td><td align="right"><sub>+2</sub></td><td></td></tr>
+<tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+200</sub></td><td align="right"><sub>+233</sub></td><td align="right"><sub>0</sub></td><td><sub>80-bit descriptors: one block a table</sub></td></tr>
+<tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+15,055</b></sub></td><td align="right"><sub>+3,105</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
+<tr><td><sub>&nbsp;&nbsp;with <code>DMA_TEST_LOGOS</code> 0</sub></td><td align="right"><sub>+11,702</sub></td><td align="right"><sub>+2,825</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
+<tr><td><sub><code>PLUS_ERR_INJ</code></sub></td><td align="right"><sub>+172</sub></td><td align="right"><sub>+89</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
+<tr><td><sub><code>PLUS_CC_FIFO_HM</code> 0</sub></td><td align="right"><sub>+564</sub></td><td align="right"><sub>+393</sub></td><td align="right"><sub>0</sub></td><td><sub>FIFO logic in the fabric</sub></td></tr>
+<tr><td><sub><code>DMA_TAGS</code> 2 / 8</sub></td><td align="right"><sub>−337 / +525</sub></td><td align="right"><sub>−87 / +166</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>host → EP at 2: 186 MB/s instead of 224 (<code>max_perf</code>)</sub></td></tr>
+<tr><td><sub><code>BAR0_RAM_KB</code> 0, <code>BAR0_SOC_IF</code> 1</sub></td><td align="right"><sub>−364</sub></td><td align="right"><sub>−104</sub></td><td align="right"><sub>−2</sub></td><td><sub>all of BAR0 to the user's logic; the doorbell stays</sub></td></tr>
+<tr><td><sub><code>RETRY_ADDR_WIDTH</code> 8 / 10</sub></td><td align="right"><sub>−193 / −9</sub></td><td align="right"><sub>−7 / +7</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>8: 7 slots at MPS 256, same block</sub></td></tr>
+<tr><td><sub><code>DMA_FIFO_DEPTH</code> 64 to 512, <code>DMA_TABLE_DEPTH</code> 64 to 511, <code>DMA_MAX_DW</code> 64, <code>PCIE_MPS_BYTES</code> 128, <code>DMA_TO_W</code> 12</sub></td><td colspan="3" align="center"><sub>−11 to −256 <code>CPE_LT</code> (MPS 128 the most), no <code>RAM_HALF</code></sub></td><td><sub>one <code>CC_FIFO_40K</code> at any depth up to 512</sub></td></tr>
 </table>
 
 - **RAM goes by width, not depth.** A 64-bit queue takes a 40K block (2 `RAM_HALF`) whatever its depth, so smaller FIFOs, tables or retry buffers free no RAM.
@@ -203,7 +203,7 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 | Gowin (LUT4), asynchronous | 32 `RAM16SDP4`, 16x4 each | 64 LUT3 |
 | Artix-7 (LUT6), asynchronous | 12 `RAM32M`, 48 LUTs | none |
 
-**Why block RAM wins on GateMate.** Each 1,024-bit copy fills only 5 % of its 20K half, yet the flip-flop form costs far more: in the full build, +2,376 `CPE_LT` and +994 `CPE_FF` for 2 `RAM_HALF` saved (`SOC_CPU_2STAGE`, [Core budget](#core-budget)). The price is the registered read: eduBOS5 runs as its 3-stage core, 1 clock more an instruction and 2 more a jump ([CPU.eduBOS5](../2.rtl/7.soc/CPU.eduBOS5/README.md)).
+**Why block RAM wins on GateMate.** Each 1,024-bit copy fills only 5 % of its 20K half, yet the flip-flop form costs far more: on the base build with the CPU, +2,147 `CPE_LT` and +994 `CPE_FF` for 2 `RAM_HALF` saved (`SOC_CPU_2STAGE`, [Core budget](#core-budget)). The price is the registered read: eduBOS5 runs as its 3-stage core, 1 clock more an instruction and 2 more a jump ([CPU.eduBOS5](../2.rtl/7.soc/CPU.eduBOS5/README.md)).
 
 **How we size memories.** RAM goes by width, not depth ([Core budget](#core-budget)), so a memory may as well fill its block. The DMA's descriptor tables hold 511 entries and the Writer's FIFO 512 words (`DMA_TABLE_DEPTH`, `DMA_FIFO_DEPTH` in [`top_pkg`](../2.rtl/top_pkg.sv)): one `CC_FIFO_40K` each. LiteX keeps its FIFOs small, in LUT RAM ([8.dma](../2.rtl/8.dma/README.md)). [`run-lint.sh ram`](#block-ram-without-read-first) checks how each block RAM maps.
 
