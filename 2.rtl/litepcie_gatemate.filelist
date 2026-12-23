@@ -6,10 +6,10 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   pcie_litex_top (LiteX, 7.litex) and everything under it, in compile
+//   litepcie_gatemate (LiteX, 7.litex) and everything under it, in compile
 //   order. The settings: top_pkg (7.litex/top_pkg_gen.py).
 //==========================================================================
 
 -F pcie_top.filelist
 -F 1.phy/phy.filelist
-pcie_litex_top.sv
+litepcie_gatemate.sv

@@ -62,7 +62,7 @@
 #           VIEW=sim bash run-lint.sh        lint the simulation view of phy_top
 #                                            (no yosys or slang: the BFM is behavioural)
 #                                            (default chip: SYNTHESIS defined)
-#           VIEW=litex bash run-lint.sh      lint pcie_litex_top, the core for LiteX
+#           VIEW=litex bash run-lint.sh      lint litepcie_gatemate, the EP for LiteX
 #                                            (7.litex), with SYNTHESIS defined
 #
 #   A phase whose tool is not found is skipped. The tool commands can be
@@ -124,7 +124,7 @@ VIEW=${VIEW:-chip}
 case $VIEW in
   chip) VL_DEFS="-DSYNTHESIS"; SL_DEFS="-D SYNTHESIS"; SIM="" ;;
   sim)  VL_DEFS=""; SL_DEFS=""; SIM=sim ;;
-  litex) VL_DEFS="-DSYNTHESIS"; SL_DEFS="-D SYNTHESIS"; SIM=""; TOP=pcie_litex_top ;;
+  litex) VL_DEFS="-DSYNTHESIS"; SL_DEFS="-D SYNTHESIS"; SIM=""; TOP=litepcie_gatemate ;;
   *) echo "VIEW must be chip, sim or litex, got \"$VIEW\""; exit 1 ;;
 esac
 
@@ -319,10 +319,10 @@ lint_off -rule UNDRIVEN -file "*/2.openSERDES_BFM/1.gatemate/1.model/ccfpga_serd
 lint_off -rule UNDRIVEN -file "*2.rtl/top.sv" -match "*'refclk'*"
 lint_off -rule UNDRIVEN -file "*2.rtl/top.sv" -match "*'ser_rx?'*"
 lint_off -rule UNUSEDSIGNAL -file "*2.rtl/top.sv" -match "*'ser_tx?'*"
-// the same nets in pcie_litex_top (VIEW=litex)
-lint_off -rule UNDRIVEN -file "*2.rtl/pcie_litex_top.sv" -match "*'refclk'*"
-lint_off -rule UNDRIVEN -file "*2.rtl/pcie_litex_top.sv" -match "*'ser_rx?'*"
-lint_off -rule UNUSEDSIGNAL -file "*2.rtl/pcie_litex_top.sv" -match "*'ser_tx?'*"
+// the same nets in litepcie_gatemate (VIEW=litex), which has them as top does
+lint_off -rule UNDRIVEN -file "*2.rtl/litepcie_gatemate.sv" -match "*'refclk'*"
+lint_off -rule UNDRIVEN -file "*2.rtl/litepcie_gatemate.sv" -match "*'ser_rx?'*"
+lint_off -rule UNUSEDSIGNAL -file "*2.rtl/litepcie_gatemate.sv" -match "*'ser_tx?'*"
 VLT
   # --timescale: the Cologne Chip code sets one, our RTL does not (no delays)
   "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module $TOP $VL_DEFS \

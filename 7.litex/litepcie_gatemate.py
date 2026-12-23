@@ -11,7 +11,7 @@
 #   LitePCIe for GateMate: the gasket between our core and a LiteX SoC. The
 #   core holds the whole PCIE stack and LitePCIe's DMA, with its register map
 #   (2.rtl/8.dma), so LiteX adds no LitePCIe endpoint or DMA.
-#   This module puts pcie_litex_top into the design and gives LiteX:
+#   This module puts litepcie_gatemate into the design and gives LiteX:
 #
 #     source  the DMA Reader's data (host -> card)
 #     sink    the DMA Writer's data (card -> host)
@@ -158,7 +158,7 @@ class LitePCIeGateMate(LiteXModule):
         ]
 
         # The core
-        self.specials += Instance("pcie_litex_top",
+        self.specials += Instance("litepcie_gatemate",
             # Board
             i_clk_brd     = clk_brd,
             i_perst_n     = pads.rst_n,
@@ -192,12 +192,12 @@ class LitePCIeGateMate(LiteXModule):
         # The build's top_pkg.sv
         pkg = top_pkg_gen.write(TOP_PKG, os.path.join(build_dir, "top_pkg"), self.settings)
 
-        # pcie_litex_top and everything under it, in compile order
+        # litepcie_gatemate and everything under it, in compile order
         files = subprocess.check_output(["bash", os.path.join(hw_build, "filelist.sh"),
-            os.path.join(RTL_DIR, "pcie_litex_top.filelist"), serdes], cwd="/", text=True).split()
+            os.path.join(RTL_DIR, "litepcie_gatemate.filelist"), serdes], cwd="/", text=True).split()
         files = [pkg if os.path.abspath(f) == TOP_PKG else f for f in files]
         if pkg not in files:
-            raise RuntimeError("pcie_litex_top.filelist names no 2.rtl/top_pkg.sv")
+            raise RuntimeError("litepcie_gatemate.filelist names no 2.rtl/top_pkg.sv")
 
         # GateMate primitives as black boxes
         os.makedirs(build_dir, exist_ok=True)
@@ -208,7 +208,7 @@ class LitePCIeGateMate(LiteXModule):
 
         self.platform.yosys_use_slang    = True
         self.platform.yosys_slang_plugin = True
-        self.platform.yosys_slang_opts   = "-D SYNTHESIS --top pcie_litex_top"
+        self.platform.yosys_slang_opts   = "-D SYNTHESIS --top litepcie_gatemate"
         self.platform.add_source(bb, language="systemverilog")
         for f in files:
             self.platform.add_source(f, language="systemverilog")

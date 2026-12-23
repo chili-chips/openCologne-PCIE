@@ -18,6 +18,8 @@
 //   - the user's logic on each hw_pio's soc_if: attach yours below, in
 //     place of the tie-off.
 //   - clk_rst_gen: clocks and resets.
+//   - the DMA's user streams (PLUS_DMA), dma_src and dma_snk: ports. top ties
+//     them off; litepcie_gatemate takes them to LiteX.
 //
 //   All but clk_rst_gen's rst_pipe_n runs on PCLK, which comes from the PHY
 //   with pipe_mac.
@@ -30,21 +32,26 @@ module pcie_top
   import trn_pkg::*;
   import dma_pkg::*;
 (
-    input  logic clk_brd,     // board oscillator
-    input  logic perst_n,     // PERST# from the connector, active low
+    input  logic   clk_brd,     // board oscillator
+    input  logic   perst_n,     // PERST# from the connector, active low
 
-    pipe_if.mac  pipe_mac,    // to phy_top
-    input  logic phy_rdy,     // from phy_top: SerDes TX out of reset
+    pipe_if.mac    pipe_mac,    // to phy_top
+    input  logic   phy_rdy,     // from phy_top: SerDes TX out of reset
 
-    output logic clk_aon,     // to phy_top: the board clock, buffered, for the SerDes register file
-    output logic rst_pipe_n,  // to phy_top: PIPE Reset#, the SerDes reset
+    output logic   clk_aon,     // to phy_top: the board clock, buffered, for the SerDes registers
+    output logic   rst_pipe_n,  // to phy_top: PIPE Reset#, the SerDes reset
 
-    output logic dll_up,      // data link up
-    output logic fw_pass      // the firmware has reported PASS
+    output logic   dll_up,      // data link up
+    output logic   fw_pass,     // the firmware has reported PASS
+    output logic   core_rst_n,  // the core's reset, PCLK: low until the data link is up
+
+    // The DMA's user streams (PLUS_DMA, loopback 0), PCLK, DMA_WORD_W a beat.
+    // Without the DMA: dma_src.tvalid and dma_snk.tready 0
+    axis_if.master dma_src,     // the Reader's data
+    axis_if.slave  dma_snk      // the Writer's data
 );
 
   logic mac_rst_n;
-  logic core_rst_n;
   logic soc_pass;  // the firmware's PASS
   logic hw_pass;  // ... or msi_doorbell's, without the CPU (PLUS_EDUBOS5 0)
 
@@ -113,22 +120,6 @@ module pcie_top
                          bar1_soc.vld, bar1_soc.addr, bar1_soc.we, bar1_soc.wdat,
                          bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
 `endif
-
-  // The DMA's user streams (dma_top dma_src, dma_snk). Here a tie-off: with
-  // loopback 0 the Reader's data is dropped and the Writer gets none
-  axis_if #(.DATA_W (DMA_WORD_W)) dma_src ();
-  axis_if #(.DATA_W (DMA_WORD_W)) dma_snk ();
-
-  assign dma_src.tready = 1'b1;
-  assign dma_snk.tdata  = '0;
-  assign dma_snk.tkeep  = '1;
-  assign dma_snk.tuser  = '0;
-  assign dma_snk.tlast  = 1'b1;
-  assign dma_snk.tvalid = 1'b0;
-
-  logic unused_dma_user;  // the Reader's data, not used by the tie-off
-  assign unused_dma_user = ^{dma_src.tdata, dma_src.tkeep, dma_src.tuser, dma_src.tlast,
-                             dma_src.tvalid, dma_snk.tready};
 
   clk_rst_gen u_clk_rst_gen (
       .clk_brd    (clk_brd),

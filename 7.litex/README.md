@@ -4,18 +4,18 @@ The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#3
 
 - **Done:** LitePCIe's DMA lives in the core (`PLUS_DMA`, [8.dma](../2.rtl/8.dma/README.md)), with its register map. Its Linux driver and tools work unchanged. It has run on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 - **Done:** the DMA's data leaves the core: with the driver's loopback 0, the Reader's words go out and the Writer takes its words from outside ([8.dma](../2.rtl/8.dma/README.md#the-users-streams)), as LitePCIe's DMA source and sink.
-- **Done:** every `top_pkg` setting is a LiteX option ([`top_pkg_gen.py`](top_pkg_gen.py)), and [`pcie_litex_top`](../2.rtl/pcie_litex_top.sv) gives the core flat ports for Migen's `Instance`.
-- **Done:** the gasket, [`litepcie_gatemate.py`](litepcie_gatemate.py): `pcie_litex_top` in a LiteX SoC, the DMA's streams crossed to `sys`, and the driver's headers.
+- **Done:** every `top_pkg` setting is a LiteX option ([`top_pkg_gen.py`](top_pkg_gen.py)), and [`litepcie_gatemate`](../2.rtl/litepcie_gatemate.sv) gives the EP flat ports for Migen's `Instance`.
+- **Done:** the gasket, [`litepcie_gatemate.py`](litepcie_gatemate.py): `litepcie_gatemate` in a LiteX SoC, the DMA's streams crossed to `sys`, and the driver's headers.
 - **Next:** BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `pcie_litex_top` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
+| [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `litepcie_gatemate` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
 | [`top_pkg_gen.py`](top_pkg_gen.py) | each literal `localparam` of [`top_pkg`](../2.rtl/top_pkg.sv) as a `--pcie-<name>` option; writes the build's own `top_pkg.sv` with the values given. `--list` shows them |
-| [`../2.rtl/pcie_litex_top.sv`](../2.rtl/pcie_litex_top.sv) | `phy_top`, `clk_rst_gen`, `pcie_core` and `soc_top`, with flat ports: clocks and resets, `fw_pass`, the DMA's streams `dma_src` and `dma_snk` |
-| [`../2.rtl/pcie_litex_top.filelist`](../2.rtl/pcie_litex_top.filelist) | its sources, in compile order; the SerDes model's `synth.filelist` comes after it, as for `top` |
+| [`../2.rtl/litepcie_gatemate.sv`](../2.rtl/litepcie_gatemate.sv) | `phy_top` and `pcie_top`, as `top` has them, with flat ports: clocks and resets, `fw_pass`, the DMA's streams `dma_src` and `dma_snk` |
+| [`../2.rtl/litepcie_gatemate.filelist`](../2.rtl/litepcie_gatemate.filelist) | its sources, in compile order; the SerDes model's `synth.filelist` comes after it, as for `top` |
 
 ## `top_pkg` settings
 
@@ -40,9 +40,9 @@ self.pcie.generate_software("build/software/litepcie")   # csr.h, soc.h for Lite
 
 The streams carry data only while the driver's loopback is 0 (`litepcie_util -e dma_test`, `dma_rate`). They are 64-bit words in host byte order, with no packet framing. `clk_brd` is the board oscillator's pad signal, which the CRG's PLL may take too.
 
-The chip has one `CC_USR_RSTN`, and `pcie_litex_top`'s `clk_rst_gen` uses it: a CRG beside the gasket must not add another (nextpnr crashes with an `entry == nullptr` assertion).
+The chip has one `CC_USR_RSTN`, and `clk_rst_gen` in `pcie_top` uses it: a CRG beside the gasket must not add another (nextpnr crashes with an `entry == nullptr` assertion).
 
-## `pcie_litex_top`
+## `litepcie_gatemate`
 
 | Port | Dir | What it is |
 |---|---|---|
@@ -53,7 +53,7 @@ The chip has one `CC_USR_RSTN`, and `pcie_litex_top`'s `clk_rst_gen` uses it: a 
 | `dma_src_vld`, `dma_src_rdy`, `dma_src_dat[63:0]` | out, in, out | the DMA Reader's data, in `pcie_clk` |
 | `dma_snk_vld`, `dma_snk_rdy`, `dma_snk_dat[63:0]` | in, out, in | the DMA Writer's data, in `pcie_clk` |
 
-The SOC is in it as in `pcie_top`: with `PLUS_EDUBOS5 = 1`, eduBOS5 and its firmware answer BAR0 below `0x8000`; with 0, `soc_top` is off and `hw_pio` and `msi_doorbell` answer BAR0 in hardware. BAR0's `soc_if` is still tied off here.
+The SOC is in it, as `pcie_top` has it: with `PLUS_EDUBOS5 = 1`, eduBOS5 and its firmware answer BAR0 below `0x8000`; with 0, `soc_top` is off and `hw_pio` and `msi_doorbell` answer BAR0 in hardware. BAR0's `soc_if` is still tied off here.
 
 #### References:
 - [Gowin AroraV integration (tested)](https://github.com/enjoy-digital/litepcie/blob/master/litepcie/phy/gw5apciephy.py)

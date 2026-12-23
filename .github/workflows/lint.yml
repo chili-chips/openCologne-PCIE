@@ -5,7 +5,7 @@
 # RTL lint gate: 4.build/hw_build/run-lint.sh on top. Chip view: phases tags,
 # verilator, yosys, reset, init, ram, iob, strobe, checkrtl, slang and bench (the
 # block benches, always on the sim view); simulation view: tags and verilator;
-# LiteX view (pcie_litex_top, 7.litex): tags, verilator, yosys, ram and slang. The
+# LiteX view (litepcie_gatemate, 7.litex): tags, verilator, yosys, ram and slang. The
 # views again on the full build (PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA =
 # 1; the default has none, set by 7.litex/top_pkg_gen.py), so the CPU, BAR2
 # and the DMA are linted too. The
@@ -121,7 +121,7 @@ jobs:
           VIEW: sim
         run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
 
-      # pcie_litex_top, the core for LiteX (7.litex): a change in the core that
+      # litepcie_gatemate, the EP for LiteX (7.litex): a change in the core that
       # breaks it fails here
       - name: run-lint (LiteX view)
         if: always()
