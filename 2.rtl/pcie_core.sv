@@ -23,7 +23,7 @@
 //     Completions and the requests to its registers (BAR0 0x8000-0xFFFF),
 //     and sends its MRd, MemWr and CplD between the TLPs from below. Its MSI
 //     shares the one vector (cfg.int_req). With loopback 0 its data goes to
-//     the user on usr_src and comes from usr_snk. Without it there is no
+//     the user on dma_src and comes from dma_snk. Without it there is no
 //     requester: every Completion is Unexpected (AER), then dropped.
 //   - hw_pio, one per BAR (PLUS_BAR2_BURSTPIO, PLUS_BAR1_PIO, PLUS_BAR0_PIO:
 //     no CPU): PIO in hardware, block RAM and the user's soc_if (top_pkg
@@ -69,9 +69,9 @@ module pcie_core
     output logic   hw_pass,     // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
 
     // The DMA's user streams, DMA_WORD_W a beat (dma_top). Without the DMA:
-    // usr_src.tvalid and usr_snk.tready 0
-    axis_if.master usr_src,     // the Reader's data
-    axis_if.slave  usr_snk      // the Writer's data
+    // dma_src.tvalid and dma_snk.tready 0
+    axis_if.master dma_src,     // the Reader's data
+    axis_if.slave  dma_snk      // the Writer's data
 );
 
 
@@ -266,8 +266,8 @@ module pcie_core
         .tx_tl_free (tl_free),
         .tx_dn      (dm_tx),
         .tx_dn_free (dm_free),
-        .usr_src    (usr_src),
-        .usr_snk    (usr_snk)
+        .dma_src    (dma_src),
+        .dma_snk    (dma_snk)
     );
   end
   else begin : g_no_dma
@@ -294,16 +294,16 @@ module pcie_core
     end
 
     // no DMA: the user's streams idle
-    assign usr_src.tdata  = '0;
-    assign usr_src.tkeep  = '1;
-    assign usr_src.tuser  = '0;
-    assign usr_src.tlast  = 1'b1;
-    assign usr_src.tvalid = 1'b0;
-    assign usr_snk.tready = 1'b0;
+    assign dma_src.tdata  = '0;
+    assign dma_src.tkeep  = '1;
+    assign dma_src.tuser  = '0;
+    assign dma_src.tlast  = 1'b1;
+    assign dma_src.tvalid = 1'b0;
+    assign dma_snk.tready = 1'b0;
 
-    logic unused_usr;
-    assign unused_usr = ^{usr_src.tready, usr_snk.tdata, usr_snk.tkeep, usr_snk.tuser,
-                          usr_snk.tlast, usr_snk.tvalid};
+    logic unused_dma;
+    assign unused_dma = ^{dma_src.tready, dma_snk.tdata, dma_snk.tkeep, dma_snk.tuser,
+                          dma_snk.tlast, dma_snk.tvalid};
 
     assign dma_msi_req = 1'b0;
     assign dma_rd_pend = 1'b0;

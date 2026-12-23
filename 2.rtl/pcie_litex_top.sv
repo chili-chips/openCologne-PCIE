@@ -17,8 +17,8 @@
 //   build).
 //
 //   DMA (PLUS_DMA): with the driver's loopback 0, the Reader's data comes out
-//   on dma_src and the Writer takes dma_snk (pcie_core's axis_if usr_src /
-//   usr_snk, flattened here).
+//   on dma_src and the Writer takes dma_snk (pcie_core's axis_if ports,
+//   flattened here to dma_src_* / dma_snk_*).
 //   64-bit words in host byte order, a word on each clock with vld and rdy.
 //   A stalled dma_src holds the Reader: nothing is lost. Without PLUS_DMA,
 //   dma_src_vld and dma_snk_rdy are 0.
@@ -127,21 +127,21 @@ module pcie_litex_top
   assign bar2_soc.rdat = '0;
 
   // the DMA's user streams: flat ports for LiteX, a word a beat
-  axis_if #(.DATA_W (DMA_WORD_W)) usr_src ();
-  axis_if #(.DATA_W (DMA_WORD_W)) usr_snk ();
+  axis_if #(.DATA_W (DMA_WORD_W)) dma_src ();
+  axis_if #(.DATA_W (DMA_WORD_W)) dma_snk ();
 
-  assign dma_src_vld    = usr_src.tvalid;
-  assign dma_src_dat    = usr_src.tdata;
-  assign usr_src.tready = dma_src_rdy;
-  assign usr_snk.tvalid = dma_snk_vld;
-  assign usr_snk.tdata  = dma_snk_dat;
-  assign usr_snk.tkeep  = '1;
-  assign usr_snk.tuser  = '0;
-  assign usr_snk.tlast  = 1'b1;
-  assign dma_snk_rdy    = usr_snk.tready;
+  assign dma_src_vld    = dma_src.tvalid;
+  assign dma_src_dat    = dma_src.tdata;
+  assign dma_src.tready = dma_src_rdy;
+  assign dma_snk.tvalid = dma_snk_vld;
+  assign dma_snk.tdata  = dma_snk_dat;
+  assign dma_snk.tkeep  = '1;
+  assign dma_snk.tuser  = '0;
+  assign dma_snk.tlast  = 1'b1;
+  assign dma_snk_rdy    = dma_snk.tready;
 
-  logic unused_usr;  // a word a beat: no tkeep, tuser or tlast
-  assign unused_usr = ^{usr_src.tkeep, usr_src.tuser, usr_src.tlast};
+  logic unused_dma;  // a word a beat: no tkeep, tuser or tlast
+  assign unused_dma = ^{dma_src.tkeep, dma_src.tuser, dma_src.tlast};
 
   logic hw_pass;
 
@@ -158,8 +158,8 @@ module pcie_litex_top
       .bar1_soc    (bar1_soc),
       .bar2_soc    (bar2_soc),
       .hw_pass     (hw_pass),
-      .usr_src     (usr_src),
-      .usr_snk     (usr_snk)
+      .dma_src     (dma_src),
+      .dma_snk     (dma_snk)
   );
 
   // the SOC: eduBOS5 and its firmware with PLUS_EDUBOS5 1, else off

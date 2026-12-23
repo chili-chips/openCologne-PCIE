@@ -21,8 +21,8 @@
 //
 //   Loopback (pcie_dma0 loopback = 1, as dma_test sets it): the Reader's
 //   stream feeds the Writer. With 0, both streams are the user's, as in
-//   LitePCIe: the Reader's data goes out on usr_src, and the Writer takes
-//   usr_snk (axis_if, a 64-bit word a beat).
+//   LitePCIe: the Reader's data goes out on dma_src, and the Writer takes
+//   dma_snk (axis_if, a 64-bit word a beat).
 //
 //   DMA test (PLUS_DMA_TEST, dma_frame_test): its generator, when on, feeds
 //   the Writer instead, and waits while the Writer is off; its checker, when
@@ -65,8 +65,8 @@ module dma_top
     output trn_words_t tx_dn_free,  // ... as the blocks below may see them
 
     // the user's streams (loopback 0), DMA_WORD_W a beat, no tuser or tlast
-    axis_if.master     usr_src,     // the Reader's data, to the user
-    axis_if.slave      usr_snk      // the Writer's data, from the user
+    axis_if.master     dma_src,     // the Reader's data, to the user
+    axis_if.slave      dma_snk      // the Writer's data, from the user
 );
 
   // ---- MPS and MRRS, in bytes ----------------------------------------------
@@ -307,14 +307,14 @@ module dma_top
 
   // The Writer's stream: the generator, while it is on (it waits while the
   // Writer is off, which would drop its words), else the loopback, else the
-  // user's usr_snk (it waits likewise). The Reader's: to the checker (it may
-  // halt it), or the loopback, or the user's usr_src
+  // user's dma_snk (it waits likewise). The Reader's: to the checker (it may
+  // halt it), or the loopback, or the user's dma_src
   assign chk.tvalid     = rd_out.tvalid & chk_on;
   assign chk.tdata      = rd_out.tdata;
   assign gen.tready     = wr_in.tready & w_ctl.enable;
-  assign usr_snk.tready = ~gen_on & ~loopback & wr_in.tready & w_ctl.enable;
-  assign usr_src.tvalid = rd_out.tvalid & ~chk_on & ~loopback;
-  assign usr_src.tdata  = rd_out.tdata;
+  assign dma_snk.tready = ~gen_on & ~loopback & wr_in.tready & w_ctl.enable;
+  assign dma_src.tvalid = rd_out.tvalid & ~chk_on & ~loopback;
+  assign dma_src.tdata  = rd_out.tdata;
 
   always_comb begin
     if (gen_on) begin
@@ -326,8 +326,8 @@ module dma_top
       wr_in.tdata  = rd_out.tdata;
     end
     else begin
-      wr_in.tvalid = usr_snk.tvalid & w_ctl.enable;
-      wr_in.tdata  = usr_snk.tdata;
+      wr_in.tvalid = dma_snk.tvalid & w_ctl.enable;
+      wr_in.tdata  = dma_snk.tdata;
     end
   end
 
@@ -338,15 +338,15 @@ module dma_top
   assign wr_in.tkeep   = '1;
   assign wr_in.tuser   = '0;
   assign wr_in.tlast   = 1'b1;
-  assign usr_src.tkeep = '1;
-  assign usr_src.tuser = '0;
-  assign usr_src.tlast = 1'b1;
+  assign dma_src.tkeep = '1;
+  assign dma_src.tuser = '0;
+  assign dma_src.tlast = 1'b1;
 
   // ... so no block reads tlast
   logic unused_last;
   assign unused_last = ^{r_pc.tlast, w_pc.tlast, rd_req.tlast, mrd.tlast, rd_dat.tlast,
                          rd_out.tlast, wr_req.tlast, wr_dat.tlast,
-                         usr_snk.tkeep, usr_snk.tuser, usr_snk.tlast};
+                         dma_snk.tkeep, dma_snk.tuser, dma_snk.tlast};
 
   // the Reader's stream waits for the checker, the loopback or the user
   always_comb begin
@@ -360,7 +360,7 @@ module dma_top
       rd_out.tready = 1'b1;  // the generator feeds the Writer: dropped
     end
     else begin
-      rd_out.tready = usr_src.tready;
+      rd_out.tready = dma_src.tready;
     end
   end
 

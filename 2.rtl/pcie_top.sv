@@ -114,21 +114,21 @@ module pcie_top
                          bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
 `endif
 
-  // The DMA's user streams (dma_top usr_src, usr_snk). Here a tie-off: with
+  // The DMA's user streams (dma_top dma_src, dma_snk). Here a tie-off: with
   // loopback 0 the Reader's data is dropped and the Writer gets none
-  axis_if #(.DATA_W (DMA_WORD_W)) usr_src ();
-  axis_if #(.DATA_W (DMA_WORD_W)) usr_snk ();
+  axis_if #(.DATA_W (DMA_WORD_W)) dma_src ();
+  axis_if #(.DATA_W (DMA_WORD_W)) dma_snk ();
 
-  assign usr_src.tready = 1'b1;
-  assign usr_snk.tdata  = '0;
-  assign usr_snk.tkeep  = '1;
-  assign usr_snk.tuser  = '0;
-  assign usr_snk.tlast  = 1'b1;
-  assign usr_snk.tvalid = 1'b0;
+  assign dma_src.tready = 1'b1;
+  assign dma_snk.tdata  = '0;
+  assign dma_snk.tkeep  = '1;
+  assign dma_snk.tuser  = '0;
+  assign dma_snk.tlast  = 1'b1;
+  assign dma_snk.tvalid = 1'b0;
 
   logic unused_dma_user;  // the Reader's data, not used by the tie-off
-  assign unused_dma_user = ^{usr_src.tdata, usr_src.tkeep, usr_src.tuser, usr_src.tlast,
-                             usr_src.tvalid, usr_snk.tready};
+  assign unused_dma_user = ^{dma_src.tdata, dma_src.tkeep, dma_src.tuser, dma_src.tlast,
+                             dma_src.tvalid, dma_snk.tready};
 
   clk_rst_gen u_clk_rst_gen (
       .clk_brd    (clk_brd),
@@ -153,8 +153,8 @@ module pcie_top
       .bar1_soc   (bar1_soc),
       .bar2_soc   (bar2_soc),
       .hw_pass    (hw_pass),
-      .usr_src    (usr_src),
-      .usr_snk    (usr_snk)
+      .dma_src    (dma_src),
+      .dma_snk    (dma_snk)
   );
 
   soc_top #(

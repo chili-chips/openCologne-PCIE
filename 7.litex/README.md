@@ -40,6 +40,8 @@ self.pcie.generate_software("build/software/litepcie")   # csr.h, soc.h for Lite
 
 The streams carry data only while the driver's loopback is 0 (`litepcie_util -e dma_test`, `dma_rate`). They are 64-bit words in host byte order, with no packet framing. `clk_brd` is the board oscillator's pad signal, which the CRG's PLL may take too.
 
+The chip has one `CC_USR_RSTN`, and `pcie_litex_top`'s `clk_rst_gen` uses it: a CRG beside the gasket must not add another (nextpnr crashes with an `entry == nullptr` assertion).
+
 ## `pcie_litex_top`
 
 | Port | Dir | What it is |
