@@ -61,6 +61,7 @@ package mac_pkg;
 
   // A received Ordered Set that is not SKP: a pulse each (mac_rx to ltssm)
   typedef struct packed {
+    logic       eios;       // [23]   an EIOS: COM, IDL (4.2.4.2)
     logic       valid;      // [22]
     logic       ts1;        // [21]
     logic       ts2;        // [20]

@@ -29,7 +29,7 @@ The datapath is 64 bits, 8 symbols a PCLK. PCLK is the SerDes PLL's clock at the
 - Status:
     - `phy_status`: a power state change or a receiver detection is done.
     - `rx_elec_idle`: the line from the host is electrically idle.
-    - `rx_valid`: symbol lock for 8 clocks, and an RX buffer that is all right.
+    - `rx_valid`: symbol lock for 8 clocks, and an RX buffer that is all right. A word with it low reaches the DLL as a Receiver Error.
     - `rx_status[2:0]`: the receiver's status. This PHY reports only 000, 011, 100 and 111 ([code by code](#clock-tolerance-compensation)).
 
 ## Power states in PIPE Interface and their relation to power states in LTSSM
@@ -41,7 +41,7 @@ We use two of the four: **P0**, the line in use, and **P1**, the PHY powered off
 | What | Then |
 |---|---|
 | Receiver detection: the SerDes never says it is done | after 33 µs the answer is "detected" ([#53](https://github.com/chili-chips/openCologne-PCIE/issues/53)). If nobody is there, Polling times out after 24 ms and the LTSSM asks again |
-| The SerDes' own RX elastic buffer over- or underflows | its data is undefined until its reset, so it gets one, as often as it takes ([#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)). `rx_valid` is low for 1.8 µs, the DLL replays what was lost, and the link counters count it. It should not happen on a common REFCLK |
+| The SerDes' own RX elastic buffer over- or underflows | its data is undefined until its reset, so it gets one, as often as it takes ([#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)). `rx_valid` is low for 1.8 µs; those words reach the DLL as Receiver Errors (`mac_rx` `rx_err`), and the DLL replays what was lost, and the link counters count it. It should not happen on a common REFCLK |
 | The equalizer adapted to a line nobody drove (from reset, or after 2 µs of electrical idle) | 8 µs after the signal comes, the EQA reset: it adapts again, then the CDR, PCS and buffer resets follow |
 | Symbol lock on a wrong boundary (a false COM from a bit error, while COM alignment was on) | 4 words with errors within 16 clocks, with symbol lock: it looks for COM again, for 1024 clocks. A COM on the right boundary changes nothing |
 | No symbol lock with a signal on the line | after 131 µs the CDR reset, and again every 131 µs, so the receiver is not deaf until the LTSSM gives up |
@@ -61,7 +61,7 @@ Test: [`sim/tb_pipe.sv`](sim/tb_pipe.sv), `bash run-pipe.sh`. On the serial line
 | TX: SKP Ordered Sets | ✅ [`mac_tx`](../3.mac/mac_tx.sv): one due every 148 words (1184 symbol times), sent in the first word without a packet; the DLL leaves a word free after a TLP for it ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). In L0: one SKP Ordered Set and four Idle data symbols; outside L0: two SKP Ordered Sets ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)). So the host's elastic buffer has what it needs |
 | RX: one to five SKP | ✅ [`mac_rx`](../3.mac/mac_rx.sv) finds COM + SKP at any symbol of a word, and the descrambler holds on every SKP; [`tb_mac`](../3.mac/sim/tb_mac.sv) sends one to five at random places |
 | RX: SKP watchdog | ✅ no SKP for 128 µs in L0: Recovery ([3.mac](../3.mac/README.md#a-receiver-gone-deaf-in-l0)) |
-| RX: elastic buffer | not needed with a common REFCLK: the `CC_SERDES` RX buffer aligns the phase, clock correction off (`RX_CLKCOR_USE` 0). With `PPM=+300` in [5.sim](../../5.sim/README.md) the link goes deaf, as expected |
+| RX: elastic buffer | not needed with a common REFCLK: the `CC_SERDES` RX buffer aligns the phase, clock correction off (`RX_CLKCOR_USE` 0). With `PPM=+300` in [5.sim](../../5.sim/README.md#make-options) the link holds: the RX buffer slips and is reset each time ([#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)) |
 
 **RxStatus, code by code** (PIPE 7.1, Table 6-8):
 
@@ -71,8 +71,8 @@ Test: [`sim/tb_pipe.sv`](sim/tb_pipe.sv), `bash run-pipe.sh`. On the serial line
 | 001 | one SKP added | never | ignored: harmless, the MAC takes any SKP count | the same; a link counter could count it |
 | 010 | one SKP removed | never | ignored | the same |
 | 011 | receiver detected (P1) | ✅ | Detect.Active to Polling | |
-| 100 | 8b/10b decode error (and maybe a disparity error) | ✅, and the symbol becomes EDB | `mac_rx` `rx_err`: a Receiver Error in the DLL ([`rx_framer`](../4.dll/rx_framer.sv)); link counters | |
-| 101 | elastic buffer overflow | never: the SerDes flag goes to `rx_buf_err` instead; the buffer is reset and `rx_valid` is low for 1.8 µs ([above](#when-the-serdes-does-not-do-its-part), [#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)) | link counters only; the DLL replays what was lost | into RxStatus. A Link Error (Base 2.1, 4.2.4.6); making it a Receiver Error is optional |
+| 100 | 8b/10b decode error (and maybe a disparity error) | ✅, and the symbol becomes EDB, a K symbol | `mac_rx` `rx_err`: a Receiver Error in the DLL ([`rx_framer`](../4.dll/rx_framer.sv)); link counters | |
+| 101 | elastic buffer overflow | never: the SerDes flag goes to `rx_buf_err` instead; the buffer is reset and `rx_valid` is low for 1.8 µs ([above](#when-the-serdes-does-not-do-its-part), [#52](https://github.com/chili-chips/openCologne-PCIE/issues/52)) | words with `rx_valid` low: Receiver Errors in the DLL (`mac_rx` `rx_err`); link counters; the DLL replays what was lost | into RxStatus. A Link Error (Base 2.1, 4.2.4.6); making it a Receiver Error is optional |
 | 110 | elastic buffer underflow | never: as 101 | as 101 | as 101 |
 | 111 | disparity error, unless reported with 100 | ✅ | as 100 | |
 

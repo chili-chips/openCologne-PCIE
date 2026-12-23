@@ -16,11 +16,11 @@ Two clocks. `clk_aon` is the board clock (always on, 25 MHz on the ULX5M-M2, no 
 
 Each reset is asserted asynchronously and released on its own clock, in a chain ([`clk_rst_gen.sv`](clk_rst_gen.sv)):
 - `rst_pipe_n`: end of configuration (`CC_USR_RSTN`) and PERST#. PIPE Reset# and the SerDes PLL reset, the same in simulation and on the chip
-- `mac_rst_n` (MAC, DLL, TL): once the SerDes TX is out of reset. The TL resets its parts on DL_Down itself, and keeps the InitFC credit limits it takes in DL_Init
+- `mac_rst_n` (MAC, DLL, TL): held by `rst_pipe_n` (PERST#) and until the SerDes TX is out of reset (`phy_rdy`). The TL resets its parts on DL_Down itself, and keeps the InitFC credit limits it takes in DL_Init
 - `core_rst_n` (`trn_bridge`, SOC): while the data link is up (`dll_up`); made in [`pcie_core.sv`](pcie_core.sv)
 
 <div align="center">
-  <img alt="Clocks and resets: the board clock is clk_aon for the reset chain root, rst_pipe_n; the SerDes PLL clock is PCLK; phy_rdy (CC_SERDES TX_RESET_DONE_O) releases mac_rst_n for MAC, DLL and TL, dll_up drives core_rst_n in pcie_core for trn_bridge and SOC" src="../0.doc/2.rtl/clk-rst.drawio.png" width="100%">
+  <img alt="Clocks and resets: the board clock is clk_aon for the reset chain root, rst_pipe_n; the SerDes PLL clock is PCLK; rst_pipe_n and phy_rdy (CC_SERDES TX_RESET_DONE_O) both hold mac_rst_n for MAC, DLL and TL, dll_up drives core_rst_n in pcie_core for trn_bridge and SOC" src="../0.doc/2.rtl/clk-rst.drawio.png" width="100%">
 </div>
 
 The diagram shows Gen1. Gen2 is [future work](#future-development); its clocks would be:
@@ -161,7 +161,7 @@ The layers in the order of the [stack diagram](../0.doc/2.rtl/pcie-ep-top-stack.
 | TS1, TS2 | ✅ | ✅ | Link and Lane numbers as numbers or PAD |
 | SKP | ✅ | ✅ | sent every 1180-1538 symbol times; a SKP waits for a packet starting on the same edge ([#6](https://github.com/chili-chips/openCologne-PCIE/issues/6), fixed); outside L0 at an ordered-set boundary, two SKP ordered sets in the word, no empty word ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7), fixed); RX: the DLL ignores what is between packets ([#8](https://github.com/chili-chips/openCologne-PCIE/issues/8)) |
 | Logical idle | ✅ | ✅ | in Configuration.Idle and Recovery.Idle; RX counts 8 D0.0 data symbols in a row, descrambled, as Idle data ([#33](https://github.com/chili-chips/openCologne-PCIE/issues/33), fixed) |
-| Electrical Idle (EIOS) | ❌ | ✅ | TX: before electrical idle, in Hot Reset and Disabled. RX: not decoded; the PHY's electrical idle is used. No speed change, no low-power states |
+| Electrical Idle (EIOS) | ❌ | ✅ | TX: before electrical idle, in Hot Reset and Disabled. RX: decoded (`mac_rx` `os.eios`), used in Disabled; elsewhere the PHY's electrical idle. No speed change, no low-power states |
 | FTS | ❌ | ❌ | no L0s |
 | Compliance pattern | ❌ | ❌ | |
 
@@ -320,7 +320,7 @@ This is the default. The endpoint is then pure hardware: no eduBOS5, no SOC RAM,
 
 `soc_top` and `trn_bridge` stay in the source, idle, and synthesis removes them (not in a generate block: on Icarus 14 an instance there takes no interface instance of its module, iverilog#1957). With `PLUS_EDUBOS5 = 1`, both are wires. Every `hw_pio` and its two sub-options (RAM and the user's soc_if), with a picture per build of where each transaction ends: [5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware).
 
-Without the CPU, the design takes 1,743 to 2,035 fewer `CPE_LT`. Size and speed for every build: [README](../README.md#build-options-size-and-utilization).
+Without the CPU, the base build takes 1,883 fewer `CPE_LT`. Size and speed for every build: [README](../README.md#build-options-size-and-utilization).
 
 `run-sanity.sh` and `run-regression.sh` test the default as is. The CPU build runs in a copy of the checkout with the options set (`5.sim/top-copy.sh`: `rtl-cpu`, `rtl-vproc`, the regression's `cpu-*` runs). Without the CPU, BAR0 runs at BAR2's speed in the tester's `CPU:` and `Stream:` lines.
 
@@ -399,7 +399,7 @@ Cologne Chip's own analyzer ([UG1005](../0.doc/0.Cologne-Chip/ug1005-GateMate-IL
 # Future Development
 
 1. **Done:** Burst PIO ([BAR2 in hardware](#burst-pio-bar2-in-hardware)); MSI (capability at 90h, the TL sends the MWr; LitePCIe's driver needs it); DMA with [LitePCIe](https://github.com/enjoy-digital/litepcie) (`PLUS_DMA`, on a board: [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), with Max_Payload_Size Supported raised to 256 bytes ([why](8.dma/README.md#max_payload_size-128-or-256-bytes)).
-2. **Next: LiteX integration**, the core as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), PR [#60](https://github.com/chili-chips/openCologne-PCIE/pull/60)).
+2. **Next: LiteX integration**, the core as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), PR [#73](https://github.com/chili-chips/openCologne-PCIE/pull/73)).
 3. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
    - First, the GateMate SerDes must run reliably at 5 Gbps; it has trouble there today ([1.pcb](../1.pcb/README.md)).
    - Every link trains at 2.5 GT/s first (4.2.4.7). The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and `pipe_top` would need too.
@@ -499,7 +499,7 @@ We believe a passing run only when independent checkers agree. Details: [5.sim](
 
 | Checker | How | Catches |
 |---|---|---|
-| A7RC driver + checker | openPCIE's Artix-7 RC model drives the EP and checks every TLP, DLLP and ordered set against [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model), each with its section. `make mutants` breaks the EP model 62 ways (39 apply here; 23 n/a: Gen2, full profile, Hot Reset, Loopback, Compliance), and each must fail its rule | protocol errors of the EP |
+| A7RC driver + checker | openPCIE's Artix-7 RC model drives the EP and checks every TLP, DLLP and ordered set against [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model), each with its section. `make mutants` breaks the EP model 92 ways ([5.sim](../5.sim/README.md#make-options)), and each that applies here must fail its rule | protocol errors of the EP |
 | Random regression | `make regress SEEDS=100 REGRESS_JOBS=8`: 100 random seeds or more, side by side (100 in about 19 s). Each seed varies the requests, their order and timing, the faults and Recoveries, and the TS counts; `make run SEED=N` reproduces one. It ends with the rules no seed checked | corner cases one fixed test never reaches |
 | WaveCrux Pro decoders | the run's FST through Ferrite's PCIe TLP, Data Link and PIPE decoders; `make wavecrux SEED=N` opens it at the checker's first violation | a second opinion, from code we did not write |
 | Artix-7 hard macro | openPCIE's `PCIE_2_1` simulation model under the same faults and Recoveries (`HM_PROBE=1`); the RC model is calibrated to it | the answer where the spec leaves room |

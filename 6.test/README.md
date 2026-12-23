@@ -30,7 +30,7 @@ What finds a fault, and what proves there is none. ✅ done, 🟠 partly, ⬜ pl
 | Silent-endpoint trigger | the reads that silenced another EP (pci_eerie) on a board: BAR reads of 1-16 DW, all 32 tags busy, config reads among them | `make EP=rtl A7RC_CASE=cfg-race CFG_RACE=N run` | our EP answers every read and stays alive | ✅ PIPE and serial |
 | Planted race | pci_eerie's TX arbiter race, in our `tlp_tx` | `TX_RACE=1` (simulation only) | the trigger catches the bug it was made for | ✅ caught: silent after 346 reads |
 | Host faults, noise, PERST# | the host corrupts, drops and delays packets; line noise; a Fundamental Reset | the tester's default run; `NOISE=20`, `PERST=1` | Naks, replays, Recovery; the link counters match the faults | ✅ |
-| Checker mutants | broken EP models | `make mutants` | the host's spec checker catches each broken rule | ✅ 39 of 39 |
+| Checker mutants | broken EP models | `make mutants` | the host's spec checker catches each broken rule | ✅ 56 of 56 ([5.sim](../5.sim/README.md#make-options)) |
 | Known failures | runs that must fail: `rtl-txrace-bug` (the planted race), `fault-nocpl` (an EP model that never completes) | `run-regression.sh` (`KNOWN`) | each fails as expected, with its own message | ✅ |
 
 `run-regression.sh` runs the whole simulation table ([5.sim](../5.sim/README.md#sanity-and-regression)).
@@ -152,7 +152,7 @@ On the board so far, by Goran Mahovlic. He divides 3.69 by the bits: the upper l
 | | PLL calibration floor at 8 ([1.phy](../2.rtl/1.phy/README.md)) | < 9.8e-13 on each of 3 loads of 1501 s; < 9.8e-14 on one load of 4.2 h |
 | ULX5M-M2 on the v005 GS board | not yet in a CM5 with the latest build | < 1e-12 |
 
-Both cards meet the spec, both at 1.1 V. A bound from clean loads falls with the bits counted, so the two bounds rank the link time, not the cards ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+Both cards meet the spec, both with VDD_CORE at 1.1 V ([4.build](../4.build/README.md#core-voltage)). A bound from clean loads falls with the bits counted, so the two bounds rank the link time, not the cards ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 Without the tool, as root: `setpci -s <BDF> CAP_VNDR+4.L CAP_VNDR+8.L CAP_VNDR+C.L` reads the three words ([the layout](#the-a0h-register-block)).
 
@@ -474,15 +474,15 @@ This is @goran-mahovlic's routine ([#58](https://github.com/chili-chips/openColo
 ## Board campaign, 2026-12-10
 44 loads on a Raspberry Pi CM5 host, main `1762a03`, 2.5 GT/s x1, PIO and DMA in each. Two builds (32-bit DMA, and `PLUS_DMA_ADDR64`), three placement seeds each, 132 `lspci -vvv` snapshots of both ends. By @goran-mahovlic ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
-- 💪 **The error handling holds under real line errors.** On one bitstream our receiver saw up to 902 code errors in a load, a bit error rate up to 3.6e-9: over 3,000 times what the spec allows. The data still came through whole: `dma_test` 0 errors, the link at 2.5 GT/s x1 in every snapshot, and the host's AER clean. Each bad symbol becomes EDB (8.15.1), the DLL drops the TLP and Naks it, and the host replays it. The line errors cost a few replays, nothing more.
+- 💪 **The error handling holds under real line errors.** On one bitstream our receiver saw up to 902 code errors in a load, a bit error rate up to 3.6e-9: over 3,000 times what the spec allows. The data still came through whole: `dma_test` 0 errors, the link at 2.5 GT/s x1 in every snapshot, and the host's AER clean. Each bad symbol becomes EDB, the DLL drops the TLP and Naks it, and the host replays it. The line errors cost a few replays, nothing more.
 - **64-bit DMA addresses cost no throughput** on the board: the same `dma_rate` with `PLUS_DMA_ADDR64` and without. In simulation with no host limit the longer headers cost 1.9 % at MPS 256, 3.7 % at 128 ([the cost](../2.rtl/8.dma/README.md#64-bit-addresses)).
 - **The errors come during traffic,** not only at link training: in one load right after link-up, otherwise only once traffic ran.
 - **The host's receiver is near clean.** Its AER error status was clear in all 132 snapshots; sampled every 0.2 s during traffic, one sample in 44 loads showed a bit.
-- **The bit error rate was not yet shown to meet the spec.** A clean load proved below 1.5e-11; 1e-12 takes about 20 minutes of link time ([Bit error rate](#bit-error-rate)). Shown since: both cards below 1e-12.
+- **The bit error rate.** A clean load here proved below 1.5e-11; 1e-12 takes about 20 minutes of link time. Both cards: BER below 1e-12 ([Bit error rate](#bit-error-rate)).
 
 The errors came on our receiver only. They looked like one placement's (1 of 8 loads clean, against 18 of 20 for the others), but they are not: on a new IO board other seeds failed too, 0 of 4 clean. The cause is the PLL's calibration at each load, which the floor of 8 fixed ([1.phy](../2.rtl/1.phy/README.md)). This campaign also ran with the CM5's under-voltage flag set (4.82 to 4.86 V); the later ones did not.
 
-> **`CC_SERDES` has no timing model at all today.** nextpnr times none of its ports, inputs or outputs, so a timing PASS says nothing about the paths between the SerDes and the fabric ([nextpnr#1882](https://github.com/YosysHQ/nextpnr/issues/1882), where Cologne Chip is adding the timings). Until then, every `CC_SERDES` port of the PCLK domain meets a falling-edge flop: half a clock from the SerDes's rising edge, wherever the placer puts it ([`pipe_top`](../2.rtl/2.pipe/pipe_top.sv), [`phy_top`](../2.rtl/1.phy/phy_top.sv); on the TX side since [#35](https://github.com/chili-chips/openCologne-PCIE/issues/35)).
+> **`CC_SERDES` has no timing model at all today.** nextpnr times none of its ports, inputs or outputs, so a timing PASS says nothing about the paths between the SerDes and the fabric ([prjpeppercorn#43](https://github.com/YosysHQ/prjpeppercorn/issues/43), where Cologne Chip will add the timings; same gap in [nextpnr#1882](https://github.com/YosysHQ/nextpnr/issues/1882)). Until then, every `CC_SERDES` port of the PCLK domain meets a falling-edge flop: half a clock from the SerDes's rising edge, wherever the placer puts it ([`pipe_top`](../2.rtl/2.pipe/pipe_top.sv), [`phy_top`](../2.rtl/1.phy/phy_top.sv); on the TX side since [#35](https://github.com/chili-chips/openCologne-PCIE/issues/35)).
 
 --------------------
 

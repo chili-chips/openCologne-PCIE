@@ -133,6 +133,9 @@ checkrtl ^2\.rtl/1\.phy/phy_top\.sv:[0-9]+: 'u_phy_top\.rx_polarity' clkedge/bot
 # the PLL has locked after the release (DS1001 2.5.3; clk_rst_gen.sv; the
 # openSERDES_BFM: PLL_CLK_O runs only when locked): no PCLK edge meets it
 checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.state \[0\]' rstsync/unsynchronized: asynchronous reset \{perst_n, u_pcie_top\.u_clk_rst_gen\.usr_rstn\} is generated in clock clk_brd and resets [0-9]+ flip-flop bits of clock pipe_mac\.pclk
+# checkrtl rule rstglitch: mac_rst_n's synchronizer is reset by phy_rdy AND
+# rst_pipe_n, two active-low resets: the AND is low only while one of them is
+checkrtl ^2\.rtl/clk_rst_gen\.sv:[0-9]+: 'u_pcie_top\.u_clk_rst_gen\.mac_rst_meta' rstglitch/computed:
 # checkrtl rule reconv: receiver detection's DONE and PRESENT, each through
 # its own synchronizer inside the SerDes. The SerDes sets PRESENT 11 reference
 # clocks before DONE rises and holds both (openSERDES_BFM rx_detect_fsm), and pipe_top takes PRESENT on DONE's rise: settled by then

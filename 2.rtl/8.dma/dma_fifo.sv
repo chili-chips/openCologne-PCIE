@@ -217,8 +217,8 @@ module dma_fifo
   else begin : g_fabric
     // ---- In the fabric ------------------------------------------------------------------
     // 2^AW words, as the pointers wrap. DEPTH need not be a power of 2
-    // (dma_table: 257); cnt keeps the RAM at DEPTH words, and the head
-    // registers hold up to 2 more.
+    // (dma_table: DMA_TABLE_DEPTH + 1); cnt keeps the RAM at DEPTH words,
+    // and the head registers hold up to 2 more.
     logic [W-1:0] mem[1 << AW];
     logic [AW-1:0] wp;
     logic [AW-1:0] rp;

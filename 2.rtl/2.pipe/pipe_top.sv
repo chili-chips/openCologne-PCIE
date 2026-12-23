@@ -326,7 +326,7 @@ module pipe_top
   assign rx_dec_err = rx_q.dec_err;
 
   always_comb begin
-    for (int b = 0; b < DATA_BYTES; b++) begin  // a symbol that did not decode becomes EDB (8.15.1)
+    for (int b = 0; b < DATA_BYTES; b++) begin  // a symbol that did not decode becomes EDB
       rx_out[8*b+:8] = rx_dec_err[b] ? K_EDB : rx_data[8*b+:8];
     end
     pipe.rx_status = det_status;
@@ -346,7 +346,7 @@ module pipe_top
   assign pipe.rx_valid     = (wait_cnt == '0);
   assign pipe.rx_elec_idle = ei_sync;
   assign pipe.rx.data      = rx_out;
-  assign pipe.rx.kcode     = rx_q.kcode;
+  assign pipe.rx.kcode     = rx_q.kcode | rx_q.dec_err;  // EDB is a K symbol
 
 endmodule : pipe_top
 

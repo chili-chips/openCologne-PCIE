@@ -276,7 +276,7 @@ With `PLUS_EDUBOS5 = 1`, firmware on eduBOS5 answers the host's Memory requests 
 
 ## HAL
 
-One SystemRDL file, [`4.build/csr_build/csr.rdl`](4.build/csr_build/csr.rdl), gives both the CSR RTL and its HAL, through [`peakrdl`](https://peakrdl-cheader.readthedocs.io/en/latest/) ([how](5.sim/README.md#hal)). The firmware reaches every register through one accessor, `CSR_REG32()`. On eduBOS5 it is a load or store. Compiled for the host in co-simulation, it is a *VProc* bus cycle.
+One SystemRDL file, [`4.build/csr_build/csr.rdl`](4.build/csr_build/csr.rdl), gives both the CSR RTL and its HAL, through [`peakrdl`](https://peakrdl-cheader.readthedocs.io/en/latest/) ([how](5.sim/README.md#hal)). The firmware reaches every register through four accessors: `CSR_REG32()` for a register, `CSR_GET()`, `CSR_SET()` and `CSR_RMW()` for a field. On eduBOS5 they are loads and stores; compiled for the host in co-simulation, *VProc* bus cycles.
 
 Details: [3.sw/README.md](3.sw/README.md)
 
@@ -674,6 +674,8 @@ A sampler of relevant posts:
 <table>
 <tr><th><sub>Tool</sub></th><th><sub>Contribution</sub></th><th><sub>What</sub></th><th><sub>State</sub></th></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1909">nextpnr#1909</a></sub></td><td><sub>report utilization per hierarchy level</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1910">nextpnr#1910</a></sub></td><td><sub>GateMate: multicycle paths, with pin-level <code>-to</code></sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1953">nextpnr#1953</a></sub></td><td><sub>timing report: the N worst paths per clock, not only one (<a href="4.build/README.md#routing-not-logic">routing</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1942">nextpnr#1942</a></sub></td><td><sub>router2 diverges: overuse falls, then rises (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/28">#28</a>)</sub></td><td><sub>closed: fixed by <a href="https://github.com/YosysHQ/nextpnr/pull/1943">nextpnr#1943</a>, OSS CAD Suite 2026-11-26</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1732">nextpnr#1732</a> (comment)</sub></td><td><sub>router2 never clears one overused wire: two nets take it in turns</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn-test-cases</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn-test-cases/issues/12">#12</a></sub></td><td><sub>offer: this design as a test case for their regression and QA runs</sub></td><td><sub>open</sub></td></tr>

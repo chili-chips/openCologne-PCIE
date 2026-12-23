@@ -12,14 +12,14 @@ What changed for users, release by release. Issues: `#N` in this repo.
 - **MSI**: one vector, 64-bit.
 - **DMA**: LitePCIe's DMA, ported to SystemVerilog, its register map kept: its Linux driver and `dma_test` run unchanged ([8.dma](2.rtl/8.dma/README.md), #14). Completion Timeout (#45), Max_Payload_Size 256, optional 64-bit addresses (`PLUS_DMA_ADDR64`).
 - **No CPU by default**: `hw_pio` answers BAR0 in hardware, `msi_doorbell` sends the MSI. The CPU and its firmware are an option (`PLUS_EDUBOS5`). All options in `top_pkg` ([README](README.md#build-options-size-and-utilization)).
-- **Link counters** in a Vendor-Specific capability: errors, retrains, replays (#27); 32 bits that wrap (revision 2), and `ep-link-test` fails when one grows and prints a bound of the EP's receive BER (#66).
+- **Link counters** in a Vendor-Specific capability: errors, retrains, replays (#27); five 16-bit counters that wrap (revision 4), and `ep-link-test` fails when one grows and prints a bound of the EP's receive BER (#66).
 - **Hot Reset and Disabled** from the host.
 - **DLL retry buffer** for several TLPs: EP to host 3 times faster (#42).
 
 ### Changed
 
 - **PIPE, MAC, DLL and the TL rewritten**: fewer modules, about half the cells. The full build fell from 29,290 to about 19,000 `CPE_LT`.
-- **Timing met** on every build, 12 of 12 seeds: 38.57 MHz default, 35.98 MHz full with 64-bit DMA (target 31.25; [4.build](4.build/README.md#timing-closure-difficulties), #15).
+- **Timing met** on every build: the full build at 39.7 MHz, the mean of seeds 1-5, all pass (target 31.25; [4.build](4.build/README.md#timing-closure-difficulties), #15).
 - **ULX5M-M2** is the default board (`top.M2.ccf`).
 - **PHY**: SerDes TX inputs from falling-edge flops (TX_NEG, #35); full TX swing in idle and Detect; electrical idle after the last word (no cut EIOS); an RxElecIdle synchronizer.
 - **eduBOS5**: the 3-stage core, register file in block RAM (#41); its bus is eduBOS5's `soc_if`.
@@ -31,14 +31,14 @@ Link and protocol fixes found by the host model and its checker: replay timer an
 
 ### Verification
 
-- **Host model:** openPCIE's Artix-7 RC model with a spec checker, 97 PCIe Base 2.1 rules; line noise, PERST#, Hot Reset; mutants of the EP model.
+- **Host model:** openPCIE's Artix-7 RC model with a spec checker, 114 PCIe Base 2.1 rules; line noise, PERST#, Hot Reset; mutants of the EP model.
 - **Simulators:** Verilator and Icarus run our EP RTL with the same results; JanusHDL runs the EP model.
 - **Regression:** also cocotbext-pcie's Root Complex on our TL, and our EP behind the Artix-7 hard macro on XSIM ([5.sim](5.sim/README.md#sanity-and-regression)).
 - **Lint:** checkrtl (clock and reset domain crossings), LintCrux, svlint, Verible format; `run-leq.sh` for whole-design equivalence.
 
 ### On the board
 
-- Raspberry Pi CM5 host, ULX5-PCIe-1x card on the host's REFCLK: PIO, BAR2 write-combined and DMA traffic, 15 loads, no data corruption (#58, open for line errors). 64-bit DMA without the 32-bit overlay: not yet tested.
+- Raspberry Pi CM5 host, ULX5-PCIe-1x card on the host's REFCLK: PIO, BAR2 write-combined and DMA traffic, 59 loads, no data corruption (#58, open for line errors). 64-bit DMA (`PLUS_DMA_ADDR64`) runs without the 32-bit overlay.
 
 ## v0.1 (2026-11-14)
 

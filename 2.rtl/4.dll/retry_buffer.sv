@@ -61,8 +61,9 @@ module retry_buffer
 
   localparam int ADDR_W     = RETRY_ADDR_WIDTH;
   localparam int DEPTH      = 1 << ADDR_W;
-  // A largest TLP: STP and sequence number, a 4-DW header, PCIE_MPS_BYTES, the LCRC and END
-  localparam int SLOT_WORDS = (3 + 16 + PCIE_MPS_BYTES + 5 + 7) / 8;
+  // A largest TLP: STP and sequence number, a 4-DW header, PCIE_MPS_BYTES, the
+  // digest (TD, ECRC), the LCRC and END
+  localparam int SLOT_WORDS = (3 + 16 + PCIE_MPS_BYTES + 4 + 5 + 7) / 8;
   localparam int SLOTS      = DEPTH / SLOT_WORDS;
   localparam int SLOT_W     = $clog2(SLOTS);
   typedef logic [ADDR_W-1:0] addr_t;

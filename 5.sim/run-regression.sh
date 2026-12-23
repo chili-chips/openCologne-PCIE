@@ -525,6 +525,7 @@ bench tlp-tx  ../2.rtl/5.tlp/sim   "run-tlp-tx.sh"     'TEST PASSED'  # the TL's
 bench tlp-tx-formal ../2.rtl/5.tlp/formal "run-formal.sh order wait old" 'TEST PASSED'  # bmc from reset: order, D2a, a Completion's wait; the old tlp_tx must fail
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: RAM, RAM + soc_if, soc_if
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
+bench rst     ../2.rtl/5.tlp/sim   "run-rst.sh"        'TEST PASSED'  # clk_rst_gen: PERST# and phy_rdy each reset the MAC
 bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
 bench dma-split ../2.rtl/8.dma/sim "run-split.sh"      'TEST PASSED'  # ... requests down, dn_req on reads only

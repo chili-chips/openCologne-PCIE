@@ -2,10 +2,10 @@
 
 | testbench | what it exercises | run |
 |---|---|---|
-| `tb_dll_wavecrux.sv` | Hai Luong's first bench, `tb_dll_logic`, with real TLP headers; makes the WaveCrux pictures | see [../README.md](../README.md#viewing-the-dll-in-wavecrux) |
+| `tb_dll_wavecrux.sv` | the DLL looped back, built on Hai Luong's first bench (`tb_dll_logic`, not kept), with real TLP headers; makes the WaveCrux pictures | see [../README.md](../README.md#viewing-the-dll-in-wavecrux) |
 | `tb_dll_phy.sv` | the DLL over a real PHY: two link partners on a serial link | `bash run-dll-phy.sh` |
 | `tb_dll_rx.sv` | the receive side (`rx_framer`, `dll_rx`): 100,000 random TLPs and DLLPs at any byte, a few TLPs up to 1029 DWs (Acked whole), back to back or not. Mixed in: bad LCRCs and CRCs, nullified TLPs, Receiver Errors, symbols that do not decode, lost ENDs, duplicates, TLPs out of sequence. A model of 3.5.3.1 says which TLP, Ack, Nak, DLLP and error must come out ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4), [#29](https://github.com/chili-chips/openCologne-PCIE/issues/29), [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) | `bash run-dll-rx.sh [--seed N] [--packets N]`, a second |
-| `tb_retry.sv` | the transmit side with several TLPs in flight ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Line rate first, then a partner that loses and corrupts TLPs, Acks and Naks, merges Acks, sends stale Acks and Acks for TLPs never sent, goes silent (`REPLAY_NUM` rolls over), retrains and drops the link. Each TLP must arrive once, whole and in order; an SKP ordered set must find its word | `bash run-retry.sh [--seed N] [--tlps N]`, a second |
+| `tb_retry.sv` | the transmit side with several TLPs in flight ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)), up to 69 DW (a 4-DW header, 256 bytes and a digest). Line rate first, then a partner that loses and corrupts TLPs, Acks and Naks, merges Acks, sends stale Acks and Acks for TLPs never sent, goes silent (`REPLAY_NUM` rolls over), retrains and drops the link. Each TLP must arrive once, whole and in order; an SKP ordered set must find its word | `bash run-retry.sh [--seed N] [--tlps N]`, a second |
 
 ## DLL over the PHY: `run-dll-phy.sh`
 

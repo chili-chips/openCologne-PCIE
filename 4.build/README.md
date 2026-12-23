@@ -109,7 +109,7 @@ SPEED_MODE=economy bash run-pnr.sh     # lowpower | economy | speed
 
 **What the mode changes.** Only the timing data: nextpnr's `--vopt fpga_mode` picks the delay tables. No mode setting goes into the bitstream. We checked nextpnr's source, and the global configuration and every SerDes and PLL setting matched in all three. The bitstreams still differ, because placement and routing follow the timing. A `CC_PLL` carries its own `PERF_MD`, and nextpnr warns when it differs from the mode; this design has none.
 
-**The SerDes needs 1.0 V or more in every mode.** VDD_SER and VDD_SER_PLL range from 1.0 to 1.15 V (DS1001, Table 4.3); only VDD and VDD_PLL follow the mode. A board that feeds the SerDes from the core supply runs it below its minimum in `lowpower`, and at its edge in `economy`. Goran Mahovlic's cards are built that way, per their KiCad files: VDD_SER_PLL comes from VDD_CORE through 1 Ω, and J3 sets VDD_CORE to 0.9 V on the ULX5M-M2 and 1.0 V on the ULX5-PCIe-1x (to be measured, [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+**The SerDes needs 1.0 V or more in every mode.** VDD_SER and VDD_SER_PLL range from 1.0 to 1.15 V (DS1001, Table 4.3); only VDD and VDD_PLL follow the mode. A board that feeds the SerDes from the core supply runs it below its minimum in `lowpower`, and at its edge in `economy`. Goran Mahovlic's cards are built that way, per their KiCad files: VDD_SER_PLL comes from VDD_CORE through 1 Ω, and jumper J3 sets VDD_CORE. Ours is set to 1.1 V (checked on the ULX5M-GS), so the core matches the `speed` build and the SerDes is within its range ([6.test](../6.test/README.md#bit-error-rate)).
 
 ### The SerDes PLL
 
@@ -147,7 +147,7 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ### Core budget
 
-**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,324 `CPE_LT` (40%)**, **4,768 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 39.6 MHz (median of seeds 1-5). The block rows were measured before AER, which takes about 1,000 `CPE_LT` and 300 `CPE_FF` off the config space and link counters; the option rows with it.
+**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,324 `CPE_LT` (40%)**, **4,768 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 39.6 MHz (median of seeds 1-5). The block rows come from an older build: with AER, the config space and link counters now take about 1,000 `CPE_LT` and 300 `CPE_FF` less. The option rows are current.
 
 <table>
 <tr><th><sub>Block</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>What holds the RAM</sub></th></tr>
@@ -213,7 +213,7 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes 75 to 87% of every worst path.
 > - **It meets timing with the DMA in:** 39.7 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
 > - **Register cuts and fan-out copies** on each worst path in turn got it there, many of them Goran Mahovlic's proposals.
-> - **The seed decides which path is critical.** The worst paths sit in all three blocks, within a few levels of each other, so one netlist spans up to 5 MHz between seeds. Data posted on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
+> - **The seed decides which path is critical.** The worst paths sit in several blocks, within a few levels of each other, so one netlist spans up to 5 MHz between seeds. Data posted on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us** ([our reports](#router-issues-we-reported)): it converges in 7 min; the chart below shows the divergence we reported.
 > - **We asked upstream for placement help:** nextpnr's `timing_opt` pass on GateMate ([prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42)), a post-route pass ([nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954)), and register and logic replication by fanout ([yosys#6587](https://github.com/YosysHQ/yosys/issues/6587), [nextpnr#1968](https://github.com/YosysHQ/nextpnr/issues/1968)). A local nextpnr patch stays our last resort.
 > - **A true Gen2 is hardly possible on the A1.** A "fake Gen2", with only the PIPE at 128 bits, can still test CC_SERDES training at 5 GT/s ([details](#gen2-on-the-a1)).

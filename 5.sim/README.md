@@ -180,7 +180,6 @@ The DLL's InitFC DLLPs and the TL's credits both come from `dll_pkg`'s `INIT_*`:
 | `HOST_CPL_NS`, `HOST_CPL_BYTES` | ns; 64, 128, 256, 512 | the host's memory: from our MRd to its first CplD, and the largest CplD; over the profile's; *run time* | `EP=rtl` passes |
 | `MSI_EVERY` | 1 to 128; unset: 32, 64 with `RC_HOST=max_perf` | the driver's interrupt rate in LitePCIe's stage: an IRQ every N buffers each way, with any `RC_HOST` (a driver's choice, not the host's); its table holds 2 N buffers at least. `1`: an MSI per buffer, the stress case (regression `rtl-msi-every1`); *run time* | `EP=rtl` passes with 1, 2, 32, 64 |
 | `MSI_PASS` | `0` (default), `1` | `EP=rtl` on Verilator: an MSI planted in our `cpl_gen` that passes the posted writes before it (`SIM_MSI_PASS`); a build of its own. With `MSI_EVERY=1`, LitePCIe's stage must catch it | caught (regression `rtl-msipass-bug`) |
-
 | `MPS` | by seed: 256 odd, 128 even | the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP supports | |
 | `STREAM` | 60 | the host's long transfers (openPCIE_BFM `Stream()`): µs of link time each way on BAR2, data checked; below 150 MB/s the run fails. Then 16 reads with the host's Acks held, so our DLL replays its whole ring back to back. `0`: none | |
 | `START_US` | by seed (default), any | the host stays idle so many µs after reset before it trains, so the EP waits in Detect; by seed 0 to 100 µs, none for seed 1 | |
@@ -189,9 +188,9 @@ The DLL's InitFC DLLPs and the TL's credits both come from `dll_pkg`'s `INIT_*`:
 | `SOAK` | `0` (default, off), any | the tester's read soak: N 1-DW reads at the highest rate, each one checked; *run time*. 5000 runs past the 4096 sequence-number wrap, in about 4 min | |
 | `CFG_RACE` | `0` (default, off), any | the silent-endpoint trigger (openPCIE_BFM `CfgRace()`), which silenced pci_eerie on the board (TX arbiter race, 2026-12-15): N checked reads of BAR0 and BAR2, 1-16 DW (`CFG_RACE_DW`), all 32 tags busy, config reads of 00h-FFh among them, at random gaps (`CFG_RACE_GAP`, default 8), then densely. The EP must still answer at the end. `A7RC_CASE=cfg-race` runs it alone (4000 reads); *run time* | passes ([below](#sanity-and-regression)): also 4,000 reads and 398 config reads on the serial line, 4,000 on 3 hw_pio. `ep_sva` saw the race window 91 times at the PIPE, never with `CFG_RACE_DW=1` |
 | `CFG_DMA` | `0` (default, off), any | config reads while our DMA runs both ways (openPCIE_BFM `CfgDma()`, `LITEPCIE=1`): the Reader's MRd and the host's CplDs, the Writer's MWr. N reads of 00h-FFh, steady, then in bursts of 8; each must complete within 50 us, the DMA data checked. `A7RC_CASE=cfg-dma` runs it alone (1000); *run time* | passes: 2000 reads, Completions in 2.7-24.0 us (mean 6.7), behind the DMA's writes |
-| `CFG_DMA_C2H` | `0` (default), `1` | `CFG_DMA` while our EP streams C2H writes alone, without pause: the LitePCIe Writer fed by the source `C2H_SRC` starts (BAR0 writes, `offset=value,...`; `C2H_SRC_OFF` stops it), e.g. the DMA test's generator. Each read within `CFG_DMA_LIMIT_US` (default 50; `TL.CPL-WAIT`) |
-| `FC_RATE` | empty (default: 4), N | a slow host: the RC frees a credit every N symbol times; 24 passes about 167 MB/s of our writes |
-| `BAR_DMA` | `0` (default, off), N | host writes into BAR0 while our DMA reads host memory (openPCIE_BFM `BarDma()`, `LITEPCIE=1`; `A7RC_CASE=bar-dma`: 16): N KB of writes a phase, the H2C MB/s alone, with the writes, with D2a kept. `BAR_DMA_TLP` bytes a write (128), `BAR_DMA_BURST` bytes a burst (4096), `BAR_DMA_GAP_NS` between bursts (0) |
+| `CFG_DMA_C2H` | `0` (default), `1` | `CFG_DMA` while our EP streams C2H writes alone, without pause: the LitePCIe Writer fed by the source `C2H_SRC` starts (BAR0 writes, `offset=value,...`; `C2H_SRC_OFF` stops it), e.g. the DMA test's generator. Each read within `CFG_DMA_LIMIT_US` (default 50; `TL.CPL-WAIT`) | |
+| `FC_RATE` | empty (default: 4), N | a slow host: the RC frees a credit every N symbol times | 24 passes, about 167 MB/s of our writes |
+| `BAR_DMA` | `0` (default, off), N | host writes into BAR0 while our DMA reads host memory (openPCIE_BFM `BarDma()`, `LITEPCIE=1`; `A7RC_CASE=bar-dma`: 16): N KB of writes a phase, the H2C MB/s alone, with the writes, with D2a kept. `BAR_DMA_TLP` bytes a write (128), `BAR_DMA_BURST` bytes a burst (4096), `BAR_DMA_GAP_NS` between bursts (0) | |
 | `TX_RACE` | `0` (default), `1` | `EP=rtl`, Verilator: pci_eerie's race planted in `tlp_tx` (`SIM_RACE`, simulation only, a build of its own): the user's first word popped in the clock cpl_gen's TLP takes the slot | caught by `CFG_RACE`: silent after 346 reads, 32 without a Completion; by `CFG_DMA`: the DMA and BAR reads stop |
 | `IDLE_TO` | `0` (default), `1` | the RC sends no Idle data in Recovery.Idle; our EP must time out to Recovery.RcvrLock (`PL.IDLE-TO`, [#34](https://github.com/chili-chips/openCologne-PCIE/issues/34)); *run time* | passes, `EP=rtl` and `EP=model` |
 | `LOCK_TO` | `0` (default), `1` | a disturbed link: in a Recovery the RC never sends 8 good TS1 in a row, for 24 ms. Our EP must go from Recovery.RcvrLock to Configuration with the link up, not to Detect ([#46](https://github.com/chili-chips/openCologne-PCIE/issues/46)). Needs `USRSIMFLAGS=-GRUN_SIM_US=40000`; *run time* | passes, `EP=rtl` |
@@ -202,7 +201,7 @@ The DLL's InitFC DLLPs and the TL's credits both come from `dll_pkg`'s `INIT_*`:
 | `REGRESS_QUIET` | `1` (default), `0` | the packet display off in `regress` (`0`: as `hex/ContDisps.hex`) | |
 | `REGRESS_S`, `REGRESS_TRIES` | `900`, `3` (default) | a seed's wall-clock limit in seconds, and how often it runs again after hitting it or a crash (not after the bench's own time limit) | |
 | `REGRESS_DUMP` | `none` (default), `fail` | after `make regress`, every failing seed runs again with its waveform, in `<REGRESS_DIR>-wavecrux/<seed>/` (`make wavecrux`: `WCX_DIR`, default `obj/wavecrux`) | |
-| `MUTANT_JOBS` | `3` (default), any | `make mutants`: the checker against broken EP models (`EP=model`, PIPE), side by side in `obj/mutants/<name>/`. Each must fail the rule it breaks ([openPCIE_BFM `4.build/mutants.py`](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md)) | 83 mutants: the 55 that apply here fail their rule; 28 n/a (Gen2, full profile, Hot Reset, Loopback, Compliance, cases of their own) |
+| `MUTANT_JOBS` | `3` (default), any | `make mutants`: the checker against broken EP models (`EP=model`, PIPE), side by side in `obj/mutants/<name>/`. Each must fail the rule it breaks ([openPCIE_BFM `4.build/mutants.py`](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md)) | 92 mutants: the 56 that apply here fail their rule; 36 n/a (Gen2, full profile, Hot Reset, Loopback, Compliance, cases of their own) |
 | `SIM_ARGS` | e.g. `+verilator+error+limit+100` | run-time arguments for the simulation; with that one, our EP's assertions report and the run goes on | |
 | `WCX_OPEN` | `1` (default), `0` | `make wavecrux SEED=N` reruns that seed with its waveform and opens it in WaveCrux at the checker's first violation (openPCIE_BFM's `4.build/wavecrux.py`; start WaveCrux with `--wcp-port 54321`). `0`: the waveform only | cursor and view set over WCP |
 | `DUMP` | `0` (default), `1` | write the FST of the mode ([above](#running-the-co-simulation)) | |
@@ -278,7 +277,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 (cd ../2.rtl/2.pipe/sim && bash run-pipe.sh)
 (cd ../2.rtl/4.dll/sim && bash run-dll-phy.sh && bash run-dll-phy.sh --inject=stp && bash run-dll-phy.sh --inject=end && bash run-dll-rx.sh && bash run-retry.sh)
 (cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-mac.sh)
-(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-tlp-rx.sh && bash run-tlp-tx.sh && bash run-pio.sh && bash run-cnt.sh)
+(cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-tlp-rx.sh && bash run-tlp-tx.sh && bash run-pio.sh && bash run-cnt.sh && bash run-rst.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
 make -C vip/openPCIE_BFM/5.sim-regression cocotb OC_RTL=$PWD/..   # cocotbext-pcie's RC on our TL
 (cd $OPENPCIE_DIR && source 4.build/set-env.sh && make -C 5.sim run EP=ocp OCP_DIR=<this checkout>)  # XSIM, the hard macro
@@ -294,11 +293,12 @@ make -C vip/openPCIE_BFM/5.sim-regression cocotb OC_RTL=$PWD/..   # cocotbext-pc
 | `run-pipe.sh` | 5 s | PASS |
 | `run-dll-phy.sh` | 6 s | PASS: a corrupted sequence number, TLP byte or LCRC is Naked and replayed, a DLLP with a bad CRC dropped |
 | `run-dll-phy.sh --inject=stp`, `--inject=end` | 6 s each | PASS, 0 errors: a TLP with its STP or END hit |
-| `run-tl.sh` | 26 s | PASS: 23 steps, the last one MSI, among them the DLL's errors, ERR_COR and ERR_FATAL, and a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
+| `run-tl.sh` | 26 s | PASS: 25 steps, among them MSI (step 23), the DLL's errors, ERR_COR and ERR_FATAL, and a poisoned MWr ([#13](https://github.com/chili-chips/openCologne-PCIE/issues/13)) |
 | `run-tlp-rx.sh` | 1 s | PASS: 20,000 random TLPs through the TL's receive side, good and bad, against a model of the spec |
 | `run-tlp-tx.sh` | 1 s | PASS: 20,000 random TLPs through the TL's transmit side, with random credits, against a model of the spec |
 | `run-pio.sh` | 10 s | PASS: `hw_pio` three ways (RAM; RAM + soc_if; soc_if), each about 2,800 random MemWr/MemRd and 5,000 CplDs against a reference memory, a soc_if memory model with random latency, SOC TLPs alongside |
 | `run-cnt.sh` | 3 s | PASS: the link counters against a model |
+| `run-rst.sh` | 1 s | PASS: `clk_rst_gen`, PERST# and `phy_rdy` each reset the MAC (`bench rst` in `run-regression.sh`) |
 | `make EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 run` | 76 s | PASS: 20,000 reads of 1-16 DW and 1,996 config reads, 7.9 ms of link time, none lost |
 | `make EP=rtl TX_RACE=1 A7RC_CASE=cfg-race run` | 60 s | caught: the planted race silences our EP after 450 memory and 46 config reads (4,000 asked); without it the same run passes |
 | `make EP=rtl LITEPCIE=1 A7RC_CASE=cfg-dma CFG_DMA=2000 run` | 7 s | PASS: 2,000 config reads during the DMA both ways, 6.9 ms of link time, 2,665 buffers of 512 bytes each way; Completions in 2.5-9.5 us. A config read waits for no stream of DMA Completions to the user ([5.tlp](../2.rtl/5.tlp/README.md)) |
@@ -309,7 +309,7 @@ make -C vip/openPCIE_BFM/5.sim-regression cocotb OC_RTL=$PWD/..   # cocotbext-pc
 | `make MIX=1000 run` | 2 s | PASS: 1000 mix requests, 0 violations |
 | `make TL=1 run` | 45 s | PASS: our TL's 444 Configuration and I/O completions match the EP model's, 0 differ |
 | `make SIM_FAULT=crs`, `late`, `nocpl` run | 5 s each | `crs`, `late` PASS; `nocpl` FAIL on its request alone (`TL.CPL-ALL`), as designed |
-| `make mutants` | 100 s | 0 of 54 missed, 28 n/a here |
+| `make mutants` | 100 s | 0 of 56 missed, 36 n/a here |
 
 **Throughput**, after a change on the data path: `bash run-perf.sh [PLUS_EDUBOS5=0|1] [PLUS_BAR2_BURSTPIO=0|1] [PLUS_DMA=0|1] [PLUS_DMA_ADDR64=0|1] [RC_HOST=<profile>] [MSI_EVERY=N]`, about two minutes. It builds our EP in a copy in `~/.cache`; options not given are 1 (the full build), except `PLUS_DMA_ADDR64`, 0. With it at 1 the DMA's buffers go above 4 GB (`obj/perf-<options>-a64/`). It runs at Max_Payload_Size 128 and 256 and prints the MB/s behind the [chart](../2.rtl/8.dma/README.md#performance-the-numbers-behind-the-chart) and the [table of each way in](../6.test/README.md#speed-of-our-access-methods): a CPU's 4-, 8- and 64-byte writes and reads on BAR0 and BAR2, the long transfers per BAR (`Stream()`), and LitePCIe's `dma_test` with 8 KB buffers, every word checked, then 512-byte buffers (`lp512.log`). `RC_HOST` picks the host (default `max_perf`), `MSI_EVERY` the driver's interrupt rate (default 64 there, 32 elsewhere). The rest of the tester follows, so the limit is 80 ms of link time (`RUN_SIM_US`). Logs: `obj/perf-<options>[-<profile>][-msi<N>]/`, e.g. `obj/perf-111/`. The regression runs it too (`perf`).
 

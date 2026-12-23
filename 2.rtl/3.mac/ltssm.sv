@@ -178,16 +178,18 @@ module ltssm
   // electrically idle (4.2.4.2: an EIOS before every electrical idle; 4.2.6.9)
   logic eidle;
   logic rx_quiet;  // ... and so has the host been since
+  logic eios_rcvd;  // Disabled: the host's EIOS came
 
   assign hr2 = os.ts1 & os.hot_reset & ours & last_hr;
   assign dl2 = os.ts1 & os.dis_link & last_dl;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      last_hr  <= 1'b0;
-      last_dl  <= 1'b0;
-      eidle    <= 1'b0;
-      rx_quiet <= 1'b0;
+      last_hr   <= 1'b0;
+      last_dl   <= 1'b0;
+      eidle     <= 1'b0;
+      rx_quiet  <= 1'b0;
+      eios_rcvd <= 1'b0;
     end
     else begin
       if (os.valid) begin
@@ -195,12 +197,14 @@ module ltssm
         last_dl <= os.ts1 & os.dis_link;
       end
       if ((state != DISABLED) && (state != HOT_RESET)) begin
-        eidle    <= 1'b0;
-        rx_quiet <= 1'b0;
+        eidle     <= 1'b0;
+        rx_quiet  <= 1'b0;
+        eios_rcvd <= 1'b0;
       end
       else begin
-        eidle    <= eidle | eios_sent;
-        rx_quiet <= rx_quiet | (eidle & rx_elec_idle);
+        eidle     <= eidle | eios_sent;
+        rx_quiet  <= rx_quiet | (eidle & rx_elec_idle);
+        eios_rcvd <= eios_rcvd | os.eios;
       end
     end
   end
@@ -589,10 +593,11 @@ module ltssm
         if (timeout & eidle) begin
           next = DETECT_QUIET;
         end
-        // Detect "when directed" (4.2.6.9). Our choice: when the host leaves
-        // electrical idle after both sides went idle
+        // 4.2.6.9, for a Downstream component (us). An EIOS sent and received:
+        // Detect when the host leaves electrical idle. No EIOS from it: Detect
+        // after 2 ms
         DISABLED:
-        if (rx_quiet & ~rx_elec_idle) begin
+        if ((eios_rcvd & rx_quiet & ~rx_elec_idle) | (timeout & ~eios_rcvd)) begin
           next = DETECT_QUIET;
         end
         default: next = DETECT_QUIET;

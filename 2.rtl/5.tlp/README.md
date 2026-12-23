@@ -6,7 +6,7 @@ The **Transaction Layer (TL)** sits between the SOC above and the **Data Link La
 - **RX:** checks every TLP, keeps within the credits it advertised, answers configuration requests, sends Unsupported Request completions, handles the messages an Endpoint must, and passes memory requests that hit a BAR to the SOC.
 - **TX:** merges its own completions and messages with the SOC's TLPs, and sends each only when the link partner has the credits.
 
-It is a PCIe 2.1 Endpoint: function 0, VC0, 32-bit memory BAR0, BAR1 (`PLUS_BAR1_PIO`) and BAR2 (`PLUS_BAR2_BURSTPIO`), one MSI vector.
+It is a PCIe 2.1 Endpoint: function 0, VC0, one MSI vector. BAR0 and BAR1 (`PLUS_BAR1_PIO`) are 32-bit memory; BAR2 (`PLUS_BAR2_BURSTPIO`) is 64-bit prefetchable when it is only RAM (`BAR2_PF`).
 
 The user side follows the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)): TLPs in 64-bit beats on two AXI-Stream `axis_if` (`s_axis_tx`, `m_axis_rx`) plus the `cfg` sideband. [`trn_compat`](trn_compat.sv) maps them to TRN for logic written for the hard macro ([mapping](#trn-mapping)).
 
@@ -369,7 +369,7 @@ To save gates the masks and severities are fixed at their defaults, and there is
 - **the Root Complex** that issues the requests;
 - **a PIO application** with a memory behind BAR0, on the AXI-Stream side of `trn_bridge`.
 
-It runs on Verilator; Icarus Verilog does not take interfaces as module ports.
+`run-tl.sh` runs on Verilator only.
 
 When the SOC drops `m_axis_rx.tready`, `trn_bridge` still takes two words from the TL (its output register and one more). So a two-word TLP leaves the TL and frees its credits. That is why steps 12 and 14 hold the SOC back on three-word TLPs, which stay in the TL.
 
@@ -429,8 +429,9 @@ bash run-pio.sh             # 3000 requests each, a few seconds
 bash run-pio.sh --seed 7 --ops 10000 mix
 ```
 
-- [`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`): `link_counters` against a model, every clock. The counters start near the top and must wrap from FFFF_FFFFh to 0. Events and clears are random, also in the same clock (the event is not lost); 8b/10b errors count only in L0.
+- [`sim/tb_link_counters.sv`](sim/tb_link_counters.sv) (`bash run-cnt.sh`): `link_counters` against a model, every clock. The counters start near the top and must wrap from FFFFh to 0. Events and clears are random, also in the same clock (the event is not lost); 8b/10b errors count only in L0.
 - [`sim/tb_msi_doorbell.sv`](sim/tb_msi_doorbell.sv) (`bash run-db.sh`): which 1-DW MemWrs ring `msi_doorbell`. Only one to BAR0 0xF80-0xFFF with First DW BE 1111, MSI Enable and Bus Master Enable on (3-DW and 4-DW headers). Each rings once, its DW goes to BAR0_MSI_MARKER, one MSI follows, and every write goes on to the hw_pio below.
+- [`sim/tb_clk_rst_gen.sv`](sim/tb_clk_rst_gen.sv) (`bash run-rst.sh`): the EP's resets ([`clk_rst_gen`](../clk_rst_gen.sv)). PERST# and `phy_rdy` each assert `mac_rst_n` on their own; every release comes at a clock edge of its domain.
 
 ### Formal
 
@@ -450,7 +451,7 @@ The old trace: the SOC writes posted TLPs without pause, and `tlp_tx` holds the 
 ABC pdr did not prove `order` or `wait` in an hour, so these are bounded checks.
 
 ```sh
-bash formal/run-formal.sh [order|wait|flow|pass|old [REV]] ...   # default: order wait flow pass
+bash formal/run-formal.sh [order|wait|flow|pass|gate|old [REV]] ...   # default: order wait flow pass gate
 ```
 
 ## Viewing the TL in WaveCrux

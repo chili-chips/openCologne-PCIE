@@ -70,10 +70,12 @@ module clk_rst_gen (
   assign rst_pipe_n = rst_pipe_q;
 
   // mac_rst_n
-  logic mac_rst_meta, mac_rst_q;
+  logic  mac_arst_n;  // either asserts it
+  logic  mac_rst_meta, mac_rst_q;
+  assign mac_arst_n = phy_rdy & rst_pipe_n;
 
-  always_ff @(posedge pclk or negedge phy_rdy) begin
-    if (!phy_rdy) begin
+  always_ff @(posedge pclk or negedge mac_arst_n) begin
+    if (!mac_arst_n) begin
       mac_rst_meta <= 1'b0;
       mac_rst_q    <= 1'b0;
     end

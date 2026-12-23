@@ -17,6 +17,9 @@
 //        Ordered Set for 128 us (#48)
 //     6. Recovery, and where its timeouts go (#34, #46)
 //     7. Extended Synch: 1024 TS1 sent in Recovery.RcvrLock
+//     8. Disabled: two TS1 with Disable Link, from Configuration and Recovery.Idle;
+//        16 to 32 TS1, an EIOS, idle; Detect on idle exit after the host's EIOS,
+//        or 2 ms after entry without one
 //==========================================================================
 
 module tb_ltssm
@@ -101,10 +104,28 @@ module tb_ltssm
     repeat (n) @(negedge clk);
   endtask
 
+  // An Ordered Set from the host: TS1 (1), TS2 (2), inverted (-1), another (0).
+  // dis: Disable Scrambling, dl: Disable Link
+  function automatic rx_os_t ts_os(input int ts, input logic [7:0] link, input logic [7:0] lane, input logic dis = 1'b0,
+                                   input logic dl = 1'b0);
+    rx_os_t o;
+    o          = '{default: '0};
+    o.valid    = 1'b1;
+    o.ts1      = (ts == 1);
+    o.ts2      = (ts == 2);
+    o.inv      = (ts == -1);
+    o.dis_link = dl;
+    o.dis_scr  = dis;
+    o.link     = link;
+    o.lane     = lane;
+    return o;
+  endfunction
+
   // n Ordered Sets from the host, one every two clocks
-  task automatic put(input int n, input int ts, input logic [7:0] link, input logic [7:0] lane, input logic dis = 1'b0);
+  task automatic put(input int n, input int ts, input logic [7:0] link, input logic [7:0] lane, input logic dis = 1'b0,
+                     input logic dl = 1'b0);
     repeat (n) begin
-      os = {1'b1, ts == 1, ts == 2, ts == -1, 1'b0, 1'b0, dis, link, lane};
+      os = ts_os(ts, link, lane, dis, dl);
       @(negedge clk);
       os.valid = 1'b0;
       os.ts1   = 1'b0;
@@ -188,6 +209,25 @@ module tb_ltssm
     idle = 1'b1;
     @(negedge clk);
     idle = 1'b0;
+  endtask
+
+  task automatic host_eios();
+    os       = '0;
+    os.eios  = 1'b1;
+    os.valid = 1'b1;
+    @(negedge clk);
+    os = '0;
+  endtask
+
+  // until we send this: at most so many clocks
+  task automatic wait_sel(input string what, input tx_sel_e want, input int most);
+    int n;
+    n = 0;
+    while (sel != want && n <= most) begin
+      @(negedge clk);
+      n++;
+    end
+    if (sel != want) fail($sformatf("%s: we send %s, expected %s", what, sel.name(), want.name()));
   endtask
 
   task automatic to_l0(input logic [7:0] link = 8'h12, input logic [7:0] lane = 8'h00);
@@ -427,7 +467,7 @@ module tb_ltssm
     to_config();
     clocks(2);
     put(1, 1, 8'h01, K_PAD);
-    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 8'h01, K_PAD};
+    os = ts_os(1, 8'h01, K_PAD);
     clocks(1);
     os = '0;
     wait_st("to Linkwidth.Accept", CONFIG_LINKWIDTH_ACCEPT, 0, 2);
@@ -438,7 +478,7 @@ module tb_ltssm
     put(2, 1, 8'h01, K_PAD);
     clocks(2);
     put(1, 1, 8'h01, 8'h00);
-    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 8'h01, 8'h00};
+    os = ts_os(1, 8'h01, 8'h00);
     clocks(1);
     os = '0;
     wait_st("to Lanenum.Accept", CONFIG_LANENUM_ACCEPT, 0, 2);
@@ -642,7 +682,7 @@ module tb_ltssm
     to_rlock();
     clocks(2);
     put(7, 1, 8'h12, 8'h00);
-    os = {1'b1, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 8'h12, 8'h00};
+    os = ts_os(1, 8'h12, 8'h00);
     clocks(1);
     os = '0;
     wait_st("to RcvrCfg", RECOVERY_RCVRCFG, 0, 2);
@@ -655,7 +695,7 @@ module tb_ltssm
       put(8, 1, 8'h12, 8'h00);
       clocks(60);
       put(7, 2, 8'h12, 8'h00);
-      os = {1'b1, 1'b0, 1'b1, 1'b0, 1'b0, 1'b0, 1'b0, 8'h12, 8'h00};
+      os = ts_os(2, 8'h12, 8'h00);
       clocks(1);
       os = '0;
       wait_st("to Recovery.Idle", RECOVERY_IDLE, 0, 60);
@@ -688,6 +728,56 @@ module tb_ltssm
     wait_st("1024 TS1 sent", RECOVERY_RCVRCFG, 1900, 2100);
     if (n_sent < 1024) fail($sformatf("Extended Synch: %0d TS1 sent, at least 1024", n_sent));
     ext_synch = 1'b0;
+
+    //---- 8. Disabled (4.2.6.9) ----
+    // The host's EIOS came: Detect on electrical idle exit, no timeout
+    reset();
+    to_config();
+    clocks(2);
+    put(1, 1, K_PAD, K_PAD, 1'b0, 1'b1);
+    put(1, 1, 8'h01, K_PAD);
+    put(1, 1, K_PAD, K_PAD, 1'b0, 1'b1);
+    is_st("no two TS1 with Disable Link in a row", CONFIG_LINKWIDTH_START);
+    put(1, 1, K_PAD, K_PAD, 1'b0, 1'b1);
+    is_st("two", DISABLED);
+    is_1("LinkUp", link_up, 1'b0);
+    is_1("TS1 with Disable Link", (sel == TX_TS1) && num.dis_link, 1'b1);
+    n_sent = 0;
+    wait_sel("TS1 sent", TX_EIOS, 1000);
+    if (n_sent < 16 || n_sent > 32) fail($sformatf("Disabled: %0d TS1 sent, 16 to 32 expected", n_sent));
+    wait_sel("then an EIOS", TX_IDLE, 3);
+    clocks(1);
+    is_1("electrical idle", tx_idle, 1'b1);
+    host_eios();  // the line stays out of electrical idle: no exit yet
+    clocks(62_500 + 100);
+    is_st("the host's EIOS: no timeout", DISABLED);
+    elec_idle = 1'b1;
+    clocks(10);
+    is_st("idle", DISABLED);
+    elec_idle = 1'b0;
+    wait_st("electrical idle exit", DETECT_QUIET, 0, 3);
+
+    // No EIOS from the host: Detect after 2 ms, idle line or not
+    reset();
+    to_config();
+    clocks(2);
+    put(2, 1, K_PAD, K_PAD, 1'b0, 1'b1);
+    out("Disabled, no EIOS received", DETECT_QUIET, 2_000);
+
+    // From Recovery.Idle (4.2.6.4.4)
+    reset();
+    to_l0();
+    to_rlock();
+    clocks(2);
+    put(8, 1, 8'h12, 8'h00);
+    clocks(60);
+    put(8, 2, 8'h12, 8'h00);
+    wait_st("to Recovery.Idle", RECOVERY_IDLE, 0, 60);
+    clocks(2);
+    put(2, 1, 8'h12, 8'h00, 1'b0, 1'b1);
+    is_st("Recovery.Idle, two TS1 with Disable Link", DISABLED);
+    clocks(1);
+    is_1("LinkUp ends", link_up, 1'b0);
 
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

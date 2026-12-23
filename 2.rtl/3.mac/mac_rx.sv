@@ -27,6 +27,7 @@ module mac_rx
 
     input  pipe_sym_t  pipe_rx,     // from the PHY: straight from the SerDes
     input  rx_status_e rx_status,
+    input  logic       rx_valid,    // ... low: the word is undefined (PIPE RxValid)
 
     input  logic       descramble,  // the host has not turned scrambling off
     input  logic       pkt_en,      // packets may come
@@ -40,9 +41,9 @@ module mac_rx
     output logic       skp          // a SKP Ordered Set
 );
 
-  // ---- The word, and its COM and SKP symbols ---------------------------------------
+  // ---- The word, and its COM, SKP and IDL symbols ----------------------------------
   pipe_sym_t sym;
-  pipe_flags_t com, skps;
+  pipe_flags_t com, skps, idls;
   logic        err;
 
   // Plain vectors: Icarus takes no variable part-select of a struct member
@@ -60,14 +61,17 @@ module mac_rx
       sym  <= '0;
       com  <= '0;
       skps <= '0;
+      idls <= '0;
       err  <= 1'b0;
     end
     else begin
       sym <= pipe_rx;
-      err <= (rx_status == DECODE_ERR) | (rx_status == DISP_ERR);
+      // RxValid low: no symbol lock, or an elastic buffer error (pipe_top)
+      err <= (rx_status == DECODE_ERR) | (rx_status == DISP_ERR) | ~rx_valid;
       for (int b = 0; b < DATA_BYTES; b++) begin
         com[b]  <= pipe_k[b] & (pipe_d[8*b+:8] == K_COM);
         skps[b] <= pipe_k[b] & (pipe_d[8*b+:8] == K_SKP);
+        idls[b] <= pipe_k[b] & (pipe_d[8*b+:8] == K_IDL);
       end
     end
   end
@@ -165,7 +169,9 @@ module mac_rx
   logic              same_7;  // ... symbol 7 of the word before
   logic              skp_next;  // a SKP behind COM, both in word 0
   logic              is_skp;
-  logic        [7:0] id;
+  logic              idl_next;  // ... an IDL: an EIOS
+  logic is_eios, eios_q;
+  logic [7:0] id;
   logic is_ts1, is_ts2, is_inv;
   logic ids_1, ids_1q;  // the identifiers in word 1 (and 0, if p is 0) are equal
   logic ids_2;  // ... in word 2
@@ -182,11 +188,12 @@ module mac_rx
     for (int p = 0; p < DATA_BYTES; p++) begin
       id |= d[8*p+:8] & {8{os1[p]}};
     end
-    is_skp = skp_next | (os1[7] & skps[0]);
+    is_skp  = skp_next | (os1[7] & skps[0]);
+    is_eios = idl_next | (os1[7] & idls[0]);
 
     // symbol 7 to 15, each against the one before: 8 + b in word 1, 16 + b in word 2
-    ids_1  = ~os1[0] | same_7;
-    ids_2  = 1'b1;
+    ids_1   = ~os1[0] | same_7;
+    ids_2   = 1'b1;
     for (int b = 0; b < DATA_BYTES; b++) begin
       ids_1 &= same[b] | ~(|(os1 & ~(ALL << (b + 2))));  // p <= b + 1
       ids_2 &= same[b] | ~(|(os2 & (ALL << (b + 1))));  // p > b
@@ -200,6 +207,8 @@ module mac_rx
       last_sym <= '0;
       same_7   <= 1'b0;
       skp_next <= 1'b0;
+      idl_next <= 1'b0;
+      eios_q   <= 1'b0;
       ids_1q   <= 1'b0;
       is_ts1   <= 1'b0;
       is_ts2   <= 1'b0;
@@ -214,6 +223,7 @@ module mac_rx
       last_sym <= d[63:56];
       same_7   <= same[7];
       skp_next <= |(os0[6:0] & skps[7:1]);
+      idl_next <= |(os0[6:0] & idls[7:1]);
 
       // word 0: the fields that are in it; word 1: those that are not
       if (|com) begin
@@ -247,12 +257,14 @@ module mac_rx
       os1          <= os0;
       os2          <= is_skp ? '0 : os1;
       skp          <= is_skp;
+      eios_q       <= is_eios;
       ids_1q       <= ids_1;
       is_ts1       <= (id == TS1_ID);
       is_ts2       <= (id == TS2_ID);
       is_inv       <= (id == TS1_ID_INV) | (id == TS2_ID_INV);
 
       os.valid     <= |os2;
+      os.eios      <= (|os2) & eios_q;
       os.ts1       <= (|os2) & ids_1q & ids_2 & is_ts1;
       os.ts2       <= (|os2) & ids_1q & ids_2 & is_ts2;
       os.inv       <= (|os2) & ids_1q & ids_2 & is_inv;
