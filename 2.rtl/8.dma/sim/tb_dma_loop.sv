@@ -42,7 +42,7 @@ module tb_dma_loop
 ;
 
   localparam int CLK_PERIOD = 10;
-  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
+  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // tl_free walks between these
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
   localparam int LW = $clog2(256 + 1);
   localparam int TO_W = 13;  // longer than the TL model ever holds an MRd back
@@ -99,10 +99,12 @@ module tb_dma_loop
   axis_if #(.DATA_W(DMA_REQ_W)) wr_req ();
   axis_if #(.DATA_W(DMA_WORD_W)) wr_dat ();
 
-  trn_rx_if cpl ();
-  trn_tx_if tx_tl ();
-  trn_tx_if tx_dn ();
-  trn_tx_if tx_csr ();
+  localparam core_rx_user_t CPL_USER = '{dma_csr: 1'b0, cpl: 1'b1, bar_hit: '0};  // a Completion
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) cpl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_tl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_dn ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_csr ();
+  trn_words_t tl_free;  // the TL's free TX beats
 
   dma_reader u_reader (
       .clk(clk), .rst_n(rst_n), .enable(rr.enable), .idle(r_idle),
@@ -137,25 +139,27 @@ module tb_dma_loop
       .s_axis_dma(strm), .m_axis_wr(wr_req), .m_axis_wd(wr_dat)
   );
 
-  // No backlog limit: this TL model's free_words stays near one TLP. Infinite NP
+  // No backlog limit: this TL model's tl_free stays near one TLP. Infinite NP
   // credits: no read waits for one. tb_dma_tx checks both.
   dma_tx #(
       .BACKLOG(0)
   ) u_tx (
       .clk(clk), .rst_n(rst_n), .id(REQ_ID), .bme(1'b1), .dn_req(1'b0), .fc_nph(8'h7F),
       .nph_in(1'b0), .s_axis_mrd(mrd), .s_axis_wr(wr_req), .s_axis_wd(wr_dat),
-      .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_dn(tx_dn)
+      .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_tl_free(tl_free), .tx_dn(tx_dn), .tx_dn_free(  /*LINT:OK*/)
   );
 
-  assign tx_csr.vld = 1'b0;
-  assign tx_csr.sof = 1'b0;
-  assign tx_csr.eof = 1'b0;
-  assign tx_csr.dat = '0;
+  assign tx_csr.tvalid = 1'b0;
+  assign tx_csr.tlast  = 1'b0;
+  assign tx_csr.tdata  = '0;
+  assign tx_csr.tkeep  = '1;
+  assign tx_csr.tuser  = '0;
 
-  assign tx_dn.vld = 1'b0;
-  assign tx_dn.sof = 1'b0;
-  assign tx_dn.eof = 1'b0;
-  assign tx_dn.dat = '0;
+  assign tx_dn.tvalid = 1'b0;
+  assign tx_dn.tlast  = 1'b0;
+  assign tx_dn.tdata  = '0;
+  assign tx_dn.tkeep  = '1;
+  assign tx_dn.tuser  = '0;
 
   // ---- The host: memory, MRds answered, MemWrs taken ---------------------------
 
@@ -190,19 +194,19 @@ module tb_dma_loop
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      tx_tl.rdy        <= 1'b0;
-      tx_tl.free_words <= trn_words_t'(40);
+      tx_tl.tready <= 1'b0;
+      tl_free      <= trn_words_t'(40);
     end
     else begin
       if ((urnd() % 2) == 0) begin
-        automatic int f = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
-        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
+        automatic int f = int'(tl_free) + ((urnd() % 2) ? 1 : -1);
+        tl_free <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
-      if (tx_tl.vld && tx_tl.rdy) begin
-        got.push_back(tx_tl.dat[63:32]);
-        got.push_back(tx_tl.dat[31:0]);
-        tl_mid <= ~tx_tl.eof;
-        if (tx_tl.eof) begin
+      if (tx_tl.tvalid && tx_tl.tready) begin
+        got.push_back(tx_tl.tdata[31:0]);
+        got.push_back(tx_tl.tdata[63:32]);
+        tl_mid <= ~tx_tl.tlast;
+        if (tx_tl.tlast) begin
           automatic dw0_t        h = dw0_t'(got[0]);
           automatic int          n = int'(tlp_length_dw(h));
           automatic bit          h4 = h.fmt[0];  // a 4-DW header
@@ -251,19 +255,18 @@ module tb_dma_loop
           got.delete();
         end
       end
-      if ((tx_tl.vld && tx_tl.rdy) ? !tx_tl.eof : tl_mid) tx_tl.rdy <= 1'b1;
-      else tx_tl.rdy <= (tx_tl.free_words >= trn_words_t'(TRN_TLP_MAX_BEATS));
+      if ((tx_tl.tvalid && tx_tl.tready) ? !tx_tl.tlast : tl_mid) tx_tl.tready <= 1'b1;
+      else tx_tl.tready <= (tl_free >= trn_words_t'(TRN_TLP_MAX_BEATS));
     end
   end
 
   // CplDs: a random open read a TLP, split at its RCB
   initial begin
-    cpl.vld = 1'b0;
-    cpl.eof = 1'b0;
-    cpl.dat = '0;
-    cpl.bar_hit = '0;
-    cpl.cpl = 1'b1;
-    cpl.dma_csr = 1'b0;
+    cpl.tvalid = 1'b0;
+    cpl.tlast  = 1'b0;
+    cpl.tdata  = '0;
+    cpl.tkeep  = '1;
+    cpl.tuser  = CPL_USER;
     forever begin
       @(posedge clk);
       if (jobs.size() != 0 && (urnd() % 2) == 0) begin
@@ -296,13 +299,13 @@ module tb_dma_loop
         jobs[i].sent += n;
         if (jobs[i].sent == jobs[i].dw) jobs.delete(i);
         for (int k = 0; k < d.size(); k += 2) begin
-          cpl.dat <= {d[k], (k + 1 < d.size()) ? d[k+1] : 32'h0};
-          cpl.eof <= (k + 2 >= d.size());
-          cpl.vld <= 1'b1;
+          cpl.tdata  <= {(k + 1 < d.size()) ? d[k+1] : 32'h0, d[k]};
+          cpl.tlast  <= (k + 2 >= d.size());
+          cpl.tvalid <= 1'b1;
           @(posedge clk);
         end
-        cpl.vld <= 1'b0;
-        cpl.eof <= 1'b0;
+        cpl.tvalid <= 1'b0;
+        cpl.tlast  <= 1'b0;
       end
     end
   end
@@ -325,7 +328,7 @@ module tb_dma_loop
   end
 
   always @(posedge clk) begin
-    if (tl_mid && !(tx_tl.vld && tx_tl.rdy)) begin
+    if (tl_mid && !(tx_tl.tvalid && tx_tl.tready)) begin
       tx_stall++;
       if (tx_stall == TX_STALL_MAX) begin
         $error("a TLP begun on TX has not ended in %0d clocks: TX hangs", TX_STALL_MAX);

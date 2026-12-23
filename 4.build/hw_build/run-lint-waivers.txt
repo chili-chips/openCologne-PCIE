@@ -37,11 +37,11 @@ verilator ^%Warning-UNUSEDSIGNAL: 4\.build/csr_build/generated-files/csr\.sv:[0-
 # Descriptor names: a signal or function argument of a tl_pkg header or
 # sideband type (*_dw0 ... *_dw3, *_hdr_*, *_tuser) reads only the fields it
 # needs
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/(5\.tlp|6\.trn_bridge|8\.dma)/[a-z_]+\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '[a-z0-9_]*(_dw[0-9]+|_hdr_[a-z0-9_]+|_tuser)'
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/((5\.tlp|6\.trn_bridge|8\.dma)/)?[a-z_]+\.sv:[0-9]+:[0-9]+: Bits of (signal|function variable) are not used: '[a-z0-9_]*(_dw[0-9]+|_hdr_[a-z0-9_]+|_tuser)'
 
 # AXI-Stream fields kept to the standard (as on openPCIE): the SOC does not
-# read the RX tkeep and tuser (rx_tuser_t), trn_rx drives them constant; on
-# TX the TL takes the length from the header and supports no qualifier
+# read the RX tkeep and tuser (rx_tuser_t, trn_rx drives the BAR hit); on TX
+# the TL takes the length from the header and supports no qualifier
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/6\.trn_bridge/axis_if\.sv:[0-9]+:[0-9]+: (Signal is not used: 'tkeep'|Bits of signal are not used: 'tkeep'\[6:0\]|Signal is not used: 'tuser')$
 
 # The DMA (8.dma, PLUS_DMA): byte addresses and offsets of DWs ([1:0] are
@@ -62,9 +62,9 @@ bench ^%Warning-UNUSEDPARAM: 2\.rtl/8\.dma/dma_pkg\.sv:[0-9]+:[0-9]+: Parameter 
 # CC_FIFO_40K moves 80 bits (SDP); dma_fifo uses the W it is given (64, 52)
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/8\.dma/dma_fifo\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'f_do'\[79:(64|52)\]$
 
-# trn_compat keeps the UG477 TX inputs this core does not support, so user
+# trn_compat keeps the UG477 TX inputs this core does not read or support, so user
 # logic written for TRN connects unchanged
-verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/trn_compat\.sv:[0-9]+:[0-9]+: Signal is not used: 'trn_(trem|tsrc_dsc|terrfwd|tstr|tecrc_gen)'$
+verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/trn_compat\.sv:[0-9]+:[0-9]+: Signal is not used: 'trn_(tsof|trem|tsrc_dsc|terrfwd|tstr|tecrc_gen)'$
 
 # tlp_rx takes the BARs and Max_Payload_Size out of what the configuration space says
 verilator ^%Warning-UNUSEDSIGNAL: 2\.rtl/5\.tlp/tlp_rx\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'cfg'\[[0-9:,]+\]$

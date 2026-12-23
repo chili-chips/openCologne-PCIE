@@ -7,30 +7,30 @@
 //--------------------------------------------------------------------------
 // Description:
 //   hw_pio: PIO in hardware for one BAR, Singular and Burst: it serves the
-//   BAR's MemWr and MemRd with no CPU. On TRN between the TL and trn_bridge,
-//   a wire for other BARs' TLPs:
+//   BAR's MemWr and MemRd with no CPU. On the TLP streams between the TL and
+//   trn_bridge (axis_if, trn_pkg), a wire for other BARs' TLPs:
 //
-//     TL --trn_rx--> [TLPs of BAR end here]  --rx_br--> on down (all others)
-//     TL <--trn_tx-- [our CplDs, or theirs]  <--tx_br-- from below
+//     TL --rx_tl--> [TLPs of BAR end here]  --rx_br--> on down (all others)
+//     TL <--tx_tl-- [our CplDs, or theirs]  <--tx_br-- from below
 //
 //   Behind it, in the 2^BAR_SIZE_BITS window: block RAM of RAM_SIZE_KB,
 //   aliased over it (SOC_IF 0), or at its start with the rest on soc (SOC_IF
 //   1; RAM 0: all on soc). Options, sizes and the soc contract: README.md.
 //
 //   MemWr: honours First and Last DW Byte Enables; byte enable i is bits
-//   [31-8i -: 8], big-endian on TRN. The TL drops a poisoned one.
+//   [31-8i -: 8], big-endian on the stream. The TL drops a poisoned one.
 //
 //   MemRd: one CplD per Max_Payload_Size block the read touches; an
 //   Endpoint's RCB is 128 bytes, and a CplD may span several (2.3.1.1). Byte
 //   Count and Lower Address: 2.2.9, 2.3.1.1. A read past the RAM wraps.
-//   Further TLPs of this BAR wait (rdy low) until the last CplD is sent;
+//   Further TLPs of this BAR wait (tready low) until the last CplD is sent;
 //   others keep flowing down.
 //
 //   RAM: two banks, even and odd DWs: a beat writes or reads two DWs at any
 //   DW address.
 //
-//   TX sharing: trn_bridge does not wait on trn_tx.rdy once it starts a TLP.
-//   So before its CplDs, hw_pio shows it no TX room (free_words 0), waits for
+//   TX sharing: trn_bridge does not wait on tready once it starts a TLP.
+//   So before its CplDs, hw_pio shows it no TX room (tx_br_free 0), waits for
 //   the TLP in flight to end, then owns TX until the last CplD. trn_bridge
 //   (openPCIE) is not changed.
 //==========================================================================
@@ -52,10 +52,12 @@ module hw_pio
     input  pcie_id_t   id,           // the core ID (cfg_if)
     input  pcie_size_e max_payload,  // Max_Payload_Size, as the host set it
 
-    trn_rx_if.dst      rx_tl,        // TLPs from the TL
-    trn_rx_if.src      rx_br,        // on down: all but ours
-    trn_tx_if.src      tx_tl,        // TLPs to the TL
-    trn_tx_if.dst      tx_br,        // from below
+    axis_if.slave      rx_tl,        // TLPs from the TL; tuser: core_rx_user_t
+    axis_if.master     rx_br,        // on down: all but ours
+    axis_if.master     tx_tl,        // TLPs to the TL
+    axis_if.slave      tx_br,        // from below
+    input  trn_words_t tx_tl_free,   // the TL's free TX beats (tl_top tx_free)
+    output trn_words_t tx_br_free,   // ... as below may see them
 
     soc_if.MST         soc           // the user's logic (SOC_IF)
 );
@@ -95,21 +97,25 @@ module hw_pio
 
   // ---- RX: our TLPs here, all others on down ---------------------------------------
 
-  logic      mine;  // the TLP is for our BAR
-  trn_dat_t  rx_beat;  // first DW in [31:0]
-  logic      rx_rdy;  // takes a beat of ours
-  logic      rx_take;
-  hdr_dw01_t rx_dw01;
-  hdr_dw23_t rx_dw23;
+  core_rx_user_t rx_tuser;  // the TLP's flags, on every beat
+  logic          mine;  // the TLP is for our BAR
+  trn_dat_t      rx_beat;  // first DW in [31:0]
+  logic          rx_rdy;  // takes a beat of ours
+  logic          rx_take;
+  hdr_dw01_t     rx_dw01;
+  hdr_dw23_t     rx_dw23;
 
   // BAR0 takes every request BAR1 and BAR2 left (below the DMA, cpl is 0)
-  assign mine    = (BAR == 0) ? ~rx_tl.cpl & ~|rx_tl.bar_hit.bar[2:1] : rx_tl.bar_hit.bar[BAR];
-  assign rx_beat = trn_dw_swap(rx_tl.dat);
+  assign rx_tuser = core_rx_user_t'(rx_tl.tuser);
+  assign mine    = (BAR == 0)
+                 ? ~rx_tuser.cpl & ~|rx_tuser.bar_hit.bar[2:1]
+                 : rx_tuser.bar_hit.bar[BAR];
+  assign rx_beat = rx_tl.tdata;
   assign rx_dw01 = hdr_dw01_t'(rx_beat);
   assign rx_dw23 = hdr_dw23_t'(rx_beat);
 
-  // (rx_br and rx_tl.rdy: at the end, with TX)
-  assign rx_take = rx_tl.vld & mine & rx_rdy;
+  // (rx_br and rx_tl.tready: at the end, with TX)
+  assign rx_take = rx_tl.tvalid & mine & rx_rdy;
 
   // where in the TLP the beat is
   typedef enum logic [1:0] {
@@ -148,7 +154,7 @@ module hw_pio
       h_attr <= '0;
     end
     else if (rx_take) begin
-      if (rx_tl.eof) begin
+      if (rx_tl.tlast) begin
         rx_pos <= RX_H01;
       end
       else if (rx_pos == RX_H01) begin
@@ -224,7 +230,7 @@ module hw_pio
   // always_comb: it also follows what slots() reads besides its argument (IEEE 1800 9.2.2.2.1)
   always_comb begin
     {w_beat, w_base, w_be_a, w_be_b} = slots(rx_take & h_wr & ~rx_soc);
-    {p_pay, p_base, p_be_a, p_be_b}  = slots(rx_tl.vld & mine & h_wr);
+    {p_pay, p_base, p_be_a, p_be_b}  = slots(rx_tl.tvalid & mine & h_wr);
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -366,7 +372,7 @@ module hw_pio
 
   assign rx_rdy   = (c_st == C_IDLE) & ~soc_hold;
   assign c_go     = rx_take & ~h_wr & (rx_pos == RX_H23);
-  assign c_beat   = (c_st == C_SEND) & tx_tl.rdy & c_ok;
+  assign c_beat   = (c_st == C_SEND) & tx_tl.tready & c_ok;
   assign rd_en    = c_beat;
 
   assign mps_256  = pcie_mps_256(max_payload);
@@ -420,7 +426,7 @@ module hw_pio
           if (hold_cnt != 2'd3) begin
             hold_cnt <= hold_cnt + 2'd1;
           end
-          else if (!br_mid && !tx_br.vld) begin
+          else if (!br_mid && !tx_br.tvalid) begin
             own  <= 1'b1;
             c_st <= C_PREP;
           end
@@ -450,8 +456,10 @@ module hw_pio
           c_st              <= C_WAIT;
         end
 
+        // Room for a largest TLP: the TL's tready is up then, and valid
+        // does not wait for it (AXI-Stream)
         C_WAIT: begin
-          if (tx_tl.rdy && tx_tl.free_words >= FREE_MIN) begin
+          if (tx_tl_free >= FREE_MIN) begin
             c_st <= C_SEND;
           end
         end
@@ -486,8 +494,8 @@ module hw_pio
     if (!rst_n) begin
       br_mid <= 1'b0;
     end
-    else if (tx_br.vld) begin
-      br_mid <= ~tx_br.eof;
+    else if (tx_br.tvalid) begin
+      br_mid <= ~tx_br.tlast;
     end
   end
 
@@ -512,7 +520,7 @@ module hw_pio
     logic            s_fetch;
     logic     [ 6:0] s_rleft;  // the CplD's DWs still to read
 
-    // a DW in the host's byte order (byte 0 in [7:0]), to and from TRN's
+    // a DW in the host's byte order (byte 0 in [7:0]), to and from the stream's
     function automatic logic [31:0] le(input logic [31:0] d);
       return {d[7:0], d[15:8], d[23:16], d[31:24]};
     endfunction
@@ -667,43 +675,41 @@ module hw_pio
     end
   end
 
-  // ---- The TRN outputs: ours, or a wire without ON ----------------------------------
+  // ---- The stream outputs: ours, or a wire without ON -------------------------------
   // pcie_core always instantiates it (iverilog#1957); without ON synthesis
   // removes the rest.
 
   if (ON) begin : g_on
-    assign rx_br.dat        = rx_tl.dat;
-    assign rx_br.eof        = rx_tl.eof;
-    assign rx_br.vld        = rx_tl.vld & ~mine;
-    assign rx_br.bar_hit    = rx_tl.bar_hit;
-    assign rx_br.cpl        = rx_tl.cpl;
-    assign rx_br.dma_csr    = rx_tl.dma_csr;
-    assign rx_tl.rdy        = mine ? rx_rdy : rx_br.rdy;
+    assign rx_br.tdata  = rx_tl.tdata;
+    assign rx_br.tkeep  = rx_tl.tkeep;
+    assign rx_br.tuser  = rx_tl.tuser;
+    assign rx_br.tlast  = rx_tl.tlast;
+    assign rx_br.tvalid = rx_tl.tvalid & ~mine;
+    assign rx_tl.tready = mine ? rx_rdy : rx_br.tready;
 
-    assign tx_tl.dat        = own ? trn_dw_swap(c_beat_dat)            : tx_br.dat;
-    assign tx_tl.sof        = own ? (c_st == C_SEND) & (c_j == '0)     : tx_br.sof;
-    assign tx_tl.eof        = own ? (c_st == C_SEND) & (c_j == c_last) : tx_br.eof;
-    assign tx_tl.vld        = own ? (c_st == C_SEND) & c_ok            : tx_br.vld;
-
-    assign tx_br.rdy        = tx_tl.rdy & ~own;
-    assign tx_br.free_words = (c_st == C_IDLE) ? tx_tl.free_words : '0;
+    assign tx_tl.tdata  = own ? c_beat_dat                         : tx_br.tdata;
+    assign tx_tl.tkeep  = own ? '1                                 : tx_br.tkeep;
+    assign tx_tl.tuser  = own ? '0                                 : tx_br.tuser;
+    assign tx_tl.tlast  = own ? (c_st == C_SEND) & (c_j == c_last) : tx_br.tlast;
+    assign tx_tl.tvalid = own ? (c_st == C_SEND) & c_ok            : tx_br.tvalid;
+    assign tx_br.tready = tx_tl.tready & ~own;
+    assign tx_br_free   = (c_st == C_IDLE) ? tx_tl_free : '0;
   end
   else begin : g_off
-    assign rx_br.dat        = rx_tl.dat;
-    assign rx_br.eof        = rx_tl.eof;
-    assign rx_br.vld        = rx_tl.vld;
-    assign rx_br.bar_hit    = rx_tl.bar_hit;
-    assign rx_br.cpl        = rx_tl.cpl;
-    assign rx_br.dma_csr    = rx_tl.dma_csr;
-    assign rx_tl.rdy        = rx_br.rdy;
+    assign rx_br.tdata  = rx_tl.tdata;
+    assign rx_br.tkeep  = rx_tl.tkeep;
+    assign rx_br.tuser  = rx_tl.tuser;
+    assign rx_br.tlast  = rx_tl.tlast;
+    assign rx_br.tvalid = rx_tl.tvalid;
+    assign rx_tl.tready = rx_br.tready;
 
-    assign tx_tl.dat        = tx_br.dat;
-    assign tx_tl.sof        = tx_br.sof;
-    assign tx_tl.eof        = tx_br.eof;
-    assign tx_tl.vld        = tx_br.vld;
-
-    assign tx_br.rdy        = tx_tl.rdy;
-    assign tx_br.free_words = tx_tl.free_words;
+    assign tx_tl.tdata  = tx_br.tdata;
+    assign tx_tl.tkeep  = tx_br.tkeep;
+    assign tx_tl.tuser  = tx_br.tuser;
+    assign tx_tl.tlast  = tx_br.tlast;
+    assign tx_tl.tvalid = tx_br.tvalid;
+    assign tx_br.tready = tx_tl.tready;
+    assign tx_br_free   = tx_tl_free;
 
     logic  unused;  // what only g_on reads
     assign unused = ^{own, c_beat_dat};

@@ -37,7 +37,7 @@ The diagram shows Gen1. Gen2 is [future work](#future-development); its clocks w
 
 To its user, our EP looks like the AMD Artix-7 EP: the `PCIE_2_1` hard macro in 64-bit EndPoint mode, cut to the features this core supports.
 
-- **`trn_tx_if` / `trn_rx_if` come from the TRN interface of `PCIE_2_1`**: the same handshakes, only the signals we use. [`trn_compat`](5.tlp/trn_compat.sv) maps them back to TRN for logic written for the hard macro, and lists what is missing ([mapping](5.tlp/README.md#trn-mapping)). The AXI-Stream user interface stays as it is.
+- **The TL's user side is AXI-Stream (`axis_if`), as the AXI wrapper of `PCIE_2_1`**: the handshakes of its TRN, only the signals we use, with the BAR hit in tuser. [`trn_compat`](5.tlp/trn_compat.sv) maps it to TRN for logic written for the hard macro, and lists what is missing ([mapping](5.tlp/README.md#trn-mapping)). The SOC's AXI-Stream interface stays as it is.
 - The soft TL answers configuration requests itself, as the hard macro does.
 - When in doubt, [UG477](../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf) decides.
 
@@ -49,7 +49,7 @@ To its user, our EP looks like the AMD Artix-7 EP: the `PCIE_2_1` hard macro in 
 |---|---|
 | `PCIE_2_1` hard macro: TL, DLL, LTSSM, MAC | soft RTL of our own: MAC/LTSSM ([3.mac](3.mac)), DLL ([4.dll](4.dll)) and TL ([5.tlp](5.tlp)) |
 | `phy_top`: `mac2phy` + GTP wrapper + `GTPE2` hard macros | `phy_top`: [`pipe_top`](2.pipe) + one `ccfpga_serdes` ([1.phy](1.phy)): `CC_SERDES` behind it on the chip, the open [SerDes BFM](https://github.com/chili-chips/openSERDES_BFM) (submodule `1.phy/2.openSERDES_BFM`) in simulation |
-| `trn_bridge`, `trn_if`, `axis_if`, `cfg_if`, `pcie_pkg` | the same ([6.trn_bridge](6.trn_bridge), [5.tlp](5.tlp)). `pcie_pkg` is merged into our `tl_pkg`; `trn_if` is split into `trn_tx_if` / `trn_rx_if` ([`trn_compat`](5.tlp/trn_compat.sv) maps them back), and `trn_bridge` sits on them instead of `PCIE_2_1` |
+| `trn_bridge`, `trn_if`, `axis_if`, `cfg_if`, `pcie_pkg` | the same ([6.trn_bridge](6.trn_bridge), [5.tlp](5.tlp)). `pcie_pkg` is merged into our `tl_pkg`; `trn_if` is replaced by `axis_if` streams ([`trn_compat`](5.tlp/trn_compat.sv) maps them back to TRN), and `trn_bridge` sits on them instead of `PCIE_2_1` |
 | SOC `soc_top` + PeakRDL CSR | the same ([7.soc](7.soc)), with an Rx window that takes any TLP, as an EP must see Memory requests |
 | eduBOS5 RISC-V core | copied unchanged from the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5) ([`7.soc/CPU.eduBOS5`](7.soc/CPU.eduBOS5)); the CPU comparison, formal proofs and WaveCrux views are in its [README](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md) |
 | co-sim VIP: VProc, pcieVHost as the EP, rv32 ISS | the same in [5.sim](../5.sim), pcieVHost as the RC; upstream copies in [`5.sim/vip`](../5.sim/vip/README.md) |
@@ -108,7 +108,7 @@ A `Posted` transaction: no response.
 | MAC | descrambles, follows the ordered sets, passes the words to the DLL | scrambles the DLL's Ack and UpdateFC DLLPs; inserts SKP ordered sets |
 | DLL | finds STP, checks LCRC and sequence number, strips the framing, hands the TLP to the TL on `dll_if` | schedules an Ack for it |
 | TL | checks the TLP (Malformed, Receiver Overflow), queues it as posted, decodes the BAR0 hit | an UpdateFC-P once the TLP has left its queue |
-| `trn_bridge` | TRN RX to `m_axis_rx` | |
+| `trn_bridge` | the TL's RX to `m_axis_rx`, with the BAR hit | |
 | SOC | the firmware writes its PIO memory | |
 
 ## (ii) Reception of a `MemRd` Request and Completion
@@ -120,7 +120,7 @@ A `Non-posted` transaction: the requester waits for a `Completion`.
 | SerDes, PHY, MAC, DLL | as for the MemWr | MAC: scrambling, SKP; SerDes: 8b/10b, serializer |
 | DLL | as for the MemWr | sequence number, LCRC, STP/END; holds the CplD in its retry buffer until Acked, replays it on a Nak |
 | TL | queues it as non-posted; `tlp_rx_dispatch` takes it only after every posted TLP received before it | the TX buffer takes the CplD whole; `tlp_tx` sends it when the link partner has the credits |
-| `trn_bridge` | TRN RX to `m_axis_rx` | `s_axis_tx` to TRN TX, throttled by `free_words` |
+| `trn_bridge` | the TL's RX to `m_axis_rx`, with the BAR hit | `s_axis_tx` to the TL's TX, throttled by `tx_free` |
 | SOC | the firmware reads its PIO memory | builds the CplD: Completer ID from `cfg`, Requester ID and Tag of the MemRd |
 
 Configuration requests stop in the TL: `config_space` answers them and `cpl_gen` builds the completion. So do Unsupported Requests.
@@ -208,8 +208,8 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 
 TLPs go between TL and DLL on AXI-Stream (`axis_if`). The TL starts a TLP only while `tready` is high, and marks the last word of an odd-DW TLP with tkeep `0Fh`.
 
-## 4) TL (trn_tx_if, trn_rx_if)
-The user side of the TL: 64-bit TLP beats on `trn_tx_if` / `trn_rx_if`, derived from the TRN bus of the Artix-7 `PCIE_2_1` hard macro ([mapping](5.tlp/README.md#trn-mapping)).
+## 4) TL (axis_if)
+The user side of the TL: 64-bit TLP beats on two `axis_if` streams, the handshakes of the TRN bus of the Artix-7 `PCIE_2_1` hard macro ([mapping](5.tlp/README.md#trn-mapping)).
 
 #### TLP generation and reception
 
@@ -264,7 +264,7 @@ The TL's `config_space` answers the host's CfgRd0/CfgWr0 in hardware, as AMD's `
 The rest of the logic gets, through `cfg_if`: Bus and Device Number, Bus Master Enable, MSI Enable, and the Command and Device Control registers whole (Max_Payload_Size, Max_Read_Request_Size). Register list: [5.tlp](5.tlp/README.md#configuration-space).
 
 ## 6) axis_if and TRN2PIO Bridge
-[`trn_bridge`](6.trn_bridge) (`trn_rx`, `trn_tx`, `trn_tx_throttle`) comes from openPCIE, cut to what this core uses. It turns the TRN bus into the SOC's two 64-bit AXI-Stream streams (`axis_if`), as the AXI wrapper of `PCIE_2_1` does. Behind it, with `PLUS_EDUBOS5` = 1, `soc_top` runs the PIO TestApp firmware on eduBOS5: it serves the MemWr and MemRd to BAR0 from its memory and builds the completions ([7.soc](7.soc/README.md), [3.sw](../3.sw/README.md)). The default build answers BAR0 in hardware instead (`hw_pio`, [below](#without-the-cpu-plus_edubos5--0)).
+[`trn_bridge`](6.trn_bridge) (`trn_rx`, `trn_tx`, `trn_tx_throttle`) comes from openPCIE, cut to what this core uses. It hands the TL's streams on to the SOC's two 64-bit AXI-Stream streams (`axis_if`), as the AXI wrapper of `PCIE_2_1` does, and throttles the SOC's TX. Behind it, with `PLUS_EDUBOS5` = 1, `soc_top` runs the PIO TestApp firmware on eduBOS5: it serves the MemWr and MemRd to BAR0 from its memory and builds the completions ([7.soc](7.soc/README.md), [3.sw](../3.sw/README.md)). The default build answers BAR0 in hardware instead (`hw_pio`, [below](#without-the-cpu-plus_edubos5--0)).
 
 The same TLPs on both sides of `trn_bridge` ([byte order](5.tlp/README.md#byte-order)):
 
@@ -330,11 +330,11 @@ Without the CPU, the design takes 1,743 to 2,035 fewer `CPE_LT`. Size and speed 
 
 With the CPU (`PLUS_EDUBOS5 = 1`), every BAR0 request is a trip through the EP's firmware: fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that a [`hw_pio`](5.tlp/hw_pio.sv) answers in hardware, one 64-bit beat a clock. The host's CPU still moves the data, which is what makes it PIO.
 
-**Where it sits.** On TRN, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit. BAR2 requests stop here; everything else passes on to the SOC unchanged:
+**Where it sits.** On the TL's streams, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit. BAR2 requests stop here; everything else passes on to the SOC unchanged:
 
 ```
-TL --trn_rx--> hw_pio --> trn_bridge --> SOC     BAR2 MemWr/MemRd end in the hw_pio
-TL <--trn_tx-- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
+TL --rx_tl---> hw_pio --> trn_bridge --> SOC     BAR2 MemWr/MemRd end in the hw_pio
+TL <--tx_tl--- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 ```
 
 **MemWr.** Every payload DW is written, with the First and Last DW Byte Enables. The RAM has two banks, even and odd DWs, so each beat writes two neighbouring DWs at any DW address. A poisoned MemWr never gets here: the TL drops it.

@@ -6,68 +6,48 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   trn_tx: TLPs from the SOC's AXI-Stream to the TL (trn_tx_if), with the DWs swapped.
+//   trn_tx: TLPs from the SOC's AXI-Stream to the TL, through a register.
 //==========================================================================
 
 module trn_tx
   import trn_pkg::*;
 (
-    axis_if.slave s_axis_tx,
-    trn_tx_if.src trn_tx,     // TLPs to the TL
+    axis_if.slave  s_axis_tx,
+    axis_if.master tx_tl,      // TLPs to the TL
 
-    input  logic  clk,
-    input  logic  core_rst_n
+    input  logic   clk,
+    input  logic   core_rst_n
 );
 
-
   logic [TRN_DATA_W-1:0] beat_tdata;
-  logic                  beat_tvalid;
   logic                  beat_tlast;
-
-  logic                  trn_pkt_started;
   logic                  beat_rdy;
 
   logic  axi_beat_live;
   assign axi_beat_live = s_axis_tx.tvalid & s_axis_tx.tready;
 
-  assign trn_tx.dat    = trn_dw_swap(beat_tdata);
-
-  assign trn_tx.sof    = beat_tvalid & ~trn_pkt_started;
-
-  always_ff @(posedge clk or negedge core_rst_n) begin
-    if (!core_rst_n) begin
-      trn_pkt_started <= 1'b0;
-    end
-    else begin
-      if (trn_tx.sof && trn_tx.vld && trn_tx.rdy && !trn_tx.eof) begin
-        trn_pkt_started <= 1'b1;
-      end
-      else if (trn_pkt_started && trn_tx.eof && trn_tx.vld) begin
-        trn_pkt_started <= 1'b0;
-      end
-    end
-  end
-
-  assign trn_tx.eof = beat_tlast;
+  assign tx_tl.tdata   = beat_tdata;
+  assign tx_tl.tlast   = beat_tlast;
 
   // s_axis_tx.tkeep and tuser are not read. The TL takes the length from
   // the header and supports no TX qualifier (see trn_compat).
+  assign tx_tl.tkeep   = '1;
+  assign tx_tl.tuser   = '0;
+
   always_ff @(posedge clk or negedge core_rst_n) begin
     if (!core_rst_n) begin
-      beat_tdata  <= {TRN_DATA_W{1'b0}};
-      beat_tvalid <= 1'b0;
-      beat_tlast  <= 1'b0;
-      beat_rdy    <= 1'b0;
+      beat_tdata <= {TRN_DATA_W{1'b0}};
+      beat_tlast <= 1'b0;
+      beat_rdy   <= 1'b0;
     end
     else begin
-      beat_tdata  <= s_axis_tx.tdata;
-      beat_tvalid <= s_axis_tx.tvalid;
-      beat_tlast  <= s_axis_tx.tlast;
-      beat_rdy    <= axi_beat_live;
+      beat_tdata <= s_axis_tx.tdata;
+      beat_tlast <= s_axis_tx.tlast;
+      beat_rdy   <= axi_beat_live;
     end
   end
 
-  assign trn_tx.vld = beat_rdy;
+  assign tx_tl.tvalid = beat_rdy;
 
 endmodule : trn_tx
 // -----------------------------------------------------------------------------

@@ -146,7 +146,7 @@ Two major parts:
 - **PCIE-capable SerDes:** Cologne Chip's **proprietary** mixed-signal hard IP, in a thin soft wrapper (_phy_top_) with a standard PIPE interface. In simulation, our open [openSERDES_BFM](https://github.com/chili-chips/openSERDES_BFM) stands in for it, and runs faster.
 - **PCIE protocol stack:** soft RTL. PIPE and MAC/LTSSM started in [gatemate-pipe](https://github.com/colognechip/gatemate-pipe), a repo Cologne Chip hosts; we rewrote both in December 2026. The eduBOS5 RISC-V SOC is optional (`PLUS_EDUBOS5`); by default, BAR0 is answered in hardware (`hw_pio`).
 
-> **TRN-compatible:** the TL's user interface (`trn_tx_if` / `trn_rx_if`) is the TRN interface of AMD's Artix-7 `PCIE_2_1` in EndPoint mode, cut to the signals we use. `trn_compat` maps it back for user logic written for that hard macro, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
+> **TRN-compatible:** the TL's user interface is AXI-Stream with the handshakes of the TRN interface of AMD's Artix-7 `PCIE_2_1` in EndPoint mode, cut to the signals we use. `trn_compat` maps it to TRN for user logic written for that hard macro, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
 
 <div align="center">
   <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on TRN, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
@@ -156,7 +156,7 @@ Details: [2.rtl/README.md](2.rtl/README.md)
 
 ### Feature Matrix
 
-A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **bonus**: beyond the original scope ([all of them](#bonus-features)). Full tables per layer: [MAC](2.rtl/README.md#2-mac-physical-layer-to-pipe), [DLL](2.rtl/README.md#3-dll-dll_if), [TL](2.rtl/README.md#4-tl-trn_tx_if-trn_rx_if), [configuration space](2.rtl/README.md#5-type-0-configuration-space).
+A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **bonus**: beyond the original scope ([all of them](#bonus-features)). Full tables per layer: [MAC](2.rtl/README.md#2-mac-physical-layer-to-pipe), [DLL](2.rtl/README.md#3-dll-dll_if), [TL](2.rtl/README.md#4-tl-axis_if), [configuration space](2.rtl/README.md#5-type-0-configuration-space).
 
 | Layer | Feature | | Notes |
 |---|---|---|---|

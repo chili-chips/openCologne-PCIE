@@ -27,7 +27,7 @@ package axis_pkg;
   } tx_tuser_t;
 
   // m_axis_rx_tuser on the 64-bit interface (UG477 table 2-10); is_sof and
-  // is_eof ([21:10]) are 128-bit only. trn_rx drives it 0.
+  // is_eof ([21:10]) are 128-bit only. trn_rx drives bar_hit, the rest 0.
   typedef struct packed {
     logic     rsvd;      // [9]
     bar_hit_t bar_hit;   // [8:2]

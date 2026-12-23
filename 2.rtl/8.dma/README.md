@@ -11,13 +11,13 @@ With DMA the EP becomes a Requester. Once Bus Master Enable is set, it reads and
 [`dma_top`](dma_top.sv) sits on TRN between the TL and the `hw_pio` blocks, in [`pcie_core`](../pcie_core.sv):
 
 ```
-TL --trn_rx--+--> hw_pio   --> trn_bridge --> SOC     requests to the PIO, as before
+TL --rx_tl---+--> hw_pio   --> trn_bridge --> SOC     requests to the PIO, as before
               |--> dma_csr     BAR0 0x8000-0xFFFF: registers, CplDs, MSI
               `--> dma_tags    Completions --> Reader --> loopback --> Writer
-TL <--trn_tx-- dma_tx <-- hw_pio   <-- trn_bridge <-- SOC            MRd, MemWr, CplD between their TLPs
+TL <--tx_tl--- dma_tx <-- hw_pio   <-- trn_bridge <-- SOC            MRd, MemWr, CplD between their TLPs
 ```
 
-The TL flags each TLP on `trn_rx`, on all its beats: `cpl` for a Completion, `dma_csr` for a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF` (address bit 15; a 4-DW one goes to the firmware). `dma_top` splits on these flags the way a `hw_pio` splits off its BAR, so no beat waits.
+The TL flags each TLP in tuser of its RX stream (`core_rx_user_t`), on all its beats: `cpl` for a Completion, `dma_csr` for a 3-DW MemRd or MemWr to BAR0 `0x8000`-`0xFFFF` (address bit 15; a 4-DW one goes to the firmware). `dma_top` splits on these flags the way a `hw_pio` splits off its BAR, so no beat waits.
 
 | Block | LitePCIe | What it does |
 |---|---|---|

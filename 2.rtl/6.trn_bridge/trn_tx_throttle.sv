@@ -13,16 +13,17 @@
 module trn_tx_throttle
   import trn_pkg::*;
 (
-    input  logic  s_axis_tx_tvalid,  // the SOC's AXIS TX handshake
-    input  logic  s_axis_tx_tlast,
-    output logic  s_axis_tx_tready,  // low while paused
-    trn_tx_if.src trn_tx,            // rdy, free_words
+    input  logic       s_axis_tx_tvalid,  // the SOC's AXIS TX handshake
+    input  logic       s_axis_tx_tlast,
+    output logic       s_axis_tx_tready,  // low while paused
+    input  logic       tl_tready,         // the TL takes TLPs
+    input  trn_words_t tx_free,           // ... and has this many free beats
 
-    input  logic  clk,
-    input  logic  core_rst_n
+    input  logic       clk,
+    input  logic       core_rst_n
 );
 
-  // A largest TLP, plus 2 beats of the TLP before that free_words does not
+  // A largest TLP, plus 2 beats of the TLP before that tx_free does not
   // count yet (one on s_axis_tx, one in trn_tx's beat register), plus 2 of
   // margin.
   localparam trn_words_t FREE_MIN = trn_words_t'(TRN_TLP_MAX_BEATS + 4);
@@ -56,13 +57,13 @@ module trn_tx_throttle
       rdy_pause <= 1'b1;
     end
     else begin
-      if (trn_tx.rdy) begin
+      if (tl_tready) begin
         rdy_pause <= 1'b0;
       end
     end
   end
 
-  assign free_low_trig = (trn_tx.free_words < FREE_MIN);
+  assign free_low_trig = (tx_free < FREE_MIN);
 
   always_ff @(posedge clk or negedge core_rst_n) begin
     if (!core_rst_n) begin

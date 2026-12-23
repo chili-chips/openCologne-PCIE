@@ -7,7 +7,8 @@
 //--------------------------------------------------------------------------
 // Description:
 //   dma_top: LitePCIe's DMA, one channel. PLUS_DMA puts it into pcie_core,
-//   on TRN between the TL and the hw_pio blocks:
+//   on the TLP streams (axis_if, trn_pkg) between the TL and the hw_pio
+//   blocks:
 //
 //     TL --rx_tl--+--rx_dn--> hw_pio --> trn_bridge
 //                 |  `--> dma_csr (BAR0 0x8000-0xFFFF): registers, MSI
@@ -44,21 +45,23 @@ module dma_top
   import trn_pkg::*;
   import dma_pkg::*;
 (
-    input  logic      clk,
-    input  logic      rst_n,
+    input  logic       clk,
+    input  logic       rst_n,
 
     // the TL's sideband: our ID, enables, MPS and MRRS, the reads sent, NP credits
-    cfg_if.mon        cfg,
-    input  logic      link_up,
-    output logic      msi_req,   // to cfg.int_req, held until cfg.int_rdy
-    output cpl_err_t  cpl_err,   // failed reads, to the Status registers
-    output logic      rd_pend,   // reads outstanding: Transactions Pending
-    input  link_cnt_t link_cnt,  // link_counters, for the DMA test's record
+    cfg_if.mon         cfg,
+    input  logic       link_up,
+    output logic       msi_req,     // to cfg.int_req, held until cfg.int_rdy
+    output cpl_err_t   cpl_err,     // failed reads, to the Status registers
+    output logic       rd_pend,     // reads outstanding: Transactions Pending
+    input  link_cnt_t  link_cnt,    // link_counters, for the DMA test's record
 
-    trn_rx_if.dst     rx_tl,     // from the TL
-    trn_rx_if.src     rx_dn,     // requests on: hw_pio / trn_bridge
-    trn_tx_if.src     tx_tl,     // to the TL
-    trn_tx_if.dst     tx_dn      // from hw_pio / trn_bridge
+    axis_if.slave      rx_tl,       // from the TL; tuser: core_rx_user_t
+    axis_if.master     rx_dn,       // requests on: hw_pio / trn_bridge
+    axis_if.master     tx_tl,       // to the TL
+    axis_if.slave      tx_dn,       // from hw_pio / trn_bridge
+    input  trn_words_t tx_tl_free,  // the TL's free TX beats (tl_top tx_free)
+    output trn_words_t tx_dn_free   // ... as the blocks below may see them
 );
 
   // ---- MPS and MRRS, in bytes ----------------------------------------------
@@ -87,32 +90,52 @@ module dma_top
 
   // ---- RX: Completions, register requests, the rest -------------------------
 
-  trn_rx_if rx_cpl ();
-  trn_rx_if rx_csr ();
-  trn_tx_if tx_csr ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(core_rx_user_t))
+  ) rx_cpl ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(core_rx_user_t))
+  ) rx_csr ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (CORE_TX_USER_W)
+  ) tx_csr ();
 
-  // The TL marks every beat of a TLP (rx_tl.cpl, rx_tl.dma_csr, from
-  // tlp_rx), so no beat waits here, as in hw_pio. rx_tl.rdy is the chosen
-  // way's rdy, in the same clock.
-  assign rx_cpl.dat     = rx_tl.dat;
-  assign rx_cpl.eof     = rx_tl.eof;
-  assign rx_cpl.vld     = rx_tl.vld & rx_tl.cpl;
-  assign rx_cpl.bar_hit = '0;
-  assign rx_cpl.cpl     = 1'b1;
-  assign rx_cpl.dma_csr = 1'b0;
-  assign rx_csr.dat     = rx_tl.dat;
-  assign rx_csr.eof     = rx_tl.eof;
-  assign rx_csr.vld     = rx_tl.vld & rx_tl.dma_csr;
-  assign rx_csr.bar_hit = '0;
-  assign rx_csr.cpl     = 1'b0;
-  assign rx_csr.dma_csr = 1'b1;
-  assign rx_dn.dat      = rx_tl.dat;
-  assign rx_dn.eof      = rx_tl.eof;
-  assign rx_dn.vld      = rx_tl.vld & ~rx_tl.cpl & ~rx_tl.dma_csr;
-  assign rx_dn.bar_hit  = rx_tl.bar_hit;
-  assign rx_dn.cpl      = 1'b0;  // with the DMA in, no Completion reaches the SOC
-  assign rx_dn.dma_csr  = 1'b0;
-  assign rx_tl.rdy      = rx_tl.cpl ? rx_cpl.rdy : rx_tl.dma_csr ? rx_csr.rdy : rx_dn.rdy;
+  localparam core_rx_user_t CPL_TUSER = '{dma_csr: 1'b0, cpl: 1'b1, bar_hit: '0};
+  localparam core_rx_user_t CSR_TUSER = '{dma_csr: 1'b1, cpl: 1'b0, bar_hit: '0};
+
+  core_rx_user_t rx_tuser;  // the TLP's flags
+  core_rx_user_t dn_tuser;  // ... as the blocks below see them
+
+  assign rx_tuser = core_rx_user_t'(rx_tl.tuser);
+  always_comb begin
+    dn_tuser         = rx_tuser;
+    dn_tuser.cpl     = 1'b0;  // with the DMA in, no Completion reaches the SOC
+    dn_tuser.dma_csr = 1'b0;
+  end
+
+  // The TL marks every beat of a TLP (cpl, dma_csr in tuser, from tlp_rx),
+  // so no beat waits here, as in hw_pio. rx_tl.tready is the chosen way's
+  // tready, in the same clock.
+  assign rx_cpl.tdata = rx_tl.tdata;
+  assign rx_cpl.tkeep = rx_tl.tkeep;
+  assign rx_cpl.tuser = CPL_TUSER;
+  assign rx_cpl.tlast = rx_tl.tlast;
+  assign rx_cpl.tvalid = rx_tl.tvalid & rx_tuser.cpl;
+  assign rx_csr.tdata = rx_tl.tdata;
+  assign rx_csr.tkeep = rx_tl.tkeep;
+  assign rx_csr.tuser = CSR_TUSER;
+  assign rx_csr.tlast = rx_tl.tlast;
+  assign rx_csr.tvalid = rx_tl.tvalid & rx_tuser.dma_csr;
+  assign rx_dn.tdata = rx_tl.tdata;
+  assign rx_dn.tkeep = rx_tl.tkeep;
+  assign rx_dn.tuser = dn_tuser;
+  assign rx_dn.tlast = rx_tl.tlast;
+  assign rx_dn.tvalid = rx_tl.tvalid & ~rx_tuser.cpl & ~rx_tuser.dma_csr;
+  assign rx_tl.tready  = rx_tuser.cpl ? rx_cpl.tready
+                       : rx_tuser.dma_csr ? rx_csr.tready : rx_dn.tready;
 
   // ---- Registers and MSI ---------------------------------------------------
 
@@ -335,14 +358,14 @@ module dma_top
   dw0_t dn_dw0;
   logic  dn_first;  // the next beat down is a TLP's first
   logic  dn_req;
-  assign dn_dw0 = dw0_t'(rx_dn.dat[31:0]);
-  assign dn_req = rx_dn.vld & rx_dn.rdy & dn_first & ~tlp_has_data(dn_dw0);
+  assign dn_dw0 = dw0_t'(rx_dn.tdata[31:0]);
+  assign dn_req = rx_dn.tvalid & rx_dn.tready & dn_first & ~tlp_has_data(dn_dw0);
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       dn_first <= 1'b1;
     end
-    else if (rx_dn.vld && rx_dn.rdy) begin
-      dn_first <= rx_dn.eof;
+    else if (rx_dn.tvalid && rx_dn.tready) begin
+      dn_first <= rx_dn.tlast;
     end
   end
 
@@ -363,7 +386,9 @@ module dma_top
       .s_axis_wd  (wr_dat),
       .tx_csr     (tx_csr),
       .tx_tl      (tx_tl),
-      .tx_dn      (tx_dn)
+      .tx_tl_free (tx_tl_free),
+      .tx_dn      (tx_dn),
+      .tx_dn_free (tx_dn_free)
   );
 
 endmodule : dma_top

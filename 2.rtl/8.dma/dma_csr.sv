@@ -58,8 +58,8 @@ module dma_csr
     input  logic          [12:0] mrrs_bytes,
     input  logic          [12:0] mps_bytes,
 
-    trn_rx_if.dst                rx,          // requests to BAR0 0x8000-0xFFFF
-    trn_tx_if.src                tx,          // their CplDs
+    axis_if.slave                rx,          // requests to BAR0 0x8000-0xFFFF
+    axis_if.master               tx,          // their CplDs
 
     // pcie_dma0: the Writer's table and engine, then the Reader's
     output dma_chan_ctl_t        w_ctl,
@@ -205,7 +205,7 @@ module dma_csr
   logic      [31:0] wr_val;
   logic             take;
 
-  assign beat   = trn_dw_swap(rx.dat);
+  assign beat   = rx.tdata;
   assign b_dw01 = hdr_dw01_t'(beat);
   assign b_dw23 = hdr_dw23_t'(beat);
   assign b_off  = b_dw23.dw2.addr_lo[14:0];
@@ -228,7 +228,6 @@ module dma_csr
   logic     [ 5:0] c_n;  // the DWs of the next CplD: to the 128-byte boundary, at most
   logic     [31:0] rd;  // the register at q_off, as on the wire
   logic     [63:0] o_dat;  // first DW in [31:0]
-  logic            o_sof;
   logic            o_eof;
   logic            o_vld;
   logic            o_go;  // the output register is free, or is read now
@@ -259,23 +258,27 @@ module dma_csr
     c_dw2.lower_addr = {q_off[6:2], c_first ? c_lo : 2'd0};
   end
 
-  assign rd     = dw_byte_swap(rd_reg(q_off));
-  assign tx.dat = trn_dw_swap(o_dat);
-  assign tx.sof = o_vld & o_sof;
-  assign tx.eof = o_vld & o_eof;
-  assign tx.vld = o_vld;
-  assign o_go   = ~o_vld | tx.rdy;
+  assign rd = dw_byte_swap(rd_reg(q_off));
+  assign tx.tdata = o_dat;
+  assign tx.tkeep = '1;
+  assign tx.tuser = '0;
+  assign tx.tlast = o_vld & o_eof;
+  assign tx.tvalid = o_vld;
+  assign o_go = ~o_vld | tx.tready;
 
   // no new request before the CplD's last beat is out
-  assign rx.rdy = ((st == Q_H01) & ~o_vld) | (st == Q_H2) | (st == Q_DROP) | ((st == Q_WR) & q_hi);
-  assign take   = rx.vld & rx.rdy;
+  assign rx.tready = ((st == Q_H01) & ~o_vld)
+                   | (st  == Q_H2)
+                   | (st  == Q_DROP)
+                   | ((st == Q_WR) & q_hi);
+  assign take = rx.tvalid & rx.tready;
 
   // the register writes: one a clock
   always_comb begin
     wr_en  = 1'b0;
     wr_off = q_off;
     wr_val = dw_byte_swap(beat[63:32]);
-    if (rx.vld) begin
+    if (rx.tvalid) begin
       unique case (st)
         Q_H2: begin
           wr_en  = tlp_has_data(q_dw0) & ~tlp_4dw(q_dw0);  // not a 4-DW header's DW2
@@ -301,12 +304,11 @@ module dma_csr
       q_cn   <= '0;
       q_hi   <= 1'b0;
       o_dat  <= '0;
-      o_sof  <= 1'b0;
       o_eof  <= 1'b0;
       o_vld  <= 1'b0;
     end
     else begin
-      if (tx.rdy) begin
+      if (tx.tready) begin
         o_vld <= 1'b0;
       end
       unique case (st)
@@ -314,7 +316,7 @@ module dma_csr
           if (take) begin
             q_dw0 <= b_dw01.dw0;
             q_dw1 <= b_dw01.dw1.req;
-            st    <= rx.eof ? Q_H01 : Q_H2;
+            st    <= rx.tlast ? Q_H01 : Q_H2;
           end
         end
         Q_H2: begin
@@ -322,12 +324,12 @@ module dma_csr
             q_off <= b_off + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
             // a 4-DW header never comes (a_3dw); if one did, it is dropped
             if (tlp_4dw(q_dw0)) begin
-              st <= rx.eof ? Q_H01 : Q_DROP;
+              st <= rx.tlast ? Q_H01 : Q_DROP;
             end
             else if (tlp_has_data(q_dw0)) begin  // MemWr: its first DW is written now
               q_left <= tlp_length_dw(q_dw0) - 11'd1;
               q_hi   <= 1'b0;
-              st     <= rx.eof ? Q_H01 : Q_WR;
+              st     <= rx.tlast ? Q_H01 : Q_WR;
             end
             else begin  // MemRd: the CplD
               q_left <= tlp_length_dw(q_dw0);
@@ -336,13 +338,13 @@ module dma_csr
           end
         end
         Q_WR: begin
-          if (rx.vld) begin
+          if (rx.tvalid) begin
             if (q_left != '0) begin
               q_off  <= q_off + 15'd4;
               q_left <= q_left - 11'd1;
             end
             q_hi <= ~q_hi;
-            if (q_hi && rx.eof) begin
+            if (q_hi && rx.tlast) begin
               st <= Q_H01;
             end
           end
@@ -350,7 +352,6 @@ module dma_csr
         Q_C0: begin  // a CplD's header, once the output register is free
           if (o_go) begin
             o_dat <= {c_dw1, c_dw0};
-            o_sof <= 1'b1;
             o_eof <= 1'b0;
             o_vld <= 1'b1;
             q_cn  <= c_n;
@@ -360,7 +361,6 @@ module dma_csr
         Q_C1: begin  // DW2 and the first register
           if (o_go) begin
             o_dat  <= {rd, c_dw2};
-            o_sof  <= 1'b0;
             o_eof  <= (q_cn == 6'd1);
             o_vld  <= 1'b1;
             q_left <= q_left - 11'd1;
@@ -396,7 +396,7 @@ module dma_csr
           end
         end
         Q_DROP: begin
-          if (take && rx.eof) begin
+          if (take && rx.tlast) begin
             st <= Q_H01;
           end
         end

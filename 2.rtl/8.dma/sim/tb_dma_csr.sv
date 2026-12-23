@@ -42,8 +42,9 @@ module tb_dma_csr
 
   always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
 
-  trn_rx_if rx ();
-  trn_tx_if tx ();
+  localparam core_rx_user_t RX_USER = '{dma_csr: 1'b1, cpl: 1'b0, bar_hit: '0};  // a request to dma_csr
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx ();
 
   dma_chan_ctl_t w_ctl, r_ctl;  // the DUT's channel registers
   dma_chan_sta_t w_sta, r_sta;
@@ -74,7 +75,7 @@ module tb_dma_csr
   int n_we_w = 0, n_we_r = 0, n_rst_w = 0, n_rst_r = 0;
 
   always @(posedge clk) begin
-    tx.rdy <= (urnd() % 3) != 0;
+    tx.tready <= (urnd() % 3) != 0;
     if (w_ctl.we_stb) n_we_w++;
     if (r_ctl.we_stb) n_we_r++;
     if (w_ctl.we_stb) w_msb_pushed <= w_ctl.addr_msb;
@@ -90,17 +91,17 @@ module tb_dma_csr
     end
   endtask
 
-  // a TLP on rx, DWs in order (TRN: first DW in [63:32])
+  // a TLP on rx, DWs in order (first DW in [31:0])
   task automatic send(input logic [31:0] d[$]);
     for (int k = 0; k < d.size(); k += 2) begin
-      rx.dat <= {d[k], (k + 1 < d.size()) ? d[k+1] : 32'h0};
-      rx.eof <= (k + 2 >= d.size());
-      rx.vld <= 1'b1;
+      rx.tdata  <= {(k + 1 < d.size()) ? d[k+1] : 32'h0, d[k]};
+      rx.tlast  <= (k + 2 >= d.size());
+      rx.tvalid <= 1'b1;
       @(posedge clk);
-      while (!rx.rdy) @(posedge clk);
+      while (!rx.tready) @(posedge clk);
     end
-    rx.vld <= 1'b0;
-    rx.eof <= 1'b0;
+    rx.tvalid <= 1'b0;
+    rx.tlast  <= 1'b0;
   endtask
 
   // writel: n DWs from offset off of BAR0, host values (little endian)
@@ -183,14 +184,10 @@ module tb_dma_csr
       automatic logic [ 6:0] la = 7'(a) | ((dw == 0) ? 7'(lo) : 7'd0);
       forever begin
         @(posedge clk);
-        if (tx.vld && tx.rdy) begin
-          if ((c.size() == 0) != tx.sof) begin
-            $error("CplD: sof %0d at DW %0d", tx.sof, c.size());
-            errors++;
-          end
-          c.push_back(tx.dat[63:32]);
-          c.push_back(tx.dat[31:0]);
-          if (tx.eof) break;
+        if (tx.tvalid && tx.tready) begin
+          c.push_back(tx.tdata[31:0]);
+          c.push_back(tx.tdata[63:32]);
+          if (tx.tlast) break;
         end
       end
       g0 = dw0_t'(c[0]);
@@ -226,12 +223,11 @@ module tb_dma_csr
 
   initial begin
     automatic logic [31:0] v[$];
-    rx.vld  = 1'b0;
-    rx.eof  = 1'b0;
-    rx.dat  = '0;
-    rx.bar_hit = '0;
-    rx.cpl = 1'b0;
-    rx.dma_csr = 1'b1;
+    rx.tvalid = 1'b0;
+    rx.tlast  = 1'b0;
+    rx.tdata  = '0;
+    rx.tkeep  = '1;
+    rx.tuser  = RX_USER;
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     repeat (3) @(posedge clk);

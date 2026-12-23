@@ -6,11 +6,11 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   dma_tx: puts the DMA's TLPs onto TRN TX, sharing the Tx side with the
+//   dma_tx: puts the DMA's TLPs onto the TX stream, sharing it with the
 //   blocks below it (hw_pio, trn_bridge; diagram in dma_top).
 //
 //   TLPs:
-//   - CplD: dma_csr's, whole TLPs on tx_csr (valid on every beat), passed
+//   - CplD: dma_csr's, whole TLPs on tx_csr (tvalid on every beat), passed
 //     through. They go first in the DMA's turn, so register reads stay quick.
 //   - MRd: from dma_tags, 2 beats.
 //   - MemWr: a header (s_axis_wr), then wr.dw / 2 64-bit data words (s_axis_wd). Host
@@ -26,7 +26,7 @@
 //
 //   Sharing: trn_bridge sends a TLP whole once it starts, so the DMA takes
 //   the Tx side only between TLPs, as hw_pio does. It shows the blocks below
-//   no Tx room (free_words 0), and waits 3 clocks for a TLP they may just
+//   no Tx room (tx_dn_free 0), and waits 3 clocks for a TLP they may just
 //   have started and for the one in flight to end. Then it sends up to
 //   BURST TLPs, and gives the Tx side back for at least WINDOW clocks.
 //   The turn ends after 3 clocks with nothing to send, and after the TLP
@@ -53,21 +53,23 @@ module dma_tx
     parameter int WINDOW  = DMA_TX_WINDOW,  // clocks the Tx side is back below
     parameter int BACKLOG = DMA_TX_BACKLOG  // largest TLPs queued in the TL; 0: no limit
 ) (
-    input  logic     clk,
-    input  logic     rst_n,
-    input  pcie_id_t id,          // cfg.id: our Requester ID
-    input  logic     bme,         // Bus Master Enable: MRd and MemWr may go
-    input  logic     dn_req,      // a read went to the blocks below
-    input  fc_hdr_t  fc_nph,      // NP header credits for a request (cfg.fc_nph)
-    input  logic     nph_in,      // a request the TL took, not in fc_nph yet
+    input  logic       clk,
+    input  logic       rst_n,
+    input  pcie_id_t   id,          // cfg.id: our Requester ID
+    input  logic       bme,         // Bus Master Enable: MRd and MemWr may go
+    input  logic       dn_req,      // a read went to the blocks below
+    input  fc_hdr_t    fc_nph,      // NP header credits for a request (cfg.fc_nph)
+    input  logic       nph_in,      // a request the TL took, not in fc_nph yet
 
-    axis_if.slave    s_axis_mrd,  // from dma_tags (dma_mrd_t)
-    axis_if.slave    s_axis_wr,   // the Writer's MemWr (dma_req_t) ...
-    axis_if.slave    s_axis_wd,   // ... and its data (dma_word_t)
+    axis_if.slave      s_axis_mrd,  // from dma_tags (dma_mrd_t)
+    axis_if.slave      s_axis_wr,   // the Writer's MemWr (dma_req_t) ...
+    axis_if.slave      s_axis_wd,   // ... and its data (dma_word_t)
 
-    trn_tx_if.dst    tx_csr,      // dma_csr's CplDs
-    trn_tx_if.src    tx_tl,       // to the TL
-    trn_tx_if.dst    tx_dn        // from hw_pio / trn_bridge
+    axis_if.slave      tx_csr,      // dma_csr's CplDs
+    axis_if.master     tx_tl,       // to the TL
+    input  trn_words_t tx_tl_free,  // the TL's free TX beats
+    axis_if.slave      tx_dn,       // from hw_pio / trn_bridge
+    output trn_words_t tx_dn_free   // ... as they may see them
 );
 
   typedef dma_dw_t cnt_t;
@@ -110,7 +112,7 @@ module dma_tx
   end
   else begin : g_backlog
     localparam trn_words_t FREE_MIN = trn_words_t'(Q_BEATS - BACKLOG * TRN_TLP_MAX_BEATS);
-    assign wr_room = (tx_tl.free_words >= FREE_MIN);
+    assign wr_room = (tx_tl_free >= FREE_MIN);
   end
 
   // Bus Master Enable clear: no Memory Requests (Base 2.1, 7.5.1.1). The TL
@@ -124,7 +126,7 @@ module dma_tx
   assign hold   = ~bme;
   assign wr_go  = s_axis_wr.tvalid & wr_room;
   assign mrd_go = s_axis_mrd.tvalid & rd_ok;
-  assign pend   = (~hold & (mrd_go | wr_go)) | tx_csr.vld;
+  assign pend   = (~hold & (mrd_go | wr_go)) | tx_csr.tvalid;
 
   // A read's credit: fc_nph above the requests not in it yet. The TL counts
   // a request 3 clocks after its first beat, ours or one from below. It
@@ -172,7 +174,6 @@ module dma_tx
   logic             last_wr;  // the last TLP was a MemWr: an MRd goes first next
   cnt_t             j;  // the beat
   cnt_t             n_dw;  // its payload DWs (MemWr), or the read's (MRd)
-  logic             hdr_beat;
   tlp_tag_t         tag;  // the MRd's
   logic      [29:0] addr;  // its address [31:2]
   logic      [31:0] addr_hi;  // ... [63:32]
@@ -186,7 +187,7 @@ module dma_tx
   logic             b_word;  // this beat takes a data word
   logic             b_go;  // a beat moves
 
-  assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.vld;
+  assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.tvalid;
   assign pick_mrd = (st == S_DMA) & (b == B_IDLE) & ~hold & mrd_go & (~wr_go | last_wr) & ~pick_csr;
   assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_go & ~pick_mrd & ~pick_csr;
   assign s_axis_mrd.tready = pick_mrd;
@@ -215,7 +216,7 @@ module dma_tx
   // (n_dw/2 + 1) takes the carry.
   // 4-DW header: beat 1 is DW2 and DW3; beats 2 .. n_dw/2 + 1 take a word.
   // MRd: beats 0 and 1.
-  // Both flags are set a beat ahead, from flops: TRN TX valid comes quick.
+  // Both flags are set a beat ahead, from flops: tx_tl.tvalid comes quick.
   logic word_q;  // this beat takes a word
   logic end_q;  // this beat is the MRd's or MemWr's last
 
@@ -224,13 +225,13 @@ module dma_tx
     unique case (b)
       B_MRD:   b_eof = end_q;
       B_WR:    b_eof = end_q;
-      B_CSR:   b_eof = tx_csr.eof;
+      B_CSR:   b_eof = tx_csr.tlast;
       default: b_eof = 1'b0;
     endcase
   end
-  assign b_vld = (b == B_CSR) ? tx_csr.vld : ((b != B_IDLE) & (~b_word | s_axis_wd.tvalid));
-  assign b_go = b_vld & tx_tl.rdy;
-  assign s_axis_wd.tready = b_word & tx_tl.rdy;
+  assign b_vld = (b == B_CSR) ? tx_csr.tvalid : ((b != B_IDLE) & (~b_word | s_axis_wd.tvalid));
+  assign b_go = b_vld & tx_tl.tready;
+  assign s_axis_wd.tready = b_word & tx_tl.tready;
 
   always_comb begin
     beat = '0;
@@ -257,21 +258,22 @@ module dma_tx
     end
   end
 
-  // ---- TRN TX --------------------------------------------------------------
+  // ---- The TX stream ----------------------------------------------------
 
   logic conn;  // the ones below are on tx_tl
+  logic dn_sof;  // ... and a TLP of theirs starts
 
-  assign conn              = (st != S_DMA);
-  assign hdr_beat          = (j == '0);
+  assign conn          = (st != S_DMA);
+  assign dn_sof        = tx_dn.tvalid & ~dn_mid;
 
-  assign tx_tl.dat         = conn ? tx_dn.dat : (b == B_CSR) ? tx_csr.dat : trn_dw_swap(beat);
-  assign tx_tl.sof         = conn ? tx_dn.sof : (b_vld & hdr_beat);
-  assign tx_tl.eof         = conn ? tx_dn.eof : b_eof;
-  assign tx_tl.vld         = conn ? tx_dn.vld : b_vld;
-  assign tx_dn.rdy         = conn & tx_tl.rdy;
-  assign tx_csr.rdy        = ~conn & (b == B_CSR) & tx_tl.rdy;
-  assign tx_csr.free_words = '0;  // not used: dma_csr holds its CplD until rdy
-  assign tx_dn.free_words  = (st == S_DN) ? tx_tl.free_words : '0;
+  assign tx_tl.tdata   = conn ? tx_dn.tdata : (b == B_CSR) ? tx_csr.tdata : beat;
+  assign tx_tl.tkeep   = conn ? tx_dn.tkeep : (b == B_CSR) ? tx_csr.tkeep : '1;
+  assign tx_tl.tuser   = conn ? tx_dn.tuser : (b == B_CSR) ? tx_csr.tuser : '0;
+  assign tx_tl.tlast   = conn ? tx_dn.tlast  : b_eof;
+  assign tx_tl.tvalid  = conn ? tx_dn.tvalid : b_vld;
+  assign tx_dn.tready  = conn & tx_tl.tready;
+  assign tx_csr.tready = ~conn & (b == B_CSR) & tx_tl.tready;
+  assign tx_dn_free    = (st == S_DN) ? tx_tl_free : '0;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -295,20 +297,20 @@ module dma_tx
       carry    <= '0;
     end
     else begin
-      if (conn && tx_dn.vld && tx_tl.rdy) begin
-        dn_mid <= ~tx_dn.eof;
+      if (conn && tx_dn.tvalid && tx_tl.tready) begin
+        dn_mid <= ~tx_dn.tlast;
       end
-      if (conn && tx_dn.vld && tx_dn.sof && tx_tl.rdy) begin
+      if (conn && dn_sof && tx_tl.tready) begin
         dn_sent <= 1'b1;
       end
       if (dn_req) begin
         dn_want  <= 1'b1;
         dn_armed <= 1'b0;  // a new read: it gets a turn of its own
       end
-      else if (conn && tx_dn.vld && tx_dn.sof) begin
+      else if (conn && dn_sof) begin
         dn_want <= 1'b0;
       end
-      else if (st == S_HOLD && hold_cnt == 2'd3 && !dn_mid && !tx_dn.vld
+      else if (st == S_HOLD && hold_cnt == 2'd3 && !dn_mid && !tx_dn.tvalid
                && dn_armed && !dn_sent) begin
         dn_want <= 1'b0;  // their turn went by without a TLP: the read was not theirs to answer
       end
@@ -327,7 +329,7 @@ module dma_tx
           if (hold_cnt != 2'd3) begin
             hold_cnt <= hold_cnt + 2'd1;
           end
-          else if (!dn_mid && !tx_dn.vld) begin
+          else if (!dn_mid && !tx_dn.tvalid) begin
             st       <= S_DMA;
             n_tlp    <= '0;
             dn_armed <= 1'b0;
@@ -427,10 +429,21 @@ module dma_tx
     end
   end
 
+  // a CplD from dma_csr under way
+  logic csr_mid;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      csr_mid <= 1'b0;
+    end
+    else if (tx_csr.tvalid && tx_csr.tready) begin
+      csr_mid <= ~tx_csr.tlast;
+    end
+  end
+
   always @(posedge clk or negedge rst_n) begin : a_csr_sof
-    assert (!(rst_n && pick_csr && !tx_csr.sof))
+    assert (!(rst_n && pick_csr && csr_mid))
     else begin
-      $error("dma_tx: a CplD from dma_csr without sof on its first beat");
+      $error("dma_tx: a CplD from dma_csr picked up inside a TLP");
     end
   end
 
@@ -442,7 +455,7 @@ module dma_tx
   end
 
   always @(posedge clk or negedge rst_n) begin : a_dn_lost
-    assert (!(rst_n && !conn && tx_dn.vld))
+    assert (!(rst_n && !conn && tx_dn.tvalid))
     else begin
       $error("dma_tx: a beat from below while the DMA has the Tx side");
     end

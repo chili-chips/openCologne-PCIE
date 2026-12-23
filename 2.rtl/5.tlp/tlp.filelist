@@ -10,8 +10,6 @@
 
 trn_pkg.sv
 tl_pkg.sv
-trn_tx_if.sv
-trn_rx_if.sv
 cfg_if.sv
 hw_pio.sv
 msi_doorbell.sv

@@ -88,10 +88,11 @@ module tb_tl_top
     axis_if #(.USER_W(1)) dll_tl ();  // ... and from it: tuser ok
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(tx_tuser_t))) s_axis_tx ();
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(rx_tuser_t))) m_axis_rx ();
-    trn_tx_if trn_tx ();     // the TL's side of trn_compat
-    trn_rx_if trn_rx ();
-    trn_tx_if bridge_tx ();  // trn_bridge's side: TRN, through trn_compat
-    trn_rx_if bridge_rx ();
+    axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tl_tx ();  // the TL's side of trn_compat
+    axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) tl_rx ();
+    axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) bridge_tx ();  // trn_bridge's side, through trn_compat
+    axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) bridge_rx ();
+    trn_words_t tl_free;  // the TL's free TX beats
     cfg_if cfg ();
     cpl_err_t cpl_err = '0;  // the DMA's, as dma_top drives them
     logic     rd_pend = 1'b0;
@@ -109,8 +110,9 @@ module tb_tl_top
         .dll(dll),
         .m_axis_tlp(tl_dll),
         .s_axis_tlp(dll_tl),
-        .trn_tx(trn_tx),
-        .trn_rx(trn_rx),
+        .s_axis_tx(tl_tx),
+        .m_axis_rx(tl_rx),
+        .tx_free(tl_free),
         .cpl_err(cpl_err),
         .rd_pend(rd_pend),
         .link_cnt(link_cnt),
@@ -128,8 +130,9 @@ module tb_tl_top
     trn_top u_trn_bridge (
         .s_axis_tx(s_axis_tx),
         .m_axis_rx(m_axis_rx),
-        .trn_tx(bridge_tx),
-        .trn_rx(bridge_rx),
+        .tx_tl(bridge_tx),
+        .rx_tl(bridge_rx),
+        .tx_free(tl_free),  // UG477 has no count of free beats
         .clk(clk),
         .core_rst_n(bridge_rst_n)
     );
@@ -163,8 +166,9 @@ module tb_tl_top
     reg         msi_req = 1'b0;  // the user's MSI request, held until cfg_interrupt_rdy
 
     trn_compat u_trn_compat (
-        .trn_tx       (trn_tx),
-        .trn_rx       (trn_rx),
+        .tl_tx        (tl_tx),
+        .tl_rx        (tl_rx),
+        .tx_free      (tl_free),
         .cfg          (cfg),
         .trn_td       (trn_td),
         .trn_tsof     (trn_tsof),
@@ -201,16 +205,24 @@ module tb_tl_top
         .rst_n        (bridge_rst_n)
     );
 
-    assign trn_td               = bridge_tx.dat;
-    assign trn_tsof             = bridge_tx.sof;
-    assign trn_teof             = bridge_tx.eof;
-    assign trn_tsrc_rdy         = bridge_tx.vld;
-    assign bridge_tx.rdy        = trn_tdst_rdy;
-    assign bridge_tx.free_words = trn_tx.free_words;  // UG477 has no count of free beats
-    assign bridge_rx.dat        = trn_rd;
-    assign bridge_rx.eof        = trn_reof;
-    assign bridge_rx.vld        = trn_rsrc_rdy;
-    assign trn_rdst_rdy         = bridge_rx.rdy;
+    // trn_bridge's AXI-Stream to TRN and back: DW0 in [31:0] there, [63:32] on TRN
+    reg         bridge_tx_mid;  // a TLP from trn_bridge: first beat taken, tlast not yet
+    always @(posedge clk) begin
+        if (!bridge_rst_n) bridge_tx_mid <= 1'b0;
+        else if (bridge_tx.tvalid && bridge_tx.tready) bridge_tx_mid <= !bridge_tx.tlast;
+    end
+
+    assign trn_td               = trn_dw_swap(bridge_tx.tdata);
+    assign trn_tsof             = bridge_tx.tvalid & !bridge_tx_mid;
+    assign trn_teof             = bridge_tx.tlast;
+    assign trn_tsrc_rdy         = bridge_tx.tvalid;
+    assign bridge_tx.tready     = trn_tdst_rdy;
+    assign bridge_rx.tdata      = trn_dw_swap(trn_rd);
+    assign bridge_rx.tkeep      = '1;
+    assign bridge_rx.tuser      = {2'b00, trn_rbar_hit};  // dma_csr, cpl: trn_bridge reads only the BAR hit
+    assign bridge_rx.tlast      = trn_reof;
+    assign bridge_rx.tvalid     = trn_rsrc_rdy;
+    assign trn_rdst_rdy         = bridge_rx.tready;
 
     assign tl_tx_data           = tl_dll.tdata;
     assign tl_tx_tlp_valid      = tl_dll.tvalid;
@@ -604,6 +616,7 @@ module tb_tl_top
     integer              app_len   [0:APP_SLOTS-1];
     reg            [5:0] app_bar   [0:APP_SLOTS-1];
     reg                  app_fwd   [0:APP_SLOTS-1];
+    reg            [6:0] app_tuser_bar [0:APP_SLOTS-1];  // the BAR hit on m_axis_rx tuser
     integer              app_wr;
     integer              app_cur;
     reg           [31:0] app_mem   [0:1023];
@@ -643,6 +656,7 @@ module tb_tl_top
         end else if (app_rx_valid && app_rx_ready) begin
             if (app_rx_first) begin
                 app_words[app_wr % APP_SLOTS][0] <= app_rx_data;
+                app_tuser_bar[app_wr % APP_SLOTS] <= rx_tuser_t'(m_axis_rx.tuser).bar_hit;
                 app_cur <= 1;
             end else begin
                 app_words[app_wr % APP_SLOTS][app_cur] <= app_rx_data;
@@ -793,19 +807,19 @@ module tb_tl_top
     end
 
     always @(posedge clk) begin
-        if (!reset && bridge_rst_n && trn_tx.vld && !trn_tx.rdy) begin
+        if (!reset && bridge_rst_n && tl_tx.tvalid && !tl_tx.tready) begin
             errors = errors + 1;
-            $display("[%0t] ERROR: TRN TX beat from trn_bridge lost, rdy low", $time);
+            $display("[%0t] ERROR: TRN TX beat from trn_bridge lost, tready low", $time);
         end
-        if (!reset && trn_tx.vld && trn_tx.rdy && dut.u_app_queue.full) begin
+        if (!reset && tl_tx.tvalid && tl_tx.tready && dut.u_app_queue.full) begin
             errors = errors + 1;
             $display("[%0t] ERROR: TRN TX word from trn_bridge lost, the TX buffer is full", $time);
         end
-        if (!reset && trn_tbuf_av !== trn_tlps_fit(trn_tx.free_words)) begin
+        if (!reset && trn_tbuf_av !== trn_tlps_fit(tl_free)) begin
             errors = errors + 1;
-            $display("[%0t] ERROR: trn_compat tbuf_av %0d, free_words %0d", $time, trn_tbuf_av, trn_tx.free_words);
+            $display("[%0t] ERROR: trn_compat tbuf_av %0d, tx_free %0d", $time, trn_tbuf_av, tl_free);
         end
-        if (!reset && dl_state == DL_ACTIVE && dut.app_q_mid && !trn_tx.rdy) begin
+        if (!reset && dl_state == DL_ACTIVE && dut.app_q_mid && !tl_tx.tready) begin
             errors = errors + 1;
             $display("[%0t] ERROR: TRN TX tdst_rdy low inside a TLP", $time);
         end
@@ -1276,6 +1290,7 @@ module tb_tl_top
         wait_app(base_app + 1, 200);
         check("app MWr received", app_wr, base_app + 1);
         check("app BAR hit", app_bar[base_app % APP_SLOTS], 6'b000001);
+        check("app BAR hit on m_axis_rx tuser", app_tuser_bar[base_app % APP_SLOTS], 7'b0000001);
         check("app MWr not poisoned", app_fwd[base_app % APP_SLOTS], 1'b0);
         check("app memory", app_mem[4], 32'hDEAD_BEEF);
         mem_rd(BAR0 + 32'h10, 1, 8'h05, 4'b1111, 4'b0000);
@@ -1522,6 +1537,7 @@ module tb_tl_top
         wait_app(base_app + 1, 200);
         check("completion delivered to the application", app_wr, base_app + 1);
         check("completion bar hit", app_bar[base_app % APP_SLOTS], 6'b000000);
+        check("completion bar hit on m_axis_rx tuser", app_tuser_bar[base_app % APP_SLOTS], 7'b0000000);
         check("completion not poisoned", app_fwd[base_app % APP_SLOTS], 1'b0);
         tlp_dw[0] = dw0(3'b010, 5'b01010, 3'd0, 1'b0, 1'b1, 2'b00, 10'd1);
         tlp_dw[1] = {8'h04, 8'h00, RC_ID[7:0], RC_ID[15:8]};
@@ -1563,7 +1579,7 @@ module tb_tl_top
         end
         expect_no_tx(1500);
         check("MWrs without Bus Master Enable: all taken from the SOC", atx_rd, atx_wr);
-        check("... and dropped: free_words", trn_tx.free_words, 9'd511);
+        check("... and dropped: tx_free", tl_free, 9'd511);
         check("... trn_compat tbuf_av", trn_tbuf_av, 6'd15);
         cfg_wr(8'd3, 3'd0, 10'h001, 4'b0011, 32'h0000_0006, 8'h15);
         seen_mwr = 0;
@@ -1896,7 +1912,7 @@ module tb_tl_top
         for (n = 0; n < 10; n = n + 1) begin
             wait_cycles(100);
             atx_mwr32(32'h8000_0200, 32'h5A5A_0100 + n, 32'h5B00_0000);
-            do @(posedge clk); while (!(trn_tx.vld && trn_tx.eof && trn_tx.rdy));
+            do @(posedge clk); while (!(tl_tx.tvalid && tl_tx.tlast && tl_tx.tready));
             repeat (n) @(posedge clk);
             #1ns;
             msi_req = 1'b1;
@@ -1959,13 +1975,13 @@ module tb_tl_top
             atx_mwr32(32'h8000_0300 + 128 * m, 32'h5A5A_0025 + m, 32'h5C00_0000);
         end
         expect_no_tx(800);
-        check("TX buffer full: free_words", trn_tx.free_words, 9'd25);
+        check("TX buffer full: tx_free", tl_free, 9'd25);
         check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
         check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
         wait_cycles(1500);
         check("Bus Master Enable off: all 30 taken from the SOC", atx_rd, atx_wr);
-        check("... and dropped: free_words", trn_tx.free_words, 9'd511);
+        check("... and dropped: tx_free", tl_free, 9'd511);
         check("Bus Master Enable off", cfg_bus_master_enable, 1'b0);
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd200);

@@ -13,7 +13,7 @@
 //   all are busy. Tags free up in request order, so the next one is always
 //   free.
 //
-//   Completions: each tag has its own buffer of MAX_DW DWs, so cpl.rdy stays
+//   Completions: each tag has its own buffer of MAX_DW DWs, so cpl.tready stays
 //   1. A read may come back in several CplDs (split at the host's RCB),
 //   interleaved with other tags' (2.4.1).
 //
@@ -63,7 +63,7 @@ module dma_tags
 
     axis_if.slave    s_axis_req,  // read requests from the Reader (dma_req_t)
     axis_if.master   m_axis_mrd,  // the MRd to send, with its tag (dma_mrd_t)
-    trn_rx_if.dst    cpl,         // Completions only
+    axis_if.slave    cpl,         // Completions only
     axis_if.master   m_axis_rd,   // the data, in request order (dma_rd_dat_t)
 
     output logic     pend,        // reads sent, not completed: Transactions Pending
@@ -157,8 +157,8 @@ module dma_tags
   slot_t             h_tag;
   cnt_t              c_left;  // the DWs due after it, by its Byte Count
 
-  assign cpl.rdy = 1'b1;
-  assign beat = trn_dw_swap(cpl.dat);
+  assign cpl.tready = 1'b1;
+  assign beat = cpl.tdata;
   assign b_dw0 = dw0_t'(beat[31:0]);
   assign b_dw1 = dw1_cpl_t'(beat[63:32]);
   assign b_dw2 = dw2_cpl_t'(beat[31:0]);
@@ -186,7 +186,7 @@ module dma_tags
     db = beat[63:32];
     wt = c_tag;
     p  = c_ptr;
-    if (cpl.vld) begin
+    if (cpl.tvalid) begin
       unique case (c_st)
         C_H2: begin
           // before the checks (timing): past got, a DW is not data yet
@@ -385,7 +385,7 @@ module dma_tags
       end
 
       // Completions
-      if (cpl.vld) begin
+      if (cpl.tvalid) begin
         unique case (c_st)
           C_H01: begin
             c_sc   <= tlp_has_data(b_dw0) & (b_dw1.cpl_status == CPL_SC);
@@ -396,7 +396,7 @@ module dma_tags
             c_bc   <= b_dw1.byte_count;
             c_left <= cnt_t'(b_dw1.byte_count[11:2]) - cnt_t'(tlp_length_dw(b_dw0));
             c_rem  <= tlp_has_data(b_dw0) ? cnt_t'(tlp_length_dw(b_dw0)) : '0;
-            c_st   <= cpl.eof ? C_H01 : C_H2;
+            c_st   <= cpl.tlast ? C_H01 : C_H2;
           end
           C_H2: begin
             c_tag <= h_tag;
@@ -410,7 +410,7 @@ module dma_tags
               err[h_tag]       <= 1'b1;
               done[h_tag]      <= 1'b1;
             end
-            else if (cpl.eof) begin  // its only DW
+            else if (cpl.tlast) begin  // its only DW
               got[h_tag]  <= got[h_tag] + cnt_t'(1);
               la[h_tag]   <= la[h_tag] + 5'd1;
               left[h_tag] <= c_left;
@@ -419,13 +419,13 @@ module dma_tags
             c_ptr <= got[h_tag] + cnt_t'(1);
             c_la  <= la[h_tag] + 5'd1;
             c_rem <= c_rem - cnt_t'(1);
-            c_st  <= cpl.eof ? C_H01 : ((hit & c_ok) ? C_DATA : C_DROP);
+            c_st  <= cpl.tlast ? C_H01 : ((hit & c_ok) ? C_DATA : C_DROP);
           end
           C_DATA: begin
             c_ptr <= c_ptr + cnt_t'(2);
             c_la  <= c_la + 5'd2;
             c_rem <= c_rem - cnt_t'(2);
-            if (cpl.eof) begin
+            if (cpl.tlast) begin
               got[c_tag]  <= c_ptr + ((c_rem > cnt_t'(1)) ? cnt_t'(2) : cnt_t'(1));
               la[c_tag]   <= c_la + ((c_rem > cnt_t'(1)) ? 5'd2 : 5'd1);
               left[c_tag] <= c_left;
@@ -434,7 +434,7 @@ module dma_tags
             end
           end
           C_DROP: begin
-            if (cpl.eof) begin
+            if (cpl.tlast) begin
               c_st <= C_H01;
             end
           end

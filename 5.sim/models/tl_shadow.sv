@@ -21,8 +21,8 @@
 //     FC2 on InitFC2, DL_Active on InitFC2 for Cpl, an UpdateFC or a TLP.
 //   - The TL's TLPs go nowhere. tready is high in DL_Active and drops
 //     for a clock after each TLP, as our DLL's when its retry buffer takes
-//     one: the TL waits for that drop before its next TLP. trn_tx is idle,
-//     trn_rx always ready: no SOC, so memory requests get no completion.
+//     one: the TL waits for that drop before its next TLP. tl_tx is idle,
+//     tl_rx always ready: no SOC, so memory requests get no completion.
 //   - Checked: each Configuration, I/O and AtomicOp completion the TL makes against
 //     the EP model's for the same request (Requester ID, Tag), the header
 //     field by field. Not the data: the two configuration spaces differ.
@@ -68,8 +68,8 @@ module tl_shadow
   dll_if dll ();
   axis_if #(.USER_W(1)) tl_dll ();  // the TL's TLPs ...
   axis_if #(.USER_W(1)) dll_tl ();  // ... and those it takes: tuser ok
-  trn_tx_if trn_tx ();
-  trn_rx_if trn_rx ();
+  axis_if #(.DATA_W(trn_pkg::TRN_DATA_W), .USER_W(trn_pkg::CORE_TX_USER_W)) tl_tx ();  // TLPs to the TL ...
+  axis_if #(.DATA_W(trn_pkg::TRN_DATA_W), .USER_W($bits(trn_pkg::core_rx_user_t))) tl_rx ();  // ... and from it
   cfg_if cfg ();
 
   tl_top u_tl (
@@ -78,8 +78,9 @@ module tl_shadow
       .dll    (dll),
       .m_axis_tlp (tl_dll),
       .s_axis_tlp (dll_tl),
-      .trn_tx (trn_tx),
-      .trn_rx (trn_rx),
+      .s_axis_tx (tl_tx),
+      .m_axis_rx (tl_rx),
+      .tx_free (  /*LINT:OK*/),
       .cpl_err('0),
       .rd_pend (1'b0),
       .link_cnt ('0),
@@ -142,11 +143,12 @@ module tl_shadow
   assign dll.rx_dllp.cred.hdr    = dll_rx_hdr_credit;
   assign dll.rx_dllp.cred.data   = dll_rx_data_credit;
 
-  assign trn_tx.dat = '0;
-  assign trn_tx.sof = 1'b0;
-  assign trn_tx.eof = 1'b0;
-  assign trn_tx.vld = 1'b0;
-  assign trn_rx.rdy = 1'b1;
+  assign tl_tx.tdata  = '0;
+  assign tl_tx.tkeep  = '1;
+  assign tl_tx.tuser  = '0;
+  assign tl_tx.tlast  = 1'b0;
+  assign tl_tx.tvalid = 1'b0;
+  assign tl_rx.tready = 1'b1;
 
   // ---- The check -----------------------------------------------------------
   // A completion's header, the first 3 DW
@@ -404,7 +406,7 @@ module tl_shadow
 
   // to the SOC
   always @(posedge clk) begin
-    if (rst_n && trn_rx.vld && trn_rx.rdy && trn_rx.eof) n_soc++;
+    if (rst_n && tl_rx.tvalid && tl_rx.tready && tl_rx.tlast) n_soc++;
   end
 
   final begin

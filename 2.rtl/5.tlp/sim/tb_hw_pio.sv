@@ -23,11 +23,13 @@
 //       Attr) and data, against the reference memory. With soc_if: requests
 //       right up to the RAM's end and from it, no soc_if request below it,
 //       and the host's byte order on soc_if.
-//     - Other TLPs on rx_tl must reach m_axis_rx unchanged, and the SOC's TLPs
+//     - Other TLPs on rx_tl must reach m_axis_rx unchanged, their BAR hit in
+//       tuser (rx_tuser_t [8:2]), and the SOC's TLPs
 //       on s_axis_tx must reach tx_tl unchanged and whole, between the CplDs.
 //     - Random back-pressure: m_axis_rx tready, gaps between TL beats, low
-//       free_words, tx_tl.rdy low while hw_pio sends (trn_bridge never sees
-//       rdy low: it does not wait on it), and 0 to 3 clocks of soc_if latency.
+//       free beats, tx_tl.tready low while hw_pio sends (trn_bridge never
+//       sees it low: it does not wait on it), and 0 to 3 clocks of soc_if
+//       latency.
 //     - Prints TEST PASSED or TEST FAILED.
 //
 //   No `timescale: 1ns/10ps from the simulator command line (run-pio.sh).
@@ -60,10 +62,13 @@ module tb_hw_pio
 
   always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
 
-  trn_rx_if rx_tl ();
-  trn_rx_if rx_br ();
-  trn_tx_if tx_tl ();
-  trn_tx_if tx_br ();
+  // the TLP streams on either side of hw_pio (trn_pkg)
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx_tl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx_br ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_tl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_br ();
+  trn_words_t tx_tl_free;  // the TL's free TX beats
+  trn_words_t tx_br_free;  // ... as hw_pio shows them below
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(tx_tuser_t))) s_axis_tx ();
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(rx_tuser_t))) m_axis_rx ();
   soc_if soc (
@@ -90,14 +95,17 @@ module tb_hw_pio
       .rx_br        (rx_br),
       .tx_tl        (tx_tl),
       .tx_br        (tx_br),
+      .tx_tl_free   (tx_tl_free),
+      .tx_br_free   (tx_br_free),
       .soc          (soc)
   );
 
   trn_top u_trn_bridge (
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
-      .trn_tx     (tx_br),
-      .trn_rx     (rx_br),
+      .tx_tl      (tx_br),
+      .rx_tl      (rx_br),
+      .tx_free    (tx_br_free),
       .clk        (clk),
       .core_rst_n (rst_n)
   );
@@ -183,38 +191,39 @@ module tb_hw_pio
 
   typedef logic [31:0] dws_t[$];
 
-  // a TLP as DWs, out as TRN beats (first DW in [63:32]); its BAR on all beats
-  task automatic rx_send(input dws_t d, input bar_hit_t hit);
+  // a TLP as DWs, out as beats (first DW in [31:0]); its flags on all beats
+  task automatic rx_send(input dws_t d, input core_rx_user_t user);
     int nb = (d.size() + 1) / 2;
     for (int b = 0; b < nb; b++) begin
       // a gap between beats now and then
       while (urnd() % 8 == 0) begin
-        rx_tl.vld = 1'b0;
+        rx_tl.tvalid = 1'b0;
         @(posedge clk);
         #1ns;
       end
-      rx_tl.dat     = {d[2*b], (2 * b + 1 < d.size()) ? d[2*b+1] : 32'h0};
-      rx_tl.eof     = (b == nb - 1);
-      rx_tl.bar_hit = hit;
-      rx_tl.vld     = 1'b1;
+      rx_tl.tdata  = {(2 * b + 1 < d.size()) ? d[2*b+1] : 32'h0, d[2*b]};
+      rx_tl.tlast  = (b == nb - 1);
+      rx_tl.tuser  = user;
+      rx_tl.tvalid = 1'b1;
       do begin
         @(negedge clk);
-      end while (!rx_tl.rdy);
+      end while (!rx_tl.tready);
       @(posedge clk);
       #1ns;
     end
-    rx_tl.vld     = 1'b0;
-    rx_tl.eof     = 1'b0;
-    rx_tl.bar_hit = '0;
+    rx_tl.tvalid = 1'b0;
+    rx_tl.tlast  = 1'b0;
+    rx_tl.tuser  = '0;
   endtask
 
-  localparam bar_hit_t HIT2 = '{rom: 1'b0, bar: 6'b000100};
+  localparam core_rx_user_t HIT2 = '{dma_csr: 1'b0, cpl: 1'b0, bar_hit: '{rom: 1'b0, bar: 6'b000100}};
 
   // ---- expected streams ------------------------------------------------------
 
   dws_t        exp_cpl[$];  // CplDs, in order
   logic [63:0] exp_rx_beats[$];  // m_axis_rx beats, AXI order
   logic        exp_rx_last[$];
+  bar_hit_t    exp_rx_hit[$];  // ... and their BAR hit
   dws_t        exp_tx[$];  // the SOC's TLPs on tx_tl, in order
   int          n_cpl = 0, n_rx = 0, n_tx = 0, n_wr = 0, n_rd = 0;
 
@@ -289,16 +298,21 @@ module tb_hw_pio
     rx_send(d, HIT2);
   endtask
 
-  // another TLP on rx_tl (BAR0, a completion: hw_pio does not look)
+  // another TLP on rx_tl (BAR0, BAR1, a completion: hw_pio does not look)
   task automatic other_rx();
-    dws_t d;
-    int   n = 3 + urnd() % 12;
+    dws_t          d;
+    int            n = 3 + urnd() % 12;
+    int            k = urnd() % 3;
+    core_rx_user_t u = '0;
+    u.cpl         = (k == 0);
+    u.bar_hit.bar = (k == 1) ? 6'b000001 : (k == 2) ? 6'b000010 : 6'b000000;
     for (int i = 0; i < n; i++) d.push_back(urnd());
     for (int b = 0; b < (n + 1) / 2; b++) begin
       exp_rx_beats.push_back({(2 * b + 1 < n) ? d[2*b+1] : 32'h0, d[2*b]});
       exp_rx_last.push_back(b == (n + 1) / 2 - 1);
+      exp_rx_hit.push_back(u.bar_hit);
     end
-    rx_send(d, (urnd() % 2) ? '{rom: 1'b0, bar: 6'b000001} : '0);
+    rx_send(d, u);
   endtask
 
   // ---- random request inside one 4 KB page -------------------------------------
@@ -367,28 +381,25 @@ module tb_hw_pio
     end
   end
 
-  // ---- TL model, TX: rdy and free_words ----------------------------------------
+  // ---- TL model, TX: tready and free beats -------------------------------------
 
   always @(posedge clk) begin
     #1ns;
-    // rdy low only while hw_pio sends: trn_bridge does not wait on it
-    tx_tl.rdy        <= rst_n & ~(dut.own & (urnd() % 4 == 0));
+    // tready low only while hw_pio sends: trn_bridge does not wait on it
+    tx_tl.tready <= rst_n & ~(dut.own & (urnd() % 4 == 0));
     // now and then less room than a largest TLP
-    tx_tl.free_words <= (urnd() % 16 == 0) ? trn_words_t'(urnd() % 20) : trn_words_t'(511);
+    tx_tl_free   <= (urnd() % 16 == 0) ? trn_words_t'(urnd() % 20) : trn_words_t'(511);
   end
 
   // ---- monitors -------------------------------------------------------------
 
   dws_t tx_cur;
-  logic tx_mid = 1'b0;
 
   always @(negedge clk) begin
-    if (rst_n && tx_tl.vld && tx_tl.rdy) begin
-      if (tx_tl.sof == tx_mid) fail($sformatf("tx_tl: sof %0b inside a TLP %0b", tx_tl.sof, tx_mid));
-      tx_cur.push_back(tx_tl.dat[63:32]);
-      tx_cur.push_back(tx_tl.dat[31:0]);
-      tx_mid = ~tx_tl.eof;
-      if (tx_tl.eof) begin
+    if (rst_n && tx_tl.tvalid && tx_tl.tready) begin
+      tx_cur.push_back(tx_tl.tdata[31:0]);
+      tx_cur.push_back(tx_tl.tdata[63:32]);
+      if (tx_tl.tlast) begin
         automatic dw0_t h0 = tx_cur[0];
         automatic int len = (h0.length == '0) ? 1024 : int'(h0.length);
         automatic int ndw = 3 + len + int'(h0.fmt[0]);
@@ -430,9 +441,13 @@ module tb_hw_pio
       else begin
         automatic logic [63:0] e = exp_rx_beats.pop_front();
         automatic logic l = exp_rx_last.pop_front();
+        automatic bar_hit_t h = exp_rx_hit.pop_front();
+        automatic rx_tuser_t u = rx_tuser_t'(m_axis_rx.tuser);
         if (m_axis_rx.tdata !== e || m_axis_rx.tlast !== l)
           fail($sformatf("m_axis_rx: %h/%0b, expected %h/%0b", m_axis_rx.tdata, m_axis_rx.tlast,
                          e, l));
+        if (u.bar_hit !== h || u.err_fwd !== 1'b0 || u.ecrc_err !== 1'b0)
+          fail($sformatf("m_axis_rx: tuser %h, expected BAR hit %h", u, h));
         if (l) n_rx++;
       end
     end
@@ -464,14 +479,13 @@ module tb_hw_pio
   initial begin
     void'($value$plusargs("seed=%d", seed));
     void'($value$plusargs("ops=%d", n_ops));
-    rx_tl.vld        = 1'b0;
-    rx_tl.eof        = 1'b0;
-    rx_tl.bar_hit    = '0;
-    rx_tl.cpl        = 1'b0;
-    rx_tl.dma_csr    = 1'b0;
-    rx_tl.dat        = '0;
-    tx_tl.rdy        = 1'b0;
-    tx_tl.free_words = '0;
+    rx_tl.tvalid     = 1'b0;
+    rx_tl.tlast      = 1'b0;
+    rx_tl.tuser      = '0;
+    rx_tl.tkeep      = '1;
+    rx_tl.tdata      = '0;
+    tx_tl.tready     = 1'b0;
+    tx_tl_free       = '0;
     m_axis_rx.tready = 1'b0;
     soc.rdat         = '0;
 

@@ -8,7 +8,7 @@ The **Transaction Layer (TL)** sits between the SOC above and the **Data Link La
 
 It is a PCIe 2.1 Endpoint: function 0, VC0, 32-bit memory BAR0, BAR1 (`PLUS_BAR1_PIO`) and BAR2 (`PLUS_BAR2_BURSTPIO`), one MSI vector.
 
-The user side copies the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)): TLPs in 64-bit beats on `trn_tx_if` / `trn_rx_if` (TRN, cut to what we use) plus the `cfg` sideband. [`trn_compat`](trn_compat.sv) maps them back to TRN for logic written for the hard macro ([mapping](#trn-mapping)).
+The user side follows the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.doc/2.rtl/ug477_7Series_IntBlock_PCIe.pdf)): TLPs in 64-bit beats on two AXI-Stream `axis_if` (`s_axis_tx`, `m_axis_rx`) plus the `cfg` sideband. [`trn_compat`](trn_compat.sv) maps them to TRN for logic written for the hard macro ([mapping](#trn-mapping)).
 
 <img alt="Position of the Transaction Layer in the PCIe stack" src="./0.doc/TL_Position.png" width=300 />
 
@@ -16,21 +16,21 @@ The user side copies the AMD `PCIE_2_1` hard block in EP mode ([UG477](../../0.d
 
 <img alt="Transaction Layer block diagram" src="./0.doc/TL_Block_Diagram.png" width=900 />
 
-- **tl_top**: connects the blocks below to `dll_if`, `trn_tx_if`, `trn_rx_if` and `cfg_if`; swaps byte order at the DLL boundary and DW order at TRN ([byte order](#byte-order)); holds the SOC's TLPs in the TX buffer; takes DL_Up from the DLL state.
+- **tl_top**: connects the blocks below to `dll_if`, `s_axis_tx`, `m_axis_rx` and `cfg_if`; swaps byte order at the DLL boundary ([byte order](#byte-order)); holds the SOC's TLPs in the TX buffer; takes DL_Up from the DLL state.
 - **tlp_rx**: takes TLPs from the DLL word by word, with the DLL's verdict at the end. It checks the header, counts credits and decides what to do. A TLP enters its queue only if the DLL and every check say it is good; otherwise the next one overwrites it. It also keeps the credits given to the link partner, for the DLL's InitFC and UpdateFC.
 - **tlp_queue**: a TLP queue in block RAM, with the head straight at the RAM output. Three of them: posted/completion, non-posted, and the SOC's TX buffer. Spare RAM bits carry what `tlp_rx` found, so nobody decodes twice.
-- **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow and acts on them: configuration access, forward to the SOC, Unsupported Request, message. Its user output (`trn_rx`) is registered. A request the TL answers itself waits until that register is empty, so no read passes a write still on its way to the user (2.4.1). Meanwhile no new posted TLP or Completion goes to the user, also while the TL sends an MSI, so a stream of DMA Completions cannot hold a configuration read. A consumed TLP releases its credits.
+- **tlp_rx_dispatch**: takes TLPs out of the two queues in an order the ordering rules allow and acts on them: configuration access, forward to the SOC, Unsupported Request, message. Its user output (`m_axis_rx`) is registered. A request the TL answers itself waits until that register is empty, so no read passes a write still on its way to the user (2.4.1). Meanwhile no new posted TLP or Completion goes to the user, also while the TL sends an MSI, so a stream of DMA Completions cannot hold a configuration read. A consumed TLP releases its credits.
 - **config_space**: Type 0 header, PM, MSI and PCI Express capabilities, error status and error message requests.
 - **cpl_gen**: builds Cpl and CplD for configuration requests and Unsupported Requests, the PME_TO_Ack and ERR_* messages, and the MSI MWr.
 - **tlp_tx**: tracks the partner's credit limits and the credits used, picks `cpl_gen` or the SOC, lets one TLP through the credit gate, and streams it to the DLL. It tells the user how many non-posted header credits are left (`fc_nph`).
 - **tl_pkg**: the TL's types, the header decoder (`tlp_kind`, `tlp_class`, `tlp_words`, ...), the configuration registers as structs, and the header and AXI-Stream structs and TRN widths that openPCIE keeps in `pcie_pkg`.
 
-Inside the TL, TLPs also move on `axis_if`, a 64-bit word a beat: `cpl_gen` and the TX buffer's head to `tlp_tx`, and `tlp_rx_dispatch` to `trn_rx`. tlast ends a TLP; its flags ride in tuser (`tl_src_user_t`, `tl_txq_user_t`, `tl_app_user_t`). The queues' write sides stay as they are: a TLP is committed, or dropped, only at its end.
+Inside the TL, TLPs also move on `axis_if`, a 64-bit word a beat: `cpl_gen` and the TX buffer's head to `tlp_tx`, and `tlp_rx_dispatch` to `m_axis_rx`. tlast ends a TLP; its flags ride in tuser (`tl_src_user_t`, `tl_txq_user_t`, `tl_app_user_t`). The queues' write sides stay as they are: a TLP is committed, or dropped, only at its end.
 
 Next to the TL:
 - **hw_pio, msi_doorbell**: PIO in hardware, one `hw_pio` per BAR, and the firmware's MSI doorbell without a CPU ([below](#hw_pio-pio-in-hardware)).
-- **trn_tx_if, trn_rx_if, trn_compat**: the TL's user side, in this folder.
-- **trn_bridge** in [6.trn_bridge](../6.trn_bridge), as on [openPCIE](https://github.com/chili-chips/openPCIE): between the TL and the SOC ([RTL block diagram](../../0.doc/2.rtl/block-diagram.drawio)), it turns TRN into two 64-bit AXI-Stream streams and throttles the SOC's TX.
+- **trn_compat**: TRN for logic written for `PCIE_2_1`, in this folder.
+- **trn_bridge** in [6.trn_bridge](../6.trn_bridge), as on [openPCIE](https://github.com/chili-chips/openPCIE): between the TL and the SOC ([RTL block diagram](../../0.doc/2.rtl/block-diagram.drawio)), it hands on the BAR hit and throttles the SOC's TX.
 
 ## The Interface
 
@@ -39,8 +39,9 @@ Next to the TL:
 | `clk`       | `input logic`    | PCLK                                          |
 | `rst_n`     | `input logic`    | `mac_rst_n`, asynchronous, active low         |
 | `dll`       | `dll_if.tl`      | the Data Link Layer                           |
-| `trn_tx`    | `trn_tx_if.dst`  | TLPs from `trn_bridge`                        |
-| `trn_rx`    | `trn_rx_if.src`  | TLPs to `trn_bridge`                          |
+| `s_axis_tx` | `axis_if.slave`  | TLPs from `trn_bridge`                        |
+| `m_axis_rx` | `axis_if.master` | TLPs to `trn_bridge`; tuser `core_rx_user_t`  |
+| `tx_free`   | `output trn_words_t` | free beats in the TX buffer               |
 | `cfg`       | `cfg_if.core`    | status sideband to the SOC                    |
 
 ### Byte order
@@ -48,9 +49,9 @@ Next to the TL:
 |---|---|
 | `dll_if` | byte 0 of a TLP in `[7:0]` of the first word, as the DLL sends it |
 | AXI-Stream (UG477, `tl_pkg`) | header DW0 in `[31:0]`, DW1 in `[63:32]`; byte 0 of every DW, payload included, in `[31:24]` |
-| TRN | DW0 in `[63:32]`: the two DWs swapped; `trn_bridge` swaps them back |
+| TRN (`trn_compat` only) | DW0 in `[63:32]`: the two DWs swapped |
 
-`tl_top` swaps the bytes of every DW at the DLL (`wire_byte_swap`) and the two DWs at TRN (`trn_dw_swap`, in `trn_pkg`). So the whole TL works in AXI-Stream order and reads headers through the `tl_pkg` structs.
+`tl_top` swaps the bytes of every DW at the DLL (`wire_byte_swap`). Every stream inside `pcie_core` is in AXI-Stream order, and headers are read through the `tl_pkg` structs. Only `trn_compat` swaps the two DWs (`trn_dw_swap`, in `trn_pkg`).
 
 <div align="center">
   <img alt="3-DW request header, byte 0 of every DW in [31:24]: H0 Fmt, Type, TC, TD, EP, Attr, Length; H1 Requester ID, Tag, Last and 1st DW byte enables; H2 Address[31:2]" src="0.doc/tlp_header_request.drawio.png" width="48%">
@@ -62,17 +63,15 @@ Next to the TL:
 - **TLPs**: on two AXI-Stream `axis_if`, `m_axis_tlp` out and `s_axis_tlp` in. A TLP's first word is the one after tlast. The TL starts a TLP only while `tready` is high, then sends it in consecutive words. The DLL drops `tready` from the clock after the first word to the clock after the last, and raises it while its retry buffer has room. tkeep `0Fh` marks a last word that holds one DW; the DLL sends only its lower 4 bytes. On receive, tkeep marks it the same way (END in byte 11), so the TL checks Length to the DW. The TL takes every received word (tready 1); tuser is the DLL's ok.
 - **DLLPs**: the TL hands the DLL its credits given so far (`credits`, plus `credits_new` when they move) for UpdateFC, and takes the partner's credits from the InitFC and UpdateFC DLLPs received. Both layers read `dll_pkg`'s `INIT_*`, so they advertise and count the same credits.
 
-### SOC side (trn_tx_if, trn_rx_if and cfg_if)
+### SOC side (s_axis_tx, m_axis_rx and cfg_if)
 
-<div align="center"><img alt="TLPs on TRN: MWr32, MRd32 and CplD in 64-bit beats, header DW0 in [63:32], eof on the last beat" src="0.doc/trn_format.drawio.png" width="70%"></div>
-
-- **TRN RX** (`trn_rx_if`) carries memory requests that hit a BAR (to the SOC or a `hw_pio`) and all completions. Flags on every beat, decoded in `tlp_rx`, say where a TLP goes: `bar_hit` (a bit per BAR, UG477 `trn_rbar_hit`), `cpl` (a Completion), and `dma_csr` (with `PLUS_DMA`: a 3-DW MemRd or MemWr to LitePCIe's registers, BAR0 `0x8000`-`0xFFFF`).
-  - A beat moves when `vld` and `rdy` are both high; `eof` marks the last. There is no `sof`: the first beat after `eof` or reset starts a TLP. The TL holds a TLP at its first beat until `rdy`. DL_Down resets the TL's RX side, `trn_bridge` and the SOC on the same edge, so a TLP always arrives whole.
-  - On the AXI side ([6.trn_bridge](../6.trn_bridge/README.md)) `tkeep` is `8'hFF` and `tuser` 0: the SOC reads neither.
-- **TRN TX** (`trn_tx_if`) takes the SOC's TLPs into the TX buffer. A TLP leaves whole, when the arbiter sends it.
-  - The buffer is a FIFO of 2^`TRN_TX_ADDR_W` - 1 = 511 beats (`trn_pkg`): one 40K block RAM, 512 x 80 bit, which a 65-bit beat needs at any depth. `free_words` is its free space.
-  - As on `PCIE_2_1`, `trn_bridge` does not wait for `rdy` inside a TLP. It throttles `s_axis_tx` between TLPs while `free_words` is below a largest TLP plus 4: 34 beats, a 4-DW header and `PCIE_MPS_BYTES` (256) of payload. So a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
-  - `rdy` is high in DL_Active, except between TLPs while a largest TLP would not fit. Once the TL has begun to take a TLP, it takes it whole (UG477, Destination Throttling of the Transmit Datapath). So a source that watches `rdy` instead of `free_words` cannot overfill the buffer either.
+- **RX** (`m_axis_rx`) carries memory requests that hit a BAR (to the SOC or a `hw_pio`) and all completions. tuser (`core_rx_user_t`, `trn_pkg`), on every beat and decoded in `tlp_rx`, says where a TLP goes: `bar_hit` (a bit per BAR, UG477 `trn_rbar_hit`), `cpl` (a Completion), and `dma_csr` (with `PLUS_DMA`: a 3-DW MemRd or MemWr to LitePCIe's registers, BAR0 `0x8000`-`0xFFFF`).
+  - A beat moves when `tvalid` and `tready` are both high; `tlast` marks the last. The first beat after `tlast` or reset starts a TLP. The TL holds a TLP at its first beat until `tready`. DL_Down resets the TL's RX side, `trn_bridge` and the SOC on the same edge, so a TLP always arrives whole.
+  - On the SOC's side ([6.trn_bridge](../6.trn_bridge/README.md)) `tkeep` is `8'hFF`, and tuser carries the BAR hit in `[8:2]` (`rx_tuser_t`).
+- **TX** (`s_axis_tx`) takes the SOC's TLPs into the TX buffer. A TLP leaves whole, when the arbiter sends it. tkeep and tuser are not read.
+  - The buffer is a FIFO of 2^`TRN_TX_ADDR_W` - 1 = 511 beats (`trn_pkg`): one 40K block RAM, 512 x 80 bit, which a 65-bit beat needs at any depth. `tx_free` is its free space.
+  - As on `PCIE_2_1`, `trn_bridge` does not wait for `tready` inside a TLP. It throttles `s_axis_tx` between TLPs while `tx_free` is below a largest TLP plus 4: 34 beats, a 4-DW header and `PCIE_MPS_BYTES` (256) of payload. So a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
+  - `tready` is high in DL_Active, except between TLPs while a largest TLP would not fit. Once the TL has begun to take a TLP, it takes it whole (UG477, Destination Throttling of the Transmit Datapath). So a source that watches `tready` instead of `tx_free` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
   - SOC memory and I/O requests need Bus Master Enable (7.5.1.1). While it is clear, a request at the head is dropped, read or write, so it cannot block the Completions behind it (2.4.1).
 - **Completions.** The SOC must answer every memory read, with Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions have infinite credits, so the TL always takes them from the link. They share the P queue with the posted credits and the DMA's reads. The queue counts each header with room for an ECRC digest, which it keeps. `RD_BUDGET_WORDS` in `tl_top` is what is left: 359 words without the DMA. Any other requester on TRN must keep its outstanding Completions within that; a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; simulation warns (`a_q_drop`). Posted and non-posted TLPs always fit: `tl_top` checks the queue sizes against the credits at elaboration.
@@ -82,18 +81,21 @@ Next to the TL:
 
 [`trn_compat`](trn_compat.sv) connects user logic written for the 64-bit TRN of `PCIE_2_1` to the TL. Our RTL does not use it; the TL test bench goes through it.
 
+<div align="center"><img alt="TLPs on TRN: MWr32, MRd32 and CplD in 64-bit beats, header DW0 in [63:32], eof on the last beat" src="0.doc/trn_format.drawio.png" width="70%"></div>
+
 | UG477 TRN | Ours | In `trn_compat` |
 |---|---|---|
-| `trn_td`, `trn_tsof`, `trn_teof` | `trn_tx.dat`, `.sof`, `.eof` | as they are |
-| `trn_tsrc_rdy`, `trn_tdst_rdy` | `trn_tx.vld`, `.rdy` | as they are |
-| `trn_tbuf_av` | `trn_tx.free_words` | the largest TLPs that fit (`trn_tlps_fit`) |
+| `trn_td`, `trn_teof` | `s_axis_tx.tdata`, `.tlast` | DWs swapped (`trn_dw_swap`); tlast as it is |
+| `trn_tsof` | – | not read: the first beat after `tlast` starts a TLP |
+| `trn_tsrc_rdy`, `trn_tdst_rdy` | `s_axis_tx.tvalid`, `.tready` | as they are |
+| `trn_tbuf_av` | `tx_free` | the largest TLPs that fit (`trn_tlps_fit`) |
 | `trn_trem` | – | not read: the TL takes the length from the header |
 | `trn_tsrc_dsc`, `trn_terrfwd`, `trn_tstr`, `trn_tecrc_gen` | – | not supported, not read |
-| `trn_rd`, `trn_reof` | `trn_rx.dat`, `.eof` | as they are |
-| `trn_rsrc_rdy`, `trn_rdst_rdy` | `trn_rx.vld`, `.rdy` | as they are |
+| `trn_rd`, `trn_reof` | `m_axis_rx.tdata`, `.tlast` | DWs swapped (`trn_dw_swap`); tlast as it is |
+| `trn_rsrc_rdy`, `trn_rdst_rdy` | `m_axis_rx.tvalid`, `.tready` | as they are |
 | `trn_rsof` | – | rebuilt: an in-packet register (UG477 Appendix G) |
 | `trn_rrem` | – | rebuilt from the header: the length |
-| `trn_rbar_hit` | `trn_rx.bar_hit` | as it is (BAR0, BAR1, BAR2); 0 for a completion |
+| `trn_rbar_hit` | `m_axis_rx.tuser` `bar_hit` | as it is (BAR0, BAR1, BAR2); 0 for a completion |
 | `trn_rerrfwd`, `trn_recrc_err`, `trn_rsrc_dsc` | – | 0: a poisoned completion reaches the user unflagged, no ECRC, no TLP cut short |
 | `trn_lnk_up` | – | `dll_up` of `pcie_core` |
 | `cfg_bus_number`, `cfg_device_number`, `cfg_function_number` | `cfg.id` | as they are |
@@ -406,9 +408,9 @@ Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/
 | 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR#; the DMA's failed reads in Status, Device Status and ERR_NONFATAL, Transactions Pending, Completion Timeout Disable |
 | 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear, the request dropped (`cfg_interrupt_rdy`) and none after they are set again; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
 | 24   | The SOC takes nothing while 48 CplDs of 32 DWs arrive: the P queue fills, the CplDs that do not fit are dropped whole, and each one let through is whole and its own (`tlp_queue` GUARD_FULL) |
-| 25   | 30 SOC MWrs wait for credits: 27 enter, `free_words` drops to 25 and `trn_bridge` holds the SOC back; Bus Master Enable cleared: all 30 dropped, a BAR0 read behind them answered, none sent once it is set again (S5) |
+| 25   | 30 SOC MWrs wait for credits: 27 enter, `tx_free` drops to 25 and `trn_bridge` holds the SOC back; Bus Master Enable cleared: all 30 dropped, a BAR0 read behind them answered, none sent once it is set again (S5) |
 
-`trn_bridge` reaches the TL through `trn_compat`. On TRN RX the bench also checks `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `rdy` low or the TX buffer full, `trn_tbuf_av` matches `free_words`, and `rdy` never drops inside a TLP.
+`trn_bridge` reaches the TL through `trn_compat`. On TRN RX the bench also checks `trn_rsof` on every first beat, and on every last beat `trn_rrem` against the header length and `trn_recrc_err` 0. On every clock: no TRN TX beat from `trn_bridge` finds `tready` low or the TX buffer full, `trn_tbuf_av` matches `tx_free`, and `tready` never drops inside a TLP. The BAR hit on `m_axis_rx` tuser is checked against `trn_rbar_hit`.
 
 The other benches each test one block:
 
@@ -458,8 +460,8 @@ The top-level run, `make EP=rtl DUMP=1 run` in [5.sim](../../5.sim/README.md#vie
 | Where | Signals | Decoder |
 |---|---|---|
 | `dll_if` | `tb.g_ep_rtl.dut.u_core.wavecrux.dll_*`, each DW in the byte order the TL reads | PCIe TLP |
-| `trn_rx_if`, `trn_tx_if` | `trn_*` | PCIe TLP |
-| AXI-Stream of `trn_bridge` | `m_axis_rx_*`, `s_axis_tx_*`: the interface of AMD's 7 Series PCIe core (PG054), which `trn_bridge` builds on the TRN ports of `PCIE_2_1` | Xilinx 7 Series preset |
+| `m_axis_rx`, `s_axis_tx` of `tl_top` (`axis_if`) | `trn_*` | PCIe TLP |
+| AXI-Stream of `trn_bridge` | `m_axis_rx_*`, `s_axis_tx_*`: the interface of AMD's 7 Series PCIe core (PG054), which `trn_bridge` builds on the TL's streams | Xilinx 7 Series preset |
 
 The pictures come from an older run, with that time's DLL issues worked around (see 5.sim). We added the far-left column, each row's layer.
 
