@@ -117,8 +117,7 @@ module config_space
   cfg_dev_dw_t         dev_rd;  // as read: Transactions Pending is live
   cfg_lnk_dw_t         lnk;
   cfg_lnk2_dw_t        lnk2;
-  logic         [ 7:0] bus_number;
-  logic         [ 4:0] device_number;
+  pcie_id_t            our_id;  // captured from a Type 0 CfgWr, function 0
   logic         [ 7:0] sspl_value;
   logic         [ 1:0] sspl_scale;
 
@@ -151,14 +150,10 @@ module config_space
   aer_ce_t             aer_ce;
   logic                aer_hit;  // the access is to AER
   logic         [31:0] aer_rdata;
-  logic                det_cor;  // Device Status bits to set
-  logic                det_nonfatal;
-  logic                det_fatal;
-  logic                send_cor;
-  logic                send_nonfatal;
-  logic                send_fatal;
+  err_msg_t            det;  // Device Status bits to set
+  err_msg_t            send;  // the error Messages to send
 
-  assign cfg.id                = '{bus: bus_number, device: device_number, func: 3'd0};
+  assign cfg.id                = our_id;
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
   // Our choice: no Request in D3hot (MSI, DMA or SOC). 5.3.1.2/3 forbid one
   // in D1 and D2; 5.3.1.4.1 is silent on D3hot. The bit counts again in D0.
@@ -366,22 +361,18 @@ module config_space
   end
 
   aer_cap u_aer (
-      .clk           (clk),
-      .rst_n         (rst_sticky_n),
-      .acc           (acc),
-      .hit           (aer_hit),
-      .rdata         (aer_rdata),
-      .ue            (aer_ue),
-      .anf           (aer_anf),
-      .ce            (aer_ce),
-      .dev_ctl       (dev.control),
-      .serr_en       (cmd.command.serr_en),
-      .det_cor       (det_cor),
-      .det_nonfatal  (det_nonfatal),
-      .det_fatal     (det_fatal),
-      .send_cor      (send_cor),
-      .send_nonfatal (send_nonfatal),
-      .send_fatal    (send_fatal)
+      .clk     (clk),
+      .rst_n   (rst_sticky_n),
+      .acc     (acc),
+      .hit     (aer_hit),
+      .rdata   (aer_rdata),
+      .ue      (aer_ue),
+      .anf     (aer_anf),
+      .ce      (aer_ce),
+      .dev_ctl (dev.control),
+      .serr_en (cmd.command.serr_en),
+      .det     (det),
+      .send    (send)
   );
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -406,7 +397,7 @@ module config_space
       if (cpl_err.poisoned && cmd.command.parity_err_resp) begin
         cmd.status.master_data_parity_err <= 1'b1;
       end
-      if ((send_nonfatal || send_fatal) && cmd.command.serr_en) begin
+      if ((send.nonfatal || send.fatal) && cmd.command.serr_en) begin
         cmd.status.signaled_sys_err <= 1'b1;
       end
     end
@@ -426,13 +417,13 @@ module config_space
       end
       // by Figure 6-2 (aer_cap), whatever the AER masks (7.8.5). Every UR,
       // posted or not, sets UR Detected.
-      if (det_cor) begin
+      if (det.cor) begin
         dev.status.corr_detected <= 1'b1;
       end
-      if (det_nonfatal) begin
+      if (det.nonfatal) begin
         dev.status.nonfatal_detected <= 1'b1;
       end
-      if (det_fatal) begin
+      if (det.fatal) begin
         dev.status.fatal_detected <= 1'b1;
       end
       if (err.ur || err.ur_np) begin
@@ -513,18 +504,16 @@ module config_space
       msg <= '0;
     end
     else begin
-      msg <= '{fatal: send_fatal, nonfatal: send_nonfatal, cor: send_cor};
+      msg <= send;
     end
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      bus_number    <= 8'h00;
-      device_number <= 5'h00;
+      our_id <= '0;
     end
     else if (id.capture) begin
-      bus_number    <= id.target.bus;
-      device_number <= id.target.device;
+      our_id <= '{bus: id.target.bus, device: id.target.device, func: 3'd0};
     end
   end
 

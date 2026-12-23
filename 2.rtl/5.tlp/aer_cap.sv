@@ -31,32 +31,28 @@
 //     anf  the uncorrectable errors of an Advisory Non-Fatal case
 //          (6.2.3.2.4): non-fatal, so they go the correctable way
 //     ce   correctable errors
-//   Out: the Device Status bits to set (det_*), the Messages to send (send_*).
+//   Out: the Device Status bits to set (det), the Messages to send (send).
 //==========================================================================
 
 module aer_cap
   import tl_pkg::*;
 (
     input  logic               clk,
-    input  logic               rst_n,          // mac_rst_n: sticky
+    input  logic               rst_n,    // mac_rst_n: sticky
 
     input  tl_cfg_acc_t        acc,
-    output logic               hit,            // the access is to 100h-12Bh
+    output logic               hit,      // the access is to 100h-12Bh
     output logic        [31:0] rdata,
 
     input  aer_ue_t            ue,
     input  aer_ue_t            anf,
     input  aer_ce_t            ce,
 
-    input  dev_ctl_t           dev_ctl,        // the reporting enables
-    input  logic               serr_en,        // Command: SERR# Enable
+    input  dev_ctl_t           dev_ctl,  // the reporting enables
+    input  logic               serr_en,  // Command: SERR# Enable
 
-    output logic               det_cor,        // Device Status: Correctable Error Detected
-    output logic               det_nonfatal,   // ... Non-Fatal
-    output logic               det_fatal,      // ... Fatal
-    output logic               send_cor,       // ERR_COR
-    output logic               send_nonfatal,  // ERR_NONFATAL
-    output logic               send_fatal      // ERR_FATAL
+    output err_msg_t           det,      // Device Status: Error Detected bits to set
+    output err_msg_t           send      // the error Messages to send
 );
 
   // ---- What we implement, and the fixed registers --------------------------
@@ -128,9 +124,9 @@ module aer_cap
   assign ue_rep       = ue_log & ~UE_MASK;
 
   // Device Status: logged whatever the masks (7.8.5)
-  assign det_fatal    = |(ue_all & UE_SEV);
-  assign det_nonfatal = |(ue_all & ~UE_SEV);
-  assign det_cor      = |ce_all;
+  assign det.fatal    = |(ue_all & UE_SEV);
+  assign det.nonfatal = |(ue_all & ~UE_SEV);
+  assign det.cor      = |ce_all;
 
   // Messages. A UR is reported only with UR Reporting Enable, or SERR#
   // Enable on the uncorrectable side (Figure 6-2).
@@ -143,9 +139,9 @@ module aer_cap
     adv_rep.ur = adv_rep.ur & dev_ctl.ur_report_en;
   end
 
-  assign send_fatal    = (|(ue_msg & UE_SEV)) & (dev_ctl.fatal_report_en | serr_en);
-  assign send_nonfatal = (|(ue_msg & ~UE_SEV)) & (dev_ctl.nonfatal_report_en | serr_en);
-  assign send_cor      = ((|(ce & ~CE_MASK)) | ((|adv_rep) & ~ANF_MASKED)) & dev_ctl.corr_report_en;
+  assign send.fatal    = (|(ue_msg & UE_SEV)) & (dev_ctl.fatal_report_en | serr_en);
+  assign send.nonfatal = (|(ue_msg & ~UE_SEV)) & (dev_ctl.nonfatal_report_en | serr_en);
+  assign send.cor      = ((|(ce & ~CE_MASK)) | ((|adv_rep) & ~ANF_MASKED)) & dev_ctl.corr_report_en;
 
   // ---- The registers -------------------------------------------------------
 

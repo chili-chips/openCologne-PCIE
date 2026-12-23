@@ -777,7 +777,8 @@ package tl_pkg;
     logic [15:0] data;  // [15:0]
   } msi_data_t;
 
-  // the error Messages to send (2.2.8.3), config_space to cpl_gen: a pulse each
+  // an error a severity: the Messages to send (2.2.8.3), config_space to
+  // cpl_gen, a pulse each; or the Device Status bits to set (aer_cap)
   typedef struct packed {
     logic fatal;     // [2]   ERR_FATAL
     logic nonfatal;  // [1]   ERR_NONFATAL
