@@ -61,7 +61,7 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | Icarus Verilog | 14.0 (devel, master `c8785cc6f`, 2026-12-18) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
 | Verilator | 5.055 (devel, master `v5.054-659-g929d7281`; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.40.0 | co-sim (`make SIM=janushdl run`): `EP=model` and `EP=rtl` ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
-| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 38.4 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
+| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 39.7 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
 | gmpack | OSS CAD Suite 2026-12-17 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
 | OSS CAD Suite | 2026-12-17 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
 | openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
@@ -101,7 +101,7 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 | `economy` | 1.0 V ± 50 mV | 1000-2000 MHz |
 | `speed` (default) | 1.1 V ± 50 mV | 1250-2500 MHz |
 
-Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 38.4 MHz, the mean of seeds 1-5 (38.0 to 38.8); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
+Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 39.7 MHz, the mean of seeds 1-5 (37.9 to 42.2); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
 
 ```bash
 SPEED_MODE=economy bash run-pnr.sh     # lowpower | economy | speed
@@ -143,7 +143,7 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 19,508 `CPE_LT` (48%), 5,897 `CPE_FF`, 28 `RAM_HALF`; PCLK 38.32, 38.12, 38.77, 38.55 and 37.98 MHz on seeds 1-5, mean 38.4, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-23. The build options: [README](../README.md#build-options-size-and-utilization).
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 19,508 `CPE_LT` (48%), 5,897 `CPE_FF`, 28 `RAM_HALF`; PCLK 42.22, 40.02, 40.04, 38.53 and 37.93 MHz on seeds 1-5, mean 39.7, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-23. The build options: [README](../README.md#build-options-size-and-utilization).
 
 ### Core budget
 
@@ -168,7 +168,7 @@ Then the host tests: [6.test](../6.test/README.md).
 <tr><td><sub><code>PLUS_DMA</code> (vs. the default)</sub></td><td align="right"><sub>+4,302</sub></td><td align="right"><sub>+1,130</sub></td><td align="right"><sub>+8</sub></td><td><sub>the default: 11,879 / 3,638 / 10</sub></td></tr>
 <tr><td><sub><code>PLUS_EDUBOS5</code></sub></td><td align="right"><sub>+2,048</sub></td><td align="right"><sub>+770</sub></td><td align="right"><sub>+8</sub></td><td><sub>CPU and SOC 10, less BAR0's <code>hw_pio</code> 2</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;+ <code>SOC_CPU_2STAGE</code></sub></td><td align="right"><sub>+2,376</sub></td><td align="right"><sub>+994</sub></td><td align="right"><sub>−2</sub></td><td><sub>register file in flops</sub></td></tr>
-<tr><td><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td align="right"><sub>+2,344</sub></td><td align="right"><sub>+387</sub></td><td align="right"><sub>+2</sub></td><td><sub>4 KB RAM (<code>BAR2_RAM_KB</code>), aliased over the 64 KB BAR</sub></td></tr>
+<tr><td><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td align="right"><sub>+1,337</sub></td><td align="right"><sub>+361</sub></td><td align="right"><sub>+2</sub></td><td><sub>4 KB RAM (<code>BAR2_RAM_KB</code>), aliased over the 64 KB BAR</sub></td></tr>
 <tr><td><sub><code>PLUS_BAR1_PIO</code></sub></td><td align="right"><sub>+1,141</sub></td><td align="right"><sub>+333</sub></td><td align="right"><sub>+2</sub></td><td></td></tr>
 <tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+412</sub></td><td align="right"><sub>+233</sub></td><td align="right"><sub>0</sub></td><td><sub>80-bit descriptors: one block a table</sub></td></tr>
 <tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+13,786</b></sub></td><td align="right"><sub>+2,495</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
@@ -211,7 +211,7 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes 75 to 87% of every worst path.
-> - **It meets timing with the DMA in:** 38.4 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
+> - **It meets timing with the DMA in:** 39.7 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
 > - **Register cuts and fan-out copies** on each worst path in turn got it there, many of them Goran Mahovlic's proposals.
 > - **The seed decides which path is critical.** The worst paths sit in all three blocks, within a few levels of each other, so one netlist spans up to 5 MHz between seeds. Data posted on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us** ([our reports](#router-issues-we-reported)): it converges in 7 min; the chart below shows the divergence we reported.

@@ -398,14 +398,14 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **19,508 `CPE_LT` (48%)** and **5,897 `CPE_FF`**, and runs PCLK at **38.4 MHz**, the mean of seeds 1-5 (38.0 to 38.8), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **19,508 `CPE_LT` (48%)** and **5,897 `CPE_FF`**, and runs PCLK at **39.7 MHz**, the mean of seeds 1-5 (37.9 to 42.2), all above the 31.25 MHz target.
 
 **Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,181 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>
 <tr><td><sub>DMA test (<code>PLUS_DMA_TEST</code>)</sub></td><td align="right"><sub>13,786</sub></td><td align="right"><sub>4</sub></td><td><sub>nothing lost: build it only for ceiling runs</sub></td></tr>
-<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>2,344</sub></td><td align="right"><sub>2</sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
+<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>1,337</sub></td><td align="right"><sub>2</sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
 <tr><td><sub>CPU (<code>PLUS_EDUBOS5</code>)</sub></td><td align="right"><sub>2,048</sub></td><td align="right"><sub>8</sub></td><td><sub>no firmware; <code>hw_pio</code> answers the host</sub></td></tr>
 <tr><td><sub>BAR0's 4 KB RAM (<code>BAR0_RAM_KB</code> 0)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>2</sub></td><td><sub>your logic answers BAR0</sub></td></tr>
 <tr><td><sub>DMA tags 2 instead of 4 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>0</sub></td><td><sub>host to EP falls from 224 to 186 MB/s</sub></td></tr>
