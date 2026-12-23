@@ -387,6 +387,9 @@ run rtl-case-def   EP=rtl A7RC_CASE=ur,dllp-rsvd,msi-be,msi-off,malformed,credit
 run rtl-case-mps   EP=rtl PROFILE=full A7RC_CASE=mps-over "$@"
 # Extended Synch (full: Linux never sets it): 1024 TS1 in Recovery.RcvrLock
 run rtl-case-ext-synch EP=rtl PROFILE=full A7RC_CASE=ext-synch "$@"
+# Random header fields (openPCIE_BFM Headers()): Requester IDs off bus 0,
+# Tags 0-255, any Byte Enables; a header reader that takes DW1 for DW0 fails
+run rtl-headers    EP=rtl A7RC_CASE=headers "$@"
 # The silent-endpoint trigger (openPCIE_BFM CfgRace()): BAR reads, all 32 tags
 # busy, config reads of 00h-FFh among them; pci_eerie went silent so on the
 # board. Then with its TX arbiter race planted in our tlp_tx (TX_RACE=1,
