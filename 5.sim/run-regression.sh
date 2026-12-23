@@ -397,7 +397,7 @@ run rtl-headers    EP=rtl A7RC_CASE=headers "$@"
 run rtl-cfg-race   EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=30000 OBJ_TAG=tester "$@"
 run rtl-txrace-bug EP=rtl TX_RACE=1 A7RC_CASE=cfg-race CFG_RACE=4000 "$@"
 cpu cpu-case-fw    EP=rtl A7RC_CASE=cpl-unexp,msi-be,msi-off "$@"
-# Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
+# Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 4 KB
 # RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
 # reads and writes each BAR
 BAR3_DIR=$(bash top-copy.sh regress-3bar PLUS_EDUBOS5=0 PLUS_BAR1_PIO=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0 \

@@ -86,7 +86,7 @@ package top_pkg;
   localparam bit BAR0_SOC_IF = 1'b0;
   localparam int BAR1_RAM_KB = 4;
   localparam bit BAR1_SOC_IF = 1'b0;
-  localparam int BAR2_RAM_KB = 64;  // the whole window
+  localparam int BAR2_RAM_KB = 4;  // what all the tests use, aliased over the window
   localparam bit BAR2_SOC_IF = 1'b0;
 
   // BAR2 prefetchable, so 64-bit with BAR3 (7.5.2.1): Linux gives user space

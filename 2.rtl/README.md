@@ -231,7 +231,7 @@ The user side of the TL: 64-bit TLP beats on two `axis_if` streams, the handshak
 |---|---|---|
 | TLP header decode and build | ✅ | 3 DW and 4 DW, through the `tl_pkg` structs |
 | Singular PIO (RISC-V) | ✅ | MemWr of up to Max_Payload_Size (128 or 256 bytes) and MemRd to BAR0, served by `hw_pio` (default) or the firmware (`PLUS_EDUBOS5` = 1); a MemRd's CplDs split at the 128-byte Read Completion Boundary. Tested by the host's multi-DW mix (`TL.CPL-FIELDS`, `TL.ORDER`) |
-| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is block RAM (`BAR2_SIZE_BITS`, 64 KB), served by a [`hw_pio`](5.tlp/hw_pio.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
+| Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is 4 KB of block RAM (`BAR2_RAM_KB`) aliased over its 64 KB (`BAR2_SIZE_BITS`), served by a [`hw_pio`](5.tlp/hw_pio.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
 | DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA, off by default ([below](#dma-the-ep-moves-the-data), [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
 | Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
@@ -304,7 +304,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 | CplD: Completer ID from `status.cfg_id`, Requester ID and Tag from the request, split at the 128-byte RCB | 🟦 SW | `common/pcie.c` (header), `EP/main.c` (RCB split) |
 | Unsupported Request for any other non-posted request: a fallback, as the TL lets only MRd and MWr to BAR0 through | 🟦 SW | `EP/main.c` |
 | PASS: `status.result` = 0x0000_FACE, the `fw_pass` LED | 🟦 SW | `EP/main.c` |
-| MemWr and MemRd to BAR2: the 64 KB block RAM, its CplDs | 🟩 HW | [`hw_pio`](5.tlp/hw_pio.sv) ([below](#burst-pio-bar2-in-hardware)) |
+| MemWr and MemRd to BAR2: the 4 KB block RAM, its CplDs | 🟩 HW | [`hw_pio`](5.tlp/hw_pio.sv) ([below](#burst-pio-bar2-in-hardware)) |
 
 ### Without the CPU: PLUS_EDUBOS5 = 0
 
@@ -327,7 +327,7 @@ Without the CPU, the design takes 1,743 to 2,035 fewer `CPE_LT`. Size and speed 
 ---
 # Burst PIO: BAR2 in hardware
 
-With the CPU (`PLUS_EDUBOS5 = 1`), every BAR0 request is a trip through the EP's firmware: fine for control, slow for data. BAR2 is the fast lane: 64 KB of block RAM that a [`hw_pio`](5.tlp/hw_pio.sv) answers in hardware, one 64-bit beat a clock. The host's CPU still moves the data, which is what makes it PIO.
+With the CPU (`PLUS_EDUBOS5 = 1`), every BAR0 request is a trip through the EP's firmware: fine for control, slow for data. BAR2 is the fast lane: 4 KB of block RAM, aliased over the 64 KB BAR, that a [`hw_pio`](5.tlp/hw_pio.sv) answers in hardware, one 64-bit beat a clock. The host's CPU still moves the data, which is what makes it PIO.
 
 **Where it sits.** On the TL's streams, between the TL and `trn_bridge`. The TL marks each request with the BAR it hit. BAR2 requests stop here; everything else passes on to the SOC unchanged:
 
@@ -348,7 +348,7 @@ TL <--tx_tl--- hw_pio <-- trn_bridge <-- SOC     its CplDs, or the SOC's TLPs
 |---|---|---|
 | `PLUS_BAR2_BURSTPIO` | `1'b0` | `1`: BAR2 on; `0`: no BAR2 (it reads 0 and takes no address) |
 | `BAR2_SIZE_BITS` | `16` | BAR2, 2^N bytes: 64 KB |
-| `BAR2_RAM_KB`, `BAR2_SOC_IF` | `64`, `1'b0` | its RAM, all of the window; no soc_if ([5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware)) |
+| `BAR2_RAM_KB`, `BAR2_SOC_IF` | `4`, `1'b0` | its RAM, aliased over the window (all the tests use); no soc_if ([5.tlp](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 
 BAR2 is a 64-bit, prefetchable memory BAR (`BAR2_PF`, since its RAM is all there is), so Linux user space can map it write-combined (`resource2_wc`). `BAR2_PREFETCH` 0 makes it 32-bit and non-prefetchable, like BAR0. With BAR2 in, the full build meets timing: [Utilization](../4.build/README.md#utilization).
 

@@ -209,7 +209,7 @@ In simulation: `tb_dll_phy` step 11 ([4.dll](../2.rtl/4.dll/README.md)), and the
 
 ## Burst PIO (BAR2)
 
-BAR2 is 64 KB of block RAM that the EP answers in hardware, with no CPU in the path ([how it works](../2.rtl/README.md#burst-pio-bar2-in-hardware)). The point is TLP size: one MemWr or MemRd moves up to 256 bytes (Max_Payload_Size), not 4. What the host can send decides the test.
+BAR2 is 4 KB of block RAM, aliased over its 64 KB, that the EP answers in hardware, with no CPU in the path ([how it works](../2.rtl/README.md#burst-pio-bar2-in-hardware)). The point is TLP size: one MemWr or MemRd moves up to 256 bytes (Max_Payload_Size), not 4. What the host can send decides the test.
 
 | Host | What its CPU sends to BAR2 | What the test shows |
 |---|---|---|

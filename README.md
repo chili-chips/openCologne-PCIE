@@ -187,7 +187,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | Config | 🎁 Vendor-Specific: [link counters](#-aer-and-link-counters) | ✅ | five 16-bit counters at A0h: 8b/10b errors, Naks received, Recoveries, replay timeouts, link downs |
 | Data | Singular PIO: BAR0, firmware on eduBOS5 (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR; control only while DMA runs ([why](#access-types)) |
 | Data | 🎁 Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | ✅ | the default build; 4 KB, aliased over the BAR |
-| Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
+| Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 4 KB block RAM, aliased over the 64 KB BAR, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | 🎁 [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; `PLUS_DMA`, run on a board |
 | Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | ✅ | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST`; simulated, and on a Raspberry Pi CM5 (2026-12-21); built from @goran-mahovlic's seed |
 | Test | 🎁 [QEMU](#-qemu-for-driver-development-and-ci): real Linux drivers on our RTL | ✅ | a QEMU Linux guest sees our EP as a PCIe card; `lspci`, `litepcie.ko`, DMA and MSI run on the RTL under Verilator; in CI ([qemu.yml](.github/workflows/qemu.yml)); emulator by Goran Mahovlic / [Intergalaktik](https://intergalaktik.eu), CI by Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com) |
@@ -233,7 +233,7 @@ Our core has two kinds of PIO, so three access types in all:
 <table>
 <tr><th><sub>Access type</sub></th><th><sub>Who moves the data</sub></th><th><sub>What answers in our EP</sub></th><th><sub>Good for</sub></th></tr>
 <tr><td><sub><b>PIO</b> (BAR0)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware (<code>hw_pio</code>, the default), or firmware on our small RISC-V CPU (<code>PLUS_EDUBOS5 = 1</code>: Firmware PIO)</sub></td><td><sub>control, status, a few bytes</sub></td></tr>
-<tr><td><sub><b>Burst PIO</b> (BAR2)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware, a 64 KB block RAM</sub></td><td><sub>small blocks; large ones if the host can send full packets</sub></td></tr>
+<tr><td><sub><b>Burst PIO</b> (BAR2)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware, a 4 KB block RAM</sub></td><td><sub>small blocks; large ones if the host can send full packets</sub></td></tr>
 <tr><td><sub><b>DMA</b></sub></td><td><sub>our EP</sub></td><td><sub>hardware</sub></td><td><sub>large blocks, with any host</sub></td></tr>
 </table>
 
@@ -398,14 +398,14 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,408 `CPE_LT` (50%)** and **5,923 `CPE_FF`**, and runs PCLK at **38.4 MHz**, the mean of seeds 1-5 (38.0 to 38.8), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **19,508 `CPE_LT` (48%)** and **5,897 `CPE_FF`**, and runs PCLK at **38.4 MHz**, the mean of seeds 1-5 (38.0 to 38.8), all above the 31.25 MHz target.
 
 **Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,181 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>
 <tr><td><sub>DMA test (<code>PLUS_DMA_TEST</code>)</sub></td><td align="right"><sub>13,786</sub></td><td align="right"><sub>4</sub></td><td><sub>nothing lost: build it only for ceiling runs</sub></td></tr>
-<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>2,344</sub></td><td align="right"><sub><b>26</b></sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
+<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>2,344</sub></td><td align="right"><sub>2</sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
 <tr><td><sub>CPU (<code>PLUS_EDUBOS5</code>)</sub></td><td align="right"><sub>2,048</sub></td><td align="right"><sub>8</sub></td><td><sub>no firmware; <code>hw_pio</code> answers the host</sub></td></tr>
 <tr><td><sub>BAR0's 4 KB RAM (<code>BAR0_RAM_KB</code> 0)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>2</sub></td><td><sub>your logic answers BAR0</sub></td></tr>
 <tr><td><sub>DMA tags 2 instead of 4 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>0</sub></td><td><sub>host to EP falls from 224 to 186 MB/s</sub></td></tr>

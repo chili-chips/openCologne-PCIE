@@ -122,7 +122,7 @@ These are localparams, not module parameters (`tl_top` has none). Each row says 
 | `BAR2_SIZE_BITS`   | `16`           | BAR2 size, `2^BAR2_SIZE_BITS` bytes, 64 KB (`top_pkg`) |
 | `PLUS_BAR1_PIO`    | `1'b0`         | BAR1, a `hw_pio`; 0: no BAR1 (`top_pkg`) |
 | `BAR1_SIZE_BITS`   | `12`           | BAR1 size, 4 KB (`top_pkg`) |
-| `BARn_RAM_KB`, `BARn_SOC_IF` | 4, 4, 64; 0 | each `hw_pio`'s RAM and its soc_if ([below](#hw_pio-pio-in-hardware), `top_pkg`) |
+| `BARn_RAM_KB`, `BARn_SOC_IF` | 4, 4, 4; 0 | each `hw_pio`'s RAM and its soc_if ([below](#hw_pio-pio-in-hardware), `top_pkg`) |
 | `PLUS_DMA`         | `1'b0`         | LitePCIe's DMA in hardware ([8.dma](../8.dma/README.md), `top_pkg`) |
 | `PLUS_EDUBOS5`     | `1'b0`         | 0: no CPU; a `hw_pio` and `msi_doorbell` serve BAR0 in hardware ([2.rtl](../README.md#without-the-cpu-plus_edubos5--0), `top_pkg`) |
 | `PLUS_CC_FIFO_HM`  | `1'b1`         | the DMA's FIFOs on GateMate's `CC_FIFO_40K` ([8.dma](../8.dma/README.md), `top_pkg`) |
@@ -248,7 +248,7 @@ With `BARn_SOC_IF` 0, the default, the RAM is aliased over the whole window. soc
 |:---------------- |:---------------- |:--------------- |:-------------------- |
 | on               | `PLUS_EDUBOS5` 0 | `PLUS_BAR1_PIO` | `PLUS_BAR2_BURSTPIO` |
 | window, `BARn_SIZE_BITS` | 16: 64 KB | 12: 4 KB   | 16: 64 KB            |
-| `BARn_RAM_KB`    | 4                | 4               | 64                   |
+| `BARn_RAM_KB`    | 4                | 4               | 4                    |
 | `BARn_SOC_IF`    | 0                | 0               | 0                    |
 | prefetchable, 64-bit | never        | never           | `BAR2_PREFETCH` 1 and `BAR2_SOC_IF` 0 |
 
@@ -280,9 +280,9 @@ One picture per build ({`PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`}), plus
 <div align="center">
   <img alt="Build 000, the default: configuration requests end at config_space; BAR0 MemWr and MemRd at the BAR0 hw_pio, 4 KB RAM aliased over the 64 KB window; a 1-DW MemWr to BAR0 0xF80-0xFFF also at msi_doorbell, which writes the marker to the host and raises the MSI through the TL; Completions dropped; BAR1 and BAR2 not implemented: Unsupported Request at the TL" src="../../0.doc/2.rtl/transactions-000.drawio.png" width="49%">
   <img alt="Build 100: eduBOS5 and its firmware answer BAR0 through trn_bridge and the SOC's CSR window, and raise the MSI; BAR2 not implemented: Unsupported Request at the TL" src="../../0.doc/2.rtl/transactions-100.drawio.png" width="49%">
-  <img alt="Build 110: BAR0 at eduBOS5 as in 100, BAR2 at its hw_pio with 64 KB of RAM" src="../../0.doc/2.rtl/transactions-110.drawio.png" width="49%">
+  <img alt="Build 110: BAR0 at eduBOS5 as in 100, BAR2 at its hw_pio with 4 KB of RAM, aliased over the 64 KB window" src="../../0.doc/2.rtl/transactions-110.drawio.png" width="49%">
   <img alt="Build 111, the full build: as 110, and the DMA takes 3-DW requests to BAR0 0x8000-0xFFFF (its registers) and the Completions to its own reads, and adds its MSI" src="../../0.doc/2.rtl/transactions-111.drawio.png" width="49%">
-  <img alt="The 3-BAR configuration: BAR0 hw_pio with 4 KB RAM and soc_if for the rest of 64 KB, BAR1 hw_pio all soc_if (4 KB), BAR2 hw_pio with 64 KB RAM; msi_doorbell on BAR0; the user's logic on the soc_if buses" src="../../0.doc/2.rtl/transactions-3bar.drawio.png" width="49%">
+  <img alt="The 3-BAR configuration: BAR0 hw_pio with 4 KB RAM and soc_if for the rest of 64 KB, BAR1 hw_pio all soc_if (4 KB), BAR2 hw_pio with 4 KB RAM, aliased; msi_doorbell on BAR0; the user's logic on the soc_if buses" src="../../0.doc/2.rtl/transactions-3bar.drawio.png" width="49%">
 </div>
 
 ## Configuration space
@@ -422,7 +422,7 @@ bash run-tlp-rx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the buil
 bash run-tlp-tx.sh [+seed=N] [+tlps=N]   # 20,000 TLPs, about 1 s after the build
 ```
 
-- [`sim/tb_hw_pio.sv`](sim/tb_hw_pio.sv): `hw_pio` between a TL model and the real `trn_bridge`, with a memory model on soc_if (0 to 3 clocks to answer). It fills the window, then sends random MemWr and MemRd (3DW and 4DW, byte enables, up to 128 DWs) and checks every CplD against a reference memory. With soc_if: requests right at the RAM's edge, no soc_if request below it, the host's byte order. TLPs for the SOC pass both ways unchanged, under random back-pressure. `run-pio.sh` runs three layouts: `ram` (64 KB RAM, like BAR2), `mix` (64 KB window, 4 KB RAM, soc_if above) and `soc` (4 KB window, all soc_if).
+- [`sim/tb_hw_pio.sv`](sim/tb_hw_pio.sv): `hw_pio` between a TL model and the real `trn_bridge`, with a memory model on soc_if (0 to 3 clocks to answer). It fills the window, then sends random MemWr and MemRd (3DW and 4DW, byte enables, up to 128 DWs) and checks every CplD against a reference memory. With soc_if: requests right at the RAM's edge, no soc_if request below it, the host's byte order. TLPs for the SOC pass both ways unchanged, under random back-pressure. `run-pio.sh` runs three layouts: `ram` (64 KB window, 4 KB RAM aliased over it, like BAR2; requests to all of it), `mix` (64 KB window, 4 KB RAM, soc_if above) and `soc` (4 KB window, all soc_if).
 
 ```sh
 bash run-pio.sh             # 3000 requests each, a few seconds

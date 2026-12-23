@@ -43,13 +43,14 @@ module tb_hw_pio
   import rnd_pkg::*;
 #(
     parameter int BAR_BITS = 16,  // the window, 2^N bytes
-    parameter int RAM_KB   = 64,
+    parameter int RAM_KB   = 4,
     parameter bit SOC_IF   = 1'b0
 );
 
   localparam int CLK_PERIOD = 10;
   localparam int RAM_DWS = RAM_KB * 256;
-  localparam int MEM_DWS = SOC_IF ? (1 << (BAR_BITS - 2)) : RAM_DWS;  // what the bench sees
+  localparam int WIN_DWS = 1 << (BAR_BITS - 2);
+  localparam int MEM_DWS = SOC_IF ? WIN_DWS : RAM_DWS;  // what the bench sees
   localparam logic [31:0] BAR2 = 32'hE000_0000;
   localparam pcie_id_t CPL_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
   localparam pcie_id_t RC_ID = '{bus: 8'h00, device: 5'd0, func: 3'd0};
@@ -319,7 +320,7 @@ module tb_hw_pio
 
   task automatic rand_req(input logic rd);
     int          max_len = rd ? 128 : mps_dw;
-    int          dwa = urnd() % MEM_DWS;
+    int          dwa = urnd() % WIN_DWS;  // all of the window: the RAM aliases
     int          room = 1024 - (dwa % 1024);
     int          len = 1 + urnd() % max_len;
     logic  [3:0] fbe;

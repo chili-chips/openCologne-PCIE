@@ -8,7 +8,7 @@ What changed for users, release by release. Issues: `#N` in this repo.
 
 ### New
 
-- **Burst PIO on BAR2**, in hardware: 64 KB block RAM, full packets ([2.rtl](2.rtl/README.md#burst-pio-bar2-in-hardware)). BAR2 is 64-bit prefetchable when it is only RAM, so Linux user space can map it write-combined.
+- **Burst PIO on BAR2**, in hardware: 4 KB block RAM aliased over the 64 KB BAR (2 `RAM_HALF`), full packets ([2.rtl](2.rtl/README.md#burst-pio-bar2-in-hardware)). BAR2 is 64-bit prefetchable when it is only RAM, so Linux user space can map it write-combined.
 - **MSI**: one vector, 64-bit.
 - **DMA**: LitePCIe's DMA, ported to SystemVerilog, its register map kept: its Linux driver and `dma_test` run unchanged ([8.dma](2.rtl/8.dma/README.md), #14). Completion Timeout (#45), Max_Payload_Size 256, optional 64-bit addresses (`PLUS_DMA_ADDR64`).
 - **No CPU by default**: `hw_pio` answers BAR0 in hardware, `msi_doorbell` sends the MSI. The CPU and its firmware are an option (`PLUS_EDUBOS5`). All options in `top_pkg` ([README](README.md#build-options-size-and-utilization)).

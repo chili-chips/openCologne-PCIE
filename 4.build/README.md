@@ -143,7 +143,7 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,408 `CPE_LT` (50%), 5,923 `CPE_FF`, 52 `RAM_HALF`; PCLK 38.32, 38.12, 38.77, 38.55 and 37.98 MHz on seeds 1-5, mean 38.4, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-23. The build options: [README](../README.md#build-options-size-and-utilization).
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 19,508 `CPE_LT` (48%), 5,897 `CPE_FF`, 28 `RAM_HALF`; PCLK 38.32, 38.12, 38.77, 38.55 and 37.98 MHz on seeds 1-5, mean 38.4, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-23. The build options: [README](../README.md#build-options-size-and-utilization).
 
 ### Core budget
 
@@ -168,7 +168,7 @@ Then the host tests: [6.test](../6.test/README.md).
 <tr><td><sub><code>PLUS_DMA</code> (vs. the default)</sub></td><td align="right"><sub>+4,302</sub></td><td align="right"><sub>+1,130</sub></td><td align="right"><sub>+8</sub></td><td><sub>the default: 11,879 / 3,638 / 10</sub></td></tr>
 <tr><td><sub><code>PLUS_EDUBOS5</code></sub></td><td align="right"><sub>+2,048</sub></td><td align="right"><sub>+770</sub></td><td align="right"><sub>+8</sub></td><td><sub>CPU and SOC 10, less BAR0's <code>hw_pio</code> 2</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;+ <code>SOC_CPU_2STAGE</code></sub></td><td align="right"><sub>+2,376</sub></td><td align="right"><sub>+994</sub></td><td align="right"><sub>−2</sub></td><td><sub>register file in flops</sub></td></tr>
-<tr><td><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td align="right"><sub>+2,344</sub></td><td align="right"><sub>+387</sub></td><td align="right"><sub><b>+26</b></sub></td><td><sub>64 KB RAM (<code>BAR2_RAM_KB</code>)</sub></td></tr>
+<tr><td><sub><code>PLUS_BAR2_BURSTPIO</code></sub></td><td align="right"><sub>+2,344</sub></td><td align="right"><sub>+387</sub></td><td align="right"><sub>+2</sub></td><td><sub>4 KB RAM (<code>BAR2_RAM_KB</code>), aliased over the 64 KB BAR</sub></td></tr>
 <tr><td><sub><code>PLUS_BAR1_PIO</code></sub></td><td align="right"><sub>+1,141</sub></td><td align="right"><sub>+333</sub></td><td align="right"><sub>+2</sub></td><td></td></tr>
 <tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+412</sub></td><td align="right"><sub>+233</sub></td><td align="right"><sub>0</sub></td><td><sub>80-bit descriptors: one block a table</sub></td></tr>
 <tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+13,786</b></sub></td><td align="right"><sub>+2,495</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
