@@ -7,7 +7,7 @@
 ### Partitioning: Recipe for slicing this monster into manageable pieces
 
 <div align="center">
-  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on TRN, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="../0.doc/2.rtl/block-diagram.drawio.png" width="100%">
+  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on the TL's streams, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="../0.doc/2.rtl/block-diagram.drawio.png" width="100%">
 </div>
 
 ### Clock and Reset
@@ -266,10 +266,9 @@ The rest of the logic gets, through `cfg_if`: Bus and Device Number, Bus Master 
 ## 6) axis_if and TRN2PIO Bridge
 [`trn_bridge`](6.trn_bridge) (`trn_rx`, `trn_tx`, `trn_tx_throttle`) comes from openPCIE, cut to what this core uses. It hands the TL's streams on to the SOC's two 64-bit AXI-Stream streams (`axis_if`), as the AXI wrapper of `PCIE_2_1` does, and throttles the SOC's TX. Behind it, with `PLUS_EDUBOS5` = 1, `soc_top` runs the PIO TestApp firmware on eduBOS5: it serves the MemWr and MemRd to BAR0 from its memory and builds the completions ([7.soc](7.soc/README.md), [3.sw](../3.sw/README.md)). The default build answers BAR0 in hardware instead (`hw_pio`, [below](#without-the-cpu-plus_edubos5--0)).
 
-The same TLPs on both sides of `trn_bridge` ([byte order](5.tlp/README.md#byte-order)):
+TLPs on both sides of `trn_bridge` ([byte order](5.tlp/README.md#byte-order)):
 
-<div align="center"><img alt="TLPs on TRN: MWr32, MRd32 and CplD in 64-bit beats, header DW0 in [63:32], eof on the last beat" src="5.tlp/0.doc/trn_format.drawio.png" width="70%"></div>
-<div align="center"><img alt="The same TLPs on axis_if: header DW0 in [31:0], tlast and tkeep on the last beat" src="6.trn_bridge/0.doc/axis_if_format.drawio.png" width="70%"></div>
+<div align="center"><img alt="TLPs on axis_if: header DW0 in [31:0], tlast and tkeep on the last beat" src="6.trn_bridge/0.doc/axis_if_format.drawio.png" width="70%"></div>
 
 ## 7) CSR, HAL and SW Interface
 The CSR block (`soc_csr`, at 0x3000_0000 on the CPU bus) is where the firmware meets the PCIE side: `tx.send` (0x0C) and the `tx_payload` window (0x2000) for the TLPs to send, `rx.valid` (0x20) and the `rx_payload` window (0x1000) for the received one, and `status` (0x24). The firmware polls.
@@ -299,7 +298,7 @@ Everything up to and including the TLP is hardware. The eduBOS5 firmware sees on
 | TLP checks, queues, ordering, flow-control credits, error reporting | 🟩 HW | TL ([5.tlp](5.tlp/README.md)) |
 | Configuration space: CfgRd0/CfgWr0, IDs, BAR0 sizing, capabilities, Bus/Device Number | 🟩 HW | TL `config_space`, `cpl_gen` |
 | Unsupported Requests: a BAR0 miss, I/O, Type 1 configuration, a function other than 0 | 🟩 HW | TL `tlp_rx_dispatch`, `cpl_gen` |
-| TRN to and from AXI-Stream | 🟩 HW | `trn_bridge` |
+| the TL's streams to and from the SOC's AXI-Stream | 🟩 HW | `trn_bridge` |
 | One TLP in, one TLP out: Rx window, Tx FSM, `status` | 🟩 HW | SOC `soc_csr` ([7)](#7-csr-hal-and-sw-interface)) |
 | MemWr and MemRd to BAR0: decode, byte enables, the 4 KB PIO memory | 🟦 SW | `EP/main.c` ([3.sw](../3.sw/README.md#endpoint-firmware)) |
 | CplD: Completer ID from `status.cfg_id`, Requester ID and Tag from the request, split at the 128-byte RCB | 🟦 SW | `common/pcie.c` (header), `EP/main.c` (RCB split) |
@@ -533,10 +532,10 @@ One bench per layer, each against a link partner that shares none of its code. E
 | TL, receive side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-rx.sh` | `tlp_rx`, the queues and `tlp_rx_dispatch`, fed as the DLL does | random TLPs, good and bad; a model of the spec says what must come of each, in which order | Verilator | no | passes |
 | TL, transmit side | [`5.tlp/sim`](5.tlp/sim) `run-tlp-tx.sh` | `tlp_tx`, between `cpl_gen`'s TLPs, the SOC's and the DLL | random TLPs from both sources, a host that gives credits back late, DLLPs to ignore; a model of the spec checks the credit gate, the order and that no TLP waits for ever | Verilator | no | passes |
 | TL | [`5.tlp/sim`](5.tlp/sim) `run-tl.sh` | `tl_top` with `trn_bridge`, at `dll_if` and the AXI-Stream ports of `trn_bridge` | a bench playing DLL, host and PIO application: configuration space, AER, the link counters' registers, Unsupported Requests, messages, ordering, flow control, random PIO traffic | Verilator | no | passes |
-| PIO in hardware | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `hw_pio` with `trn_bridge`, at TRN and AXI-Stream; RAM, RAM + soc_if, soc_if | a TL model, a reference memory and a soc_if memory model: random MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
+| PIO in hardware | [`5.tlp/sim`](5.tlp/sim) `run-pio.sh` | `hw_pio` with `trn_bridge`, on the TL's and the SOC's AXI-Stream; RAM, RAM + soc_if, soc_if | a TL model, a reference memory and a soc_if memory model: random MemWr/MemRd (3DW, 4DW, Byte Enables), every CplD's header and data; other TLPs pass both ways unchanged | Verilator | no | passes |
 | MSI doorbell | [`5.tlp/sim`](5.tlp/sim) `run-db.sh` | `msi_doorbell` | which 1-DW MemWrs ring it (address, First DW BE, MSI Enable, Bus Master Enable; 3DW and 4DW): one MWr to BAR0_MSI_MARKER and one MSI each, every write on to hw_pio | Verilator | no | passes |
 | Link counters | [`5.tlp/sim`](5.tlp/sim) `run-cnt.sh` | `link_counters` | a model, every clock: all five counters, random events and clears, the wrap from FFFFh to 0, 8b/10b errors only in L0 | Verilator | no | passes |
-| DMA | [`8.dma/sim`](8.dma/sim) `run-table.sh`, `run-loop.sh`, `run-tags.sh`, `run-tx.sh`, `run-csr.sh` (all but `run-tags.sh` also `--addr64`) | the DMA's tables, engines end to end, tags, TX and registers ([8.dma](8.dma/README.md)) | models of the driver and the host: every buffer word, every TLP, the CplDs of register reads (MPS, RCB, Byte Count, Lower Address); `run-loop.sh` and `run-table.sh` also with `PLUS_CC_FIFO_HM` 0 (run-regression.sh) | Verilator | no | passes |
+| DMA | [`8.dma/sim`](8.dma/sim) `run-table.sh`, `run-loop.sh`, `run-tags.sh`, `run-split.sh`, `run-tx.sh`, `run-csr.sh` (all but `run-tags.sh` and `run-split.sh` also `--addr64`) | the DMA's tables, engines end to end, tags, requests down, TX and registers ([8.dma](8.dma/README.md)) | models of the driver and the host: every buffer word, every TLP, the CplDs of register reads (MPS, RCB, Byte Count, Lower Address); `run-loop.sh` and `run-table.sh` also with `PLUS_CC_FIFO_HM` 0 (run-regression.sh) | Verilator | no | passes |
 | MAC + DLL + TL + firmware | [`5.sim`](../5.sim) | the EP at its PIPE (or on the serial line): the EP RTL + firmware (`EP=rtl`), or the EP model (`EP=model`) | `RCPIPEx1__pcieVHost`, the host from [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM): openPCIE's A7RC driver + checker (enumeration, BARs, PIO, MSI, faults; [its PCIe 2.1 rules](../5.sim/README.md#the-host-openpcies-artix-7-rc-model)) | Verilator or Icarus (`EP=rtl`: Verilator and Icarus) | 1.9.3: RC (host), EP (model) | the EP model and our EP pass, tester and `A7RC=1`; 100 seeds on the EP model |
 
 - A failure is pinned to the layer that shows it: every layer below has its own bench.

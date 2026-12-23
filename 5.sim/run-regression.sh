@@ -524,6 +524,7 @@ bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: 
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
+bench dma-split ../2.rtl/8.dma/sim "run-split.sh"      'TEST PASSED'  # ... requests down, dn_req on reads only
 bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads
 bench dma-table ../2.rtl/8.dma/sim "run-table.sh"      'TEST PASSED'  # ... descriptor tables
 bench dma-tx    ../2.rtl/8.dma/sim "run-tx.sh"         'TEST PASSED'  # ... its turn on TX

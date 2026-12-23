@@ -76,7 +76,7 @@ PCIE is complex, and most users need little of it. So we build a barebones EP th
 <table align="center">
   <tr><th>Go to</th><th>For</th></tr>
   <tr><td><a href="1.pcb/README.md">1.pcb</a></td><td>EP card and test setup</td></tr>
-  <tr><td><a href="2.rtl/README.md">2.rtl</a></td><td>RTL: PHY, PIPE, MAC, DLL, TL, TRN, SOC, DMA</td></tr>
+  <tr><td><a href="2.rtl/README.md">2.rtl</a></td><td>RTL: PHY, PIPE, MAC, DLL, TL, trn_bridge, SOC, DMA</td></tr>
   <tr><td><a href="3.sw/README.md">3.sw</a></td><td>EP firmware</td></tr>
   <tr><td><a href="4.build/README.md">4.build</a></td><td>Build flow</td></tr>
   <tr><td><a href="5.sim/README.md">5.sim</a></td><td>Test bench and VIP</td></tr>
@@ -149,7 +149,7 @@ Two major parts:
 > **TRN-compatible:** the TL's user interface is AXI-Stream with the handshakes of the TRN interface of AMD's Artix-7 `PCIE_2_1` in EndPoint mode, cut to the signals we use. `trn_compat` maps it to TRN for user logic written for that hard macro, and lists what is not supported ([details](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)).
 
 <div align="center">
-  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on TRN, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
+  <img alt="RTL blocks of the EndPoint: SOC, trn_bridge, soft TL+DLL+MAC, the DMA and BAR2 Burst PIO on the TL's streams, phy_top with pipe_top and the GateMate SerDes, its BFM below; SerDes analog knobs, power and PCB lines tuned by Intergalaktik" src="0.doc/2.rtl/block-diagram.drawio.png" width="100%">
 </div>
 
 Details: [2.rtl/README.md](2.rtl/README.md)
@@ -398,7 +398,7 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,693 `CPE_LT` (51%)** and **5,925 `CPE_FF`**, and runs PCLK at **40.6 MHz**, the mean of seeds 1-5 (39.7 to 42.3), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,408 `CPE_LT` (50%)** and **5,923 `CPE_FF`**, and runs PCLK at **40.6 MHz**, the mean of seeds 1-5 (39.7 to 42.3), all above the 31.25 MHz target.
 
 **Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,181 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 

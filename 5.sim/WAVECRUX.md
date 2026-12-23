@@ -41,7 +41,7 @@ The sessions open the FST from this directory: [`tb_rtl.EP-layers.wavecrux`](tb_
 <img alt="WaveCrux, the whole EP=rtl run: link training, enumeration, PIO" src="../0.doc/5.sim/wavecrux-ep-overview.png" width=900 />
 
 - 0 to 72 µs, link training. Most of it is Polling.Active: the EP sends the 1024 TS1 the spec asks for (65.5 µs), while the host, with its abbreviated LTSSM, already sends TS2 from Polling.Configuration (`TS2 ×1047`). L0 at 72.2 µs (a), DL_Active at 73.4 µs.
-- 74 to 103 µs, enumeration (b): 22 configuration requests. `dll_if` is busy; TRN and the AXI-Stream stay quiet, as the TL answers them itself.
+- 74 to 103 µs, enumeration (b): 22 configuration requests. `dll_if` is busy; the TL's streams and the SOC's AXI-Stream stay quiet, as the TL answers them itself.
 - 103 µs, the first MWr32 and MRd32 to BAR0 (c) go on to the SOC, which takes the MRd32 only at 345 µs (d). Until then eduBOS5 clears its PIO memory (`pio_mem` in [`main.c`](../3.sw/EP/main.c), 256 words, 11 instructions each, as the firmware was built without `-O` then). The CPU leaves reset with the link; from then on its row is full.
 - 345 to 499 µs, PIO, one request at a time, 24 µs each, almost all of it in the firmware; `fw_pass` at 370.7 µs (e).
 
@@ -98,7 +98,7 @@ Zoomed in, from top to bottom: the CfgRd0 at the PIPE and after the MAC (74.08 t
 | 75.280 µs | DLL -> MAC | `TLP seq=0 CplD len=1` | DLL transmit, 7 PCLK |
 | 75.408 µs | PIPE TX | `TLP seq=0 CplD len=1` | MAC transmit, 4 PCLK |
 
-1.31 µs, 41 PCLK, from STP in to STP out. The times in this table and the next are the PCLK edge that samples the STP, or the first beat at `dll_if`, TRN and the AXI-Stream. The PCIe TLP decoders' rows start one PCLK (32 ns) earlier, at the start of that clock (74.672 µs for the CfgRd0 at `dll_if`).
+1.31 µs, 41 PCLK, from STP in to STP out. The times in this table and the next are the PCLK edge that samples the STP, or the first beat at `dll_if`, the TL's streams and the SOC's AXI-Stream. The PCIe TLP decoders' rows start one PCLK (32 ns) earlier, at the start of that clock (74.672 µs for the CfgRd0 at `dll_if`).
 
 **A memory read, down to the firmware and back.** The last request, an MRd32 of BAR0 + 0x010 (a: the host sends it, b: the SOC takes it, c: the SOC sends the CplD, d: the host has it):
 
@@ -112,24 +112,24 @@ Zoomed in on the PIPE and the MAC, `TLP seq=29 MRd32 len=1` coming in (472.98 to
 
 <img alt="WaveCrux, the MRd32 coming in and its CplD going out, zoomed in" src="../0.doc/5.sim/wavecrux-ep-mrd-zoom.png" width=900 />
 
-The Pro decoders' table, filtered on address 0x2A784010: the first MWr32 and MRd32 to it (tags 0x16, 0x17) and this MRd32 (tag 0x1D), at `dll_if` (`PCIe TLP #1`), TRN (`#2`) and the AXI-Stream (`Xilinx 7 Series AXIS`). Each CplD names the request it answers, and latency is request to CplD at that boundary. We moved the `bar_hit`, `latency` and `tag` columns next to the label:
+The Pro decoders' table, filtered on address 0x2A784010: the first MWr32 and MRd32 to it (tags 0x16, 0x17) and this MRd32 (tag 0x1D), at `dll_if` (`PCIe TLP #1`), the TL's streams (`#2`) and the SOC's AXI-Stream (`Xilinx 7 Series AXIS`). Each CplD names the request it answers, and latency is request to CplD at that boundary. We moved the `bar_hit`, `latency` and `tag` columns next to the label:
 
-<img alt="WaveCrux Pro PCIe TLP decoders, the requests to BAR0 + 0x010 and their completions at dll_if, TRN and the AXI-Stream" src="../0.doc/5.sim/wavecrux-ep-mrd-table.png" width=900 />
+<img alt="WaveCrux Pro PCIe TLP decoders, the requests to BAR0 + 0x010 and their completions at dll_if, the TL's streams and the SOC's AXI-Stream" src="../0.doc/5.sim/wavecrux-ep-mrd-table.png" width=900 />
 
 | Time | Where | Decoded | Step |
 |---|---|---|---|
 | 473.008 µs | PIPE RX | `TLP seq=29 MRd32 len=1` | STP on the link |
 | 473.232 µs | MAC -> DLL | `TLP seq=29 MRd32 len=1` | MAC receive, 7 PCLK |
 | 473.616 µs | `dll_if` | `MRd32 0x2A784010 · 00:00.2 tag 0x1D` | DLL receive, 12 PCLK |
-| 473.808 µs | TRN | `MRd32 0x2A784010` | the TL: queue, ordering, BAR0 hit, 6 PCLK |
+| 473.808 µs | TL stream | `MRd32 0x2A784010` | the TL: queue, ordering, BAR0 hit, 6 PCLK |
 | 474.384 µs | AXI-Stream | `MRd32 0x2A784010`, `bar_hit` BAR0 | the SOC takes it once the firmware has released the previous request |
 | 498.192 µs | AXI-Stream | `CplD [SC] 0x2A784010 = 0x0DF0FECA` | the firmware, 23.8 µs |
-| 498.224 µs | TRN | `CplD [SC]` | `trn_bridge`, 1 PCLK |
+| 498.224 µs | TL stream | `CplD [SC]` | `trn_bridge`, 1 PCLK |
 | 498.448 µs | `dll_if` | `CplD [SC] 0x2A784010` | the TL's TX buffer, which takes a TLP whole before it sends it, 7 PCLK |
 | 498.672 µs | DLL -> MAC | `TLP seq=25 CplD len=1` | DLL transmit, 7 PCLK |
 | 498.800 µs | PIPE TX | `TLP seq=25 CplD len=1` | MAC transmit, 4 PCLK |
 
-25.8 µs from STP in to STP out, 23.8 µs of it in the firmware. The latency of this MRd32 is 24.8 µs at `dll_if`, 24.4 µs at TRN and 23.8 µs at the AXI-Stream. The payload reads `0x0DF0FECA`, byte 0 first: the host wrote 0xcafef00d little-endian. Every layer shows the same tag, 0x1D, and the Pro decoders pair the CplD with this MRd32 at each of them. The first MRd32 to this address (tag 0x17) waited 264 µs; the [TL section](../2.rtl/5.tlp/README.md#viewing-the-tl-in-wavecrux) shows where.
+25.8 µs from STP in to STP out, 23.8 µs of it in the firmware. The latency of this MRd32 is 24.8 µs at `dll_if`, 24.4 µs at the TL's streams and 23.8 µs at the SOC's AXI-Stream. The payload reads `0x0DF0FECA`, byte 0 first: the host wrote 0xcafef00d little-endian. Every layer shows the same tag, 0x1D, and the Pro decoders pair the CplD with this MRd32 at each of them. The first MRd32 to this address (tag 0x17) waited 264 µs; the [TL section](../2.rtl/5.tlp/README.md#viewing-the-tl-in-wavecrux) shows where.
 
 **On the serial line** (`IFACE=serial`). Here is the first CfgRd0 again, with the PIPE logic and the SerDes BFM below the MAC; the serial-line decoders recover it from the 1-bit line. It is on the line at 80.47 µs and at the PIPE about 0.4 µs later (STP at 80.864 µs, after bit lock, 8b/10b, word alignment and the elastic buffer). Its CplD leaves the PIPE at 82.176 µs and is on the line about 0.13 µs after:
 

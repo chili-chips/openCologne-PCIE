@@ -600,6 +600,7 @@ tb_hw_pio:
 tb_link_counters:
 tb_soc:
 tb_dma_tags:
+tb_dma_split:
 tb_dma_tx:
 tb_dma_table:
 tb_dma_loop:

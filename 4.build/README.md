@@ -143,7 +143,7 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,693 `CPE_LT` (51%), 5,925 `CPE_FF`, 52 `RAM_HALF`; PCLK 40.86, 40.82, 39.69, 42.34 and 40.35 MHz on seeds 1-5, mean 40.6, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-22. The build options: [README](../README.md#build-options-size-and-utilization).
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,408 `CPE_LT` (50%), 5,923 `CPE_FF`, 52 `RAM_HALF`; PCLK 40.86, 40.82, 39.69, 42.34 and 40.35 MHz on seeds 1-5, mean 40.6, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-22. The build options: [README](../README.md#build-options-size-and-utilization).
 
 ### Core budget
 

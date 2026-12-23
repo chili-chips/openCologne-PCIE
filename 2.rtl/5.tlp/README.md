@@ -74,7 +74,7 @@ Next to the TL:
   - `tready` is high in DL_Active, except between TLPs while a largest TLP would not fit. Once the TL has begun to take a TLP, it takes it whole (UG477, Destination Throttling of the Transmit Datapath). So a source that watches `tready` instead of `tx_free` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
   - SOC memory and I/O requests need Bus Master Enable (7.5.1.1). While it is clear, a request at the head is dropped, read or write, so it cannot block the Completions behind it (2.4.1).
-- **Completions.** The SOC must answer every memory read, with Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions have infinite credits, so the TL always takes them from the link. They share the P queue with the posted credits and the DMA's reads. The queue counts each header with room for an ECRC digest, which it keeps. `RD_BUDGET_WORDS` in `tl_top` is what is left: 359 words without the DMA. Any other requester on TRN must keep its outstanding Completions within that; a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; simulation warns (`a_q_drop`). Posted and non-posted TLPs always fit: `tl_top` checks the queue sizes against the credits at elaboration.
+- **Completions.** The SOC must answer every memory read, with Completer ID `cfg.id` (`pcie_id_t`: bus, device, function 0). Completions have infinite credits, so the TL always takes them from the link. They share the P queue with the posted credits and the DMA's reads. The queue counts each header with room for an ECRC digest, which it keeps. `RD_BUDGET_WORDS` in `tl_top` is what is left: 359 words without the DMA. Any other requester on the TL's streams must keep its outstanding Completions within that; a CplD of n DWs takes (4 + n) / 2 words. A Completion that does not fit is dropped whole (`tlp_queue`'s `drop`), and the read ends in the requester's Completion Timeout; simulation warns (`a_q_drop`). Posted and non-posted TLPs always fit: `tl_top` checks the queue sizes against the credits at elaboration.
 - **cfg**: `id` (`pcie_id_t`): bus and device come from Type 0 configuration writes; the function is 0. `fc_nph` is UG477's `fc_nph` with `fc_sel` 100b, Transmit Credits Available Space: the partner's non-posted header credits left, less the user's requests in the TX buffer. 80h-FFh is negative, 7Fh infinite (UG477 Table 5-14). A request written while it is above 0 never waits for a credit ([Transmit path](#transmit-path)). `nph_in` (ours) pulses a clock after a non-posted request's first beat; `fc_nph` counts it 2 clocks later.
 
 #### TRN mapping
@@ -104,7 +104,7 @@ Next to the TL:
 | `cfg_interrupt_assert`, `cfg_interrupt_di`, `cfg_interrupt_do`, `cfg_interrupt_mmenable`, other `cfg_*` | – | not supported (no INTx, one MSI vector), no port |
 | `trn_terr_drop`, `trn_tcfg_*`, `trn_rnp_*`, `trn_rfcp_ret`, `trn_fc_*`, `trn_tdllp_*` | – | not supported, no port |
 
-The TRN side has no requester features either: no tags, Completion Timeout or Unexpected Completion check. Our own DMA has them ([8.dma](../8.dma/README.md#when-a-read-fails)). Without the DMA nothing here sends reads, so every Completion received is an Unexpected Completion ([`pcie_core`](../pcie_core.sv)), then dropped.
+The TL's user side has no requester features either: no tags, Completion Timeout or Unexpected Completion check. Our own DMA has them ([8.dma](../8.dma/README.md#when-a-read-fails)). Without the DMA nothing here sends reads, so every Completion received is an Unexpected Completion ([`pcie_core`](../pcie_core.sv)), then dropped.
 
 ### Settings
 These are localparams, not module parameters (`tl_top` has none). Each row says where it lives.
@@ -196,7 +196,7 @@ Credit types advertised as 0 in InitFC are infinite and always pass. A SOC reque
 
 A read that finds no NP header credit steps aside, into a park of one read, and the TLPs behind it go on. A posted request must be able to pass a non-posted one, and a Completion may (Table 2-40, A3 and D3). The read goes from the park as soon as a credit comes. A second blocked read waits at the head, and the TLPs behind it with it.
 
-So the DMA queues a read only with a credit for it. `tlp_tx` counts the user's non-posted requests from their first word in the TX buffer until each passes the gate or is dropped. `fc_nph` is the credits left less that count, from flops, 3 clocks after the request's first beat on TRN. `dma_tx` starts an MRd only while `fc_nph` is above the requests that went to the TL in the last 2 clocks ([8.dma](../8.dma/README.md#architecture)). The TL shows each on `cfg.nph_in`, decoded from its own flops: `dma_tx` reads no TLP type off TRN, whose data can come straight from `hw_pio`'s block RAM. Its reads then never wait at the head, and writes and Completions go on (openPCIE_BFM `TL.NP-PASS`). The park stays for the SOC's reads, which come through `trn_bridge` without that gate. The gate costs 237 `CPE_LT` and 19 `CPE_FF` in the full build.
+So the DMA queues a read only with a credit for it. `tlp_tx` counts the user's non-posted requests from their first word in the TX buffer until each passes the gate or is dropped. `fc_nph` is the credits left less that count, from flops, 3 clocks after the request's first beat on `s_axis_tx`. `dma_tx` starts an MRd only while `fc_nph` is above the requests that went to the TL in the last 2 clocks ([8.dma](../8.dma/README.md#architecture)). The TL shows each on `cfg.nph_in`, decoded from its own flops: `dma_tx` reads no TLP type off its TX stream, whose data can come straight from `hw_pio`'s block RAM. Its reads then never wait at the head, and writes and Completions go on (openPCIE_BFM `TL.NP-PASS`). The park stays for the SOC's reads, which come through `trn_bridge` without that gate. The gate costs 237 `CPE_LT` and 19 `CPE_FF` in the full build.
 
 ### Completions and posted writes (D2a)
 
@@ -231,11 +231,11 @@ The host also sees the order (5.sim `rtl-order-pc`, `rtl-order-pc-lb`: openPCIE_
 
 ## Flow control
 - **Transmit**: the credit limits come from the first InitFC1 or InitFC2 of each credit type, then from UpdateFC. They are kept during DL_Init and cleared while the DLL is in DL_Inactive.
-- **Receive**: `CREDITS_ALLOCATED` starts at `INIT_*` and grows as TLPs leave the queue, consumed by the TL or taken by `trn_bridge` on TRN RX. Every release of posted or non-posted credits sends an UpdateFC with the new value. The DLL also sends the last value every 30 µs.
+- **Receive**: `CREDITS_ALLOCATED` starts at `INIT_*` and grows as TLPs leave the queue, consumed by the TL or taken by `trn_bridge` on `m_axis_rx`. Every release of posted or non-posted credits sends an UpdateFC with the new value. The DLL also sends the last value every 30 µs.
 
 ## hw_pio: PIO in hardware
 
-[`hw_pio`](hw_pio.sv) serves the MemWr and MemRd of one BAR by itself, single and burst, with no CPU. `pcie_core` has one per BAR: BAR2 (`PLUS_BAR2_BURSTPIO`), BAR1 (`PLUS_BAR1_PIO`), BAR0 (`PLUS_EDUBOS5` 0). Each sits on TRN between the TL and `trn_bridge`. It takes the TLPs whose `bar_hit` bit is its BAR and passes the rest on in the same clock, with no register on the way. It sends its CplDs between the TLPs from below, one per Max_Payload_Size block of a MemRd (2.3.1.1).
+[`hw_pio`](hw_pio.sv) serves the MemWr and MemRd of one BAR by itself, single and burst, with no CPU. `pcie_core` has one per BAR: BAR2 (`PLUS_BAR2_BURSTPIO`), BAR1 (`PLUS_BAR1_PIO`), BAR0 (`PLUS_EDUBOS5` 0). Each sits on the TL's streams between the TL and `trn_bridge`. It takes the TLPs whose `bar_hit` bit is its BAR and passes the rest on in the same clock, with no register on the way. It sends its CplDs between the TLPs from below, one per Max_Payload_Size block of a MemRd (2.3.1.1).
 
 With `BARn_SOC_IF` 1 in `top_pkg`, a BAR has two layouts:
 
@@ -404,7 +404,7 @@ Build products and the waveform go to `$SERDES_BUILD_DIR/tl` (default `~/.cache/
 | 18   | SOC MWrs without Bus Master Enable: 30 of 128 bytes (18 beats), none sent, all dropped, the TX buffer empty again; none sent once Bus Master Enable is set |
 | 19   | 80 random memory writes and reads with random back-pressure from the SOC, credits respected as the DLL would |
 | 20   | DL_Down resets the TL, transmit stops at the completion credit limit and resumes after UpdateFC |
-| 21   | DL_Down in the middle of a TLP on TRN RX: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
+| 21   | DL_Down in the middle of a TLP on `m_axis_rx`: `trn_bridge` is reset with the link, as in `pcie_core`; the cut TLP is gone, and the next TLP reaches the SOC whole |
 | 22   | A poisoned MWr dropped (Non-Fatal), the DLL's errors: ERR_COR and ERR_FATAL by their enables and SERR#; the DMA's failed reads in Status, Device Status and ERR_NONFATAL, Transactions Pending, Completion Timeout Disable |
 | 23   | MSI through `trn_compat` (`cfg_interrupt`): none while MSI Enable or Bus Master Enable is clear, the request dropped (`cfg_interrupt_rdy`) and none after they are set again; a 3DW MWr, and a 4DW one with an Upper Address, of the Message Data; never ahead of a SOC MWr handed over before it, also when the request comes 0 to 9 clocks behind the MWr's last beat |
 | 24   | The SOC takes nothing while 48 CplDs of 32 DWs arrive: the P queue fills, the CplDs that do not fit are dropped whole, and each one let through is whole and its own (`tlp_queue` GUARD_FULL) |
@@ -469,7 +469,7 @@ The pictures come from an older run, with that time's DLL issues worked around (
 
 <img alt="WaveCrux Pro PCIe TLP decoder at dll_if: the configuration requests of the enumeration and their completions" src="./0.doc/wavecrux-tl-table.png" width=900 />
 
-The host reads the IDs, class code (`0xFF000000`) and header type, then sizes the BARs (write 0xFFFFFFFF, read back). None of this reaches TRN: `cpl_gen` answers 11 PCLK after each request. Some values have changed since:
+The host reads the IDs, class code (`0xFF000000`) and header type, then sizes the BARs (write 0xFFFFFFFF, read back). None of this reaches `m_axis_rx`: `cpl_gen` answers 11 PCLK after each request. Some values have changed since:
 
 | | In the picture | Now |
 |---|---|---|
@@ -477,7 +477,7 @@ The host reads the IDs, class code (`0xFF000000`) and header type, then sizes th
 | BAR0 | `0xFFFFF000`, 4 KB of 32-bit memory | `0xFFFF0000`, 64 KB |
 | BAR1 to BAR5 | 0 (the picture ends at BAR4) | BAR2 is in |
 
-**Memory requests go on to the SOC.** The first MWr32 and MRd32 to BAR0 pass from `dll_if` to TRN in 7 PCLK. The MWr32 goes on to the AXI-Stream with `bar_hit` BAR0; the MRd32 only at 345 µs (below). The decoder flags the MRd32 red as a completion timeout: its CplD comes 264 µs later, past the decoder's default 50 µs:
+**Memory requests go on to the SOC.** The first MWr32 and MRd32 to BAR0 pass from `dll_if` to `m_axis_rx` in 7 PCLK. The MWr32 goes on to the AXI-Stream with `bar_hit` BAR0; the MRd32 only at 345 µs (below). The decoder flags the MRd32 red as a completion timeout: its CplD comes 264 µs later, past the decoder's default 50 µs:
 
 <img alt="WaveCrux, the first MWr32 and MRd32 to BAR0, from the link to the AXI-Stream of the SOC" src="./0.doc/wavecrux-tl-mem.png" width=900 />
 
@@ -485,11 +485,11 @@ The host reads the IDs, class code (`0xFF000000`) and header type, then sizes th
 
 <img alt="WaveCrux, the MRd32 waiting in trn_bridge for the SOC" src="./0.doc/wavecrux-tl-wait.png" width=900 />
 
-The Pro decoders' table, filtered on BAR0 + 0x010, shows the MWr32 (tag 0x16), this MRd32 (0x17) and the last read there (0x1D) at `dll_if` (`PCIe TLP #1`), TRN (`#2`) and the AXI-Stream. At TRN this MRd32 takes 264.4 µs, the last read 24.4 µs. At the AXI-Stream both take 23.8 µs: the firmware alone (built without `-O` then; `-Os -flto` now). We moved the `bar_hit`, `latency` and `tag` columns next to the label:
+The Pro decoders' table, filtered on BAR0 + 0x010, shows the MWr32 (tag 0x16), this MRd32 (0x17) and the last read there (0x1D) at `dll_if` (`PCIe TLP #1`), the TL's streams (`#2`) and the SOC's AXI-Stream. At the TL's streams this MRd32 takes 264.4 µs, the last read 24.4 µs. At the AXI-Stream both take 23.8 µs: the firmware alone (built without `-O` then; `-Os -flto` now). We moved the `bar_hit`, `latency` and `tag` columns next to the label:
 
-<img alt="WaveCrux Pro PCIe TLP decoders, the requests to BAR0 + 0x010 and their completions at dll_if, TRN and the AXI-Stream" src="../../0.doc/5.sim/wavecrux-ep-mrd-table.png" width=900 />
+<img alt="WaveCrux Pro PCIe TLP decoders, the requests to BAR0 + 0x010 and their completions at dll_if, the TL's streams and the SOC's AXI-Stream" src="../../0.doc/5.sim/wavecrux-ep-mrd-table.png" width=900 />
 
-The Start column shows what the TL and `trn_bridge` add. In (the MWr32): 6 PCLK to TRN, 1 more to the AXI-Stream. Out (the CplD of tag 0x1D): 1 PCLK in `trn_bridge`, 7 in the TL's TX buffer, which takes a TLP whole before sending it. A host with a short completion timeout (the default range starts at 50 µs) could give up on the first read.
+The Start column shows what the TL and `trn_bridge` add. In (the MWr32): 6 PCLK to `m_axis_rx`, 1 more to the SOC's AXI-Stream. Out (the CplD of tag 0x1D): 1 PCLK in `trn_bridge`, 7 in the TL's TX buffer, which takes a TLP whole before sending it. A host with a short completion timeout (the default range starts at 50 µs) could give up on the first read.
 
 ## References
 - [PCI Express Base Specification Revision 2.1](../../0.doc/PCIE-base-spec.Rev2-1.pdf)
