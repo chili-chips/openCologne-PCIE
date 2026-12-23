@@ -55,7 +55,14 @@ module tb_retry;
   logic l0 = 1'b0;
   logic skp_due = 1'b0;
   pipe_sym_t rx_sym = '0;
-  tlp_beat_t tx_tlp = '0;
+  // the TL's beat, set by the code below
+  typedef struct packed {
+    logic       valid;
+    logic       last;
+    logic       half;  // the last beat holds one DW
+    pipe_data_t data;
+  } beat_t;
+  beat_t tx_tlp = '0;
   logic tx_ready;
   pipe_sym_t tx_sym;
   dl_state_e dl_state;
@@ -64,6 +71,8 @@ module tb_retry;
 
   mac_if mac ();
   dll_if tl ();
+  axis_if #(.USER_W(1)) tl_tx ();  // TLPs to the DLL
+  axis_if #(.USER_W(1)) tl_rx ();  // ... and from it: not read here
 
   assign mac.rx          = rx_sym;
   assign mac.rx_err      = 1'b0;
@@ -72,20 +81,27 @@ module tb_retry;
   assign mac.skp_due     = skp_due;
   assign tx_sym          = mac.tx;
   assign retrain         = mac.retrain;
-  assign tl.tx_tlp       = tx_tlp;
+  assign tl_tx.tvalid    = tx_tlp.valid;
+  assign tl_tx.tlast     = tx_tlp.last;
+  assign tl_tx.tkeep     = half_to_keep(tx_tlp.half);
+  assign tl_tx.tdata     = tx_tlp.data;
+  assign tl_tx.tuser     = '0;
+  assign tl_rx.tready    = 1'b1;
   assign tl.credits      = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
   assign tl.credits_new  = '0;
   assign tl.mps_256      = seed[0];
   assign tl.ext_synch    = 1'b0;
-  assign tx_ready        = tl.tx_tlp_ready;
+  assign tx_ready        = tl_tx.tready;
   assign dl_state        = tl.dl_state;
   assign dl_err          = tl.dl_err;
 
   dll_top dut (
-      .phy_clk   (clk),
-      .phy_reset (reset),
-      .mac       (mac),
-      .tl        (tl)
+      .phy_clk    (clk),
+      .phy_reset  (reset),
+      .mac        (mac),
+      .tl         (tl),
+      .s_axis_tlp (tl_tx),
+      .m_axis_tlp (tl_rx)
   );
 
   // the TLPs sent and not Acked
@@ -164,7 +180,6 @@ module tb_retry;
         n_sent++;
         for (int i = 0; i < n && dl_state == DL_ACTIVE; i += 2) begin
           tx_tlp.valid <= 1'b1;
-          tx_tlp.first <= (i == 0);
           tx_tlp.last  <= (i + 2 >= n);
           tx_tlp.half  <= (i + 1 >= n);
           tx_tlp.data  <= {(i + 1 < n) ? d[i+1] : 32'h0, d[i]};

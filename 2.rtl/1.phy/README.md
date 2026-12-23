@@ -44,7 +44,7 @@ Everything below the PIPE interface: [`phy_top.sv`](phy_top.sv), which is our PI
 |---|---|---|
 | TX de-emphasis level not measured | 4.3.3 (-3.5 dB at 2.5 GT/s) | `phy_top` sets Goran Mahovlic's board-proven recipe (`TX_SEL_POST` 5, `TX_BRANCH_EN_POST` 12, `TX_AMP` 12); its dB is not measured. In electrical idle and receiver detection the swing is full (`TX_AMP_EI`, `TX_AMP_RXDET` 15): at 12 a Raspberry Pi CM5 host fails Detect |
 | No clock tolerance compensation: `RX_CLKCOR_USE` stays 0, so the RX buffer adds or removes no SKP | 4.2.7 | not needed with the common REFCLK ([why](../2.pipe/README.md#clock-tolerance-compensation)). Two separate oscillators would over- or underflow the RX buffer: at +300 ppm every 0.1 ms ([what then](../2.pipe/README.md#when-the-serdes-does-not-do-its-part)) |
-| RxStatus only 000, 011 (receiver detected), 100 (decode error), 111 (disparity error) | PIPE | the RX buffer error goes to the [link counters](../../6.test/README.md#link-counters) instead |
+| RxStatus only 000, 011 (receiver detected), 100 (decode error), 111 (disparity error) | PIPE | the RX buffer error restarts the buffer in `pipe_top` instead |
 | Power states P0 and P1 only | 4.2.6 | no L0s, L1, L2 |
 | 2.5 GT/s, x1 | 4.2.6.4.2 | no speed change |
 

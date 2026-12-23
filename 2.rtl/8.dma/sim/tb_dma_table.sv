@@ -15,12 +15,14 @@
 //   Checked every clock: each piece against the model's head descriptor,
 //   the level, and the loop status after each retirement.
 //   With PLUS_DMA_ADDR64 (top_pkg; run-table.sh --addr64) the addresses are
-//   64-bit, address [63:32] written with table_we, some descriptors across
-//   4 GB; without, table_we's value is random and must be ignored.
+//   64-bit (below 2^60), address [63:32] written with table_we, some
+//   descriptors across 4 GB; without, table_we's value is random and must
+//   be ignored.
 //==========================================================================
 
 module tb_dma_table;
   import top_pkg::*;
+  import dma_pkg::*;
   import rnd_pkg::*;
 
   localparam int CLK_PERIOD = 10;
@@ -41,6 +43,20 @@ module tb_dma_table;
   logic          we_stb = 1'b0;
   logic          loop_prog_n = 1'b0;
   logic          reset_stb = 1'b0;
+
+  // the registers on the DUT's struct; enable is the engine's
+  dma_chan_ctl_t ctl;
+
+  assign ctl = '{
+          value_hi: value_hi,
+          value_lo: value_lo,
+          addr_msb: addr_msb,
+          we_stb: we_stb,
+          loop_prog_n: loop_prog_n,
+          reset_stb: reset_stb,
+          enable: 1'b1
+      };
+
   logic   [31:0] loop_status;
   logic [LW-1:0] level;
   logic          retire = 1'b0;
@@ -56,27 +72,28 @@ module tb_dma_table;
   logic          eng_en = 1'b0;  // the engine takes requests
   logic          rdy_rand = 1'b0;
 
+  axis_if #(.DATA_W(DMA_PIECE_W)) pc ();  // the DUT's pieces, on the bench's flat signals
+  dma_piece_t pc_w;
+
+  assign pc_w       = dma_piece_t'(pc.tdata);
+  assign pc_vld     = pc.tvalid;
+  assign pc_addr    = pc_w.addr;
+  assign pc_words   = pc_w.words;
+  assign pc_last    = pc_w.last;
+  assign pc_irq_dis = pc_w.irq_dis;
+  assign pc_first   = pc_w.first;
+  assign pc.tready  = pc_rdy;
+
   dma_table #(
       .DEPTH (DEPTH)
   ) u_table (
       .clk           (clk),
       .rst_n         (rst_n),
       .max_bytes     (max_bytes),
-      .value_hi      (value_hi),
-      .value_lo      (value_lo),
-      .addr_msb      (addr_msb),
-      .we_stb        (we_stb),
-      .loop_prog_n   (loop_prog_n),
-      .reset_stb     (reset_stb),
+      .ctl           (ctl),
       .loop_status   (loop_status),
       .level         (level),
-      .pc_vld        (pc_vld),
-      .pc_rdy        (pc_rdy),
-      .pc_addr       (pc_addr),
-      .pc_words      (pc_words),
-      .pc_last       (pc_last),
-      .pc_irq_dis    (pc_irq_dis),
-      .pc_first      (pc_first),
+      .m_axis_pc     (pc),
       .retire        (retire),
       .retire_first  (retire_first)
   );
@@ -226,7 +243,7 @@ module tb_dma_table;
     if (PLUS_DMA_ADDR64) begin
       unique case (urnd() % 4)
         1: a[63:32] = 32'(1 + urnd() % 15);
-        2: a[63:32] = urnd();
+        2: a[63:32] = urnd() % 32'h0FFF_FFFF;  // below 2^60: the table keeps 60 bits
         3: a = {32'(1 + urnd() % 15), 32'h0} - 64'(4096 * (1 + urnd() % 2));
         default: ;
       endcase

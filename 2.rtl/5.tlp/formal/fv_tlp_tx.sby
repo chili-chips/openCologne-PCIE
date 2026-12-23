@@ -41,12 +41,12 @@ gate: abc bmc3
 
 [script]
 plugin -i slang
-order: read_slang --top fv_tlp_tx top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
-wait:  read_slang --top fv_tlp_tx -G WAIT=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
-old:   read_slang --top fv_tlp_tx -G WAIT=1 -G D2A=0 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
-flow:  read_slang --top fv_tlp_tx -G FLOW=1 -G WAIT_N=10 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
-pass:  read_slang --top fv_tlp_tx -G PASS=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
-gate:  read_slang --top fv_tlp_tx -G GATE=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+order: read_slang --top fv_tlp_tx top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv axis_if.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+wait:  read_slang --top fv_tlp_tx -G WAIT=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv axis_if.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+old:   read_slang --top fv_tlp_tx -G WAIT=1 -G D2A=0 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv axis_if.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+flow:  read_slang --top fv_tlp_tx -G FLOW=1 -G WAIT_N=10 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv axis_if.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+pass:  read_slang --top fv_tlp_tx -G PASS=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv axis_if.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
+gate:  read_slang --top fv_tlp_tx -G GATE=1 top_pkg.sv pipe_pkg.sv dll_pkg.sv trn_pkg.sv tl_pkg.sv axis_if.sv tlp_queue.sv tlp_tx.sv fv_tlp_tx.sv
 prep -top fv_tlp_tx
 
 [files]
@@ -55,6 +55,7 @@ src/pipe_pkg.sv
 src/dll_pkg.sv
 src/trn_pkg.sv
 src/tl_pkg.sv
+src/axis_if.sv
 src/tlp_queue.sv
 src/tlp_tx.sv
 src/fv_tlp_tx.sv

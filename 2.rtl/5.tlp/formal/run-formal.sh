@@ -37,14 +37,53 @@ prepare() {  # the tlp_tx to prove: "" this checkout's, else a git revision's
     rm -rf "${B}"
     mkdir -p "${B}/src"
     cp "${RTL}/top_pkg.sv" "${RTL}/2.pipe/pipe_pkg.sv" "${RTL}/4.dll/dll_pkg.sv" \
-       "${RTL}/5.tlp/trn_pkg.sv" "${RTL}/5.tlp/tl_pkg.sv" "${RTL}/5.tlp/tlp_queue.sv" \
-       "${RTL}/5.tlp/tlp_tx.sv" "${HERE}/fv_tlp_tx.sv" "${B}/src/"
+       "${RTL}/5.tlp/trn_pkg.sv" "${RTL}/5.tlp/tl_pkg.sv" "${RTL}/6.trn_bridge/axis_if.sv" \
+       "${RTL}/5.tlp/tlp_queue.sv" "${RTL}/5.tlp/tlp_tx.sv" "${HERE}/fv_tlp_tx.sv" "${B}/src/"
     cp "${HERE}/fv_tlp_tx.sby" "${B}/"
     if [ -n "$1" ]; then
         # the old tlp_tx had no app_p_in, app_np_in, np_in, np_take, np_cpl:
-        # ports it ignores; nor fc_nph and rd_drop: 0
+        # ports it ignores; nor fc_nph and rd_drop: 0. Its beat to the DLL
+        # (tx, tx_half, tx_ready) and its two sources (int_src, app_head)
+        # go onto axis_if, as today's: the glue below, after its ports
+        cat > "${B}/old_glue.sv" <<'EOF'
+  struct packed {logic valid; logic first; logic last; logic [63:0] data;} tx;
+  logic tx_half, tx_ready;
+  assign tx_ready = m_axis_tlp.tready;
+  assign m_axis_tlp.tvalid = tx.valid;
+  assign m_axis_tlp.tlast = tx.last;
+  assign m_axis_tlp.tkeep = half_to_keep(tx_half);
+  assign m_axis_tlp.tdata = wire_byte_swap(tx.data);
+  assign m_axis_tlp.tuser = '0;
+  struct packed {
+    logic valid; logic first; logic last; logic half;
+    fc_class_e fc_class; fc_data_t data_credits; logic [63:0] data;
+  } int_src;
+  tl_src_user_t int_user;
+  logic int_ready;
+  assign int_user = tl_src_user_t'(s_axis_int.tuser);
+  assign int_src = '{valid: s_axis_int.tvalid, first: int_user.first, last: s_axis_int.tlast,
+                     half: int_user.half, fc_class: int_user.fc_class,
+                     data_credits: int_user.data_credits, data: s_axis_int.tdata};
+  assign s_axis_int.tready = int_ready;
+  struct packed {
+    fc_class_e fc_class; logic req; logic half; logic [8:0] credits;
+    logic first; logic last; logic [63:0] data;
+  } app_head;  // today's tl_txq_t, flat
+  logic app_valid, app_tx_ready;
+  assign app_valid = s_axis_app.tvalid;
+  assign app_head = {s_axis_app.tuser, s_axis_app.tlast, s_axis_app.tdata};
+  assign s_axis_app.tready = app_tx_ready;
+EOF
         git -C "${RTL}" show "$1:2.rtl/5.tlp/tlp_tx.sv" |
-            sed -e 's|^\(    output logic           app_tx_ready,\)$|\1\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,\n    output logic           rd_drop,|' \
+            sed -e 's|^    input  tl_src_t        int_src, .*$|    axis_if.slave          s_axis_int,|' \
+                -e '/^    output logic           int_ready,$/d' \
+                -e '/^    input  logic           app_valid, .*$/d' \
+                -e '/^    input  tl_txq_t        app_head, .*$/d' \
+                -e 's|^    output logic           app_tx_ready,$|    axis_if.slave          s_axis_app,\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,\n    output logic           rd_drop,|' \
+                -e 's|^    output tl_beat_t       tx, .*$|    axis_if.master         m_axis_tlp,|' \
+                -e '/^    output logic           tx_half,$/d' \
+                -e '/^    input  logic           tx_ready, .*$/d' \
+                -e '0,/^);$/{/^);$/r '"${B}/old_glue.sv" -e '}' \
                 -e "s|^endmodule|  assign fc_nph = '0;\n  assign rd_drop = 1'b0;\nendmodule|" > "${B}/src/tlp_tx.sv"
     fi
 }

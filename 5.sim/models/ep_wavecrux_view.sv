@@ -29,9 +29,9 @@
 //                  One instance shows both directions and pairs each
 //                  Completion with its request. Each DW byte-swapped to
 //                  byte 0 in [31:24], as the TL reads it (wire_byte_swap)
-//     TL <->       trn_*: the same decoder: tlp_* TRN RX (trn_rx_if), peer_*
-//     trn_bridge   TRN TX (trn_tx_if); DW0 moved to [31:0], ready from the
-//                  handshake, RX sop and keep from the header (TRN has none)
+//     TL <->       trn_*: the same decoder: tlp_* the TL's RX stream, peer_*
+//     trn_bridge   its TX stream (axis_if, DW0 in [31:0]); sop from tlast,
+//                  keep from the header (the sources send tkeep all on)
 //     trn_bridge   m_axis_rx_*, s_axis_tx_*, user_clk_out, user_reset_out:
 //     <-> SOC      as they are, the names of the Pro decoder's Xilinx 7
 //     (AXI-Stream) Series preset (PG054); m_axis_rx_tuser padded to its 22
@@ -53,8 +53,8 @@ module ep_wavecrux_view
 
            pipe_if.mac    pipe,
            dll_if.tl      dll,
-           trn_tx_if.mon  trn_tx,
-           trn_rx_if.mon  trn_rx,
+           axis_if.slave  tl_tx,
+           axis_if.master tl_rx,
            axis_if.slave  s_axis_tx,
            axis_if.master m_axis_rx,
 
@@ -228,8 +228,8 @@ module ep_wavecrux_view
   end
 
   //------------------------------------------------------------------------
-  // TL <-> trn_bridge (trn_rx_if, trn_tx_if): the same decoder. tlp is TRN RX, peer TRN
-  // TX; a beat moves when vld and rdy are both high
+  // TL <-> trn_bridge (axis_if): the same decoder. tlp is the TL's RX
+  // stream, peer its TX stream; a beat moves when tvalid and tready are high
   //------------------------------------------------------------------------
   logic        trn_clk;
   logic        trn_rst_n;
@@ -246,8 +246,8 @@ module ep_wavecrux_view
   logic        trn_peer_ready;
   logic [ 7:0] trn_peer_keep;
 
-  // TRN has no rsof and no rem: the first beat after eof starts a TLP, and
-  // its header gives the DWs of its last beat
+  // The first beat after tlast starts a TLP; its header gives the DWs of
+  // its last beat
   bit   trn_rx_mid;
   bit   trn_tx_mid;
   dw0_t trn_rx_hdr0;
@@ -263,14 +263,14 @@ module ep_wavecrux_view
       trn_tx_hdr0 <= '0;
     end
     else begin
-      if (trn_rx.vld && trn_rx.rdy) begin
-        trn_rx_mid <= !trn_rx.eof;
+      if (tl_rx.tvalid && tl_rx.tready) begin
+        trn_rx_mid <= !tl_rx.tlast;
         if (!trn_rx_mid) begin
           trn_rx_hdr0 <= trn_rx_dw0;
         end
       end
-      if (trn_tx.vld && trn_tx.rdy) begin
-        trn_tx_mid <= !trn_tx.eof;
+      if (tl_tx.tvalid && tl_tx.tready) begin
+        trn_tx_mid <= !tl_tx.tlast;
         if (!trn_tx_mid) begin
           trn_tx_hdr0 <= trn_tx_dw0;
         end
@@ -278,24 +278,24 @@ module ep_wavecrux_view
     end
   end
 
-  assign trn_rx_dw0 = trn_rx_mid ? trn_rx_hdr0 : dw0_t'(trn_rx.dat[63:32]);
-  assign trn_tx_dw0 = trn_tx_mid ? trn_tx_hdr0 : dw0_t'(trn_tx.dat[63:32]);
+  assign trn_rx_dw0 = trn_rx_mid ? trn_rx_hdr0 : dw0_t'(tl_rx.tdata[31:0]);
+  assign trn_tx_dw0 = trn_tx_mid ? trn_tx_hdr0 : dw0_t'(tl_tx.tdata[31:0]);
 
   always_comb begin
     trn_clk        = pipe.pclk;
     trn_rst_n      = rst_n;
-    trn_tlp_data   = {trn_rx.dat[31:0], trn_rx.dat[63:32]};
+    trn_tlp_data   = tl_rx.tdata;
     trn_tlp_sop    = !trn_rx_mid;
-    trn_tlp_eop    = trn_rx.eof;
-    trn_tlp_valid  = trn_rx.vld;
-    trn_tlp_ready  = trn_rx.rdy;
-    trn_tlp_keep   = trn_rx.eof && tlp_last_half(trn_rx_dw0) ? 8'h0F : 8'hFF;
-    trn_peer_data  = {trn_tx.dat[31:0], trn_tx.dat[63:32]};
-    trn_peer_sop   = trn_tx.sof;
-    trn_peer_eop   = trn_tx.eof;
-    trn_peer_valid = trn_tx.vld;
-    trn_peer_ready = trn_tx.rdy;
-    trn_peer_keep  = trn_tx.eof && tlp_last_half(trn_tx_dw0) ? 8'h0F : 8'hFF;
+    trn_tlp_eop    = tl_rx.tlast;
+    trn_tlp_valid  = tl_rx.tvalid;
+    trn_tlp_ready  = tl_rx.tready;
+    trn_tlp_keep   = tl_rx.tlast && tlp_last_half(trn_rx_dw0) ? 8'h0F : 8'hFF;
+    trn_peer_data  = tl_tx.tdata;
+    trn_peer_sop   = !trn_tx_mid;
+    trn_peer_eop   = tl_tx.tlast;
+    trn_peer_valid = tl_tx.tvalid;
+    trn_peer_ready = tl_tx.tready;
+    trn_peer_keep  = tl_tx.tlast && tlp_last_half(trn_tx_dw0) ? 8'h0F : 8'hFF;
   end
 
   //------------------------------------------------------------------------
@@ -374,8 +374,8 @@ bind pcie_core ep_wavecrux_view wavecrux (
     .rst_n       (core_rst_n),
     .pipe        (pipe),
     .dll         (dll),
-    .trn_tx      (trn_tx),
-    .trn_rx      (trn_rx),
+    .tl_tx       (tl_tx),
+    .tl_rx       (tl_rx),
     .s_axis_tx   (s_axis_tx),
     .m_axis_rx   (m_axis_rx),
     .mac_tx_data (mac.tx.data),

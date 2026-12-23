@@ -84,6 +84,8 @@ module pcie_stack
 pipe_if pipe ();
 mac_if mac2dll ();
 dll_if dll2tl ();
+axis_if #(.USER_W(1)) tl_tx ();  // TLPs to the DLL
+axis_if #(.USER_W(1)) dll_rx ();  // ... from it: tuser ok
 assign pipe.reset_n = pipe_reset_n;
 
 
@@ -91,7 +93,9 @@ assign pipe.reset_n = pipe_reset_n;
       .phy_clk           ( o_pclk            ),
       .phy_reset         ( !mac_reset_n      ),
       .mac (mac2dll),
-      .tl (dll2tl)
+      .tl (dll2tl),
+      .s_axis_tlp (tl_tx),
+      .m_axis_tlp (dll_rx)
 
 );
    assign dll2tl.mps_256 = 1'b0;  // Max_Payload_Size 128
@@ -99,12 +103,20 @@ assign pipe.reset_n = pipe_reset_n;
    // error injection (top_pkg PLUS_ERR_INJ): off; tb_dll_phy sets the EP's
    dll_pkg::err_inj_t err_inj = '0;
    assign dll2tl.err_inj = err_inj;
-   assign dll2tl.tx_tlp.data = tl_tx_data;
-   assign dll2tl.tx_tlp.valid = tl_tx_tlp_valid;
-   assign dll2tl.tx_tlp.first = tl_tx_tlp_first;
-   assign dll2tl.tx_tlp.last = tl_tx_tlp_last;
-   assign dll2tl.tx_tlp.half = tl_tx_tlp_last_half;
-   assign tl_tx_tlp_ready = dll2tl.tx_tlp_ready;
+   assign tl_tx.tdata = tl_tx_data;
+   assign tl_tx.tvalid = tl_tx_tlp_valid;
+   assign tl_tx.tlast = tl_tx_tlp_last;
+   assign tl_tx.tkeep = dll_pkg::half_to_keep(tl_tx_tlp_last_half);
+   assign tl_tx.tuser = '0;
+   assign tl_tx_tlp_ready = tl_tx.tready;
+   // the DLL takes the beat after tlast as a TLP's first: check the bench's flag
+   bit tx_sop = 1'b1;
+   always @(posedge o_pclk) begin
+      if (tl_tx_tlp_valid) begin
+         if (tl_tx_tlp_first != tx_sop) $error("pcie_stack: first %0b, not the beat after tlast", tl_tx_tlp_first);
+         tx_sop <= tl_tx_tlp_last;
+      end
+   end
    // the TL's credits: as last given, from the initial ones on
    dll_pkg::fc_cred_t [1:0] credits = {dll_pkg::INIT_NPH, dll_pkg::INIT_NPD, dll_pkg::INIT_PH, dll_pkg::INIT_PD};
    logic              [1:0] credits_new = '0;
@@ -119,7 +131,7 @@ assign pipe.reset_n = pipe_reset_n;
    assign dll2tl.credits_new = credits_new;
    assign dll_tx_data = mac2dll.tx.data;
    assign dll_tx_datak = mac2dll.tx.kcode;
-   rx_good u_rx_good (.clk(o_pclk), .rx(dll2tl.rx_tlp), .valid(tl_rx_tlp_valid), .first(tl_rx_tlp_first), .last(tl_rx_tlp_last), .data(tl_rx_data));
+   rx_good u_rx_good (.clk(o_pclk), .rx(dll_rx), .dl_inactive(dll2tl.dl_state == dll_pkg::DL_INACTIVE), .valid(tl_rx_tlp_valid), .first(tl_rx_tlp_first), .last(tl_rx_tlp_last), .data(tl_rx_data));
    assign tl_rx_hdr_credit = dll2tl.rx_dllp.cred.hdr;
    assign tl_rx_data_credit = dll2tl.rx_dllp.cred.data;
    assign tl_rx_update_type = dll2tl.rx_dllp.update_type;

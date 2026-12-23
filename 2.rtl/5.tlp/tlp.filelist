@@ -10,8 +10,6 @@
 
 trn_pkg.sv
 tl_pkg.sv
-trn_tx_if.sv
-trn_rx_if.sv
 cfg_if.sv
 hw_pio.sv
 msi_doorbell.sv
@@ -20,5 +18,6 @@ tlp_rx.sv
 tlp_queue.sv
 tlp_rx_dispatch.sv
 config_space.sv
+aer_cap.sv
 cpl_gen.sv
 tlp_tx.sv

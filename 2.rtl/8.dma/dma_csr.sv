@@ -45,57 +45,41 @@ module dma_csr
   import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
+  import dma_pkg::*;
 (
-    input  logic              clk,
-    input  logic              rst_n,
-    input  pcie_id_t          completer_id,
+    input  logic                 clk,
+    input  logic                 rst_n,
+    input  pcie_id_t             id,
 
     // what pcie_phy shows
-    input  logic              link_up,
-    input  logic              msi_enabled,    // MSI Enable (config space)
-    input  logic              bme,
-    input  logic       [12:0] mrrs_bytes,
-    input  logic       [12:0] mps_bytes,
+    input  logic                 link_up,
+    input  logic                 msi_en,      // MSI Enable (config space)
+    input  logic                 bme,
+    input  logic          [12:0] mrrs_bytes,
+    input  logic          [12:0] mps_bytes,
 
-    trn_rx_if.dst             rx,             // requests to BAR0 0x8000-0xFFFF
-    trn_tx_if.src             tx,             // their CplDs
+    axis_if.slave                rx,          // requests to BAR0 0x8000-0xFFFF
+    axis_if.master               tx,          // their CplDs
 
     // pcie_dma0: the Writer's table and engine, then the Reader's
-    output logic       [31:0] w_value_hi,
-    output logic       [31:0] w_value_lo,
-    output logic       [31:0] w_addr_msb,     // table_we: address [63:32]
-    output logic              w_we_stb,
-    output logic              w_loop_prog_n,
-    output logic              w_reset_stb,
-    output logic              w_enable,
-    input  logic       [31:0] w_loop_status,
-    input  dma_level_t        w_level,
-    input  logic              w_idle,
-    output logic       [31:0] r_value_hi,
-    output logic       [31:0] r_value_lo,
-    output logic       [31:0] r_addr_msb,
-    output logic              r_we_stb,
-    output logic              r_loop_prog_n,
-    output logic              r_reset_stb,
-    output logic              r_enable,
-    input  logic       [31:0] r_loop_status,
-    input  dma_level_t        r_level,
-    input  logic              r_idle,
-    output logic              loopback,
+    output dma_chan_ctl_t        w_ctl,
+    input  dma_chan_sta_t        w_sta,
+    output dma_chan_ctl_t        r_ctl,
+    input  dma_chan_sta_t        r_sta,
+    output logic                 loopback,
 
     // the DMA test's registers (dma_frame_test): a DW's offset in its bank
-    output logic              ft_we,
-    output logic       [ 8:0] ft_waddr,
-    output logic       [31:0] ft_wdata,
-    output logic       [ 8:0] ft_raddr,
-    input  logic       [31:0] ft_rdata,
-    input  cpl_err_t          cpl_err,        // a pulse an error, into bus_errors
-    input  logic              unexpected,
+    output logic                 ft_we,
+    output logic          [ 8:0] ft_waddr,
+    output logic          [31:0] ft_wdata,
+    output logic          [ 8:0] ft_raddr,
+    input  logic          [31:0] ft_rdata,
+    input  cpl_err_t             cpl_err,     // a pulse an error, into bus_errors
 
     // MSI
-    input  logic       [1:0]  irqs,           // [0] Reader, [1] Writer: a pulse per descriptor done
-    output logic              msi_req,
-    input  logic              msi_rdy
+    input  logic          [1:0]  irqs,        // [0] Reader, [1] Writer: a pulse per descriptor done
+    output logic                 msi_req,
+    input  logic                 msi_rdy
 );
 
   // the identifier: what the driver prints at probe, NUL-ended
@@ -142,7 +126,7 @@ module dma_csr
       4'd2: begin  // pcie_phy
         unique case (r)
           9'd0:    v = {31'd0, link_up};  // rate 0 (2.5 GT/s), width 0 (x1), LTSSM not shown
-          9'd1:    v = {31'd0, msi_enabled};
+          9'd1:    v = {31'd0, msi_en};
           9'd3:    v = {31'd0, bme};
           9'd4:    v = {19'd0, mrrs_bytes};
           9'd5:    v = {19'd0, mps_bytes};
@@ -164,20 +148,20 @@ module dma_csr
       end
       4'd8: begin  // pcie_dma0
         unique case (r)
-          9'd0:    v = {30'd0, w_idle, w_enable};
-          9'd1:    v = w_value_hi;
-          9'd2:    v = w_value_lo;
-          9'd3:    v = w_addr_msb;
-          9'd4:    v = {31'd0, w_loop_prog_n};
-          9'd5:    v = w_loop_status;
-          9'd6:    v = 32'(w_level);
-          9'd8:    v = {30'd0, r_idle, r_enable};
-          9'd9:    v = r_value_hi;
-          9'd10:   v = r_value_lo;
-          9'd11:   v = r_addr_msb;
-          9'd12:   v = {31'd0, r_loop_prog_n};
-          9'd13:   v = r_loop_status;
-          9'd14:   v = 32'(r_level);
+          9'd0:    v = {30'd0, w_sta.idle, w_ctl.enable};
+          9'd1:    v = w_ctl.value_hi;
+          9'd2:    v = w_ctl.value_lo;
+          9'd3:    v = PLUS_DMA_ADDR64 ? w_ctl.addr_msb : '0;  // 0: 32-bit addresses
+          9'd4:    v = {31'd0, w_ctl.loop_prog_n};
+          9'd5:    v = w_sta.loop_status;
+          9'd6:    v = 32'(w_sta.level);
+          9'd8:    v = {30'd0, r_sta.idle, r_ctl.enable};
+          9'd9:    v = r_ctl.value_hi;
+          9'd10:   v = r_ctl.value_lo;
+          9'd11:   v = PLUS_DMA_ADDR64 ? r_ctl.addr_msb : '0;
+          9'd12:   v = {31'd0, r_ctl.loop_prog_n};
+          9'd13:   v = r_sta.loop_status;
+          9'd14:   v = 32'(r_sta.level);
           9'd16:   v = {31'd0, loopback};
           default: v = 32'h0;
         endcase
@@ -205,20 +189,26 @@ module dma_csr
     Q_CHI  = 3'd7   // its second one, and the beat
   } q_state_e;
 
-  q_state_e        st;
-  trn_dat_t        beat;  // first DW in [31:0]
-  dw0_t            q_dw0;
-  dw1_req_t        q_dw1;
-  logic     [14:0] q_off;  // the next register
-  logic     [10:0] q_left;  // DWs still to write, or to read into CplDs
-  logic     [ 5:0] q_cn;  // DWs still to put into this CplD
-  logic            q_hi;  // Q_WR: the beat's second DW is next
-  logic            wr_en;
-  logic     [14:0] wr_off;
-  logic     [31:0] wr_val;
-  logic            take;
+  q_state_e         st;
+  trn_dat_t         beat;  // first DW in [31:0]
+  hdr_dw01_t        b_dw01;  // the beat as header DW0, DW1
+  hdr_dw23_t        b_dw23;  // ... as DW2, DW3
+  logic      [14:0] b_off;  // DW2: the address, a byte offset in BAR0
+  dw0_t             q_dw0;
+  dw1_req_t         q_dw1;
+  logic      [14:0] q_off;  // the next register
+  logic      [10:0] q_left;  // DWs still to write, or to read into CplDs
+  logic      [ 5:0] q_cn;  // DWs still to put into this CplD
+  logic             q_hi;  // Q_WR: the beat's second DW is next
+  logic             wr_en;
+  logic      [14:0] wr_off;
+  logic      [31:0] wr_val;
+  logic             take;
 
-  assign beat = trn_dw_swap(rx.dat);
+  assign beat   = rx.tdata;
+  assign b_dw01 = hdr_dw01_t'(beat);
+  assign b_dw23 = hdr_dw23_t'(beat);
+  assign b_off  = b_dw23.dw2.addr_lo[14:0];
 
   // CplDs: the header, then the registers from q_off on, one a clock, from
   // the register mux straight into their half of the output beat. The beats
@@ -238,7 +228,6 @@ module dma_csr
   logic     [ 5:0] c_n;  // the DWs of the next CplD: to the 128-byte boundary, at most
   logic     [31:0] rd;  // the register at q_off, as on the wire
   logic     [63:0] o_dat;  // first DW in [31:0]
-  logic            o_sof;
   logic            o_eof;
   logic            o_vld;
   logic            o_go;  // the output register is free, or is read now
@@ -260,7 +249,7 @@ module dma_csr
     c_dw0.attr = q_dw0.attr;
     c_dw0.length = tlp_len_t'(c_n);
     c_dw1 = '0;
-    c_dw1.completer_id = completer_id;
+    c_dw1.completer_id = id;
     c_dw1.cpl_status = CPL_SC;
     c_dw1.byte_count = 12'({q_left, 2'b00} - 13'(c_first ? c_lo : 2'd0) - 13'(c_hi_off));
     c_dw2 = '0;
@@ -269,27 +258,31 @@ module dma_csr
     c_dw2.lower_addr = {q_off[6:2], c_first ? c_lo : 2'd0};
   end
 
-  assign rd     = dw_byte_swap(rd_reg(q_off));
-  assign tx.dat = trn_dw_swap(o_dat);
-  assign tx.sof = o_vld & o_sof;
-  assign tx.eof = o_vld & o_eof;
-  assign tx.vld = o_vld;
-  assign o_go   = ~o_vld | tx.rdy;
+  assign rd = dw_byte_swap(rd_reg(q_off));
+  assign tx.tdata = o_dat;
+  assign tx.tkeep = '1;
+  assign tx.tuser = '0;
+  assign tx.tlast = o_vld & o_eof;
+  assign tx.tvalid = o_vld;
+  assign o_go = ~o_vld | tx.tready;
 
   // no new request before the CplD's last beat is out
-  assign rx.rdy = ((st == Q_H01) & ~o_vld) | (st == Q_H2) | (st == Q_DROP) | ((st == Q_WR) & q_hi);
-  assign take   = rx.vld & rx.rdy;
+  assign rx.tready = ((st == Q_H01) & ~o_vld)
+                   | (st  == Q_H2)
+                   | (st  == Q_DROP)
+                   | ((st == Q_WR) & q_hi);
+  assign take = rx.tvalid & rx.tready;
 
   // the register writes: one a clock
   always_comb begin
     wr_en  = 1'b0;
     wr_off = q_off;
     wr_val = dw_byte_swap(beat[63:32]);
-    if (rx.vld) begin
+    if (rx.tvalid) begin
       unique case (st)
         Q_H2: begin
-          wr_en  = tlp_has_data(q_dw0) & ~q_dw0.fmt[0];  // not a 4-DW header's DW2
-          wr_off = beat[14:0];  // DW2: the address
+          wr_en  = tlp_has_data(q_dw0) & ~tlp_4dw(q_dw0);  // not a 4-DW header's DW2
+          wr_off = b_off;
           wr_val = dw_byte_swap(beat[63:32]);
         end
         Q_WR: begin
@@ -311,33 +304,32 @@ module dma_csr
       q_cn   <= '0;
       q_hi   <= 1'b0;
       o_dat  <= '0;
-      o_sof  <= 1'b0;
       o_eof  <= 1'b0;
       o_vld  <= 1'b0;
     end
     else begin
-      if (tx.rdy) begin
+      if (tx.tready) begin
         o_vld <= 1'b0;
       end
       unique case (st)
         Q_H01: begin
           if (take) begin
-            q_dw0 <= dw0_t'(beat[31:0]);
-            q_dw1 <= dw1_req_t'(beat[63:32]);
-            st    <= rx.eof ? Q_H01 : Q_H2;
+            q_dw0 <= b_dw01.dw0;
+            q_dw1 <= b_dw01.dw1.req;
+            st    <= rx.tlast ? Q_H01 : Q_H2;
           end
         end
         Q_H2: begin
           if (take) begin
-            q_off <= beat[14:0] + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
+            q_off <= b_off + (tlp_has_data(q_dw0) ? 15'd4 : 15'd0);
             // a 4-DW header never comes (a_3dw); if one did, it is dropped
-            if (q_dw0.fmt[0]) begin
-              st <= rx.eof ? Q_H01 : Q_DROP;
+            if (tlp_4dw(q_dw0)) begin
+              st <= rx.tlast ? Q_H01 : Q_DROP;
             end
             else if (tlp_has_data(q_dw0)) begin  // MemWr: its first DW is written now
               q_left <= tlp_length_dw(q_dw0) - 11'd1;
               q_hi   <= 1'b0;
-              st     <= rx.eof ? Q_H01 : Q_WR;
+              st     <= rx.tlast ? Q_H01 : Q_WR;
             end
             else begin  // MemRd: the CplD
               q_left <= tlp_length_dw(q_dw0);
@@ -346,13 +338,13 @@ module dma_csr
           end
         end
         Q_WR: begin
-          if (rx.vld) begin
+          if (rx.tvalid) begin
             if (q_left != '0) begin
               q_off  <= q_off + 15'd4;
               q_left <= q_left - 11'd1;
             end
             q_hi <= ~q_hi;
-            if (q_hi && rx.eof) begin
+            if (q_hi && rx.tlast) begin
               st <= Q_H01;
             end
           end
@@ -360,7 +352,6 @@ module dma_csr
         Q_C0: begin  // a CplD's header, once the output register is free
           if (o_go) begin
             o_dat <= {c_dw1, c_dw0};
-            o_sof <= 1'b1;
             o_eof <= 1'b0;
             o_vld <= 1'b1;
             q_cn  <= c_n;
@@ -370,7 +361,6 @@ module dma_csr
         Q_C1: begin  // DW2 and the first register
           if (o_go) begin
             o_dat  <= {rd, c_dw2};
-            o_sof  <= 1'b0;
             o_eof  <= (q_cn == 6'd1);
             o_vld  <= 1'b1;
             q_left <= q_left - 11'd1;
@@ -406,7 +396,7 @@ module dma_csr
           end
         end
         Q_DROP: begin
-          if (take && rx.eof) begin
+          if (take && rx.tlast) begin
             st <= Q_H01;
           end
         end
@@ -419,29 +409,19 @@ module dma_csr
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      scratch       <= 32'h1234_5678;
-      msi_enable    <= '0;
-      clear_pulse   <= '0;
-      w_value_hi    <= '0;
-      w_value_lo    <= '0;
-      w_we_stb      <= 1'b0;
-      w_loop_prog_n <= 1'b0;
-      w_reset_stb   <= 1'b0;
-      w_enable      <= 1'b0;
-      r_value_hi    <= '0;
-      r_value_lo    <= '0;
-      r_we_stb      <= 1'b0;
-      r_loop_prog_n <= 1'b0;
-      r_reset_stb   <= 1'b0;
-      r_enable      <= 1'b0;
-      loopback      <= 1'b0;
+      scratch     <= 32'h1234_5678;
+      msi_enable  <= '0;
+      clear_pulse <= '0;
+      w_ctl       <= '0;
+      r_ctl       <= '0;
+      loopback    <= 1'b0;
     end
     else begin
-      clear_pulse <= '0;
-      w_we_stb    <= 1'b0;
-      w_reset_stb <= 1'b0;
-      r_we_stb    <= 1'b0;
-      r_reset_stb <= 1'b0;
+      clear_pulse     <= '0;
+      w_ctl.we_stb    <= 1'b0;
+      w_ctl.reset_stb <= 1'b0;
+      r_ctl.we_stb    <= 1'b0;
+      r_ctl.reset_stb <= 1'b0;
       if (wr_en) begin
         unique case (wr_off[14:11])
           4'd0: begin
@@ -459,18 +439,28 @@ module dma_csr
           end
           4'd8: begin
             unique case (wr_off[10:2])
-              9'd0:    w_enable <= wr_val[0];
-              9'd1:    w_value_hi <= wr_val;
-              9'd2:    w_value_lo <= wr_val;
-              9'd3:    w_we_stb <= 1'b1;
-              9'd4:    w_loop_prog_n <= wr_val[0];
-              9'd7:    w_reset_stb <= wr_val[0];
-              9'd8:    r_enable <= wr_val[0];
-              9'd9:    r_value_hi <= wr_val;
-              9'd10:   r_value_lo <= wr_val;
-              9'd11:   r_we_stb <= 1'b1;
-              9'd12:   r_loop_prog_n <= wr_val[0];
-              9'd15:   r_reset_stb <= wr_val[0];
+              9'd0:    w_ctl.enable <= wr_val[0];
+              9'd1:    w_ctl.value_hi <= wr_val;
+              9'd2:    w_ctl.value_lo <= wr_val;
+              9'd3: begin
+                w_ctl.we_stb <= 1'b1;
+                if (PLUS_DMA_ADDR64) begin  // its value: address [63:32]
+                  w_ctl.addr_msb <= wr_val;
+                end
+              end
+              9'd4:    w_ctl.loop_prog_n <= wr_val[0];
+              9'd7:    w_ctl.reset_stb <= wr_val[0];
+              9'd8:    r_ctl.enable <= wr_val[0];
+              9'd9:    r_ctl.value_hi <= wr_val;
+              9'd10:   r_ctl.value_lo <= wr_val;
+              9'd11: begin
+                r_ctl.we_stb <= 1'b1;
+                if (PLUS_DMA_ADDR64) begin  // its value: address [63:32]
+                  r_ctl.addr_msb <= wr_val;
+                end
+              end
+              9'd12:   r_ctl.loop_prog_n <= wr_val[0];
+              9'd15:   r_ctl.reset_stb <= wr_val[0];
               9'd16:   loopback <= wr_val[0];
               default: ;
             endcase
@@ -479,28 +469,6 @@ module dma_csr
         endcase
       end
     end
-  end
-
-  // table_we's value, address [63:32]: only with 64-bit DMA addresses
-  if (PLUS_DMA_ADDR64) begin : g_a64
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) begin
-        w_addr_msb <= '0;
-        r_addr_msb <= '0;
-      end
-      else if (wr_en && (wr_off[14:11] == 4'd8)) begin
-        if (wr_off[10:2] == 9'd3) begin
-          w_addr_msb <= wr_val;
-        end
-        if (wr_off[10:2] == 9'd11) begin
-          r_addr_msb <= wr_val;
-        end
-      end
-    end
-  end
-  else begin : g_a32
-    assign w_addr_msb = '0;
-    assign r_addr_msb = '0;
   end
 
   // ---- The DMA test's bank --------------------------------------------------------
@@ -533,7 +501,7 @@ module dma_csr
       if ((cpl_err.ur || cpl_err.ca || cpl_err.poisoned) && (n_failed != '1)) begin
         n_failed <= n_failed + 8'd1;
       end
-      if (unexpected && (n_unexp != '1)) begin
+      if (cpl_err.unexpected && (n_unexp != '1)) begin
         n_unexp <= n_unexp + 8'd1;
       end
     end
@@ -558,7 +526,7 @@ module dma_csr
   // tlp_rx sends only 3-DW requests here
   always @(posedge clk or negedge rst_n) begin : a_3dw
     if (rst_n && (st == Q_H2) && take) begin
-      assert (!q_dw0.fmt[0])
+      assert (!tlp_4dw(q_dw0))
       else begin
         $error("dma_csr: a request with a 4-DW header, it gets no Completion");
       end

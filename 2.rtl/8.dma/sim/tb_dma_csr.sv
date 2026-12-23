@@ -21,6 +21,7 @@
 
 module tb_dma_csr
   import top_pkg::*;
+  import dma_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -41,13 +42,13 @@ module tb_dma_csr
 
   always #(CLK_PERIOD / 2 * 1ns) clk = ~clk;
 
-  trn_rx_if rx ();
-  trn_tx_if tx ();
+  localparam core_rx_user_t RX_USER = '{dma_csr: 1'b1, cpl: 1'b0, bar_hit: '0};  // a request to dma_csr
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx ();
 
-  logic [31:0] w_value_hi, w_value_lo, r_value_hi, r_value_lo;
-  logic [31:0] w_addr_msb, r_addr_msb;
+  dma_chan_ctl_t w_ctl, r_ctl;  // the DUT's channel registers
+  dma_chan_sta_t w_sta, r_sta;
   logic [31:0] w_msb_pushed = '0, r_msb_pushed = '0;  // address [63:32] beside the last push
-  logic        w_we_stb, w_loop_prog_n, w_reset_stb, w_enable, r_we_stb, r_loop_prog_n, r_reset_stb, r_enable;
   logic        loopback, msi_req;
   logic [31:0] w_loop_status = 32'h0003_0011;
   logic [31:0] r_loop_status = 32'h0004_0022;
@@ -57,20 +58,16 @@ module tb_dma_csr
   logic        r_idle = 1'b0;
   logic [ 1:0] irqs = 2'b00;
   cpl_err_t    cpl_err = '0;
-  logic        unexpected = 1'b0;
   logic        msi_rdy = 1'b0;
 
+  assign w_sta = '{loop_status: w_loop_status, level: w_level, idle: w_idle};
+  assign r_sta = '{loop_status: r_loop_status, level: r_level, idle: r_idle};
+
   dma_csr dut (
-      .clk(clk), .rst_n(rst_n), .completer_id(CPL_ID), .link_up(1'b1), .msi_enabled(1'b1), .bme(1'b1),
+      .clk(clk), .rst_n(rst_n), .id(CPL_ID), .link_up(1'b1), .msi_en(1'b1), .bme(1'b1),
       .mrrs_bytes(13'd512), .mps_bytes(13'd256), .rx(rx), .tx(tx),
-      .w_value_hi(w_value_hi), .w_value_lo(w_value_lo), .w_addr_msb(w_addr_msb), .w_we_stb(w_we_stb),
-      .w_loop_prog_n(w_loop_prog_n),
-      .w_reset_stb(w_reset_stb), .w_enable(w_enable), .w_loop_status(w_loop_status), .w_level(w_level),
-      .w_idle(w_idle), .r_value_hi(r_value_hi), .r_value_lo(r_value_lo), .r_addr_msb(r_addr_msb),
-      .r_we_stb(r_we_stb),
-      .r_loop_prog_n(r_loop_prog_n), .r_reset_stb(r_reset_stb), .r_enable(r_enable),
-      .r_loop_status(r_loop_status), .r_level(r_level), .r_idle(r_idle), .loopback(loopback), .irqs(irqs),
-      .cpl_err(cpl_err), .unexpected(unexpected),
+      .w_ctl(w_ctl), .w_sta(w_sta), .r_ctl(r_ctl), .r_sta(r_sta), .loopback(loopback), .irqs(irqs),
+      .cpl_err(cpl_err),
       .msi_req(msi_req), .msi_rdy(msi_rdy)
   );
 
@@ -78,13 +75,13 @@ module tb_dma_csr
   int n_we_w = 0, n_we_r = 0, n_rst_w = 0, n_rst_r = 0;
 
   always @(posedge clk) begin
-    tx.rdy <= (urnd() % 3) != 0;
-    if (w_we_stb) n_we_w++;
-    if (r_we_stb) n_we_r++;
-    if (w_we_stb) w_msb_pushed <= w_addr_msb;
-    if (r_we_stb) r_msb_pushed <= r_addr_msb;
-    if (w_reset_stb) n_rst_w++;
-    if (r_reset_stb) n_rst_r++;
+    tx.tready <= (urnd() % 3) != 0;
+    if (w_ctl.we_stb) n_we_w++;
+    if (r_ctl.we_stb) n_we_r++;
+    if (w_ctl.we_stb) w_msb_pushed <= w_ctl.addr_msb;
+    if (r_ctl.we_stb) r_msb_pushed <= r_ctl.addr_msb;
+    if (w_ctl.reset_stb) n_rst_w++;
+    if (r_ctl.reset_stb) n_rst_r++;
   end
 
   task automatic check(input string what, input logic [31:0] got, input logic [31:0] exp);
@@ -94,17 +91,17 @@ module tb_dma_csr
     end
   endtask
 
-  // a TLP on rx, DWs in order (TRN: first DW in [63:32])
+  // a TLP on rx, DWs in order (first DW in [31:0])
   task automatic send(input logic [31:0] d[$]);
     for (int k = 0; k < d.size(); k += 2) begin
-      rx.dat <= {d[k], (k + 1 < d.size()) ? d[k+1] : 32'h0};
-      rx.eof <= (k + 2 >= d.size());
-      rx.vld <= 1'b1;
+      rx.tdata  <= {(k + 1 < d.size()) ? d[k+1] : 32'h0, d[k]};
+      rx.tlast  <= (k + 2 >= d.size());
+      rx.tvalid <= 1'b1;
       @(posedge clk);
-      while (!rx.rdy) @(posedge clk);
+      while (!rx.tready) @(posedge clk);
     end
-    rx.vld <= 1'b0;
-    rx.eof <= 1'b0;
+    rx.tvalid <= 1'b0;
+    rx.tlast  <= 1'b0;
   endtask
 
   // writel: n DWs from offset off of BAR0, host values (little endian)
@@ -187,14 +184,10 @@ module tb_dma_csr
       automatic logic [ 6:0] la = 7'(a) | ((dw == 0) ? 7'(lo) : 7'd0);
       forever begin
         @(posedge clk);
-        if (tx.vld && tx.rdy) begin
-          if ((c.size() == 0) != tx.sof) begin
-            $error("CplD: sof %0d at DW %0d", tx.sof, c.size());
-            errors++;
-          end
-          c.push_back(tx.dat[63:32]);
-          c.push_back(tx.dat[31:0]);
-          if (tx.eof) break;
+        if (tx.tvalid && tx.tready) begin
+          c.push_back(tx.tdata[31:0]);
+          c.push_back(tx.tdata[63:32]);
+          if (tx.tlast) break;
         end
       end
       g0 = dw0_t'(c[0]);
@@ -230,12 +223,11 @@ module tb_dma_csr
 
   initial begin
     automatic logic [31:0] v[$];
-    rx.vld  = 1'b0;
-    rx.eof  = 1'b0;
-    rx.dat  = '0;
-    rx.bar_hit = '0;
-    rx.cpl = 1'b0;
-    rx.dma_csr = 1'b1;
+    rx.tvalid = 1'b0;
+    rx.tlast  = 1'b0;
+    rx.tdata  = '0;
+    rx.tkeep  = '1;
+    rx.tuser  = RX_USER;
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     repeat (3) @(posedge clk);
@@ -269,8 +261,8 @@ module tb_dma_csr
     for (int i = 0; i < 3; i++) begin
       wr1(16'hC004, 32'h0300_2000 + 32'(i));
       wr1(16'hC008, 32'h1000_0000 + 32'(i * 8192));
-      check("writer value_hi", w_value_hi, 32'h0300_2000 + 32'(i));
-      check("writer value_lo", w_value_lo, 32'h1000_0000 + 32'(i * 8192));
+      check("writer value_hi", w_ctl.value_hi, 32'h0300_2000 + 32'(i));
+      check("writer value_lo", w_ctl.value_lo, 32'h1000_0000 + 32'(i * 8192));
       wr1(16'hC00C, 32'h0000_0010 + 32'(i));  // push, address [63:32]
       check("writer address [63:32] with the push", w_msb_pushed, PLUS_DMA_ADDR64 ? 32'h0000_0010 + 32'(i) : 32'h0);
     end
@@ -279,8 +271,8 @@ module tb_dma_csr
     repeat (3) @(posedge clk);
     check("writer pushes", 32'(n_we_w), 32'd3);
     check("writer resets", 32'(n_rst_w), 32'd1);
-    check("writer loop_prog_n", 32'(w_loop_prog_n), 32'd1);
-    check("writer enable", 32'(w_enable), 32'd1);
+    check("writer loop_prog_n", 32'(w_ctl.loop_prog_n), 32'd1);
+    check("writer enable", 32'(w_ctl.enable), 32'd1);
     // the reader's, multi-DW: value_hi, value_lo in one MemWr
     wr1(16'hC03C, 32'h1);
     begin
@@ -294,11 +286,11 @@ module tb_dma_csr
     wr1(16'hC020, 32'h1);
     wr1(16'hC040, 32'h1);  // loopback
     repeat (3) @(posedge clk);
-    check("reader value_hi", r_value_hi, 32'h0200_2000);
-    check("reader value_lo", r_value_lo, 32'h2000_0000);
+    check("reader value_hi", r_ctl.value_hi, 32'h0200_2000);
+    check("reader value_lo", r_ctl.value_lo, 32'h2000_0000);
     check("reader pushes", 32'(n_we_r), 32'd1);
-    check("reader loop_prog_n", 32'(r_loop_prog_n), 32'd0);
-    check("reader enable", 32'(r_enable), 32'd1);
+    check("reader loop_prog_n", 32'(r_ctl.loop_prog_n), 32'd0);
+    check("reader enable", 32'(r_ctl.enable), 32'd1);
     check("reader resets", 32'(n_rst_r), 32'd1);
     check("loopback", 32'(loopback), 32'd1);
     // read the bank back, 17 DWs in one MemRd
@@ -359,17 +351,15 @@ module tb_dma_csr
       cpl_err.ur         = (k == 4);
       cpl_err.ca         = (k == 5);
       cpl_err.poisoned   = (k == 6);
-      unexpected         = 1'b1;
+      cpl_err.unexpected = 1'b1;
       @(posedge clk);
       if (k == 99) begin
-        cpl_err    = '0;
-        unexpected = 1'b0;
+        cpl_err = '0;
         mem_rd(16'h8008, 1, v);
         check("bus_errors", v[0], 32'h0064_0303);
       end
     end
-    cpl_err    = '0;
-    unexpected = 1'b0;
+    cpl_err = '0;
     mem_rd(16'h8008, 1, v);
     check("bus_errors, at its end", v[0], 32'h00FF_0303);
     wr1(16'h8008, 32'h0);

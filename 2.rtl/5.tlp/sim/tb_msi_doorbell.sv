@@ -24,16 +24,16 @@ module tb_msi_doorbell
   always #(8 * 1ns / 2.0) clk = ~clk;
 
   logic msi_en, bme, msi_req, msi_rdy, pass;
-  trn_rx_if rx_tl ();
-  trn_rx_if rx_pio ();
-  trn_tx_if tx_db ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx_tl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx_pio ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_db ();
 
   msi_doorbell #(
       .ON(1'b1)
   ) dut (
       .clk         (clk),
       .rst_n       (rst_n),
-      .completer_id(16'h0100),
+      .id(16'h0100),
       .msi_en      (msi_en),
       .bme         (bme),
       .msi_req     (msi_req),
@@ -44,9 +44,8 @@ module tb_msi_doorbell
       .tx_db       (tx_db)
   );
 
-  assign rx_pio.rdy = 1'b1;
-  assign tx_db.rdy = 1'b1;
-  assign tx_db.free_words = '1;
+  assign rx_pio.tready = 1'b1;
+  assign tx_db.tready = 1'b1;
   assign msi_rdy = msi_req;  // taken at once
 
   int errors = 0;
@@ -54,13 +53,13 @@ module tb_msi_doorbell
   logic [31:0] mwr_dat;  // the last MWr's payload
 
   trn_dat_t tx_beat;  // first DW in [31:0]
-  assign tx_beat = trn_dw_swap(tx_db.dat);
+  assign tx_beat = tx_db.tdata;
 
   always @(posedge clk) begin
     if (!rst_n) begin
       // before reset ends: the doorbell's flops are still random (+verilator+rand+reset+2)
     end
-    else if (tx_db.vld && tx_db.rdy && tx_db.eof) begin
+    else if (tx_db.tvalid && tx_db.tready && tx_db.tlast) begin
       n_mwr++;
       mwr_dat = tx_beat[63:32];
       if (tx_beat[31:0] != BAR0_MSI_MARKER) begin
@@ -69,28 +68,28 @@ module tb_msi_doorbell
       end
     end
     if (rst_n && msi_req && msi_rdy) n_msi++;
-    if (rst_n && rx_pio.vld && rx_pio.rdy && rx_pio.eof) n_pio++;
+    if (rst_n && rx_pio.tvalid && rx_pio.tready && rx_pio.tlast) n_pio++;
   end
 
-  // a 1-DW MemWr on rx_tl: DW0 is dat[63:32] (trn_dw_swap)
+  // a 1-DW MemWr on rx_tl: DW0 is tdata[31:0]
   task automatic mwr(input bit four, input logic [31:0] addr, input logic [3:0] fbe, input logic [31:0] data);
     logic [31:0] h0, h1;
     h0 = {1'b0, four ? 2'b11 : 2'b10, 5'b00000, 14'd0, 10'd1};
     h1 = {16'h0000, 8'h00, 4'b0000, fbe};
-    rx_tl.vld <= 1'b1;
-    rx_tl.dat <= trn_dw_swap({h1, h0});
-    rx_tl.eof <= 1'b0;
-    do @(posedge clk); while (!rx_tl.rdy);
-    rx_tl.dat <= four ? trn_dw_swap({addr, 32'h0}) : trn_dw_swap({data, addr});
-    rx_tl.eof <= !four;
-    do @(posedge clk); while (!rx_tl.rdy);
+    rx_tl.tvalid <= 1'b1;
+    rx_tl.tdata  <= {h1, h0};
+    rx_tl.tlast  <= 1'b0;
+    do @(posedge clk); while (!rx_tl.tready);
+    rx_tl.tdata <= four ? {addr, 32'h0} : {data, addr};
+    rx_tl.tlast <= !four;
+    do @(posedge clk); while (!rx_tl.tready);
     if (four) begin
-      rx_tl.dat <= trn_dw_swap({32'h0, data});
-      rx_tl.eof <= 1'b1;
-      do @(posedge clk); while (!rx_tl.rdy);
+      rx_tl.tdata <= {32'h0, data};
+      rx_tl.tlast <= 1'b1;
+      do @(posedge clk); while (!rx_tl.tready);
     end
-    rx_tl.vld <= 1'b0;
-    rx_tl.eof <= 1'b0;
+    rx_tl.tvalid <= 1'b0;
+    rx_tl.tlast  <= 1'b0;
     repeat (8) @(posedge clk);
   endtask
 
@@ -116,12 +115,11 @@ module tb_msi_doorbell
   endtask
 
   initial begin
-    rx_tl.vld     = 1'b0;
-    rx_tl.eof     = 1'b0;
-    rx_tl.dat     = '0;
-    rx_tl.bar_hit = '0;
-    rx_tl.cpl     = 1'b0;
-    rx_tl.dma_csr = 1'b0;
+    rx_tl.tvalid  = 1'b0;
+    rx_tl.tlast   = 1'b0;
+    rx_tl.tdata   = '0;
+    rx_tl.tkeep   = '1;
+    rx_tl.tuser   = '0;  // a request to BAR0
     msi_en        = 1'b1;
     bme           = 1'b1;
     repeat (4) @(posedge clk);

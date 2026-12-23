@@ -7,13 +7,12 @@
 //--------------------------------------------------------------------------
 // Description:
 //   dll_if: between the Data Link Layer (dll_top) and the Transaction
-//   Layer, on PCLK. Two kinds of traffic cross it.
+//   Layer, on PCLK: credits, DLLPs, state and errors. The TLPs go beside it,
+//   on two axis_if streams (dll_top, tl_top).
 //
-//   TLPs: DATA_BYTES-wide beats with first/last flags (dll_pkg). On the way
-//   out the DLL adds the sequence number and LCRC, and keeps each TLP in its
-//   retry buffer until the link partner Acks it. tx_tlp_ready is low while
-//   the buffer is full, and while a TLP comes in. On the way in the DLL
-//   checks and strips both.
+//   TLPs: 64-bit beats (dll_pkg). On the way out the DLL adds the sequence
+//   number and LCRC, and keeps each TLP in its retry buffer until the link
+//   partner Acks it. On the way in the DLL checks and strips both.
 //
 //   Credits: the TL counts those it gives the host, and the DLL sends them
 //   in InitFC and UpdateFC. The host's credits arrive in the DLLPs received.
@@ -27,17 +26,10 @@ interface dll_if
   import dll_pkg::*;
 ();
 
-  // TL -> DLL: TLPs
-  tlp_beat_t       tx_tlp;
-  logic            tx_tlp_ready;  // DLL -> TL: the retry buffer has room
-
   // TL -> DLL: credits given to the host so far, [0] P and [1] NP.
   // credits_new pulses as they grow, when an UpdateFC is due.
   fc_cred_t  [1:0] credits;
   logic      [1:0] credits_new;
-
-  // DLL -> TL: TLPs
-  tlp_rx_t         rx_tlp;
 
   fc_dllp_t        rx_dllp;  // DLL -> TL: a flow-control DLLP received
 
@@ -55,22 +47,18 @@ interface dll_if
   logic            inj_made;
 
   modport dll(
-      input tx_tlp,
       input credits, credits_new,
       input mps_256, ext_synch,
       input err_inj,
-      output tx_tlp_ready, rx_tlp,
       output rx_dllp,
       output dl_state,
       output dl_err, dl_ev,
       output inj_made
   );
   modport tl(
-      output tx_tlp,
       output credits, credits_new,
       output mps_256, ext_synch,
       output err_inj,
-      input tx_tlp_ready, rx_tlp,
       input rx_dllp,
       input dl_state,
       input dl_err, dl_ev,

@@ -12,7 +12,7 @@
 #
 #   usage: bash run-frame.sh [--dump] [--nologos] [--seed N] [--phases N] [--mutant N]
 #     --nologos   top_pkg with DMA_TEST_LOGOS = 0: no logos' ROM
-#     --mutant N  plant mutant N (1-8) in a copy of the RTL: it must fail
+#     --mutant N  plant mutant N (1-16) in a copy of the RTL: it must fail
 #==========================================================================
 
 set -e
@@ -68,8 +68,16 @@ case "$MUTANT" in
   4) swap 8.dma/test/dma_frame_chk.sv "s/(d3.kind == K_PIX) \& (d3.dat != d3.exp)/(d3.kind == K_PIX) \& (d3.dat[47:0] != d3.exp[47:0])/" ;;  # a pixel unchecked
   5) swap 8.dma/test/dma_frame_pkg.sv "s/sc = turn\[0\] ? SC_LOGOS/sc = turn[1] ? SC_LOGOS/" ;;  # the demo's turns
   6) swap 8.dma/test/dma_frame_pkg.sv "s/return u\[6\] ? ~u\[5:0\] : u\[5:0\];/return u[5:0];/" ;;  # the logos' bounce
-  7) swap 8.dma/test/dma_frame_gen.sv "s/load  = ~o_vld & ~a_vld;/load  = ~o_vld;/" ;;  # the trailer before the sums are in
+  7) swap 8.dma/test/dma_frame_gen.sv "s/load  = ~o_vld & ~a_vld & ~hold;/load  = ~o_vld \& ~hold;/" ;;  # the trailer before the sums are in
   8) swap 8.dma/test/dma_frame_chk.sv "s/            ld_k = 1'b1;/            ld_k = 1'b0;/" ;;  # a resync keeps the old k
+  9) swap 8.dma/test/dma_frame_chk.sv "s/bseq: b3num, magic/bseq: b3num + 32'd1, magic/" ;;  # the buffer number off by one
+  10) swap 8.dma/test/dma_frame_gen.sv "s/b_left <= bwords - 21'd1;/b_left <= bwords;/" ;;  # the Writer's buffer a word long
+  11) swap 8.dma/test/dma_frame_chk.sv "s/bstart <= i_last;/bstart <= 1'b0;/" ;;  # the Reader's buffer ends missed
+  12) swap 8.dma/test/dma_frame_chk.sv "s/r_exp  = {s2, s1};/r_exp  = {s1, s2};/" ;;  # the record: a sum's halves swapped
+  13) swap 8.dma/test/dma_frame_test.sv "s/assign s_axis_chk.tready = ~halted;/assign s_axis_chk.tready = 1'b1;/" ;;  # stop: never halts
+  14) swap 8.dma/test/dma_frame_test.sv "s/us_ph <= (us_ph == 7'(FT_US_CLKS - 1))/us_ph <= (us_ph == 7'(FT_US_CLKS - 2))/" ;;  # the time: a slow microsecond
+  15) swap 8.dma/test/dma_frame_gen.sv "s/us: f_us}/us: us}/" ;;  # the time word: now, not the header's
+  16) swap 8.dma/test/dma_frame_chk.sv "s/lnk: lnk/lnk: '0/" ;;  # the record: no link counters
   *) echo "no mutant $MUTANT"; exit 1 ;;
 esac
 

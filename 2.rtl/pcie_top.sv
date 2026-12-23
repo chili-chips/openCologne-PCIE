@@ -28,6 +28,7 @@ module pcie_top
   import tl_pkg::*;
   import axis_pkg::*;
   import trn_pkg::*;
+  import dma_pkg::*;
 (
     input  logic clk_brd,     // board oscillator
     input  logic perst_n,     // PERST# from the connector, active low
@@ -113,17 +114,21 @@ module pcie_top
                          bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
 `endif
 
-  // The DMA's user streams. Here a tie-off: the Reader's data dropped, the Writer
-  // gets none, as before they were ports
-  logic usr_src_vld, usr_src_rdy, usr_snk_vld, usr_snk_rdy;
-  logic [63:0] usr_src_dat, usr_snk_dat;
+  // The DMA's user streams (dma_top usr_src, usr_snk). Here a tie-off: with
+  // loopback 0 the Reader's data is dropped and the Writer gets none
+  axis_if #(.DATA_W (DMA_WORD_W)) usr_src ();
+  axis_if #(.DATA_W (DMA_WORD_W)) usr_snk ();
 
-  assign usr_src_rdy = 1'b1;
-  assign usr_snk_vld = 1'b0;
-  assign usr_snk_dat = '0;
+  assign usr_src.tready = 1'b1;
+  assign usr_snk.tdata  = '0;
+  assign usr_snk.tkeep  = '1;
+  assign usr_snk.tuser  = '0;
+  assign usr_snk.tlast  = 1'b1;
+  assign usr_snk.tvalid = 1'b0;
 
-  logic  unused_dma_user;  // the Reader's data, not used by the tie-off
-  assign unused_dma_user = ^{usr_src_vld, usr_src_dat, usr_snk_rdy};
+  logic unused_dma_user;  // the Reader's data, not used by the tie-off
+  assign unused_dma_user = ^{usr_src.tdata, usr_src.tkeep, usr_src.tuser, usr_src.tlast,
+                             usr_src.tvalid, usr_snk.tready};
 
   clk_rst_gen u_clk_rst_gen (
       .clk_brd    (clk_brd),
@@ -136,24 +141,20 @@ module pcie_top
   );
 
   pcie_core u_core (
-      .rst_pipe_n  (rst_pipe_n),
-      .mac_rst_n   (mac_rst_n),
-      .core_rst_n  (core_rst_n),
-      .pipe        (pipe_mac),
-      .dll_up      (dll_up),
-      .s_axis_tx   (s_axis_tx),
-      .m_axis_rx   (m_axis_rx),
-      .cfg         (cfg),
-      .bar0_soc    (bar0_soc),
-      .bar1_soc    (bar1_soc),
-      .bar2_soc    (bar2_soc),
-      .hw_pass     (hw_pass),
-      .usr_src_vld (usr_src_vld),
-      .usr_src_rdy (usr_src_rdy),
-      .usr_src_dat (usr_src_dat),
-      .usr_snk_vld (usr_snk_vld),
-      .usr_snk_rdy (usr_snk_rdy),
-      .usr_snk_dat (usr_snk_dat)
+      .rst_pipe_n (rst_pipe_n),
+      .mac_rst_n  (mac_rst_n),
+      .core_rst_n (core_rst_n),
+      .pipe       (pipe_mac),
+      .dll_up     (dll_up),
+      .s_axis_tx  (s_axis_tx),
+      .m_axis_rx  (m_axis_rx),
+      .cfg        (cfg),
+      .bar0_soc   (bar0_soc),
+      .bar1_soc   (bar1_soc),
+      .bar2_soc   (bar2_soc),
+      .hw_pass    (hw_pass),
+      .usr_src    (usr_src),
+      .usr_snk    (usr_snk)
   );
 
   soc_top #(

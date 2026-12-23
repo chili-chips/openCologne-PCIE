@@ -33,6 +33,7 @@
 
 module tb_dma_tags
   import top_pkg::*;
+  import dma_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
@@ -40,7 +41,7 @@ module tb_dma_tags
 
   localparam int CLK_PERIOD = 10;
   localparam int TAGS = DMA_TAGS;  // top_pkg's
-  localparam int MAX_DW = 128;
+  localparam int MAX_DW = DMA_MAX_DW;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int TO_W = 11;
   localparam int TO_MIN = 2 * (1 << TO_W);  // clocks to a Completion Timeout
@@ -76,14 +77,40 @@ module tb_dma_tags
   logic   [ 7:0] sent_tag = '0;
   logic          pend;
   cpl_err_t      cpl_err;
-  logic          unexpected;
 
-  trn_rx_if cpl ();  // Completions, as dma_top passes them on
+  localparam core_rx_user_t CPL_USER = '{dma_csr: 1'b0, cpl: 1'b1, bar_hit: '0};  // a Completion
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) cpl ();  // Completions, as dma_top passes them on
+
+  // the bench's flat signals on the DUT's streams
+  axis_if #(.DATA_W(DMA_REQ_W)) req ();
+  axis_if #(.DATA_W(DMA_MRD_W)) mrd ();
+  axis_if #(.DATA_W(DMA_RD_W)) out ();
+  dma_mrd_t    mrd_w;
+  dma_rd_dat_t out_w;
+
+  assign req.tvalid = req_vld;
+  assign req.tdata  = DMA_REQ_W'(dma_req_t'{addr: req_addr, dw: req_dw});
+  // a word a beat: no tkeep, tuser or tlast
+  assign req.tkeep = '1;
+  assign req.tuser = '0;
+  assign req.tlast = 1'b1;
+  assign req_rdy    = req.tready;
+  assign mrd_w      = dma_mrd_t'(mrd.tdata);
+  assign mrd_vld    = mrd.tvalid;
+  assign mrd_addr   = mrd_w.addr;
+  assign mrd_dw     = mrd_w.dw;
+  assign mrd_tag    = mrd_w.tag;
+  assign mrd.tready = mrd_rdy;
+  assign out_w      = dma_rd_dat_t'(out.tdata);
+  assign out_vld    = out.tvalid;
+  assign out_dat    = out_w.dat;
+  assign out_last   = out_w.last;
+  assign out_err    = out_w.err;
+  assign out.tready = out_rdy;
 
   dma_tags #(
-      .TAGS   (TAGS),
-      .MAX_DW (MAX_DW),
-      .TO_W   (TO_W)
+      .TAGS (TAGS),
+      .TO_W (TO_W)
   ) dut (
       .clk       (clk),
       .rst_n     (rst_n),
@@ -92,24 +119,12 @@ module tb_dma_tags
       .sent      (sent),
       .sent_drop (sent_drop),
       .sent_tag  (sent_tag),
-      .req_vld   (req_vld),
-      .req_rdy   (req_rdy),
-      .req_addr  (req_addr),
-      .req_dw    (req_dw),
-      .mrd_vld   (mrd_vld),
-      .mrd_rdy   (mrd_rdy),
-      .mrd_addr  (mrd_addr),
-      .mrd_dw    (mrd_dw),
-      .mrd_tag   (mrd_tag),
+      .s_axis_req (req),
+      .m_axis_mrd (mrd),
       .cpl       (cpl),
-      .out_vld   (out_vld),
-      .out_rdy   (out_rdy),
-      .out_dat   (out_dat),
-      .out_last  (out_last),
-      .out_err   (out_err),
+      .m_axis_rd  (out),
       .pend      (pend),
-      .cpl_err   (cpl_err),
-      .unexpected(unexpected)
+      .cpl_err   (cpl_err)
   );
 
   // host memory: the little-endian DW at byte address a
@@ -254,21 +269,21 @@ module tb_dma_tags
 
   bit host_stop = 0;  // the end: the host finishes its TLP and stops
 
-  // A TLP on cpl, beat by beat; a beat moves when vld and rdy
+  // A TLP on cpl, beat by beat; a beat moves when tvalid and tready
   task automatic send_tlp(input logic [31:0] dws[$]);
     for (int k = 0; k < dws.size(); k += 2) begin
-      automatic logic [63:0] b = {dws[k], (k + 1 < dws.size()) ? dws[k+1] : 32'h0};  // TRN: first DW in [63:32]
+      automatic logic [63:0] b = {(k + 1 < dws.size()) ? dws[k+1] : 32'h0, dws[k]};  // first DW in [31:0]
       while ((urnd() % 5) == 0) begin  // a gap
-        cpl.vld <= 1'b0;
+        cpl.tvalid <= 1'b0;
         @(posedge clk);
       end
-      cpl.dat <= b;
-      cpl.eof <= (k + 2 >= dws.size());
-      cpl.vld <= 1'b1;
-      @(posedge clk);  // dma_tags takes every beat: cpl.rdy is checked below
+      cpl.tdata  <= b;
+      cpl.tlast  <= (k + 2 >= dws.size());
+      cpl.tvalid <= 1'b1;
+      @(posedge clk);  // dma_tags takes every beat: cpl.tready is checked below
     end
-    cpl.vld <= 1'b0;
-    cpl.eof <= 1'b0;
+    cpl.tvalid <= 1'b0;
+    cpl.tlast  <= 1'b0;
   endtask
 
   function automatic logic [31:0] cpl_dw0(input bit data, input int n);
@@ -310,12 +325,11 @@ module tb_dma_tags
   endfunction
 
   initial begin
-    cpl.vld     = 1'b0;
-    cpl.eof     = 1'b0;
-    cpl.dat     = '0;
-    cpl.bar_hit = '0;
-    cpl.cpl     = 1'b1;
-    cpl.dma_csr = 1'b0;
+    cpl.tvalid  = 1'b0;
+    cpl.tlast   = 1'b0;
+    cpl.tdata   = '0;
+    cpl.tkeep   = '1;
+    cpl.tuser   = CPL_USER;
     @(posedge rst_n);
     while (!host_stop) begin
       automatic int t[$];
@@ -422,13 +436,13 @@ module tb_dma_tags
   always @(posedge clk) begin
     if (rst_n) begin
       out_rdy <= !out_hold && (urnd() % 4) != 0;
-      if (unexpected) n_unexp_seen++;
+      if (cpl_err.unexpected) n_unexp_seen++;
       if (cpl_err.ur) n_ur++;
       if (cpl_err.ca) n_ca++;
       if (cpl_err.poisoned) n_ep++;
       if (cpl_err.timeout) n_to++;
-      if (cpl.vld && !cpl.rdy) begin
-        $error("cpl.rdy low");
+      if (cpl.tvalid && !cpl.tready) begin
+        $error("cpl.tready low");
         errors++;
       end
       if (out_vld && out_rdy) begin

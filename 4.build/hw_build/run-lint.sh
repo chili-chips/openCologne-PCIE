@@ -32,6 +32,9 @@
 #                and nothing else), so the flop can sit in the I/O cell; the
 #                SerDes and clock pins are skipped, the slow pins (the link LED,
 #                PERST#) waived by name
+#     strobe     the reset phase's netlists and run-lint-strobe.py: every tick,
+#                strobe and clock enable (by name: tick, *_stb, strobe*,
+#                *_pulse, *_ce, clk_en, ...) is a flop's Q, not logic
 #     checkrtl   Yosys plugin checkrtl (chipsalliance/uhdm2rtlil) on the netlist
 #                of top: clock and reset domain crossings, reset synchronizers,
 #                logic on asynchronous resets, clocks used as data, gated
@@ -126,8 +129,8 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset init ram iob checkrtl slang verible bench}
-PHASE_NAMES="tags verilator yosys reset init ram iob checkrtl slang verible bench"
+PHASES=${*:-tags verilator yosys reset init ram iob strobe checkrtl slang verible bench}
+PHASE_NAMES="tags verilator yosys reset init ram iob strobe checkrtl slang verible bench"
 for ph in $PHASES; do  # every name first, before any phase runs
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -144,11 +147,11 @@ trap 'echo; echo "run-lint: stopped"; exit 130' INT TERM
 mkdir -p "$W"
 
 # ---- work copy ----------------------------------------------------------------
-# a reused LINT_WORK keeps no stale sources, stubs or netlists (iob reads
-# reset's netlist when both run)
+# a reused LINT_WORK keeps no stale sources, stubs or netlists (iob and
+# strobe read reset's netlists when both run)
 # (the lists with them: 2.rtl/top.filelist and its sub-lists, the generated
 # CSRs where top.filelist names them, 4.build/csr_build/generated-files)
-rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/init*.json "$W"/ram*.json "$W"/checkrtl.*
+rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/init*.json "$W"/ram*.json "$W"/checkrtl.* "$W"/strobe.*
 (cd "$REPO" && cp -r --parents 2.rtl/*.sv 2.rtl/*.filelist 2.rtl/*/*.filelist 2.rtl/sim 2.rtl/1.phy/phy_top.sv \
    2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model \
    2.rtl/2.pipe/*.sv 2.rtl/2.pipe/sim/*.sv 2.rtl/3.mac/*.sv 2.rtl/3.mac/sim/*.sv 2.rtl/4.dll/*.sv 2.rtl/4.dll/sim/*.sv 2.rtl/5.tlp \
@@ -441,6 +444,33 @@ run_iob() {
   found iob < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl|4\.build)/#\2/#' iob.out | sort -u)
 }
 
+# Ticks, strobes and clock enables must be flopped: a compare in their place
+# adds itself and its fan-out to every path they gate (run-lint-strobe.py).
+# The reset phase's two netlists, top and eduBOS5 alone, when this run made
+# them
+run_strobe() {
+  [ -z "$SIM" ] || { skip strobe "sim view: the SerDes BFM is behavioural, not for synthesis tools"; return; }
+  have "$YOSYS" || { skip strobe "$YOSYS not found"; return; }
+  bb || { skip strobe "no GateMate stubs"; return; }
+  local rc
+  if [[ " $PHASES " != *" reset "* ]] || [ ! -s reset.json ] || [ ! -s reset.cpu.json ]; then
+    "$YOSYS" $YOSYS_ARGS -q -l strobe.log -p "read_slang $SL_DEFS --top $TOP bb.v $SV; \
+        hierarchy -check -top $TOP; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
+        write_json reset.json" >/dev/null 2>&1
+    rc=$?
+    [ $rc -eq 0 ] && [ -s reset.json ] || { failed strobe "exit $rc, no netlist"; return; }
+    "$YOSYS" $YOSYS_ARGS -q -l strobe.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+        $(echo $EDUBOS5_SV); hierarchy -check -top edubos5; proc; flatten; opt_expr; opt_clean; opt_dff; \
+        opt_clean; write_json reset.cpu.json" >/dev/null 2>&1
+    rc=$?
+    [ $rc -eq 0 ] && [ -s reset.cpu.json ] ||
+      { failed strobe "eduBOS5 RV32M: exit $rc, no netlist" "$W/strobe.cpu.log"; return; }
+  fi
+  { "$PYTHON" "$HERE/run-lint-strobe.py" reset.json && "$PYTHON" "$HERE/run-lint-strobe.py" reset.cpu.json; } \
+    > strobe.out 2>> strobe.log || { failed strobe "netlist check failed"; return; }
+  found strobe < <(sed -E 's#^(\.\./)+[^ ]*/(2\.rtl)/#\2/#' strobe.out | sort -u)
+}
+
 # CDC, reset and clock checks with the checkrtl plugin, on the netlist of top
 # after opt_dff, as the reset phase makes it: read_slang gives a synchronous
 # reset as a mux before a $dff, which the plugin would take for logic before a
@@ -581,6 +611,7 @@ tb_hw_pio:
 tb_link_counters:
 tb_soc:
 tb_dma_tags:
+tb_dma_split:
 tb_dma_tx:
 tb_dma_table:
 tb_dma_loop:

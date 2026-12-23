@@ -7,12 +7,12 @@
 //--------------------------------------------------------------------------
 // Description:
 //   tb_dma_tx: dma_tx between a TL model and a model of what sits below it.
-//   - Below (trn_bridge's way): it starts a TLP only when free_words has
-//     room for a largest one, 0 to 2 clocks after it looked, and then sends
-//     it whole, whatever rdy says: a beat it sends while rdy is low is lost.
-//     One in 8 is an MRd.
-//   - The TL: rdy drops only between TLPs, while a largest TLP would not
-//     fit; free_words walks at random around that threshold, or around the
+//   - Below (trn_bridge's way): it starts a TLP only when its free beats
+//     have room for a largest one, 0 to 2 clocks after it looked, and then
+//     sends it whole, whatever tready says: a beat it sends while tready is
+//     low is lost. One in 8 is an MRd.
+//   - The TL: tready drops only between TLPs, while a largest TLP would not
+//     fit; its free beats walk at random around that threshold, or around the
 //     backlog limit (DMA_TX_BACKLOG largest TLPs queued). No MemWr may start
 //     below that limit.
 //   - Reads that go below (dn_req), at random: the DMA's turn must end after
@@ -33,6 +33,7 @@
 
 module tb_dma_tx
   import top_pkg::*;
+  import dma_pkg::*;
   import dll_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
@@ -40,14 +41,14 @@ module tb_dma_tx
 ;
 
   localparam int CLK_PERIOD = 10;
-  localparam int MAX_DW = 128;
+  localparam int MAX_DW = DMA_MAX_DW;
   localparam int CW = $clog2(MAX_DW) + 1;
   localparam int FREE_MIN = TRN_TLP_MAX_BEATS + 4;
-  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
+  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // tl_free walks between these
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
   localparam int Q_BEATS = (1 << TRN_TX_ADDR_W) - 1;
   localparam int CAP = Q_BEATS - DMA_TX_BACKLOG * TRN_TLP_MAX_BEATS;  // a MemWr starts from here
-  localparam int CAP_LO = CAP - 40;  // ... the other band free_words walks in
+  localparam int CAP_LO = CAP - 40;  // ... the other band tl_free walks in
   localparam int CAP_HI = (CAP + 40 > Q_BEATS) ? Q_BEATS : CAP + 40;
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd0, func: 3'd0};
 
@@ -79,39 +80,58 @@ module tb_dma_tx
   int            dn_tlps = 0;  // DMA TLPs begun since, before below's turn
   int            n_dn_req = 0;
   int            n_dn_rd = 0;  // MRds from below
-  logic          hi_band = 1'b0;  // free_words walks around CAP, not a TLP
+  logic          hi_band = 1'b0;  // tl_free walks around CAP, not a TLP
   logic   [ 7:0] fc_nph = '0;  // the TL's NP header credits for us
   logic   [ 1:0] np_d = '0;  // ... a request's first beat 1, 2 clocks ago; [0]: nph_in
 
-  trn_tx_if tx_tl ();
-  trn_tx_if tx_dn ();
-  trn_tx_if tx_csr ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_tl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_dn ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_csr ();
+  trn_words_t tl_free;  // the TL's free TX beats
+  trn_words_t dn_free;  // ... as the DUT shows them below
+  logic       dn_sof = 1'b0;  // below: the beat on tx_dn is a TLP's first
 
-  dma_tx #(
-      .MAX_DW (MAX_DW)
-  ) dut (
+  // the bench's flat signals on the DUT's streams
+  axis_if #(.DATA_W(DMA_MRD_W)) mrd ();
+  axis_if #(.DATA_W(DMA_REQ_W)) wr ();
+  axis_if #(.DATA_W(DMA_WORD_W)) wd ();
+
+  assign mrd.tvalid = mrd_vld;
+  assign mrd.tdata  = DMA_MRD_W'(dma_mrd_t'{addr: mrd_addr, dw: mrd_dw, tag: mrd_tag});
+  assign mrd_rdy    = mrd.tready;
+  assign wr.tvalid  = wr_vld;
+  assign wr.tdata   = DMA_REQ_W'(dma_req_t'{addr: wr_addr, dw: wr_dw});
+  assign wr_rdy     = wr.tready;
+  assign wd.tvalid  = wd_vld;
+  assign wd.tdata   = wd_dat;
+  assign wd_rdy     = wd.tready;
+  // a word a beat: no tkeep, tuser or tlast
+  assign mrd.tkeep = '1;
+  assign mrd.tuser = '0;
+  assign mrd.tlast = 1'b1;
+  assign wr.tkeep = '1;
+  assign wr.tuser = '0;
+  assign wr.tlast = 1'b1;
+  assign wd.tkeep = '1;
+  assign wd.tuser = '0;
+  assign wd.tlast = 1'b1;
+
+  dma_tx dut (
       .clk          (clk),
       .rst_n        (rst_n),
-      .requester_id (REQ_ID),
+      .id           (REQ_ID),
       .bme          (bme),
       .dn_req       (dn_req),
       .fc_nph       (fc_nph),
       .nph_in       (np_d[0]),
-      .mrd_vld      (mrd_vld),
-      .mrd_rdy      (mrd_rdy),
-      .mrd_addr     (mrd_addr),
-      .mrd_dw       (mrd_dw),
-      .mrd_tag      (mrd_tag),
-      .wr_vld       (wr_vld),
-      .wr_rdy       (wr_rdy),
-      .wr_addr      (wr_addr),
-      .wr_dw        (wr_dw),
-      .wd_vld       (wd_vld),
-      .wd_rdy       (wd_rdy),
-      .wd_dat       (wd_dat),
+      .s_axis_mrd   (mrd),
+      .s_axis_wr    (wr),
+      .s_axis_wd    (wd),
       .tx_csr       (tx_csr),
       .tx_tl        (tx_tl),
-      .tx_dn        (tx_dn)
+      .tx_tl_free   (tl_free),
+      .tx_dn        (tx_dn),
+      .tx_dn_free   (dn_free)
   );
 
   typedef logic [31:0] dws_t[$];
@@ -217,13 +237,14 @@ module tb_dma_tx
     end
   end
 
-  // ---- dma_csr's CplDs: valid on every beat, each waits for rdy --------------------
+  // ---- dma_csr's CplDs: tvalid on every beat, each waits for tready ----------------
 
   initial begin
-    tx_csr.vld = 1'b0;
-    tx_csr.sof = 1'b0;
-    tx_csr.eof = 1'b0;
-    tx_csr.dat = '0;
+    tx_csr.tvalid = 1'b0;
+    tx_csr.tlast  = 1'b0;
+    tx_csr.tdata  = '0;
+    tx_csr.tkeep  = '1;
+    tx_csr.tuser  = '0;
     @(posedge rst_n);
     while (!stop) begin
       if ((urnd() % 8) == 0) begin
@@ -233,16 +254,14 @@ module tb_dma_tx
         for (int k = 1; k < 2 * nb; k++) d.push_back(urnd());
         exp_csr.push_back(d);
         for (int k = 0; k < nb; k++) begin
-          tx_csr.dat <= {d[2*k], d[2*k+1]};
-          tx_csr.sof <= (k == 0);
-          tx_csr.eof <= (k == nb - 1);
-          tx_csr.vld <= 1'b1;
+          tx_csr.tdata  <= {d[2*k+1], d[2*k]};
+          tx_csr.tlast  <= (k == nb - 1);
+          tx_csr.tvalid <= 1'b1;
           @(posedge clk);
-          while (!tx_csr.rdy) @(posedge clk);
+          while (!tx_csr.tready) @(posedge clk);
         end
-        tx_csr.vld <= 1'b0;
-        tx_csr.sof <= 1'b0;
-        tx_csr.eof <= 1'b0;
+        tx_csr.tvalid <= 1'b0;
+        tx_csr.tlast  <= 1'b0;
         n_csr++;
       end
       else begin
@@ -254,13 +273,14 @@ module tb_dma_tx
   // ---- Below: trn_bridge's way -------------------------------------------------
 
   initial begin
-    tx_dn.vld = 1'b0;
-    tx_dn.sof = 1'b0;
-    tx_dn.eof = 1'b0;
-    tx_dn.dat = '0;
+    tx_dn.tvalid = 1'b0;
+    tx_dn.tlast  = 1'b0;
+    tx_dn.tdata  = '0;
+    tx_dn.tkeep  = '1;
+    tx_dn.tuser  = '0;
     @(posedge rst_n);
     while (!stop) begin
-      if ((urnd() % 4) == 0 && tx_dn.free_words >= trn_words_t'(FREE_MIN)) begin
+      if ((urnd() % 4) == 0 && dn_free >= trn_words_t'(FREE_MIN)) begin
         automatic dws_t d;
         automatic int   nb = 2 + urnd() % (TRN_TLP_MAX_BEATS - 1);  // beats
         repeat (urnd() % 3) @(posedge clk);  // it decided a moment ago
@@ -278,19 +298,19 @@ module tb_dma_tx
         end
         exp_dn.push_back(d);
         for (int k = 0; k < nb; k++) begin
-          tx_dn.dat <= {d[2*k], d[2*k+1]};  // TRN: first DW in [63:32]
-          tx_dn.sof <= (k == 0);
-          tx_dn.eof <= (k == nb - 1);
-          tx_dn.vld <= 1'b1;
+          tx_dn.tdata  <= {d[2*k+1], d[2*k]};  // first DW in [31:0]
+          dn_sof       <= (k == 0);
+          tx_dn.tlast  <= (k == nb - 1);
+          tx_dn.tvalid <= 1'b1;
           @(posedge clk);
-          if (!tx_dn.rdy) begin
-            $error("below: beat %0d of TLP %0d lost (rdy low)", k, n_dn);
+          if (!tx_dn.tready) begin
+            $error("below: beat %0d of TLP %0d lost (tready low)", k, n_dn);
             errors++;
           end
         end
-        tx_dn.vld <= 1'b0;
-        tx_dn.sof <= 1'b0;
-        tx_dn.eof <= 1'b0;
+        tx_dn.tvalid <= 1'b0;
+        dn_sof       <= 1'b0;
+        tx_dn.tlast  <= 1'b0;
         n_dn++;
       end
       else begin
@@ -302,7 +322,10 @@ module tb_dma_tx
   // ---- The TL ------------------------------------------------------------------
 
   logic tl_mid = 1'b0;
+  logic tl_sof;  // the beat on tx_tl is a TLP's first
   dws_t got;
+
+  assign tl_sof = tx_tl.tvalid & ~tl_mid;
 
   // NP header credits: the host's left (CREDIT_LIMIT - CREDITS_CONSUMED), and
   // owed back; the requests sent to the TL not through its gate, and those
@@ -317,8 +340,8 @@ module tb_dma_tx
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      tx_tl.rdy        <= 1'b0;
-      tx_tl.free_words <= '0;
+      tx_tl.tready     <= 1'b0;
+      tl_free          <= '0;
       np_inf           <= (seed % 4) == 3;
       np_left          <= 1 + int'(seed % 8);
     end
@@ -326,7 +349,7 @@ module tb_dma_tx
       // NP header credits: a read passes the TL's gate now and then, the host
       // returns its credit later
       begin : np_model
-        automatic bit sof_np = tx_tl.vld && tx_tl.rdy && tx_tl.sof && is_np(tx_tl.dat[63:32]);
+        automatic bit sof_np = tx_tl.tvalid && tx_tl.tready && tl_sof && is_np(tx_tl.tdata[31:0]);
         automatic bit pass = (np_tl > 0) && (np_inf || np_left > 0) && ((urnd() % 4) == 0);
         automatic bit back = (np_owed > 0) && (stop || (urnd() % 16) == 0);
         automatic int space = np_left - np_tl;
@@ -342,27 +365,27 @@ module tb_dma_tx
         fc_nph  <= (np_inf || space > 127) ? 8'h7F : (space < -128) ? 8'h80 : 8'(space);
         if (mrd_vld && !dut.rd_ok) n_rd_wait++;
       end
-      // free_words: a random walk around the thresholds, a step a clock at most;
+      // tl_free: a random walk around the thresholds, a step a clock at most;
       // once stopped, the queue empties: the drain sees room at once
       // The high band: CAP_LO to CAP_HI, entered at random in it; stopped, up to the top
       if ((urnd() % 256) == 0) hi_band <= ~hi_band;
       if (stop) begin
-        tx_tl.free_words <= trn_words_t'(Q_BEATS);
+        tl_free <= trn_words_t'(Q_BEATS);
       end
-      else if (hi_band && tx_tl.free_words < trn_words_t'(CAP_LO)) begin
-        tx_tl.free_words <= trn_words_t'(CAP_LO + urnd() % (CAP_HI - CAP_LO + 1));
+      else if (hi_band && tl_free < trn_words_t'(CAP_LO)) begin
+        tl_free <= trn_words_t'(CAP_LO + urnd() % (CAP_HI - CAP_LO + 1));
       end
-      else if (!hi_band && tx_tl.free_words > trn_words_t'(FREE_HI)) begin
-        tx_tl.free_words <= trn_words_t'(FREE_HI);
+      else if (!hi_band && tl_free > trn_words_t'(FREE_HI)) begin
+        tl_free <= trn_words_t'(FREE_HI);
       end
       else if ((urnd() % 2) == 0) begin
-        automatic int f  = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
+        automatic int f  = int'(tl_free) + ((urnd() % 2) ? 1 : -1);
         automatic int lo = hi_band ? CAP_LO : FREE_LO;
         automatic int hi = hi_band ? CAP_HI : FREE_HI;
-        tx_tl.free_words <= trn_words_t'((f < lo) ? lo : (f > hi) ? hi : f);
+        tl_free <= trn_words_t'((f < lo) ? lo : (f > hi) ? hi : f);
       end
-      if (wr_vld && wr_rdy && DMA_TX_BACKLOG != 0 && tx_tl.free_words < trn_words_t'(CAP)) begin
-        $error("TL: a MemWr picked with %0d beats free, below the backlog limit %0d", tx_tl.free_words, CAP);
+      if (wr_vld && wr_rdy && DMA_TX_BACKLOG != 0 && tl_free < trn_words_t'(CAP)) begin
+        $error("TL: a MemWr picked with %0d beats free, below the backlog limit %0d", tl_free, CAP);
         errors++;
       end
       // a read below, now and then: after it, the TLP under way ends the
@@ -373,10 +396,10 @@ module tb_dma_tx
         dn_wait <= 1'b1;
         dn_tlps <= 0;
       end
-      else if (dn_wait && (tx_dn.free_words != '0 || (tx_dn.vld && tx_dn.sof && tx_dn.rdy))) begin
+      else if (dn_wait && (dn_free != '0 || (tx_dn.tvalid && dn_sof && tx_dn.tready))) begin
         dn_wait <= 1'b0;  // below's turn, or a TLP of theirs
       end
-      else if (dn_wait && tx_tl.vld && tx_tl.rdy && tx_tl.sof && dut.st == dut.S_DMA) begin
+      else if (dn_wait && tx_tl.tvalid && tx_tl.tready && tl_sof && dut.st == dut.S_DMA) begin
         dn_tlps <= dn_tlps + 1;
         if (dn_tlps >= 1) begin
           $error("TL: a DMA TLP begun after the read below, beyond the one under way");
@@ -387,20 +410,16 @@ module tb_dma_tx
       if (bme ? ((urnd() % 2048) == 0) : ((urnd() % 32) == 0)) bme <= ~bme;
       bme_q <= bme;
       // a DMA TLP first shown now was picked last clock: Bus Master Enable was set then
-      sof_wait <= tx_tl.vld & tx_tl.sof & ~tx_tl.rdy;
-      if (tx_tl.vld && tx_tl.sof && !sof_wait && !bme_q && !dut.conn && tx_tl.dat[63:56] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
-        $error("TL: a DMA TLP picked without Bus Master Enable: DW0 %h", tx_tl.dat[63:32]);
+      sof_wait <= tl_sof & ~tx_tl.tready;
+      if (tl_sof && !sof_wait && !bme_q && !dut.conn && tx_tl.tdata[31:24] inside {8'h00, 8'h20, 8'h40, 8'h60}) begin
+        $error("TL: a DMA TLP picked without Bus Master Enable: DW0 %h", tx_tl.tdata[31:0]);
         errors++;
       end
-      if (tx_tl.vld && tx_tl.rdy) begin
-        if (tx_tl.sof == tl_mid) begin
-          $error("TL: sof %0d inside a TLP %0d", tx_tl.sof, tl_mid);
-          errors++;
-        end
-        got.push_back(tx_tl.dat[63:32]);
-        got.push_back(tx_tl.dat[31:0]);
-        tl_mid <= ~tx_tl.eof;
-        if (tx_tl.eof) begin
+      if (tx_tl.tvalid && tx_tl.tready) begin
+        got.push_back(tx_tl.tdata[31:0]);
+        got.push_back(tx_tl.tdata[63:32]);
+        tl_mid <= ~tx_tl.tlast;
+        if (tx_tl.tlast) begin
           automatic dws_t e;
           automatic dws_t g = got;
           automatic string who;
@@ -442,9 +461,9 @@ module tb_dma_tx
           n_seen++;
         end
       end
-      // the TL drops rdy only between TLPs, while a largest TLP would not fit
-      if ((tx_tl.vld && tx_tl.rdy) ? !tx_tl.eof : tl_mid) tx_tl.rdy <= 1'b1;
-      else tx_tl.rdy <= (tx_tl.free_words >= trn_words_t'(TRN_TLP_MAX_BEATS));
+      // the TL drops tready only between TLPs, while a largest TLP would not fit
+      if ((tx_tl.tvalid && tx_tl.tready) ? !tx_tl.tlast : tl_mid) tx_tl.tready <= 1'b1;
+      else tx_tl.tready <= (tl_free >= trn_words_t'(TRN_TLP_MAX_BEATS));
     end
   end
 

@@ -6,106 +6,86 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   link_counters: what goes wrong on the link, counted.
+//   link_counters: five link events, counted for the host's link debugging.
+//   AER (config_space) tells which errors happened; these tell how often.
 //
-//   Counters: one 32-bit counter per event. It wraps, so the host takes
-//   differences mod 2^32 and need not clear them. At an event every clock
-//   (31.25 MHz) a counter wraps in 137 s.
+//   Counters: 16 bits each, in link_cnt_t's order:
+//     code_err        a word with an 8b/10b code or disparity error, in L0
+//     nak_rcvd        a Nak received: the partner got one of our TLPs wrong
+//     recovery        L0 left for Recovery: the link retrained
+//     replay_timeout  our Replay Timer expired: no Ack in time
+//     link_down       the MAC's link went down
+//   They wrap, so the host takes differences mod 2^16 and need not clear
+//   them; it reads them before 65,536 more events. A word is 8 symbols, so
+//   several errors in one count once; errors while training are normal and
+//   not counted.
 //
 //   Reset: only by mac_rst_n (PERST#, and until phy_rdy; clk_rst_gen). A
 //   link that drops resets the DLL, TL and SOC, not these, so the host can
 //   read afterwards what happened.
 //
-//   Access: in configuration space, the Vendor-Specific Capability at A0h,
-//   revision 2 (config_space). A DW each; a write to a counter's DW clears it:
+//   Access: the Vendor-Specific Capability at A0h, revision 4 (config_space),
+//   two counters a DW from A4h. A write clears the counter under its byte
+//   enables. The layout: 6.test/README.md, "The A0h register block".
 //
-//     A4h  L0 left for Recovery          BCh  Naks sent
-//     A8h  link downs                    C0h  duplicate TLPs
-//     ACh  words with a code error       C4h  Naks received
-//     B0h  ... with a disparity error    C8h  Replay Timer timeouts
-//     B4h  Bad TLPs                      CCh  REPLAY_NUM rollovers
-//     B8h  Bad DLLPs                     D0h  RX buffer errors
-//
-//   8b/10b errors: a code error is a symbol in no column. Both kinds count
-//   only in L0, since errors are normal while the link trains. A word is 8
-//   symbols, so several errors in one count once.
-//
-//   Timing: events and clears are registered first, so a counter's 32-bit
-//   incrementer has a clock to itself.
+//   Timing: events and clears are registered first, so each incrementer has
+//   a clock to itself.
 //==========================================================================
 
 module link_counters
   import pipe_pkg::*;
   import mac_pkg::*;
-  import dll_pkg::*;
+  import dll_pkg::*;  // dl_ev_t, dl_err_t
   import tl_pkg::*;
 #(
     // the counters out of reset: 0; a bench starts them near the top, to wrap
-    parameter logic [31:0] CNT_INIT = '0
+    parameter logic [15:0] CNT_INIT = '0
 ) (
     input  logic                          clk,
-    input  logic                          rst_n,            // mac_rst_n
+    input  logic                          rst_n,        // mac_rst_n
 
     input  ltssm_state_e                  ltssm_state,
-    input  logic                          link_up,          // the MAC's
+    input  logic                          link_up,      // the MAC's
     input  rx_status_e                    rx_status,
-    input  logic                          rx_buf_err,       // a level, until the buffer's reset
-    input  logic                          bad_tlp,          // the DLL's, dl_err: a pulse each
-    input  logic                          bad_dllp,
-    input  logic                          replay_timeout,
-    input  logic                          replay_rollover,
-    input  dl_ev_t                        dl_ev,
+    input  dl_ev_t                        dl_ev,        // the DLL's: nak_rcvd, a pulse each
+    input  dl_err_t                       dl_err,       // ... replay_timeout, a pulse each
 
-    input  logic         [LINK_CNT_N-1:0] clr,              // a counter's bit: to 0
+    input  logic         [LINK_CNT_N-1:0] clr,          // a counter's bit: to 0
     output link_cnt_t                     cnt
 );
 
-  logic       l0;
   logic       l0_q;
   logic       up_q;
-  logic       buf_err_q;
-  logic       buf_err_q2;
   rx_status_e status_q;
-
-  assign l0 = (ltssm_state == L0);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      l0_q       <= 1'b0;
-      up_q       <= 1'b0;
-      buf_err_q  <= 1'b0;
-      buf_err_q2 <= 1'b0;
-      status_q   <= RX_OK;
+      l0_q     <= 1'b0;
+      up_q     <= 1'b0;
+      status_q <= RX_OK;
     end
     else begin
-      l0_q       <= l0;
-      up_q       <= link_up;
-      buf_err_q  <= rx_buf_err;
-      buf_err_q2 <= buf_err_q;
-      status_q   <= rx_status;
+      l0_q     <= (ltssm_state == L0);
+      up_q     <= link_up;
+      status_q <= rx_status;
     end
   end
 
   // the events, in link_cnt_t's order
   logic [LINK_CNT_N-1:0] ev;
-
-  assign ev = {
-    up_q & buf_err_q & ~buf_err_q2,
-    replay_rollover,
-    replay_timeout,
-    dl_ev.nak_rcvd,
-    dl_ev.dup_tlp,
-    dl_ev.nak_sent,
-    bad_dllp,
-    bad_tlp,
-    l0_q & (status_q == DISP_ERR),
-    l0_q & (status_q == DECODE_ERR),
-    up_q & ~link_up,
-    l0_q & ~l0
-  };
-
   logic [LINK_CNT_N-1:0] ev_q;
   logic [LINK_CNT_N-1:0] clr_q;
+  logic                  unused;  // the DLL's other events and errors: not counted
+
+  assign unused = ^{dl_ev, dl_err};
+
+  assign ev = {
+    up_q & ~link_up,
+    dl_err.replay_timeout,
+    l0_q & (ltssm_state == RECOVERY_RCVRLOCK),
+    dl_ev.nak_rcvd,
+    l0_q & ((status_q == DECODE_ERR) | (status_q == DISP_ERR))
+  };
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -118,7 +98,7 @@ module link_counters
     end
   end
 
-  logic [LINK_CNT_N-1:0][31:0] cnt_q;
+  logic [LINK_CNT_N-1:0][15:0] cnt_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -127,16 +107,16 @@ module link_counters
     else begin
       for (int i = 0; i < LINK_CNT_N; i++) begin
         if (clr_q[i]) begin
-          cnt_q[i] <= {31'd0, ev_q[i]};  // an event in the same clock is not lost
+          cnt_q[i] <= {15'd0, ev_q[i]};  // an event in the same clock is not lost
         end
         else if (ev_q[i]) begin
-          cnt_q[i] <= cnt_q[i] + 32'd1;  // wraps
+          cnt_q[i] <= cnt_q[i] + 16'd1;  // wraps
         end
       end
     end
   end
 
-  assign cnt = cnt_q;
+  assign cnt = {16'h0000, cnt_q};
 
 endmodule : link_counters
 

@@ -62,13 +62,17 @@ module tb_dll_wavecrux
     reg                     flip_one_bit;
 mac_if mac ();
 dll_if tl ();
+axis_if #(.USER_W(1)) tl_tx ();  // TLPs to the DLL
+axis_if #(.USER_W(1)) dll_rx ();  // ... from it: tuser ok
 
 
     dll_top dut (
         .phy_clk(phy_clk),
         .phy_reset(phy_reset),
         .mac (mac),
-        .tl (tl)
+        .tl (tl),
+        .s_axis_tlp (tl_tx),
+        .m_axis_tlp (dll_rx)
 
 );
     assign mac.link_up     = phy_linkup;
@@ -79,12 +83,20 @@ dll_if tl ();
     assign mac.rx_err = 1'b0;  // the symbols as sent: no PHY, no Receiver Error
     assign tl.mps_256 = 1'b0;  // Max_Payload_Size 128
     assign tl.ext_synch = 1'b0;
-    assign tl.tx_tlp.data = tl_tx_data;
-    assign tl.tx_tlp.valid = tl_tx_tlp_valid;
-    assign tl.tx_tlp.first = tl_tx_tlp_first;
-    assign tl.tx_tlp.last = tl_tx_tlp_last;
-    assign tl.tx_tlp.half = 1'b0;
-    assign tl_tx_tlp_ready = tl.tx_tlp_ready;
+    assign tl_tx.tdata = tl_tx_data;
+    assign tl_tx.tvalid = tl_tx_tlp_valid;
+    assign tl_tx.tlast = tl_tx_tlp_last;
+    assign tl_tx.tkeep = dll_pkg::TLP_KEEP_ALL;
+    assign tl_tx.tuser = '0;
+    assign tl_tx_tlp_ready = tl_tx.tready;
+    // the DLL takes the beat after tlast as a TLP's first: check the bench's flag
+    bit tx_sop = 1'b1;
+    always @(posedge phy_clk) begin
+       if (tl_tx_tlp_valid) begin
+          if (tl_tx_tlp_first != tx_sop) $error("tb_dll_wavecrux: first %0b, not the beat after tlast", tl_tx_tlp_first);
+          tx_sop <= tl_tx_tlp_last;
+       end
+    end
     // the TL's credits: as last given, from the initial ones on
     dll_pkg::fc_cred_t [1:0] credits = {dll_pkg::INIT_NPH, dll_pkg::INIT_NPD, dll_pkg::INIT_PH, dll_pkg::INIT_PD};
     logic              [1:0] credits_new = '0;
@@ -99,7 +111,7 @@ dll_if tl ();
     assign tl.credits_new = credits_new;
     assign phy_tx_data = mac.tx.data;
     assign phy_tx_data_k = mac.tx.kcode;
-    rx_good u_rx_good (.clk(phy_clk), .rx(tl.rx_tlp), .valid(tl_rx_tlp_valid), .first(tl_rx_tlp_first), .last(tl_rx_tlp_last), .data(tl_rx_data));
+    rx_good u_rx_good (.clk(phy_clk), .rx(dll_rx), .dl_inactive(tl.dl_state == dll_pkg::DL_INACTIVE), .valid(tl_rx_tlp_valid), .first(tl_rx_tlp_first), .last(tl_rx_tlp_last), .data(tl_rx_data));
     assign tl_rx_hdr_credit = tl.rx_dllp.cred.hdr;
     assign tl_rx_data_credit = tl.rx_dllp.cred.data;
     assign tl_rx_update_type = tl.rx_dllp.update_type;

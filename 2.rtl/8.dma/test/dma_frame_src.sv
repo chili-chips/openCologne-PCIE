@@ -13,11 +13,12 @@
 //   Position: pos and widx say which word is due; next moves on. After the
 //   trailer, seq counts on and k steps (dma_frame_pkg steps).
 //
-//   Per frame: k is set at word 1; at word 2 the slide (dx, dy, inverted)
-//   follows from k, and the motion from seq. Across, the slide moves a
-//   word a step, so a word's 4 source pixels lie side by side: one source
-//   word counter, wrapped at the width, no divider. Once a row, the
-//   scenes' row values (row_of) and the logos' rows are registered. The
+//   Per frame: k is set at word 1; at word 3 the slide (dx, dy, inverted)
+//   follows from k, and the motion from seq; word 2 is the sender's time.
+//   Across, the slide moves a word a step, so a word's 4 source pixels lie
+//   side by side: one source word counter, wrapped at the width, no divider.
+//   Once a row, the scenes' row values (row_of) and the logos' rows are
+//   registered. The
 //   overlay's next character is fetched a word ahead, its glyph row on
 //   the word before it is due.
 //
@@ -112,7 +113,7 @@ module dma_frame_src
   logic inv;
   anim_t an;
   logic [8:0] t;  // the motion's step: seq >> pace, the bits it uses
-  logic [8:0] t_q;  // ... at word 1; the motion follows at word 2
+  logic [8:0] t_q;  // ... at word 1; the motion follows at word 3
   row_t rv;  // what the row gives the scenes
   logic [4:0] lv;  // the logos that cross the row
   logic [5:0] lr[FT_LOGO_N];  // ... their row
@@ -242,7 +243,10 @@ module dma_frame_src
           k    <= k_eff;
           t_q  <= t;
           tidx <= '0;
-          pos  <= P_TXT;
+          pos  <= P_TIM;
+        end
+        P_TIM: begin
+          pos <= P_TXT;
         end
         P_TXT: begin
           if (tidx == 2'd0) begin  // its slide and motion

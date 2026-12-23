@@ -25,8 +25,8 @@
 //   Pieces: the head goes to the engine in pieces of at most max_bytes (the
 //   Writer's MPS or the Reader's MRRS, as dma_top clamps them), each with
 //   its address, length and a last flag. The head leaves with its last
-//   piece. Addresses count over all DMA_ADDR_W bits: a descriptor may cross
-//   4 GB.
+//   piece. Addresses count over all bits kept (32, or 60 with 64-bit
+//   addresses): a descriptor may cross 4 GB.
 //
 //   Loop status: updated when the engine retires a descriptor.
 //   - Loop mode, first descriptor: index 0 and count + 1 (not on the first
@@ -54,42 +54,37 @@
 
 module dma_table
   import top_pkg::*;
+  import dma_pkg::*;
 #(
     parameter  int DEPTH = DMA_TABLE_DEPTH,
     localparam int LW    = $clog2(DEPTH + 1)  // a level, 0 .. DEPTH
 ) (
-    input  logic               clk,
-    input  logic               rst_n,
-    input  logic      [12:0]   max_bytes,    // 128 .. 4096, a power of two
+    input  logic                   clk,
+    input  logic                   rst_n,
+    input  logic          [12:0]   max_bytes,    // 128 .. 4096, a power of two
 
-    // registers
-    input  logic      [  31:0] value_hi,     // [24] irq_disable, [23:0] length
-    input  logic      [  31:0] value_lo,     // address [31:0]
-    input  logic      [  31:0] addr_msb,     // address [63:32] (PLUS_DMA_ADDR64)
-    input  logic               we_stb,       // table_we written: push
-    input  logic               loop_prog_n,  // 0 Prog, 1 Loop
-    input  logic               reset_stb,    // table_reset written with 1
-    output logic      [  31:0] loop_status,  // [31:16] count, [15:0] index
-    output logic      [LW-1:0] level,
+    // registers: a channel's (dma_csr); enable is the engine's
+    input  dma_chan_ctl_t          ctl,
+    output logic          [  31:0] loop_status,  // [31:16] count, [15:0] index
+    output logic          [LW-1:0] level,
 
-    // the next piece of the head descriptor, to the engine
-    output logic               pc_vld,
-    input  logic               pc_rdy,
-    output dma_addr_t          pc_addr,
-    output logic      [9:0]    pc_words,     // 64-bit words, 1 .. max_bytes / 8
-    output logic               pc_last,      // the descriptor's last piece
-    output logic               pc_irq_dis,
-    output logic               pc_first,     // the descriptor's first flag (loop status)
+    // the next piece of the head descriptor, to the engine (dma_piece_t)
+    axis_if.master                 m_axis_pc,
 
     // a descriptor done, in the order taken, with its first flag
-    input  logic               retire,
-    input  logic               retire_first
+    input  logic                   retire,
+    input  logic                   retire_first
 );
 
-  localparam int AW = DMA_ADDR_W - 3;  // an address in 64-bit words
+  // An address in 64-bit words: 29 bits, or 57 with PLUS_DMA_ADDR64. 57 word
+  // bits are 60-bit byte addresses, 1 EiB. Hosts use far less: CPUs and
+  // IOMMUs stop at 52 bits, a CM5's RAM ends below 2^37. LitePCIe's driver
+  // passes the dma_addr_t as it is. So a descriptor is 80 bits, one
+  // CC_FIFO_40K. Address [63:60] is 0.
+  localparam int AW = DMA_ADDR_W - 3 - 4 * PLUS_DMA_ADDR64;
 
-  // the slices with 32-bit addresses. With PLUS_DMA_ADDR64, addr is [60:0]
-  // and the others sit 32 bits higher.
+  // the slices with 32-bit addresses. With PLUS_DMA_ADDR64, addr is [56:0]
+  // and the others sit 28 bits higher.
   typedef struct packed {
     logic          first;    // [51]
     logic          irq_dis;  // [50]
@@ -98,40 +93,46 @@ module dma_table
   } desc_t;
 
   // The table is a dma_fifo, and the descriptor being cut (cur) leaves it
-  // into registers. 52 bits, or 84 with 64-bit addresses (two CC_FIFO_40K
-  // side by side).
+  // into registers. 52 bits, or 80 with 64-bit addresses.
   // Room for DEPTH + 1: Prog pushes stop at DEPTH, and Loop mode puts back
   // only what it takes, so a Loop push always fits. A Prog push while the
   // FIFO is not ready (CC_FIFO_40K: a few clocks after table_reset) is dropped
   // (a_push); the driver's next table_we comes far later.
   localparam int FW = $clog2(DEPTH + 1 + 3);
 
-  desc_t          head;  // the FIFO's: the next descriptor
-  logic           head_vld;
-  desc_t          cur;  // the descriptor being cut
-  logic           loaded;  // cur, left and addr hold it
-  logic           load;  // the head moves into them
-  logic           push;
-  logic           push_rdy;
-  desc_t          wdata;
-  logic           take;  // cur is done: its last piece is taken
-  logic  [FW-1:0] f_level;
-  logic           loop_first;  // no retirement since the reset
-  logic  [  15:0] idx;
-  logic  [  15:0] lcnt;
-  logic  [AW-1:0] we_addr;  // the address table_we pushes, / 8
+  desc_t               head;  // the FIFO's: the next descriptor
+  logic                head_vld;
+  desc_t               cur;  // the descriptor being cut
+  logic                loaded;  // cur, left and addr hold it
+  logic                load;  // the head moves into them
+  logic                push;
+  logic                push_rdy;
+  desc_t               wdata;
+  logic                take;  // cur is done: its last piece is taken
+  logic       [FW-1:0] f_level;
+  logic                loop_first;  // no retirement since the reset
+  logic       [  15:0] idx;
+  logic       [  15:0] lcnt;
+  logic       [AW-1:0] we_addr;  // the address table_we pushes, / 8
+  dma_piece_t          pc;  // the next piece of cur, on m_axis_pc
+  logic       [AW-1:0] addr;  // the next piece's address, / 8
+
+  logic                unused;  // ctl.enable: the engine's. Address [63:32]: 64-bit only
+
+  assign unused = ^{ctl.enable, ctl.addr_msb};
 
   if (PLUS_DMA_ADDR64) begin : g_a64
-    assign we_addr = {addr_msb, value_lo[31:3]};
+    assign we_addr = {ctl.addr_msb[27:0], ctl.value_lo[31:3]};  // [63:60]: a_msb
+    assign pc.addr = {4'd0, addr, 3'b000};
   end
   else begin : g_a32
-    logic  unused;  // address [63:32]: 32-bit addresses
-    assign unused  = ^addr_msb;
-    assign we_addr = value_lo[31:3];
+    assign we_addr = ctl.value_lo[31:3];
+    assign pc.addr = {addr, 3'b000};
   end
 
-  assign level = f_level + FW'(loaded);  // every descriptor held, cur too
-  assign take  = pc_vld & pc_rdy & pc_last;
+  // every descriptor held, cur too: at most DEPTH
+  assign level = LW'(f_level + FW'(loaded));
+  assign take  = m_axis_pc.tvalid & m_axis_pc.tready & pc.last;
   // as cur is done, so the next one follows in the next clock
   assign load  = head_vld & (~loaded | take);
 
@@ -139,66 +140,95 @@ module dma_table
   always_comb begin
     push  = 1'b0;
     wdata = cur;
-    if (loop_prog_n) begin
+    if (ctl.loop_prog_n) begin
       push = take;
     end
     // a descriptor under one 64-bit word (0 to 7 bytes) is dropped (above)
-    else if (we_stb && push_rdy && (level != LW'(DEPTH)) && (value_hi[23:3] != '0)) begin
+    else if (ctl.we_stb && push_rdy && (level != LW'(DEPTH)) && (ctl.value_hi[23:3] != '0)) begin
       push          = 1'b1;
       wdata.addr    = we_addr;
-      wdata.len     = value_hi[23:3];
-      wdata.irq_dis = value_hi[24];
+      wdata.len     = ctl.value_hi[23:3];
+      wdata.irq_dis = ctl.value_hi[24];
       wdata.first   = (level == '0);
     end
   end
+
+  // the FIFO's streams: a descriptor a beat, desc_t in tdata
+  axis_if #(
+      .DATA_W ($bits(desc_t)),
+      .USER_W (1)
+  ) f_in ();
+  axis_if #(
+      .DATA_W ($bits(desc_t)),
+      .USER_W (1)
+  ) f_out ();
+
+  // BEWARE: a Prog push waits for f_in.tready (push_rdy), so tvalid depends
+  // on tready. AXI-Stream forbids that to a general source (IHI0051).
+  // Safe here: the only sink is our own dma_fifo. Its tready means "not full,
+  // not resetting" and never waits for tvalid, so there is no deadlock.
+  // A hold register would follow the rule, for 109 FF and no function.
+  // Add one if f_in ever goes to another sink.
+  assign f_in.tvalid  = push;
+  assign f_in.tdata   = wdata;
+  assign f_in.tkeep   = '1;
+  assign f_in.tuser   = '0;
+  assign f_in.tlast   = 1'b1;
+  assign push_rdy     = f_in.tready;
+  assign head_vld     = f_out.tvalid;
+  assign head         = desc_t'(f_out.tdata);
+  assign f_out.tready = load;
+
+  logic  unused_last;  // a descriptor a beat: tlast is not read
+  assign unused_last = f_out.tlast;
 
   dma_fifo #(
       .W     ($bits(desc_t)),
       .DEPTH (DEPTH + 1)
   ) u_fifo (
-      .clk     (clk),
-      .rst_n   (rst_n),
-      .clr     (reset_stb),
-      .in_vld  (push),
-      .in_rdy  (push_rdy),
-      .in_dat  (wdata),
-      .out_vld (head_vld),
-      .out_rdy (load),
-      .out_dat (head),
-      .level   (f_level)
+      .clk    (clk),
+      .rst_n  (rst_n),
+      .clr    (ctl.reset_stb),
+      .s_axis (f_in),
+      .m_axis (f_out),
+      .level  (f_level)
   );
 
   // ---- cur, in pieces -------------------------------------------------------------
   // What cur has left, and its next address, are in registers: no
-  // subtraction ahead of pc_words and pc_last (#15), no mux after the
+  // subtraction ahead of the piece's words and last (#15), no mux after the
   // FIFO's slow output. Into an empty table, a descriptor's first piece
   // comes a clock after it is in the FIFO's output.
-  logic [   9:0] max_w;  // max_bytes in 64-bit words
-  logic [  20:0] left;
-  logic [AW-1:0] addr;
+  logic [ 9:0] max_w;  // max_bytes in 64-bit words
+  logic [20:0] left;
 
-  assign max_w      = max_bytes[12:3];
-  assign pc_vld     = loaded;
-  assign pc_addr    = {addr, 3'b000};
-  assign pc_last    = (left <= 21'(max_w));
-  assign pc_words   = pc_last ? 10'(left) : max_w;
-  assign pc_irq_dis = cur.irq_dis;
-  assign pc_first   = cur.first;
+  assign max_w            = max_bytes[12:3];
+  assign pc.last          = (left <= 21'(max_w));
+  assign pc.words         = pc.last ? 10'(left) : max_w;
+  assign pc.irq_dis       = cur.irq_dis;
+  assign pc.first         = cur.first;
+
+  // a piece a beat: no tkeep, tuser or tlast
+  assign m_axis_pc.tvalid = loaded;
+  assign m_axis_pc.tdata  = DMA_PIECE_W'(pc);
+  assign m_axis_pc.tkeep  = '1;
+  assign m_axis_pc.tuser  = '0;
+  assign m_axis_pc.tlast  = 1'b1;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       loaded <= 1'b0;
       left   <= '0;
     end
-    else if (reset_stb) begin
+    else if (ctl.reset_stb) begin
       loaded <= 1'b0;
     end
     else if (load) begin
       loaded <= 1'b1;
       left   <= head.len;
     end
-    else if (pc_vld && pc_rdy) begin
-      loaded <= ~pc_last;
+    else if (m_axis_pc.tvalid && m_axis_pc.tready) begin
+      loaded <= ~pc.last;
       left   <= left - 21'(max_w);
     end
   end
@@ -208,7 +238,7 @@ module dma_table
       cur  <= head;
       addr <= head.addr;
     end
-    else if (pc_vld && pc_rdy) begin
+    else if (m_axis_pc.tvalid && m_axis_pc.tready) begin
       addr <= addr + AW'(max_w);
     end
   end
@@ -221,14 +251,14 @@ module dma_table
       idx        <= '0;
       lcnt       <= '0;
     end
-    else if (reset_stb) begin
+    else if (ctl.reset_stb) begin
       loop_first <= 1'b1;
       idx        <= '0;
       lcnt       <= '0;
     end
     else if (retire) begin
       loop_first <= 1'b0;
-      if (loop_prog_n && retire_first) begin
+      if (ctl.loop_prog_n && retire_first) begin
         idx <= '0;
         if (!loop_first) begin
           lcnt <= lcnt + 1'b1;
@@ -245,27 +275,39 @@ module dma_table
 
 `ifndef SYNTHESIS
   always @(posedge clk or negedge rst_n) begin : a_push
-    assert (!(rst_n && we_stb && !loop_prog_n && !push_rdy))
+    assert (!(rst_n && ctl.we_stb && !ctl.loop_prog_n && !push_rdy))
     else begin
       $error("dma_table: a descriptor pushed while the table resets: dropped");
     end
   end
 
+  // 64-bit addresses: the table keeps 60 bits (AW)
+  always @(posedge clk or negedge rst_n) begin : a_msb
+    assert (!(rst_n && PLUS_DMA_ADDR64 && ctl.we_stb && !ctl.loop_prog_n
+        && (ctl.addr_msb[31:28] != 4'd0)))
+    else begin
+      $error("dma_table: a descriptor at address [63:32] 0x%08h: [63:60] not 0, lost",
+             ctl.addr_msb);
+    end
+  end
+
   // the driver's rules above
   always @(posedge clk or negedge rst_n) begin : a_desc
-    assert (!(rst_n && we_stb && !loop_prog_n
-        && (value_hi[23:3] != '0) && ((value_hi[2:0] != 3'd0) || (value_lo[2:0] != 3'd0))))
+    assert (!(rst_n && ctl.we_stb && !ctl.loop_prog_n
+        && (ctl.value_hi[23:3] != '0)
+        && ((ctl.value_hi[2:0] != 3'd0) || (ctl.value_lo[2:0] != 3'd0))))
     else begin
       $error("dma_table: a descriptor of %0d bytes at 0x%08h: 8-byte aligned, 8n bytes",
-             value_hi[23:0], value_lo);
+             ctl.value_hi[23:0], ctl.value_lo);
     end
   end
 
   always @(posedge clk or negedge rst_n) begin : a_4k
-    assert (!(rst_n && pc_vld && pc_rdy && (13'(pc_addr[11:0]) +{pc_words, 3'b000} > 13'd4096)))
+    assert (!(rst_n && m_axis_pc.tvalid && m_axis_pc.tready
+        && (13'(pc.addr[11:0]) + {pc.words, 3'b000} > 13'd4096)))
     else begin
       $error("dma_table: a piece of %0d bytes at 0x%08h crosses a 4 KB boundary (2.2.7)", {
-             pc_words, 3'b000}, pc_addr);
+             pc.words, 3'b000}, pc.addr);
     end
   end
 `endif

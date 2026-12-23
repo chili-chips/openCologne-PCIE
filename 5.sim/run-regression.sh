@@ -387,6 +387,9 @@ run rtl-case-def   EP=rtl A7RC_CASE=ur,dllp-rsvd,msi-be,msi-off,malformed,credit
 run rtl-case-mps   EP=rtl PROFILE=full A7RC_CASE=mps-over "$@"
 # Extended Synch (full: Linux never sets it): 1024 TS1 in Recovery.RcvrLock
 run rtl-case-ext-synch EP=rtl PROFILE=full A7RC_CASE=ext-synch "$@"
+# Random header fields (openPCIE_BFM Headers()): Requester IDs off bus 0,
+# Tags 0-255, any Byte Enables; a header reader that takes DW1 for DW0 fails
+run rtl-headers    EP=rtl A7RC_CASE=headers "$@"
 # The silent-endpoint trigger (openPCIE_BFM CfgRace()): BAR reads, all 32 tags
 # busy, config reads of 00h-FFh among them; pci_eerie went silent so on the
 # board. Then with its TX arbiter race planted in our tlp_tx (TX_RACE=1,
@@ -524,6 +527,7 @@ bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: 
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
+bench dma-split ../2.rtl/8.dma/sim "run-split.sh"      'TEST PASSED'  # ... requests down, dn_req on reads only
 bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads
 bench dma-table ../2.rtl/8.dma/sim "run-table.sh"      'TEST PASSED'  # ... descriptor tables
 bench dma-tx    ../2.rtl/8.dma/sim "run-tx.sh"         'TEST PASSED'  # ... its turn on TX

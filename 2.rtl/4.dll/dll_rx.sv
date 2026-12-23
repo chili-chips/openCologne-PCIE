@@ -30,7 +30,7 @@ module dll_rx
     input  logic      link_active,     // TLPs are taken (FC_INIT2 too, 3.3.1)
     input  logic      link_inactive,   // the sequence numbers start over
 
-    output tlp_rx_t   rx_tlp,          // to the TL
+    axis_if.master    m_axis_tlp,      // to the TL: tuser ok (dll_top)
     output fc_dllp_t  rx_dllp,         // a good DLLP: to the TL, and for Ack and Nak
     output logic      tlp_seen,        // a TLP starts: FC_INIT2 may end (3.3.1)
 
@@ -157,7 +157,7 @@ module dll_rx
   end
 
   // ---- Step 3: the word to the TL, and the decision at END -------------------------
-  logic tlp3, stp3, end3, end3_7, edb3, err3, cut3;
+  logic tlp3, end3, end3_7, edb3, err3, cut3;
   logic       cut_err3;  // cut3, and the TLP cut had a Receiver Error
   pipe_data_t data3;
   seq_num_t   seq3;
@@ -166,7 +166,6 @@ module dll_rx
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       tlp3       <= 1'b0;
-      stp3       <= 1'b0;
       end3       <= 1'b0;
       end3_7     <= 1'b0;
       edb3       <= 1'b0;
@@ -179,7 +178,6 @@ module dll_rx
     end
     else begin
       tlp3       <= tlp2;
-      stp3       <= stp2;
       end3       <= end2;
       end3_7     <= end2_7;
       edb3       <= edb2;
@@ -211,15 +209,46 @@ module dll_rx
   assign good3 = end3 & ~bad3 & ~edb3;  // EDB and the inverted LCRC: nullified, no Ack, no Nak
   assign accept = good3 & is_next;
 
-  // END in byte 7: no TLP bytes in this word, the last ones came a clock before
-  assign rx_tlp.valid = tlp3 & ~(end3 & end3_7);
-  assign rx_tlp.first = stp3;
-  assign rx_tlp.last = (end3 & ~end3_7) | (end2 & end2_7);
+  // END in byte 7: no TLP bytes in this word, the last ones came a clock before.
+  // A TLP cut short (no END) ends at the word before the STP or SDP (cut2): it
+  // gets its tlast too, so the TL starts the next one afresh. It never gets ok.
+  assign m_axis_tlp.tvalid = tlp3 & ~(end3 & end3_7);
+  assign m_axis_tlp.tlast = (end3 & ~end3_7) | (end2 & end2_7) | cut2;
   // END in byte 11 (3 of the next word): a TLP of an odd number of DWs. Its
   // last word holds one DW and the LCRC.
-  assign rx_tlp.half = end3 & ~end3_7;
-  assign rx_tlp.ok = accept;
-  assign rx_tlp.data = data3;
+  assign m_axis_tlp.tkeep = half_to_keep(end3 & ~end3_7);
+  assign m_axis_tlp.tuser = accept;
+  assign m_axis_tlp.tdata = data3;
+
+  // The TL takes every word: no back-pressure (dll_top)
+  logic  unused_ready;
+  assign unused_ready = m_axis_tlp.tready;
+
+`ifndef SYNTHESIS
+  // The TL takes a TLP's first word as the one after tlast. Check that it is
+  // the STP word, and that STP comes only there. A TLP cut by a link down
+  // has no tlast: the TL resets then (dl_up), and so does in_tlp here.
+  logic stp3, in_tlp;
+  always @(posedge clk or posedge reset) begin : a_sop
+    if (reset) begin
+      stp3   <= 1'b0;
+      in_tlp <= 1'b0;
+    end
+    else begin
+      stp3 <= stp2;
+      if (link_inactive) begin
+        in_tlp <= 1'b0;
+      end
+      else if (m_axis_tlp.tvalid) begin
+        in_tlp <= ~m_axis_tlp.tlast;
+        assert (stp3 == ~in_tlp)
+        else begin
+          $error("dll_rx: %s", stp3 ? "STP before the TLP's tlast" : "a first word without STP");
+        end
+      end
+    end
+  end
+`endif
 
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin

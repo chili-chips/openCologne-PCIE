@@ -6,6 +6,7 @@
 // (test/, PLUS_DMA_TEST). dma_fifo takes the GateMate
 // CC_FIFO_40K: in simulation, Yosys's cells_sim.v on the command line.
 
+dma_pkg.sv
 dma_top.sv
 dma_csr.sv
 dma_table.sv

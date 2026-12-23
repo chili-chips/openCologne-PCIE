@@ -17,7 +17,8 @@
 //   build).
 //
 //   DMA (PLUS_DMA): with the driver's loopback 0, the Reader's data comes out
-//   on dma_src and the Writer takes dma_snk (pcie_core usr_src / usr_snk).
+//   on dma_src and the Writer takes dma_snk (pcie_core's axis_if usr_src /
+//   usr_snk, flattened here).
 //   64-bit words in host byte order, a word on each clock with vld and rdy.
 //   A stalled dma_src holds the Reader: nothing is lost. Without PLUS_DMA,
 //   dma_src_vld and dma_snk_rdy are 0.
@@ -33,6 +34,7 @@ module pcie_litex_top
   import tl_pkg::*;
   import axis_pkg::*;
   import trn_pkg::*;
+  import dma_pkg::*;
 (
     input  logic        clk_brd,           // board oscillator
     input  logic        perst_n,           // PERST# from the connector, active low
@@ -124,6 +126,23 @@ module pcie_litex_top
   assign bar2_soc.rdy  = 1'b1;
   assign bar2_soc.rdat = '0;
 
+  // the DMA's user streams: flat ports for LiteX, a word a beat
+  axis_if #(.DATA_W (DMA_WORD_W)) usr_src ();
+  axis_if #(.DATA_W (DMA_WORD_W)) usr_snk ();
+
+  assign dma_src_vld    = usr_src.tvalid;
+  assign dma_src_dat    = usr_src.tdata;
+  assign usr_src.tready = dma_src_rdy;
+  assign usr_snk.tvalid = dma_snk_vld;
+  assign usr_snk.tdata  = dma_snk_dat;
+  assign usr_snk.tkeep  = '1;
+  assign usr_snk.tuser  = '0;
+  assign usr_snk.tlast  = 1'b1;
+  assign dma_snk_rdy    = usr_snk.tready;
+
+  logic unused_usr;  // a word a beat: no tkeep, tuser or tlast
+  assign unused_usr = ^{usr_src.tkeep, usr_src.tuser, usr_src.tlast};
+
   logic hw_pass;
 
   pcie_core u_core (
@@ -139,12 +158,8 @@ module pcie_litex_top
       .bar1_soc    (bar1_soc),
       .bar2_soc    (bar2_soc),
       .hw_pass     (hw_pass),
-      .usr_src_vld (dma_src_vld),
-      .usr_src_rdy (dma_src_rdy),
-      .usr_src_dat (dma_src_dat),
-      .usr_snk_vld (dma_snk_vld),
-      .usr_snk_rdy (dma_snk_rdy),
-      .usr_snk_dat (dma_snk_dat)
+      .usr_src     (usr_src),
+      .usr_snk     (usr_snk)
   );
 
   // the SOC: eduBOS5 and its firmware with PLUS_EDUBOS5 1, else off

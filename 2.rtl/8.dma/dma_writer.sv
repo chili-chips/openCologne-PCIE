@@ -30,51 +30,57 @@
 
 module dma_writer
   import top_pkg::*;
+  import dma_pkg::*;
 #(
-    parameter  int FIFO_DEPTH = DMA_FIFO_DEPTH,
-    parameter  int MAX_DW     = DMA_MAX_DW,
-    localparam int CW         = $clog2(MAX_DW) + 1
+    parameter int FIFO_DEPTH = DMA_FIFO_DEPTH
 ) (
-    input  logic               clk,
-    input  logic               rst_n,
-    input  logic               enable,
-    input  logic               clr,           // table reset
-    output logic               idle,
+    input  logic   clk,
+    input  logic   rst_n,
+    input  logic   enable,
+    input  logic   clr,           // table reset
+    output logic   idle,
 
-    // the next piece of the table's head (dma_table)
-    input  logic               pc_vld,
-    output logic               pc_rdy,
-    input  dma_addr_t          pc_addr,
-    input  logic      [9:0]    pc_words,      // 64-bit words
-    input  logic               pc_last,
-    input  logic               pc_irq_dis,
-    input  logic               pc_first,
-    output logic               retire,
-    output logic               retire_first,
-    output logic               irq,
+    // the next piece of the table's head (dma_table: dma_piece_t)
+    axis_if.slave  s_axis_pc,
+    output logic   retire,
+    output logic   retire_first,
+    output logic   irq,
 
-    // the stream in
-    input  logic               snk_vld,
-    output logic               snk_rdy,
-    input  logic      [63:0]   snk_dat,
+    // the stream in (dma_word_t)
+    axis_if.slave  s_axis_dma,
 
-    // dma_tx
-    output logic               wr_vld,
-    input  logic               wr_rdy,
-    output dma_addr_t          wr_addr,
-    output logic      [CW-1:0] wr_dw,
-    output logic               wd_vld,
-    input  logic               wd_rdy,
-    output logic      [  63:0] wd_dat
+    // dma_tx: the MemWr (dma_req_t), then its data words (dma_word_t)
+    axis_if.master m_axis_wr,
+    axis_if.master m_axis_wd
 );
 
   localparam int LW = $clog2(FIFO_DEPTH + 3);
 
+  // the streams' words
+  dma_piece_t pc;
+  dma_req_t   wr;
 
-  logic          f_in_vld;
-  logic          f_in_rdy;
-  logic          f_out_vld;
-  logic          f_out_rdy;
+  assign pc              = dma_piece_t'(s_axis_pc.tdata);
+
+  // a word a beat: no tkeep, tuser or tlast
+  assign m_axis_wr.tdata = DMA_REQ_W'(wr);
+  assign m_axis_wr.tkeep = '1;
+  assign m_axis_wr.tuser = '0;
+  assign m_axis_wr.tlast = 1'b1;
+  assign m_axis_wd.tkeep = '1;
+  assign m_axis_wd.tuser = '0;
+  assign m_axis_wd.tlast = 1'b1;
+
+
+  // the FIFO's streams: data words, tdata only
+  axis_if #(
+      .DATA_W (64),
+      .USER_W (1)
+  ) f_in ();
+  axis_if #(
+      .DATA_W (64),
+      .USER_W (1)
+  ) f_out ();
   logic [LW-1:0] f_level;
   logic          f_clr;  // disabled and idle: empty the FIFO
 
@@ -82,20 +88,24 @@ module dma_writer
       .W     (64),
       .DEPTH (FIFO_DEPTH)
   ) u_fifo (
-      .clk     (clk),
-      .rst_n   (rst_n),
-      .clr     (f_clr),
-      .in_vld  (f_in_vld),
-      .in_rdy  (f_in_rdy),
-      .in_dat  (snk_dat),
-      .out_vld (f_out_vld),
-      .out_rdy (f_out_rdy),
-      .out_dat (wd_dat),
-      .level   (f_level)
+      .clk    (clk),
+      .rst_n  (rst_n),
+      .clr    (f_clr),
+      .s_axis (f_in),
+      .m_axis (f_out),
+      .level  (f_level)
   );
 
-  assign f_in_vld = snk_vld & enable;
-  assign snk_rdy  = enable ? f_in_rdy : 1'b1;  // disabled: dropped
+  assign f_in.tvalid       = s_axis_dma.tvalid & enable;
+  assign f_in.tdata        = s_axis_dma.tdata;
+  assign f_in.tkeep        = '1;
+  assign f_in.tuser        = '0;
+  assign f_in.tlast        = 1'b1;
+  assign s_axis_dma.tready = enable ? f_in.tready : 1'b1;  // disabled: dropped
+  assign m_axis_wd.tdata   = f_out.tdata;
+
+  logic  unused_last;  // a word a beat: tlast is not read
+  assign unused_last = f_out.tlast;
 
   typedef enum logic [1:0] {
     W_IDLE = 2'd0,
@@ -116,20 +126,21 @@ module dma_writer
   logic c_desc_first;
   logic c_gone;  // the table was reset under it: it neither advances the table nor retires
 
-  assign f_clr = ~enable & (st == W_IDLE);
+  assign f_clr            = ~enable & (st == W_IDLE);
   // withdrawn with enable, in the same clock: a MemWr dma_tx took as the
   // Writer left W_CMD would wait for its data for ever
-  assign wr_vld = (st == W_CMD) & enable;
-  assign wr_addr = c_addr;
-  assign wr_dw = CW'({c_words, 1'b0});
-  assign wd_vld = (st == W_DATA) & f_out_vld;
-  assign f_out_rdy = (st == W_DATA) & wd_rdy;
-  assign beat = wd_vld & wd_rdy;
-  assign pc_rdy = beat & (left == 10'd1) & ~c_gone & ~clr;  // the piece's last beat: the next one
-  assign retire = pc_rdy & c_last;
-  assign retire_first = c_desc_first;
-  assign irq = retire & ~c_irq_dis;
-  assign idle = (st == W_IDLE);
+  assign m_axis_wr.tvalid = (st == W_CMD) & enable;
+  assign wr.addr          = c_addr;
+  assign wr.dw            = dma_dw_t'({c_words, 1'b0});
+  assign m_axis_wd.tvalid = (st == W_DATA) & f_out.tvalid;
+  assign f_out.tready     = (st == W_DATA) & m_axis_wd.tready;
+  assign beat             = m_axis_wd.tvalid & m_axis_wd.tready;
+  // the piece's last beat: the next one
+  assign s_axis_pc.tready = beat & (left == 10'd1) & ~c_gone & ~clr;
+  assign retire           = s_axis_pc.tready & c_last;
+  assign retire_first     = c_desc_first;
+  assign irq              = retire & ~c_irq_dis;
+  assign idle             = (st == W_IDLE);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -148,13 +159,13 @@ module dma_writer
       end
       unique case (st)
         W_IDLE: begin
-          if (enable && pc_vld && !clr && (13'(f_level) >= 13'(pc_words))) begin
+          if (enable && s_axis_pc.tvalid && !clr && (13'(f_level) >= 13'(pc.words))) begin
             st           <= W_CMD;
-            c_addr       <= pc_addr;
-            c_words      <= pc_words;
-            c_last       <= pc_last;
-            c_irq_dis    <= pc_irq_dis;
-            c_desc_first <= pc_first;
+            c_addr       <= pc.addr;
+            c_words      <= pc.words;
+            c_last       <= pc.last;
+            c_irq_dis    <= pc.irq_dis;
+            c_desc_first <= pc.first;
             c_gone       <= 1'b0;
           end
         end
@@ -162,7 +173,7 @@ module dma_writer
           if (!enable) begin  // withdrawn: dma_tx has not taken it
             st <= W_IDLE;
           end
-          else if (wr_rdy) begin
+          else if (m_axis_wr.tready) begin
             st   <= W_DATA;
             left <= c_words;
           end

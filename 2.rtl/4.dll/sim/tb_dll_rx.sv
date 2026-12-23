@@ -40,14 +40,15 @@ module tb_dll_rx;
   pipe_sym_t rx = '0;
   logic rx_err = 1'b0;
   logic link_active = 1'b0, link_inactive = 1'b1;
-  tlp_rx_t rx_tlp;
+  axis_if #(.USER_W(1)) rx_tlp ();  // to the TL: tuser ok
+  assign rx_tlp.tready = 1'b1;
   fc_dllp_t  rx_dllp;
   logic      ack_due, nak_due, receiver_error, bad_tlp, bad_dllp, dup_tlp, tlp_seen;
   seq_num_t  last_seq;
 
   dll_rx dut (
       .clk(clk), .reset(reset), .rx(rx), .rx_err(rx_err), .link_active(link_active), .link_inactive(link_inactive),
-      .rx_tlp(rx_tlp), .rx_dllp(rx_dllp), .tlp_seen(tlp_seen), .ack_due(ack_due), .nak_due(nak_due), .last_seq(last_seq),
+      .m_axis_tlp(rx_tlp), .rx_dllp(rx_dllp), .tlp_seen(tlp_seen), .ack_due(ack_due), .nak_due(nak_due), .last_seq(last_seq),
       .receiver_error(receiver_error), .bad_tlp(bad_tlp), .bad_dllp(bad_dllp), .dup_tlp(dup_tlp)
   );
 
@@ -92,18 +93,21 @@ module tb_dll_rx;
   int          got_bad = 0, got_dup = 0, got_bad_dllp = 0, got_rcv = 0, n_tlps = 0;
 
   logic [31:0] got[$];  // the TLP coming in
+  bit sop = 1;  // the next word is a TLP's first: the one after tlast, as the TL takes it
   bit got_last = 0, got_half = 0;  // half: the last word holds one DW (the TL checks Length to the DW)
   always @(posedge clk) begin
     if (!reset) begin
-      if (rx_tlp.valid) begin
-        if (rx_tlp.first) got.delete();
-        got.push_back(rx_tlp.data[31:0]);
-        got.push_back(rx_tlp.data[63:32]);
-        got_last = rx_tlp.last;
-        got_half = rx_tlp.half;
-        if (rx_tlp.half && !rx_tlp.last) fail("half on a word that is not the last");
+      if (link_inactive) sop = 1;
+      if (rx_tlp.tvalid) begin
+        if (sop) got.delete();
+        got.push_back(rx_tlp.tdata[31:0]);
+        got.push_back(rx_tlp.tdata[63:32]);
+        got_last = rx_tlp.tlast;
+        got_half = keep_to_half(rx_tlp.tkeep);
+        if (!keep_ok(rx_tlp.tkeep, rx_tlp.tlast)) fail($sformatf("tkeep %02h, tlast %0d", rx_tlp.tkeep, rx_tlp.tlast));
+        sop = rx_tlp.tlast;
       end
-      if (rx_tlp.ok) begin
+      if (rx_tlp.tuser[0]) begin
         if (want_tlp.size() == 0) fail("a TLP nobody sent");
         else begin
           automatic tlp_t w = want_tlp.pop_front();

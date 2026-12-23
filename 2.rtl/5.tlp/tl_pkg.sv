@@ -92,6 +92,7 @@ package tl_pkg;
   typedef logic [10:0] tlp_dw_cnt_t;  // payload DWs, 1 .. 1024
   typedef logic [11:0] tlp_dws_t;  // the whole TLP in DWs: header, payload, digest
   typedef logic [10:0] tlp_words_t;  // the whole TLP in 64-bit words
+  typedef logic [7:0] tlp_tag_t;  // the Tag: tells a requester's requests apart (2.2.6.2)
 
   // DW0, common to all TLPs
   typedef struct packed {
@@ -126,7 +127,7 @@ package tl_pkg;
   // Completion DW2
   typedef struct packed {
     pcie_id_t   requester_id;  // [31:16]
-    logic [7:0] tag;           // [15:8]
+    tlp_tag_t   tag;           // [15:8]
     logic       rsvd0;         // [7]
     logic [6:0] lower_addr;    // [6:0]
   } dw2_cpl_t;
@@ -142,15 +143,15 @@ package tl_pkg;
 
   typedef struct packed {
     pcie_id_t   requester_id;  // [31:16]
-    logic [7:0] tag;           // [15:8]
+    tlp_tag_t   tag;           // [15:8]
     logic [3:0] last_be;       // [7:4]
     logic [3:0] first_be;      // [3:0]
   } dw1_req_t;
 
   typedef struct packed {
-    pcie_id_t   requester_id;  // [31:16]
-    logic [7:0] tag;           // [15:8]
-    msg_code_e  msg_code;      // [7:0]
+    pcie_id_t  requester_id;  // [31:16]
+    tlp_tag_t  tag;           // [15:8]
+    msg_code_e msg_code;      // [7:0]
   } dw1_msg_t;
 
   typedef struct packed {
@@ -326,31 +327,26 @@ package tl_pkg;
     return tlp_total_dw(hdr_dw0) % 12'd2 == 12'd1;
   endfunction
 
-  typedef struct packed {
-    logic                  valid;  // [66]
-    logic                  first;  // [65]
-    logic                  last;   // [64]
-    logic [TRN_DATA_W-1:0] data;   // [63:0]
-  } tl_beat_t;
+  // ---- The TL's inner TLP streams: axis_if, a 64-bit word a beat ----------------
+  // tlast ends a TLP. tkeep is TLP_KEEP_ALL (dll_pkg): a TLP's flags ride
+  // in tuser, the structs here and tl_txq_user_t (below).
 
+  // tuser of a received TLP to the user (tlp_rx_dispatch), on all its beats
   typedef struct packed {
-    logic                  valid;    // [68]   (one up with PLUS_BAR1_PIO)
-    logic                  last;     // [67]   (one up with PLUS_BAR1_PIO)
-    pio_hit_t              hit;      // [66]   MWr/MRd to BAR2 [0], BAR1 [1], all beats
-    logic                  cpl;      // [65]   a Completion, all its beats
-    logic                  dma_csr;  // [64]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
-    logic [TRN_DATA_W-1:0] data;     // [63:0]
-  } tl_app_rx_t;
+    pio_hit_t hit;      // [2]   MWr/MRd to BAR2 [0], BAR1 [1] ([3:2] with PLUS_BAR1_PIO)
+    logic     cpl;      // [1]   a Completion
+    logic     dma_csr;  // [0]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
+  } tl_app_user_t;
 
+  // tuser of cpl_gen's TLPs to tlp_tx. half to data_credits are the TLP's:
+  // tlp_tx takes them at its first beat. first stays a flag: the arbiter's
+  // verdict, a clock late, reads it inside a TLP too.
   typedef struct packed {
-    logic                  valid;         // [81]
-    logic                  first;         // [80]
-    logic                  last;          // [79]
-    logic                  half;          // [78]
-    fc_class_e             fc_class;      // [77:76]
-    fc_data_t              data_credits;  // [75:64]
-    logic [TRN_DATA_W-1:0] data;          // [63:0]
-  } tl_src_t;
+    logic      first;         // [15]
+    logic      half;          // [14]   the last word has one DW
+    fc_class_e fc_class;      // [13:12]
+    fc_data_t  data_credits;  // [11:0]
+  } tl_src_user_t;
 
   // What is to be done with a received TLP
   typedef enum logic [2:0] {
@@ -440,15 +436,20 @@ package tl_pkg;
     logic [TRN_DATA_W-1:0] data;     // [63:0]
   } tl_rxq_t;
 
-  // ... and in the transmit queue; fc_class to credits is the TLP's, in its first word
+  // ... and in the transmit queue: the beat of its stream to tlp_tx (tuser,
+  // tlast, tdata). fc_class to credits is the TLP's, in its first word
   typedef struct packed {
-    fc_class_e             fc_class;  // [78:77]
-    logic                  req;       // [76]   a request: it waits for Bus Master Enable
-    logic                  half;      // [75]   its last word has one DW
-    logic [8:0]            credits;   // [74:66] data credits, at most 256
-    logic                  first;     // [65]
-    logic                  last;      // [64]
-    logic [TRN_DATA_W-1:0] data;      // [63:0]
+    fc_class_e  fc_class;  // [13:12]
+    logic       req;       // [11]   a request: it waits for Bus Master Enable
+    logic       half;      // [10]   its last word has one DW
+    logic [8:0] credits;   // [9:1]  data credits, at most 256
+    logic       first;     // [0]
+  } tl_txq_user_t;
+
+  typedef struct packed {
+    tl_txq_user_t          user;  // [78:65]
+    logic                  last;  // [64]
+    logic [TRN_DATA_W-1:0] data;  // [63:0]
   } tl_txq_t;
 
   // a count of TLPs in the transmit queue: each has a word at least
@@ -475,7 +476,7 @@ package tl_pkg;
     logic [2:0]  tc;            // [93:91]
     logic [1:0]  attr;          // [90:89]
     pcie_id_t    requester_id;  // [88:73]
-    logic [7:0]  tag;           // [72:65]
+    tlp_tag_t    tag;           // [72:65]
     cpl_status_e status;        // [64:62]
     logic [11:0] byte_count;    // [61:50]
     logic [6:0]  lower_addr;    // [49:43]
@@ -512,10 +513,19 @@ package tl_pkg;
     R_MSI_UADDR = 10'h026,  // Message Upper Address
     R_MSI_DATA  = 10'h027,  // Message Data [15:0]
     R_VSC       = 10'h028,  // Vendor-Specific Capability, A0h: the link counters
-    R_CNT_FIRST = 10'h029,  // ... a DW each, A4h to D0h, in link_cnt_t's order
-    R_CNT_LAST  = 10'h034,
-    R_INJ_CTL   = 10'h035,  // error injection (PLUS_ERR_INJ, revision 3), D4h: its control word
-    R_INJ_CNT   = 10'h036   // ... D8h: the TLPs corrupted, read-only
+    R_CNT0      = 10'h029,  // ... A4h to ACh: the counters, two a DW, link_cnt_t
+    R_CNT1      = 10'h02A,
+    R_CNT2      = 10'h02B,
+    R_INJ_CTL   = 10'h02C,  // error injection (PLUS_ERR_INJ, revision 5), B0h: its control word
+    R_INJ_CNT   = 10'h02D,  // ... B4h: the TLPs corrupted, read-only
+    // AER, the Advanced Error Reporting Extended Capability at 100h (7.10)
+    R_AER       = 10'h040,  // 100h: its header
+    R_AER_UE    = 10'h041,  // 104h: Uncorrectable Error Status
+    R_AER_UE_M  = 10'h042,  // 108h: ... Mask
+    R_AER_UE_S  = 10'h043,  // 10Ch: ... Severity
+    R_AER_CE    = 10'h044,  // 110h: Correctable Error Status
+    R_AER_CE_M  = 10'h045,  // 114h: ... Mask
+    R_AER_CTL   = 10'h046   // 118h: Capabilities and Control. 11Ch-128h: Header Log, 0
   } cfg_reg_e;
 
   // Max_Payload_Size, Max_Read_Request_Size (PCIe 2.1 7.8.3, 7.8.4); 6, 7 reserved
@@ -527,6 +537,17 @@ package tl_pkg;
     SZ_2048B = 3'd4,
     SZ_4096B = 3'd5
   } pcie_size_e;
+
+  // a size in bytes; 6 and 7 (reserved) as 4096
+  function automatic logic [12:0] pcie_size_bytes(input pcie_size_e sz);
+    return (sz > SZ_4096B) ? 13'd4096 : 13'd128 << sz;
+  endfunction
+
+  // CplDs and TLPs up to 256 bytes: Max_Payload_Size above 128, and the
+  // buffers (PCIE_MPS_BYTES) hold 256
+  function automatic logic pcie_mps_256(input pcie_size_e max_payload);
+    return (PCIE_MPS_BYTES == 256) & (max_payload != SZ_128B);
+  endfunction
 
   typedef struct packed {
     logic        write;   // [46]
@@ -571,10 +592,10 @@ package tl_pkg;
     ASPM_L0S_L1 = 2'd3
   } aspm_e;
 
+  // a Type 0 configuration write's target: our ID, to capture
   typedef struct packed {
-    logic       capture;  // [13]
-    logic [7:0] bus;      // [12:5]
-    logic [4:0] device;   // [4:0]
+    logic     capture;  // [16]
+    pcie_id_t target;   // [15:0]
   } tl_id_t;
 
   typedef struct packed {
@@ -594,11 +615,51 @@ package tl_pkg;
 
   // A requester's (the DMA's) failed reads, a pulse each
   typedef struct packed {
-    logic timeout;   // [3]   Completion Timeout (2.8)
-    logic ur;        // [2]   a Completion with Unsupported Request status
-    logic ca;        // [1]   ... with Completer Abort
-    logic poisoned;  // [0]   a poisoned CplD
+    logic unexpected;  // [4]   an Unexpected Completion: it fits no request, dropped
+    logic timeout;     // [3]   Completion Timeout (2.8)
+    logic ur;          // [2]   a Completion with Unsupported Request status
+    logic ca;          // [1]   ... with Completer Abort
+    logic poisoned;    // [0]   a poisoned CplD
   } cpl_err_t;
+
+  // AER: the Uncorrectable Error registers, bit for bit (7.10.2). Status,
+  // Mask and Severity share it. We detect 7 of these; the rest read 0.
+  typedef struct packed {
+    logic [5:0] rsvd26;          // [31:26]
+    logic       prefix_blocked;  // [25]   TLP Prefix Blocked
+    logic       atomic_blocked;  // [24]   AtomicOp Egress Blocked
+    logic       mc_blocked;      // [23]   MC Blocked TLP
+    logic       internal;        // [22]   Uncorrectable Internal Error
+    logic       acs;             // [21]   ACS Violation
+    logic       ur;              // [20]   Unsupported Request
+    logic       ecrc;            // [19]   ECRC Error
+    logic       malformed;       // [18]   Malformed TLP
+    logic       overflow;        // [17]   Receiver Overflow
+    logic       unexp_cpl;       // [16]   Unexpected Completion
+    logic       ca;              // [15]   Completer Abort
+    logic       cpl_timeout;     // [14]   Completion Timeout
+    logic       fc_protocol;     // [13]   Flow Control Protocol Error
+    logic       poisoned;        // [12]   Poisoned TLP
+    logic [5:0] rsvd6;           // [11:6]
+    logic       surprise_down;   // [5]
+    logic       dl_protocol;     // [4]    Data Link Protocol Error
+    logic [3:0] rsvd0;           // [3:0]
+  } aer_ue_t;
+
+  // ... and the Correctable Error registers (7.10.5)
+  typedef struct packed {
+    logic [15:0] rsvd16;           // [31:16]
+    logic        hdr_overflow;     // [15]   Header Log Overflow
+    logic        internal;         // [14]   Corrected Internal Error
+    logic        advisory;         // [13]   Advisory Non-Fatal Error
+    logic        replay_timeout;   // [12]   Replay Timer Timeout
+    logic [2:0]  rsvd9;            // [11:9]
+    logic        replay_rollover;  // [8]    REPLAY_NUM Rollover
+    logic        bad_dllp;         // [7]
+    logic        bad_tlp;          // [6]
+    logic [4:0]  rsvd1;            // [5:1]
+    logic        receiver;         // [0]    Receiver Error
+  } aer_ce_t;
 
   // MSI, from its capability (6.1.4, 7.7): what an interrupt sends
   typedef struct packed {
@@ -690,6 +751,39 @@ package tl_pkg;
     logic       corr_report_en;      // [0]
   } dev_ctl_t;
 
+  // Device Control 2 (7.8.16): only Completion Timeout Disable is ours
+  typedef struct packed {
+    logic [10:0] rsvd;         // [15:5]
+    logic        cto_dis;      // [4]    Completion Timeout Disable (PLUS_DMA)
+    logic [3:0]  cpl_timeout;  // [3:0]  Completion Timeout Value: 0, the default range
+  } dev_ctl2_t;
+
+  // MSI capability (6.8.1): its first DW, the address and the data
+  typedef struct packed {
+    logic [8:0]  rsvd;    // [31:23] [23] 64 bit Address Capable reads 1 (config_space)
+    logic [2:0]  mme;     // [22:20] Multiple Message Enable
+    logic [2:0]  mmc;     // [19:17] Multiple Message Capable: 0, one vector
+    logic        enable;  // [16]   MSI Enable
+    logic [15:0] head;    // [15:0] next pointer, capability ID: constants, read as such
+  } msi_ctl_t;
+
+  typedef struct packed {
+    logic [29:0] addr;  // [31:2]
+    logic [1:0]  rsvd;  // [1:0]
+  } msi_addr_t;
+
+  typedef struct packed {
+    logic [15:0] rsvd;  // [31:16]
+    logic [15:0] data;  // [15:0]
+  } msi_data_t;
+
+  // the error Messages to send (2.2.8.3), config_space to cpl_gen: a pulse each
+  typedef struct packed {
+    logic fatal;     // [2]   ERR_FATAL
+    logic nonfatal;  // [1]   ERR_NONFATAL
+    logic cor;       // [0]   ERR_COR
+  } err_msg_t;
+
   typedef struct packed {
     logic [9:0] rsvd0;              // [15:6]
     logic       trans_pending;      // [5]
@@ -707,9 +801,8 @@ package tl_pkg;
 
   // What the configuration space tells the rest of the core
   typedef struct packed {
-    logic        ext_synch;          // [175]   Link Control: Extended Synch, to the LTSSM
-    logic [7:0]  bus_number;         // [174:167]
-    logic [4:0]  device_number;      // [166:162]
+    logic        ext_synch;          // [178]   Link Control: Extended Synch, to the LTSSM
+    pcie_id_t    id;                 // [177:162] our ID: the bus and device captured, function 0
     logic        memory_enable;      // [161]
     logic        bus_master_enable;  // [160]
     logic [31:0] bar0_base;          // [159:128]
@@ -720,23 +813,18 @@ package tl_pkg;
     dev_ctl_t    dev_control;        // [15:0]  Device Control (UG477 cfg_dcommand): MPS, MRRS
   } tl_cfg_t;
 
-  // The link counters (link_counters), as the host reads them: a DW each
+  // The link counters (link_counters), as the host reads them: 16 bits
+  // each, two to a DW from A4h
   typedef struct packed {
-    logic [31:0] rx_buf_err;       // [383:352] D0h
-    logic [31:0] replay_rollover;  // [351:320] CCh
-    logic [31:0] replay_timeout;   // [319:288] C8h
-    logic [31:0] nak_rcvd;         // [287:256] C4h
-    logic [31:0] dup_tlp;          // [255:224] C0h
-    logic [31:0] nak_sent;         // [223:192] BCh
-    logic [31:0] bad_dllp;         // [191:160] B8h
-    logic [31:0] bad_tlp;          // [159:128] B4h
-    logic [31:0] disp_err;         // [127:96] B0h
-    logic [31:0] code_err;         // [95:64] ACh
-    logic [31:0] link_down;        // [63:32] A8h
-    logic [31:0] l0_exit;          // [31:0]  A4h
+    logic [15:0] rsvd;            // [95:80] ACh [31:16], reads 0
+    logic [15:0] link_down;       // [79:64] ACh [15:0]
+    logic [15:0] replay_timeout;  // [63:48] A8h [31:16]
+    logic [15:0] recovery;        // [47:32] A8h [15:0]
+    logic [15:0] nak_rcvd;        // [31:16] A4h [31:16]
+    logic [15:0] code_err;        // [15:0] A4h [15:0]
   } link_cnt_t;
 
-  localparam int LINK_CNT_N = $bits(link_cnt_t) / 32;
+  localparam int LINK_CNT_N = 5;  // the counters, a clear bit each: [0] code_err
 
   typedef struct packed {
     logic [7:0]  port_number;            // [31:24]

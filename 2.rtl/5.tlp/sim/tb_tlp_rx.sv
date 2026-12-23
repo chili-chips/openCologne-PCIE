@@ -29,7 +29,21 @@ module tb_tlp_rx
   logic rst_n = 1'b0;
   always #16ns clk = ~clk;
 
-  tlp_rx_t rx = '0;
+  // the DLL's word, set by play() below, on axis_if to the DUT
+  typedef struct packed {
+    logic                  valid;
+    logic                  last;
+    logic                  half;  // the last word holds one DW
+    logic                  ok;
+    logic [TRN_DATA_W-1:0] data;
+  } rx_t;
+  rx_t rx = '0;
+  axis_if #(.USER_W(1)) dll_tl ();
+  assign dll_tl.tvalid = rx.valid;
+  assign dll_tl.tlast  = rx.last;
+  assign dll_tl.tkeep  = half_to_keep(rx.half);
+  assign dll_tl.tuser  = rx.ok;
+  assign dll_tl.tdata  = rx.data;
   tl_cfg_t cfg;
   fc_cred_t [1:0] alloc;  // the DUT's credits given, ...
   fc_cred_t [1:0] alloc_q = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};  // ... a clock ago
@@ -44,8 +58,20 @@ module tb_tlp_rx
   // a malformed TLP's credits, freed in tlp_rx
   assign rel_rx = '{valid: u_rx.bad_rel, fc_class: u_rx.bad_rel_np ? FC_NP : FC_P, data: u_rx.bad_rel_data};
   logic err_malformed, err_overflow, ev_ur, ev_ur_np, ev_poison_mwr, ev_poisoned;
-  tl_app_rx_t app;
+  // the user's beat, out of app_rx (tuser: tl_app_user_t)
+  struct packed {
+    logic         valid;
+    logic         last;
+    tl_app_user_t user;
+    logic [63:0]  data;
+  } app;
   logic app_ready = 1'b0, cpl_ready = 1'b0, cpl_hold, cpl_req;
+  axis_if #(.USER_W($bits(tl_app_user_t))) app_rx ();
+  assign app.valid     = app_rx.tvalid;
+  assign app.last      = app_rx.tlast;
+  assign app.user      = tl_app_user_t'(app_rx.tuser);
+  assign app.data      = app_rx.tdata;
+  assign app_rx.tready = app_ready;
   tl_cfg_acc_t acc;
   tl_id_t id;
   tl_sspl_t sspl;
@@ -54,7 +80,7 @@ module tb_tlp_rx
   assign cfg_rdata = {16'hC0DE, 6'd0, acc.regnum};
 
   tlp_rx u_rx (
-      .clk(clk), .rst_n(rst_n), .rx(rx), .cfg(cfg), .q_word(q_word), .q_start(q_start), .q_we(q_we),
+      .clk(clk), .rst_n(rst_n), .s_axis_tlp(dll_tl), .cfg(cfg), .q_word(q_word), .q_start(q_start), .q_we(q_we),
       .q_commit(q_commit), .p_commit(p_commit), .rel(rel), .alloc(alloc), .alloc_new(alloc_new), .err_malformed(err_malformed), .err_overflow(err_overflow)
   );
   for (genvar q = 0; q < 2; q++) begin : g_q
@@ -67,7 +93,7 @@ module tb_tlp_rx
     );
   end
   tlp_rx_dispatch u_dp (
-      .clk(clk), .rst_n(rst_n), .q_head(q_head), .q_valid(q_valid), .q_pop(q_pop), .p_commit(p_commit), .np_commit(q_commit[1]), .app_rx(app), .app_rx_ready(app_ready),
+      .clk(clk), .rst_n(rst_n), .q_head(q_head), .q_valid(q_valid), .q_pop(q_pop), .p_commit(p_commit), .np_commit(q_commit[1]), .m_axis_app(app_rx),
       .cfg_acc(acc), .cfg_rdata(cfg_rdata), .id(id), .sspl(sspl), .cpl_ready(cpl_ready), .cpl_soon(cpl_ready), .cpl_hold(cpl_hold), .cpl_due(),
       .cpl_req(cpl_req), .cpl(cpl), .rel(rel), .ev_ur(ev_ur), .ev_ur_np(ev_ur_np), .ev_poison_mwr(ev_poison_mwr), .ev_poisoned(ev_poisoned)
   );
@@ -145,9 +171,9 @@ module tb_tlp_rx
         in_app = 1;
       end
       for (int k = 0; k < 2; k++) if (ow + k < cur.dw.size() && app.data[32*k+:32] !== cur.dw[ow+k]) fail($sformatf("%s %0d, DW %0d", cur.name, cur.no, ow + k));
-      if (app.hit !== pio_hit_t'(cur.bar2)) fail($sformatf("%s %0d: hit %b", cur.name, cur.no, app.hit));
-      if (app.cpl !== cur.is_cpl) fail($sformatf("%s %0d: cpl %b", cur.name, cur.no, app.cpl));
-      if (app.dma_csr !== cur.dma_csr) fail($sformatf("%s %0d: dma_csr %b", cur.name, cur.no, app.dma_csr));
+      if (app.user.hit !== pio_hit_t'(cur.bar2)) fail($sformatf("%s %0d: hit %b", cur.name, cur.no, app.user.hit));
+      if (app.user.cpl !== cur.is_cpl) fail($sformatf("%s %0d: cpl %b", cur.name, cur.no, app.user.cpl));
+      if (app.user.dma_csr !== cur.dma_csr) fail($sformatf("%s %0d: dma_csr %b", cur.name, cur.no, app.user.dma_csr));
       ow += 2;
       if (app.last !== (ow >= cur.dw.size())) fail($sformatf("%s %0d: last %b at DW %0d of %0d", cur.name, cur.no, app.last, ow, cur.dw.size()));
       if (app.last) begin
@@ -187,7 +213,7 @@ module tb_tlp_rx
       end
     end
     else if (cpl_req || acc.write || ev_ur || ev_ur_np || ev_poison_mwr || sspl.capture) fail("something for nothing");
-    if (id.capture) id_got = {1'b1, id.bus, id.device};
+    if (id.capture) id_got = {1'b1, id.target.bus, id.target.device};
     // the credits come back
     if (rel.valid || rel_rx.valid) begin
       automatic fc_rel_t r[2] = '{rel, rel_rx};
@@ -271,13 +297,11 @@ module tb_tlp_rx
       @(posedge clk);
       if (gaps) begin
         rx.valid <= 1'b0;
-        rx.first <= 1'b0;
         rx.half  <= 1'b0;
         rx.last  <= 1'b0;
         repeat (rnd(3)) @(posedge clk);
       end
       rx.valid <= 1'b1;
-      rx.first <= (i == 0);
       rx.last  <= (i == n - 1);
       rx.half  <= (i == n - 1) && half;
       rx.data  <= {urnd(), urnd()};
@@ -287,7 +311,6 @@ module tb_tlp_rx
     end
     @(posedge clk);
     rx.valid <= 1'b0;
-    rx.first <= 1'b0;
     rx.last  <= 1'b0;
     rx.half  <= 1'b0;
     rx.ok    <= ok && late;

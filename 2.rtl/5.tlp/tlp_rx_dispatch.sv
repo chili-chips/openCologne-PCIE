@@ -26,8 +26,7 @@ module tlp_rx_dispatch
     input  logic               p_commit,       // a posted TLP came into its queue, a non-posted one
     input  logic               np_commit,
 
-    output tl_app_rx_t         app_rx,
-    input  logic               app_rx_ready,
+    axis_if.master             m_axis_app,     // TLPs to the user; tuser: tl_app_user_t
 
     output tl_cfg_acc_t        cfg_acc,
     input  logic        [31:0] cfg_rdata,
@@ -57,22 +56,29 @@ module tlp_rx_dispatch
     READ = 2'd3   // a CfgRd: the config space's read data into a flop, then DONE
   } state_e;
 
-  state_e           state;
-  logic             np;  // which queue
-  logic      [63:0] word;  // the queue's head
-  logic             word_last;
-  tl_act_e          act;
-  pio_hit_t         hit;  // BAR2, BAR1
-  logic             dma_csr;
-  logic             is_cpl;
-  logic      [ 4:0] credits;
-  logic      [ 1:0] n;  // the TLP's words so far: 0 to 2, then 3
+  state_e              state;
+  logic                np;  // which queue
+  logic         [63:0] word;  // the queue's head
+  logic                word_last;
+  tl_act_e             act;
+  pio_hit_t            hit;  // BAR2, BAR1
+  logic                dma_csr;
+  logic                is_cpl;
+  logic         [ 4:0] credits;
+  logic         [ 1:0] n;  // the TLP's words so far: 0 to 2, then 3
   // checkrtl: data, the header as it was taken; acted on only after (DONE)
   (* checkrtl_data *)
-  hdr_dw01_t        dw01;
+  hdr_dw01_t           dw01;
   (* checkrtl_data *)
-  hdr_dw23_t        dw23;
-  logic      [31:0] dw4;
+  hdr_dw23_t           dw23;
+  logic         [31:0] dw4;
+
+  // the user's beat on m_axis_app (below)
+  logic                app_valid;
+  logic                app_ready;
+  logic                app_last;
+  tl_app_user_t        app_user;
+  logic         [63:0] app_data;
 
   // ---- Which TLP next ---------------------------------------------------------------------
   // A non-posted TLP waits for the posted ones before it (2.4.1); a posted
@@ -118,8 +124,8 @@ module tlp_rx_dispatch
   always_comb begin
     for (int q = 0; q < 2; q++) begin
       can[q] = q_valid[q]
-             & ((q_head[q].act != A_APP) | app_rx_ready)
-             & (~needs_cpl(q_head[q].act) | ~app_rx.valid)
+             & ((q_head[q].act != A_APP) | app_ready)
+             & (~needs_cpl(q_head[q].act) | ~app_valid)
              & (~needs_cpl(q_head[q].act) | cpl_ready);
     end
   end
@@ -144,7 +150,7 @@ module tlp_rx_dispatch
   assign word      = q_head[np].data;
   assign word_last = q_head[np].last;
   assign to_app    = (state == XFER) & (act == A_APP);
-  assign take      = (state == XFER) & ((act != A_APP) | ~app_rx.valid | app_rx_ready);
+  assign take      = (state == XFER) & ((act != A_APP) | ~app_valid | app_ready);
   assign last      = take & word_last;
   assign q_pop     = {take & np, take & ~np};
   assign p_gone    = last & ~np & ~is_cpl;
@@ -158,17 +164,27 @@ module tlp_rx_dispatch
   // need not wait: only a read would show the order.
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      app_rx <= '0;
+      app_valid <= 1'b0;
+      app_last  <= 1'b0;
+      app_user  <= '0;
+      app_data  <= '0;
     end
-    else if (~app_rx.valid | app_rx_ready) begin
-      app_rx.valid   <= to_app;
-      app_rx.last    <= to_app & word_last;
-      app_rx.hit     <= hit;
-      app_rx.cpl     <= is_cpl;
-      app_rx.dma_csr <= dma_csr;
-      app_rx.data    <= word;
+    else if (~app_valid | app_ready) begin
+      app_valid        <= to_app;
+      app_last         <= to_app & word_last;
+      app_user.hit     <= hit;
+      app_user.cpl     <= is_cpl;
+      app_user.dma_csr <= dma_csr;
+      app_data         <= word;
     end
   end
+
+  assign m_axis_app.tvalid = app_valid;
+  assign m_axis_app.tlast  = app_last;
+  assign m_axis_app.tkeep  = TLP_KEEP_ALL;
+  assign m_axis_app.tuser  = app_user;
+  assign m_axis_app.tdata  = app_data;
+  assign app_ready         = m_axis_app.tready;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -261,8 +277,7 @@ module tlp_rx_dispatch
                         & (n == 2'd1)
                         & (kind == K_CFGWR0)
                         & (cur_hdr_dw23.dw2.cfg.id.func == 3'd0);
-  assign id.bus = cur_hdr_dw23.dw2.cfg.id.bus;
-  assign id.device = cur_hdr_dw23.dw2.cfg.id.device;
+  assign id.target = cur_hdr_dw23.dw2.cfg.id;
 
   // Set_Slot_Power_Limit: one DW behind the header, 3 or 4 DWs
   dw_bytes_t sspl_dw4;

@@ -24,32 +24,27 @@ module tlp_tx
     parameter bit SIM_RACE = 1'b0
 `endif
 ) (
-    input  logic           clk,
-    input  logic           rst_n,              // the credits: they come in DL_Init, before DL_Up
-    input  logic           dl_up,              // the rest
-    input  logic           dl_inactive,
-    input  fc_dllp_t       rx_dllp,
+    input  logic     clk,
+    input  logic     rst_n,              // the credits: they come in DL_Init, before DL_Up
+    input  logic     dl_up,              // the rest
+    input  logic     dl_inactive,
+    input  fc_dllp_t rx_dllp,
 
-    input  tl_src_t        int_src,            // cpl_gen
-    output logic           int_ready,
-    input  logic           app_valid,          // the user's, from the TX queue
-    input  tl_txq_t        app_head,           // ... its head word
-    output logic           app_tx_ready,
-    input  logic           app_p_in,           // a user's posted TLP enters the TX queue
-    input  logic           app_np_in,          // ... a non-posted request
-    output logic     [7:0] fc_nph,             // NP header credits for the user (below)
-    input  logic           np_in,              // a non-posted request enters the RX queue
-    input  logic           np_take,            // the oldest one is taken ...
-    input  logic           np_cpl,             // ... and cpl_gen will answer it
-    input  logic           bus_master_enable,
+    axis_if.slave    s_axis_int,         // cpl_gen's TLPs; tuser: tl_src_user_t
+    axis_if.slave    s_axis_app,         // the user's, the TX queue's head; tuser: tl_txq_user_t
+    input  logic     app_p_in,           // a user's posted TLP enters the TX queue
+    input  logic     app_np_in,          // ... a non-posted request
+    output fc_hdr_t  fc_nph,             // NP header credits for the user (below)
+    input  logic     np_in,              // a non-posted request enters the RX queue
+    input  logic     np_take,            // the oldest one is taken ...
+    input  logic     np_cpl,             // ... and cpl_gen will answer it
+    input  logic     bus_master_enable,
 
-    output tl_beat_t       tx,                 // to the DLL
-    output logic           tx_half,
-    input  logic           tx_ready,           // the retry buffer has room; low inside a TLP
+    axis_if.master   m_axis_tlp,         // to the DLL: tready gates a TLP's first beat (dll_top)
 
-    output logic           rd_sent,            // a user's non-posted request went out ...
-    output logic           rd_drop,            // ... or was dropped, never on the link
-    output logic     [7:0] rd_tag              // ... with this Tag: its Completion Timeout starts
+    output logic     rd_sent,            // a user's non-posted request went out ...
+    output logic     rd_drop,            // ... or was dropped, never on the link
+    output tlp_tag_t rd_tag              // ... with this Tag: its Completion Timeout starts
 );
 
   typedef enum logic {
@@ -57,7 +52,25 @@ module tlp_tx
     SRC_APP = 1'b1
   } src_e;
 
-  logic            start;  // a TLP passes the gate
+  logic         start;  // a TLP passes the gate
+
+  // ---- The two sources, out of their streams -------------------------------------------------
+  // Each holds a beat until taken. The TLP's fields come with its first beat.
+  tl_src_user_t int_user;  // cpl_gen's
+  logic         int_ready;
+  logic         app_valid;  // the TX queue's
+  tl_txq_t      app_head;
+  logic         app_tx_ready;
+
+  assign int_user = tl_src_user_t'(s_axis_int.tuser);
+  assign s_axis_int.tready = int_ready;
+  assign app_valid = s_axis_app.tvalid;
+  assign app_head = '{
+          user: tl_txq_user_t'(s_axis_app.tuser),
+          last: s_axis_app.tlast,
+          data: s_axis_app.tdata
+      };
+  assign s_axis_app.tready = app_tx_ready;
 
   // ---- The host's credits, per class (2.6.1.1) --------------------------------------------
   // The first InitFC1/2 and each UpdateFC set CREDIT_LIMIT; 0 in InitFC is
@@ -154,21 +167,21 @@ module tlp_tx
   // a busy write stream would starve it into the Completion Timeout (2.8).
   p_cnt_t  cpl_ahead;  // posted TLPs still ahead of cpl_gen's Completion
 
-  assign app_go = a_valid & a_head.first & (~a_head.req | bus_master_enable) & ~dropping;
-  assign int_go   = int_src.valid
-                  & int_src.first
-                  & ~((int_src.fc_class == FC_CPL) & (cpl_ahead != '0));
+  assign app_go = a_valid & a_head.user.first & (~a_head.user.req | bus_master_enable) & ~dropping;
+  assign int_go   = s_axis_int.tvalid
+                  & int_user.first
+                  & ~((int_user.fc_class == FC_CPL) & (cpl_ahead != '0));
 
   // if/else here and below: Icarus takes no ?: of enum values (#18)
   always_comb begin
     if (cand == SRC_APP) begin
-      c_class = a_head.fc_class;
+      c_class = a_head.user.fc_class;
     end
     else begin
-      c_class = int_src.fc_class;
+      c_class = int_user.fc_class;
     end
   end
-  assign c_need = (cand == SRC_APP) ? fc_data_t'(a_head.credits) : int_src.data_credits;
+  assign c_need = (cand == SRC_APP) ? fc_data_t'(a_head.user.credits) : int_user.data_credits;
   assign c_ok     = ((cand == SRC_APP) ? app_go : int_go)
                   & hdr_ok[c_class]
                   & (fc[c_class].inf_data | (data_left[c_class] - c_need <= FC_DATA_HALF));
@@ -200,7 +213,7 @@ module tlp_tx
 
   // ---- The TLP, word by word -----------------------------------------------------------------
   // A TLP's first word goes as it passes the gate, the rest one a clock. The
-  // next TLP starts once tx_ready is back; the DLL drops it from the clock
+  // next TLP starts once tready is back; the DLL drops it from the clock
   // after a TLP's first word to the clock after its last. So one clock goes
   // free between two TLPs.
   logic sending;
@@ -217,7 +230,7 @@ module tlp_tx
     end
     else begin
       cur      = cand;
-      half_now = (cand == SRC_APP) ? a_head.half : int_src.half;
+      half_now = (cand == SRC_APP) ? a_head.user.half : int_user.half;
     end
   end
 
@@ -229,8 +242,8 @@ module tlp_tx
   logic drop_take;
   assign drop_go   = ~dropping
                    & a_valid
-                   & a_head.first
-                   & a_head.req
+                   & a_head.user.first
+                   & a_head.user.req
                    & ~bus_master_enable
                    & ~(sending & (sel == SRC_APP))
                    & ~(start & (cand == SRC_APP));
@@ -238,9 +251,9 @@ module tlp_tx
   // must not decide its own pop.
   assign drop_take = dropping & a_valid;
 
-  assign start = ~sending & tx_ready & v_q & ok_q;
-  assign src_valid = (cur == SRC_APP) ? a_valid : int_src.valid;
-  assign src_last = (cur == SRC_APP) ? a_head.last : int_src.last;
+  assign start = ~sending & m_axis_tlp.tready & v_q & ok_q;
+  assign src_valid = (cur == SRC_APP) ? a_valid : s_axis_int.tvalid;
+  assign src_last = (cur == SRC_APP) ? a_head.last : s_axis_int.tlast;
   assign src_take = (sending | start) & src_valid;
   assign int_ready = src_take & (cur == SRC_INT);
 
@@ -260,22 +273,24 @@ module tlp_tx
   logic pk_pos;  // the park's next word to go: 0 the first
   logic pk_half;  // a 3-DW header
   logic [63:0] pk_w0, pk_w1;
-  logic app_free;  // the user's source is between TLPs
+  logic      app_free;  // the user's source is between TLPs
+  hdr_dw01_t app_dw01;  // the head's first word: header DW0, DW1
 
   // Not drop_go here: pk_go needs Bus Master Enable, a drop its absence
   assign app_free = ~(sending & (sel == SRC_APP)) & ~(start & (cand == SRC_APP)) & ~dropping;
-  // DW0 in [31:0]: Fmt bit 30 0 means no data, a read of 2 words. As for a
-  // drop, flops take the words from the next clock: the head (RAM, no
-  // reset) must not decide its own pop.
+  assign app_dw01 = hdr_dw01_t'(app_head.data);
+  // A TLP without data is a read of 2 words. As for a drop, flops take the
+  // words from the next clock: the head (RAM, no reset) must not decide its
+  // own pop.
   assign pk_go    = ~pk_sel
                   & ~pk_v
                   & ~pk_ld0
                   & ~pk_ld1
                   & app_valid
-                  & app_head.first
-                  & app_head.req
-                  & (app_head.fc_class == FC_NP)
-                  & ~app_head.data[30]
+                  & app_head.user.first
+                  & app_head.user.req
+                  & (app_head.user.fc_class == FC_NP)
+                  & ~tlp_has_data(app_dw01.dw0)
                   & bus_master_enable
                   & ~hdr_ok[FC_NP]
                   & app_free
@@ -285,13 +300,13 @@ module tlp_tx
 
   always_comb begin
     if (pk_sel) begin
-      a_head          = '0;
-      a_head.fc_class = FC_NP;
-      a_head.req      = 1'b1;
-      a_head.half     = pk_half;
-      a_head.first    = ~pk_pos;
-      a_head.last     = pk_pos;
-      a_head.data     = pk_pos ? pk_w1 : pk_w0;
+      a_head               = '0;
+      a_head.user.fc_class = FC_NP;
+      a_head.user.req      = 1'b1;
+      a_head.user.half     = pk_half;
+      a_head.user.first    = ~pk_pos;
+      a_head.last          = pk_pos;
+      a_head.data          = pk_pos ? pk_w1 : pk_w0;
     end
     else begin
       a_head = app_head;
@@ -326,7 +341,7 @@ module tlp_tx
       pk_ld1 <= (pk_ld0 & app_valid) | (pk_ld1 & ~app_valid);
       if (pk_ld0) begin
         pk_w0   <= app_head.data;
-        pk_half <= app_head.half;
+        pk_half <= app_head.user.half;
       end
       if (pk_ld1) begin
         pk_w1 <= app_head.data;
@@ -378,23 +393,40 @@ module tlp_tx
     end
   end
 
+  // The beat to the DLL, from flops. No first flag: the DLL takes the beat
+  // after tlast as the next TLP's first. tkeep from half (dll_pkg); the data
+  // in the DLL's byte order (wire_byte_swap)
+  logic        tx_valid;
+  logic        tx_last;
+  logic        tx_half;  // the last beat holds one DW
+  logic [63:0] tx_data;
+
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
-      tx      <= '0;
-      tx_half <= 1'b0;
+      tx_valid <= 1'b0;
+      tx_last  <= 1'b0;
+      tx_half  <= 1'b0;
+      tx_data  <= '0;
     end
     else if (src_take) begin
-      tx.valid <= 1'b1;
-      tx.first <= (cur == SRC_APP) ? a_head.first : int_src.first;
-      tx.last  <= src_last;
-      tx.data  <= (cur == SRC_APP) ? a_head.data : int_src.data;
+      tx_valid <= 1'b1;
+      tx_last  <= src_last;
       tx_half  <= src_last & half_now;
+      tx_data  <= (cur == SRC_APP) ? a_head.data : s_axis_int.tdata;
     end
     else begin
-      tx      <= '0;
-      tx_half <= 1'b0;
+      tx_valid <= 1'b0;
+      tx_last  <= 1'b0;
+      tx_half  <= 1'b0;
+      tx_data  <= '0;
     end
   end
+
+  assign m_axis_tlp.tvalid = tx_valid;
+  assign m_axis_tlp.tlast  = tx_last;
+  assign m_axis_tlp.tkeep  = half_to_keep(tx_half);
+  assign m_axis_tlp.tdata  = wire_byte_swap(tx_data);
+  assign m_axis_tlp.tuser  = '0;
 
   // ---- The posted TLPs ahead of a Completion (D2a, above) -------------------------------------
   // p_queued: the user's posted TLPs in the TX queue, not yet through the gate.
@@ -409,7 +441,8 @@ module tlp_tx
   p_cnt_t p_queued, np_ahead;
   logic p_gone;  // a posted TLP of the user leaves the count
 
-  assign p_gone = ((start & (cand == SRC_APP)) | drop_go | race_take) & (a_head.fc_class == FC_P);
+  assign p_gone = ((start & (cand       == SRC_APP)) | drop_go | race_take)
+                & (a_head.user.fc_class == FC_P);
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -448,8 +481,8 @@ module tlp_tx
   logic signed [10:0] np_space;
 
   assign np_gone  = ((start & (cand == SRC_APP)) | drop_go | race_take)
-                  & a_head.req
-                  & (a_head.fc_class == FC_NP);
+                  & a_head.user.req
+                  & (a_head.user.fc_class == FC_NP);
   assign np_left = fc[FC_NP].limit.hdr - fc[FC_NP].consumed.hdr;
   assign np_space = 11'(np_left) - 11'(np_queued);
 
@@ -477,8 +510,8 @@ module tlp_tx
   // credits. A read dropped without Bus Master Enable counts as sent: it
   // never gets its Completion. rd_drop marks it: it never reached the link,
   // so it is not pending (7.8.5). The first word holds DW1 with the Tag (2.2.6.2).
-  logic [7:0] app_tag;  // hdr_dw01_t: DW1 in [63:32], its Tag in [15:8]
-  assign      app_tag = a_head.data[47:40];
+  hdr_dw01_t a_dw01;
+  assign a_dw01 = hdr_dw01_t'(a_head.data);
 
   always_ff @(posedge clk or negedge dl_up) begin
     if (!dl_up) begin
@@ -487,10 +520,10 @@ module tlp_tx
       rd_tag  <= '0;
     end
     else begin
-      rd_sent <= ((src_take & (cur == SRC_APP) & a_head.first & a_head.req) | drop_go)
-              & (a_head.fc_class  == FC_NP);
-      rd_drop <= drop_go & (a_head.fc_class == FC_NP);
-      rd_tag <= app_tag;
+      rd_sent <= ((src_take & (cur == SRC_APP) & a_head.user.first & a_head.user.req) | drop_go)
+              & (a_head.user.fc_class  == FC_NP);
+      rd_drop <= drop_go & (a_head.user.fc_class == FC_NP);
+      rd_tag <= a_dw01.dw1.req.tag;
     end
   end
 

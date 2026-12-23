@@ -31,8 +31,6 @@ module phy_vproc_rc
 );
   assign pipe.pclk = pclk;
 
-  assign pipe.rx_buf_err = 1'b0;  // no elastic buffer here
-
   // pipe_phy_core's RxStatus is plain bits; the interface's an enum (a cast:
   // XSIM takes no implicit one at a port)
   logic [2:0] rx_status;

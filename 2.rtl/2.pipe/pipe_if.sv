@@ -36,21 +36,18 @@ interface pipe_if
   rx_status_e   rx_status;
   logic         rx_elec_idle;
   pipe_sym_t    rx;  // RxData and RxDataK
-  // Not PIPE, which has it in RxStatus. The RX elastic buffer over- or
-  // underflowed; held until its reset. For the link counters
-  logic         rx_buf_err;
-  // Not PIPE either. A tx symbol to send as an invalid code (pipe_pkg INJ_CODE10)
+  // Not PIPE. A tx symbol to send as an invalid code (pipe_pkg INJ_CODE10)
   pipe_flags_t  tx_bad;
 
   modport mac(
       output reset_n, power_down, tx_detect_rx, tx_elec_idle, rx_polarity,
       output tx, tx_bad,
-      input pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
+      input pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx
   );
   modport phy(
       input reset_n, power_down, tx_detect_rx, tx_elec_idle, rx_polarity,
       input tx, tx_bad,
-      output pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx, rx_buf_err
+      output pclk, rx_valid, phy_status, rx_status, rx_elec_idle, rx
   );
 endinterface : pipe_if
 

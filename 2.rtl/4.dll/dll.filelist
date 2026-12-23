@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// The Data Link Layer.
+// The Data Link Layer. Its TLPs go to and from the TL on axis_if, from
+// 6.trn_bridge: listed here, where it is first used.
 
 dll_pkg.sv
 dll_if.sv
+../6.trn_bridge/axis_if.sv
 dll_rx.sv
 dll_top.sv
 dll_tx.sv

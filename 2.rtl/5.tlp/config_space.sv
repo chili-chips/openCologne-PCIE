@@ -7,10 +7,12 @@
 //--------------------------------------------------------------------------
 // Description:
 //   config_space: the Type 0 configuration header, the PM, PCI Express and
-//   MSI capabilities, and the Vendor-Specific one with the link counters. It
-//   keeps error status and requests the error Messages.
+//   MSI capabilities, the Vendor-Specific one with the link counters, and
+//   AER at 100h (aer_cap). It keeps error status and requests the error
+//   Messages.
 //
-//   rst_n is tl_top's dl_up: every register clears on DL_Down.
+//   Resets: rst_n is tl_top's dl_up, so most registers clear on DL_Down.
+//   AER's status is sticky: it clears only on rst_sticky_n (mac_rst_n).
 //==========================================================================
 
 module config_space
@@ -20,22 +22,21 @@ module config_space
 (
     input  logic                         clk,
     input  logic                         rst_n,
+    input  logic                         rst_sticky_n,  // mac_rst_n: AER's sticky bits
     input  tl_cfg_acc_t                  acc,
     output logic        [          31:0] rdata,
     input  tl_id_t                       id,
     input  tl_sspl_t                     sspl,
     input  tl_err_t                      err,
     input  dl_err_t                      dl_err,        // the DLL's errors
-    input  cpl_err_t                     cpl_err,       // the DMA's failed reads
+    input  cpl_err_t                     cpl_err,       // the DMA's failed reads, stray Cpls
     input  logic                         rd_pend,       // the DMA has reads outstanding
     output logic                         cto_dis,       // Completion Timeout Disable
     input  link_cnt_t                    link_cnt,      // the link counters
-    output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // a DW written: its counter to 0
+    output logic        [LINK_CNT_N-1:0] link_cnt_clr,  // its bytes written: a counter to 0
     output err_inj_t                     inj,           // PLUS_ERR_INJ: the control word
     input  logic                         inj_made,      // ... a TLP went out corrupted
-    output logic                         msg_cor,
-    output logic                         msg_nonfatal,
-    output logic                         msg_fatal,
+    output err_msg_t                     msg,           // to cpl_gen
     output tl_cfg_t                      cfg,
     output tl_msi_t                      msi
 );
@@ -62,11 +63,11 @@ module config_space
   localparam logic [7:0] CAP_PCIE = 8'h50;
   localparam logic [7:0] CAP_MSI = 8'h90;  // after the PCIe Capability (50h to 8Bh)
   localparam logic [7:0] CAP_VSC = 8'hA0;  // after MSI (90h to 9Fh)
-  // VSC length in bytes: the header and 12 counters, + 2 DWs with PLUS_ERR_INJ
-  localparam logic [7:0] VSC_LEN = PLUS_ERR_INJ ? 8'h3C : 8'h34;
-  // Our VSC revisions: 1: 8-bit counters that stop at 255, A4h to AFh;
-  // 2: 32-bit counters that wrap, A4h to D3h; 3: 2 + error injection, D4h, D8h
-  localparam logic [7:0] VSC_REV = PLUS_ERR_INJ ? 8'h03 : 8'h02;
+  // VSC length in bytes: the header and the counters' 3 DWs, + 2 DWs with PLUS_ERR_INJ
+  localparam logic [7:0] VSC_LEN = PLUS_ERR_INJ ? 8'h18 : 8'h10;
+  // Our VSC revisions: 4: five 16-bit counters, A4h to ACh; 5: 4 + error
+  // injection, B0h and B4h. 1 to 3 had 12 counters
+  localparam logic [7:0] VSC_REV = PLUS_ERR_INJ ? 8'h05 : 8'h04;
   localparam logic [15:0] PM_CAPS = 16'h0003;
   localparam logic [15:0] PCIE_CAPS = 16'h0002;
 
@@ -107,10 +108,10 @@ module config_space
   logic         [31:0] bar2;
   logic         [31:0] bar3;
   logic         [31:0] int_reg;
-  logic         [31:0] msi_ctl;
-  logic         [31:0] msi_addr;
-  logic         [31:0] msi_uaddr;
-  logic         [31:0] msi_data;
+  msi_ctl_t            msi_ctl;
+  msi_addr_t           msi_addr;
+  logic         [31:0] msi_uaddr;  // the address's [63:32]: no fields
+  msi_data_t           msi_data;
   cfg_pm_dw_t          pm;
   cfg_dev_dw_t         dev;
   cfg_dev_dw_t         dev_rd;  // as read: Transactions Pending is live
@@ -142,16 +143,22 @@ module config_space
   logic                wr_msi_addr;
   logic                wr_msi_uaddr;
   logic                wr_msi_data;
+  dev_ctl2_t           wr_ctl2;  // a Device Control 2 write's low half
   cfg_pm_dw_t          pm_next;
 
-  logic                dl_cor;  // a Correctable error in the DLL
+  aer_ue_t             aer_ue;  // the errors, sorted for AER
+  aer_ue_t             aer_anf;
+  aer_ce_t             aer_ce;
+  logic                aer_hit;  // the access is to AER
+  logic         [31:0] aer_rdata;
+  logic                det_cor;  // Device Status bits to set
+  logic                det_nonfatal;
+  logic                det_fatal;
   logic                send_cor;
-  logic                ur_report;  // a posted UR, its reporting enabled
   logic                send_nonfatal;
   logic                send_fatal;
 
-  assign cfg.bus_number        = bus_number;
-  assign cfg.device_number     = device_number;
+  assign cfg.id                = '{bus: bus_number, device: device_number, func: 3'd0};
   assign cfg.memory_enable     = cmd.command.mem_space & (pm.csr.power_state == PM_D0);
   // Our choice: no Request in D3hot (MSI, DMA or SOC). 5.3.1.2/3 forbid one
   // in D1 and D2; 5.3.1.4.1 is silent on D3hot. The bit counts again in D0.
@@ -172,10 +179,10 @@ module config_space
   end
   assign cfg.dev_control = dev_ctl_use;
 
-  assign msi.enable      = msi_ctl[16];
+  assign msi.enable      = msi_ctl.enable;
   assign msi.uaddr       = msi_uaddr;
-  assign msi.addr        = msi_addr[31:2];
-  assign msi.data        = msi_data[15:0];
+  assign msi.addr        = msi_addr.addr;
+  assign msi.data        = msi_data.data;
 
   always_comb begin
     dev_cap                  = '0;
@@ -203,16 +210,12 @@ module config_space
     lnk_sta.speed      = SPEED_2G5;
   end
 
-  // the link counters: a DW each, R_CNT_FIRST (A4h) to R_CNT_LAST (D0h)
-  logic [LINK_CNT_N-1:0][31:0] cnt_dw;
-  logic                        cnt_hit;  // the access is to one of them
-  logic [ 3:0]                 cnt_off;  // ... which: 0 to LINK_CNT_N-1
-  assign                       cnt_dw  = link_cnt;
-  assign                       cnt_hit = (acc.regnum >= R_CNT_FIRST) & (acc.regnum <= R_CNT_LAST);
-  assign                       cnt_off = 4'(acc.regnum - R_CNT_FIRST);
+  // the link counters, two a DW: A4h, A8h, ACh (R_CNT0 to R_CNT2)
+  logic [2:0][31:0] cnt_dw;
+  assign            cnt_dw = link_cnt;
 
-  // Error injection (PLUS_ERR_INJ). D4h: control, every [31:16], mode [1:0].
-  // D8h: TLPs corrupted, read-only, wraps: the host takes differences.
+  // Error injection (PLUS_ERR_INJ). B0h: control, every [31:16], mode [1:0].
+  // B4h: TLPs corrupted, read-only, wraps: the host takes differences.
   logic [31:0] inj_cnt;
 
   if (PLUS_ERR_INJ) begin : g_inj
@@ -266,15 +269,18 @@ module config_space
       R_LNK_CTL:   rdata = lnk;
       R_LNK_CTL2:  rdata = lnk2;
       R_DEV_CAP2:  rdata = DEV_CAP2;
-      R_DEV_CTL2:  rdata = {27'd0, cto_dis, 4'd0};
-      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, CAP_VSC, CAP_ID_MSI};
+      R_DEV_CTL2:  rdata = {16'd0, dev_ctl2_t'{cto_dis: cto_dis, default: '0}};
+      R_MSI_CTL:   rdata = {msi_ctl[31:16] | MSI_CTL_RO, CAP_VSC, CAP_ID_MSI};  // head: constants
       R_MSI_ADDR:  rdata = msi_addr;
       R_MSI_UADDR: rdata = msi_uaddr;
       R_MSI_DATA:  rdata = msi_data;
       R_VSC:       rdata = {VSC_REV, VSC_LEN, 8'h00, CAP_ID_VSC};
+      R_CNT0:      rdata = cnt_dw[0];
+      R_CNT1:      rdata = cnt_dw[1];
+      R_CNT2:      rdata = cnt_dw[2];
     endcase
-    if (cnt_hit) begin
-      rdata = cnt_dw[cnt_off];
+    if (aer_hit) begin
+      rdata = aer_rdata;
     end
     // BAR1, BAR3 and error injection only with their option: else read 0
     if (PLUS_BAR1_PIO && acc.regnum == R_BAR1) begin
@@ -308,30 +314,75 @@ module config_space
   assign wr_msi_addr  = acc.write & (acc.regnum == R_MSI_ADDR);
   assign wr_msi_uaddr = acc.write & (acc.regnum == R_MSI_UADDR);
   assign wr_msi_data  = acc.write & (acc.regnum == R_MSI_DATA);
-  // A write to any byte of a counter's DW clears it (optional: they wrap)
+  assign wr_ctl2      = acc.wdata[15:0];
+
+  logic  unused_ctl2;  // Device Control 2: only Completion Timeout Disable is kept
+  assign unused_ctl2 = ^{wr_ctl2.rsvd, wr_ctl2.cpl_timeout};
+
+  // A write clears the counter under its bytes: counter i is half i % 2 of
+  // DW i / 2 (optional: they wrap)
+  logic [2:0] wr_cnt;  // a write to A4h, A8h, ACh
+  logic [1:0] wr_half;  // ... to its [15:0], its [31:16]
+
+  assign wr_cnt[0] = acc.write & (acc.regnum == R_CNT0);
+  assign wr_cnt[1] = acc.write & (acc.regnum == R_CNT1);
+  assign wr_cnt[2] = acc.write & (acc.regnum == R_CNT2);
+  assign wr_half   = {acc.be[3] | acc.be[2], acc.be[1] | acc.be[0]};
+
   always_comb begin
     for (int i = 0; i < LINK_CNT_N; i++) begin
-      link_cnt_clr[i] = acc.write & (|acc.be) & cnt_hit & (cnt_off == 4'(i));
+      link_cnt_clr[i] = wr_cnt[i/2] & wr_half[i%2];
     end
   end
   assign pm_next = cfg_write_merge(pm, acc.wdata, acc.be, PM_WMASK);
 
-  // Error signaling by Figure 6-2 (6.2.5), no AER; the table is in README.md.
-  // Advisory Non-Fatal, no Message: a non-posted UR, a poisoned TLP whose data
-  // goes on. Non-Fatal: a poisoned MWr dropped, a Completion Timeout (the DMA
-  // does not retry). A UR or CA Completion: Status bits only, for the driver.
-  // ERR_COR goes by its own enable, not by SERR#.
-  assign dl_cor = dl_err.receiver
-                | dl_err.bad_tlp
-                | dl_err.bad_dllp
-                | dl_err.replay_rollover
-                | dl_err.replay_timeout;
-  assign send_cor = dl_cor & dev.control.corr_report_en;
-  assign ur_report = err.ur & (dev.control.ur_report_en | cmd.command.serr_en);
-  assign send_nonfatal = (err.poison_mwr | cpl_err.timeout | ur_report)
-                       & (dev.control.nonfatal_report_en | cmd.command.serr_en);
-  assign send_fatal = (err.malformed | err.overflow | dl_err.protocol)
-                    & (dev.control.fatal_report_en | cmd.command.serr_en);
+  // Errors, sorted for AER (aer_cap: Figure 6-2); the table is in README.md.
+  // Advisory Non-Fatal (6.2.3.2.4): a non-posted UR, answered with a UR
+  // Completion; a poisoned TLP whose data goes on; an Unexpected
+  // Completion. Non-Fatal: a posted UR, a poisoned MWr dropped, a Completion
+  // Timeout (the DMA does not retry). A UR or CA Completion: Status bits
+  // only, for the driver (6.2.3.2.5).
+  always_comb begin
+    aer_ue                 = '0;
+    aer_ue.dl_protocol     = dl_err.protocol;
+    aer_ue.poisoned        = err.poison_mwr;
+    aer_ue.cpl_timeout     = cpl_err.timeout;
+    aer_ue.overflow        = err.overflow;
+    aer_ue.malformed       = err.malformed;
+    aer_ue.ur              = err.ur;
+
+    // a UR outranks the poison of its TLP (6.2.3.2.3)
+    aer_anf                = '0;
+    aer_anf.ur             = err.ur_np;
+    aer_anf.poisoned       = err.poisoned & ~(err.poison_mwr | err.ur | err.ur_np);
+    aer_anf.unexp_cpl      = cpl_err.unexpected;
+
+    aer_ce                 = '0;
+    aer_ce.receiver        = dl_err.receiver;
+    aer_ce.bad_tlp         = dl_err.bad_tlp;
+    aer_ce.bad_dllp        = dl_err.bad_dllp;
+    aer_ce.replay_rollover = dl_err.replay_rollover;
+    aer_ce.replay_timeout  = dl_err.replay_timeout;
+  end
+
+  aer_cap u_aer (
+      .clk           (clk),
+      .rst_n         (rst_sticky_n),
+      .acc           (acc),
+      .hit           (aer_hit),
+      .rdata         (aer_rdata),
+      .ue            (aer_ue),
+      .anf           (aer_anf),
+      .ce            (aer_ce),
+      .dev_ctl       (dev.control),
+      .serr_en       (cmd.command.serr_en),
+      .det_cor       (det_cor),
+      .det_nonfatal  (det_nonfatal),
+      .det_fatal     (det_fatal),
+      .send_cor      (send_cor),
+      .send_nonfatal (send_nonfatal),
+      .send_fatal    (send_fatal)
+  );
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -373,23 +424,19 @@ module config_space
         dev <= cfg_write_merge(dev, acc.wdata, acc.be, DEV_WMASK)
             & ~cfg_w1c(acc.wdata, acc.be, DEV_W1C);
       end
-      if (err.ur) begin
-        dev.status.nonfatal_detected <= 1'b1;
-        dev.status.ur_detected       <= 1'b1;
+      // by Figure 6-2 (aer_cap), whatever the AER masks (7.8.5). Every UR,
+      // posted or not, sets UR Detected.
+      if (det_cor) begin
+        dev.status.corr_detected <= 1'b1;
       end
-      // A non-posted UR sets UR Detected (7.8.5 bit 3, 6.2.6), though Figure
-      // 6-2 ends Advisory Non-Fatal before it; nothing else without AER
-      if (err.ur_np) begin
-        dev.status.ur_detected <= 1'b1;
-      end
-      if (err.poison_mwr || cpl_err.timeout) begin
+      if (det_nonfatal) begin
         dev.status.nonfatal_detected <= 1'b1;
       end
-      if (err.malformed || err.overflow || dl_err.protocol) begin
+      if (det_fatal) begin
         dev.status.fatal_detected <= 1'b1;
       end
-      if (dl_cor) begin
-        dev.status.corr_detected <= 1'b1;
+      if (err.ur || err.ur_np) begin
+        dev.status.ur_detected <= 1'b1;
       end
     end
   end
@@ -453,7 +500,7 @@ module config_space
         msi_data <= cfg_write_merge(msi_data, acc.wdata, acc.be, MSI_DATA_WMASK);
       end
       if (wr_dev2 && acc.be[0]) begin
-        cto_dis <= acc.wdata[4];
+        cto_dis <= wr_ctl2.cto_dis;
       end
       if (wr_lnk2) begin
         lnk2 <= cfg_write_merge(lnk2, acc.wdata, acc.be, LNK2_WMASK);
@@ -463,14 +510,10 @@ module config_space
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      msg_cor      <= 1'b0;
-      msg_nonfatal <= 1'b0;
-      msg_fatal    <= 1'b0;
+      msg <= '0;
     end
     else begin
-      msg_cor      <= send_cor;
-      msg_nonfatal <= send_nonfatal;
-      msg_fatal    <= send_fatal;
+      msg <= '{fatal: send_fatal, nonfatal: send_nonfatal, cor: send_cor};
     end
   end
 
@@ -480,8 +523,8 @@ module config_space
       device_number <= 5'h00;
     end
     else if (id.capture) begin
-      bus_number    <= id.bus;
-      device_number <= id.device;
+      bus_number    <= id.target.bus;
+      device_number <= id.target.device;
     end
   end
 

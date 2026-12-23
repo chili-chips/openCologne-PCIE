@@ -71,27 +71,28 @@ package dll_pkg;
   typedef logic [7:0] fc_hdr_t;
   typedef logic [11:0] fc_data_t;
 
-  // A TLP beat, TL -> DLL: one word and its place in the TLP
-  typedef struct packed {
-    logic       valid;  // [67]
-    logic       first;  // [66]
-    logic       last;   // [65]
-    logic       half;   // [64]   the last word holds one DW (retry_buffer places END)
-    pipe_data_t data;   // [63:0]
-  } tlp_beat_t;
+  // ---- TLP beats, TL <-> DLL: axis_if, a 64-bit word a beat ----------------------
+  // A TLP's first beat is the one after tlast: no flag for it. A TLP has 2
+  // beats at least (a 3-DW header), so first and last never meet; only one
+  // received and cut short can be one word.
+  // tkeep: both DWs, or DW0 alone on the last beat of an odd number of DWs.
+  // The RAMs keep it as one bit, half: 8 bits there would say no more.
+  localparam logic [7:0] TLP_KEEP_ALL = 8'hFF;
+  localparam logic [7:0] TLP_KEEP_DW0 = 8'h0F;
 
-  // A received TLP on its way to the TL, word by word. ok: good and next in
-  // sequence, with the last word or one clock later; a TLP without it does
-  // not count. half: as in tlp_beat_t (END in byte 11, not 7), for the TL's
-  // Length check to the DW (2.2.2).
-  typedef struct packed {
-    logic       valid;  // [68]
-    logic       first;  // [67]
-    logic       last;   // [66]
-    logic       half;   // [65]
-    logic       ok;     // [64]
-    pipe_data_t data;   // [63:0]
-  } tlp_rx_t;
+  function automatic logic [7:0] half_to_keep(input logic half);
+    return half ? TLP_KEEP_DW0 : TLP_KEEP_ALL;
+  endfunction
+
+  // half: not every byte kept
+  function automatic logic keep_to_half(input logic [7:0] keep);
+    return keep != TLP_KEEP_ALL;
+  endfunction
+
+  // for the assertions at each store: TLP_KEEP_DW0 only on a last beat
+  function automatic logic keep_ok(input logic [7:0] keep, input logic last);
+    return (keep == TLP_KEEP_ALL) | (last & (keep == TLP_KEEP_DW0));
+  endfunction
 
   // A TLP's sequence number (12 bits)
   typedef logic [11:0] seq_num_t;

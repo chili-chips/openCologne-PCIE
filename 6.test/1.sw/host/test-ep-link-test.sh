@@ -12,13 +12,13 @@
 #   hold the capabilities the tool looks for, BAR0 is a 4 KB file. Each case
 #   sets up one fault and checks the exit code (0 PASS, 1 FAIL): a dead EP
 #   (reads all ones), no read checked, an uncorrectable error, a retrain, a
-#   kernel AER counter that grows, an EP link counter that grows (also across
-#   its wrap from FFFF_FFFFh), and an older EP (link counters revision 1),
-#   which is not judged on them. It also checks the BER line, -c's 32-bit
-#   values and what the tool must not do: write the root port's AER status
-#   while Linux's AER driver owns it (its aer_dev_* files), clear the EP's
-#   link counters, print nan with -m 0. Built with gcc -Wall -Wextra and
-#   ASan/UBSan.
+#   kernel AER counter that grows, an EP link counter that grows (each of
+#   the five, also across its wrap from FFFFh), an error in the EP's AER, and
+#   an older EP (link counters revision 3), whose counters are not read. It
+#   also checks the BER line, -c's 16-bit values and what the tool must not
+#   do: write the root port's AER status while Linux's AER driver owns it
+#   (its aer_dev_* files), clear the EP's link counters, print nan with -m 0.
+#   Built with gcc -Wall -Wextra and ASan/UBSan.
 #
 #   Usage: bash test-ep-link-test.sh [ep-link-test.c]   (Linux or WSL: gcc,
 #          python3; default: the one next to it)
@@ -40,14 +40,15 @@ D=$T/devices/pci0000:00/$RP
 
 # the mock: a fresh tree for each case. Root port: PCIe capability at 40h
 # (Link Status 0011h: 2.5 GT/s, x1), AER at 100h; EP: the link counters'
-# Vendor-Specific Capability at 40h, revision 2 (twelve 32-bit counters at
-# 44h to 70h), its counters all 5; "mock 1": revision 1 (twelve bytes at 44h)
+# Vendor-Specific Capability at 40h, revision 4 (five 16-bit counters, two a
+# DW at 44h to 4Ch), its counters all 5, and AER at 100h; "mock 5": revision
+# 5 (and error injection, 50h and 54h); "mock 3": an older bitstream
 mock() {
     rm -rf "$T/devices" "$T/bus"
     mkdir -p "$D/$EP" "$T/bus"
     ln -s "$D" "$T/bus/$RP"
     ln -s "$D/$EP" "$T/bus/$EP"
-    python3 - "$D" "$EP" "${1:-2}" << 'PY'
+    python3 - "$D" "$EP" "${1:-4}" << 'PY'
 import struct, sys
 d, ep, rev = sys.argv[1], sys.argv[2], int(sys.argv[3])
 rp = bytearray(4096)
@@ -58,12 +59,13 @@ rp[0x100:0x104] = struct.pack('<I', 0x00010001)
 open(d + '/config', 'wb').write(rp)
 e = bytearray(4096)
 e[0x34] = 0x40
-if rev >= 2:
-    e[0x40:0x44] = struct.pack('<I', 0x033C0009 if rev == 3 else 0x02340009)
-    e[0x44:0x74] = struct.pack('<12I', *[5] * 12)
+if rev >= 4:
+    e[0x40:0x44] = struct.pack('<I', 0x05180009 if rev == 5 else 0x04100009)
+    e[0x44:0x4E] = struct.pack('<5H', *[5] * 5)
 else:
-    e[0x40:0x44] = struct.pack('<I', 0x01100009)
-    e[0x44:0x50] = bytes([5] * 12)
+    e[0x40:0x44] = struct.pack('<I', 0x033C0009)
+    e[0x44:0x7C] = struct.pack('<14I', *[5] * 14)
+e[0x100:0x104] = struct.pack('<I', 0x00010001)
 open(d + '/' + ep + '/config', 'wb').write(e)
 open(d + '/' + ep + '/resource0', 'wb').write(bytes(4096))
 PY
@@ -82,6 +84,11 @@ aer_files() {
 # 32-bit little-endian value into a file at an offset
 poke() {
     python3 -c "import struct,sys; f=open(sys.argv[1],'r+b'); f.seek(int(sys.argv[2],0)); f.write(struct.pack('<I',int(sys.argv[3],0)))" "$@"
+}
+
+# 16 bits: one link counter
+poke16() {
+    python3 -c "import struct,sys; f=open(sys.argv[1],'r+b'); f.seek(int(sys.argv[2],0)); f.write(struct.pack('<H',int(sys.argv[3],0)))" "$@"
 }
 
 # a file's modification time, ns: a write of the same bytes changes it too
@@ -148,38 +155,61 @@ run "AER driver bound, a non-fatal error counted" 1 -i 3 -t 0
 
 mock
 run "healthy EP: a BER bound" 0 -i 2 -t 0
-must "  ...BER < 3/bits, no error" grep -q 'EP RX: .*(2.5 GT/s x1, 10 bits a symbol), 0 code + disparity errors: BER < [56][.0-9]*e-10' "$T/out"
+must "  ...BER < 3/bits, no error" grep -q 'EP RX: .*(2.5 GT/s x1, 10 bits a symbol), 0 code errors: BER < [56][.0-9]*e-10' "$T/out"
+
+# each counter where the layout puts it: A4h [15:0] code errors to ACh [15:0]
+# link downs (here 44h to 4Ch)
+off=(0x44 0x46 0x48 0x4A 0x4C)
+name=("code errors" "Naks received" "Recoveries" "replay timeouts" "link downs")
+for i in 0 1 2 3 4; do
+    mock
+    ( sleep 1.5; poke16 "$D/$EP/config" "${off[$i]}" 7 ) &   # 5 -> 7
+    run "EP link counter grows: ${name[$i]}" 1 -i 3 -t 0
+    must "  ...reported" grep -q "FAIL: the EP counted ${name[$i]}" "$T/out"
+    must "  ...by 2" grep -q "${name[$i]} 2" "$T/out"
+done
+must "  ...code errors in the BER" grep -q ' 0 code errors: BER' "$T/out"
 
 mock
-( sleep 1.5; poke "$D/$EP/config" 0x4C 7 ) &        # code errors 5 -> 7
-run "EP link counter grows" 1 -i 3 -t 0
-must "  ...reported" grep -q 'FAIL: the EP counted code errors' "$T/out"
-must "  ...in the BER" grep -q ' 2 code + disparity errors' "$T/out"
+( sleep 1.5; poke16 "$D/$EP/config" 0x44 7 ) &
+run "EP code errors in the BER" 1 -i 3 -t 0
+must "  ...2 counted" grep -q ' 2 code errors: BER' "$T/out"
 
 mock
-poke "$D/$EP/config" 0x50 0xFFFFFFFE                 # disparity errors near the top
-( sleep 1.5; poke "$D/$EP/config" 0x50 0x00000003 ) &  # ... and past it: 5 more
+poke16 "$D/$EP/config" 0x48 0xFFFE                   # Recoveries near the top
+( sleep 1.5; poke16 "$D/$EP/config" 0x48 0x0003 ) &  # ... and past it: 5 more
 run "EP link counter wraps" 1 -i 3 -t 0
-must "  ...5 counted, mod 2^32" grep -q 'disparity errors 5,' "$T/out"
+must "  ...5 counted, mod 2^16" grep -q 'Recoveries 5,' "$T/out"
+must "  ...its neighbours untouched" grep -q 'Naks received 0, Recoveries 5, replay timeouts 0' "$T/out"
 
-mock 1
-( sleep 1.5; poke "$D/$EP/config" 0x44 0x05050506 ) &  # revision 1: L0 exits 5 -> 6
-run "older EP (revision 1): counters not judged" 0 -i 3 -t 0
-must "  ...a note" grep -q 'revision 1' "$T/out"
-must "  ...no BER" bash -c "! grep -q 'EP RX:' '$T/out'"
+mock
+( sleep 1.5; poke "$D/$EP/config" 0x110 0x00000040 ) &  # the EP's AER: a Bad TLP
+run "EP AER: a correctable error" 1 -i 3 -t 0
+must "  ...reported" grep -q "FAIL: correctable errors in the EP's AER" "$T/out"
+
+mock
+poke "$D/$EP/config" 0x104 0x00001000                 # the EP's AER: a Poisoned TLP
+run "EP AER: an uncorrectable error" 1 -i 2 -t 0
+must "  ...reported" grep -q "FAIL: uncorrectable errors in the EP's AER" "$T/out"
 
 mock 3
+( sleep 1.5; poke "$D/$EP/config" 0x44 6 ) &
+run "older EP (revision 3): counters not read" 0 -i 3 -t 0
+must "  ...a note" grep -q 'revision 3, an older bitstream: not read' "$T/out"
+must "  ...no BER" bash -c "! grep -q 'EP RX:' '$T/out'"
+
+mock 5
 aer_cor() {  # the AER driver's files, bad TLPs and receiver errors as given
     printf 'RxErr %d\nBadTLP %d\nBadDLLP 0\nRollover 0\nTimeout 0\nTOTAL_ERR_COR 0\n' "$1" "$2" > "$D/aer_dev_correctable"
 }
 aer_files 0
-( sleep 1; poke "$D/$EP/config" 0x78 3; poke "$D/$EP/config" 0x64 8; aer_cor 0 3 ) &  # 3 corrupted, Naked, counted
+( sleep 1; poke "$D/$EP/config" 0x54 3; poke16 "$D/$EP/config" 0x46 8; aer_cor 0 3 ) &  # 3 corrupted, Naked, counted
 run "-e 1: each corrupted TLP counted by EP and root port" 0 -e 1:100 -i 0 -t 2 -n 100 -m 0
 must "  ...a host RX bound" grep -q 'host RX .*the root port shown to count each one' "$T/out"
 
-mock 3
+mock 5
 aer_files 0
-( sleep 1; poke "$D/$EP/config" 0x78 3; poke "$D/$EP/config" 0x64 8; aer_cor 0 2 ) &  # the root port misses one
+( sleep 1; poke "$D/$EP/config" 0x54 3; poke16 "$D/$EP/config" 0x46 8; aer_cor 0 2 ) &  # the root port misses one
 run "-e 1: the root port misses one" 1 -e 1:100 -i 0 -t 2 -n 100 -m 0
 must "  ...reported" grep -q 'FAIL: the root port did not count each corrupted TLP' "$T/out"
 
@@ -188,8 +218,10 @@ run "-e on an EP without error injection" 2 -e 1 -i 0 -t 1
 
 mock
 poke "$D/$EP/config" 0x48 0xDEADBEEF
-run "-c: 32-bit values" 0 -c
-must "  ...printed whole" grep -q 'link downs *3735928559' "$T/out"
+run "-c: 16-bit values, two a DW" 0 -c
+must "  ...Recoveries" grep -q 'Recoveries *48879' "$T/out"
+must "  ...replay timeouts" grep -q 'replay timeouts *57005' "$T/out"
+must "  ...the EP's AER" grep -q 'AER correctable *0x00000000' "$T/out"
 
 mock
 t0=$(mtime "$D/$EP/config")

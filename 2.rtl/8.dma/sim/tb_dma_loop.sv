@@ -35,16 +35,15 @@
 
 module tb_dma_loop
   import top_pkg::*;
+  import dma_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
   import rnd_pkg::*;
 ;
 
   localparam int CLK_PERIOD = 10;
-  localparam int MAX_DW = 128;
-  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // free_words walks between these
+  localparam int FREE_LO = TRN_TLP_MAX_BEATS - 16;  // tl_free walks between these
   localparam int FREE_HI = TRN_TLP_MAX_BEATS + 40;
-  localparam int CW = $clog2(MAX_DW) + 1;
   localparam int LW = $clog2(256 + 1);
   localparam int TO_W = 13;  // longer than the TL model ever holds an MRd back
   localparam int TO_MAX = 3 * (1 << TO_W);
@@ -65,18 +64,8 @@ module tb_dma_loop
 
   // ---- The registers, as the driver writes them --------------------------------
 
-  typedef struct {
-    logic [31:0] value_hi;
-    logic [31:0] value_lo;
-    logic [31:0] addr_msb;  // table_we's value
-    logic        we_stb;
-    logic        loop_prog_n;
-    logic        reset_stb;
-    logic        enable;
-  } regs_t;
-
-  regs_t rr = '{default: '0};  // Reader
-  regs_t wr = '{default: '0};  // Writer
+  dma_chan_ctl_t rr = '0;  // Reader (dma_pkg)
+  dma_chan_ctl_t wr = '0;  // Writer
   logic [12:0] mps = 13'd128;
   logic [12:0] mrrs = 13'd512;
 
@@ -84,100 +73,93 @@ module tb_dma_loop
 
   logic [31:0] r_ls, w_ls;
   logic [LW-1:0] r_level, w_level;
-  logic r_pvld, r_prdy, r_plast, r_pirq, r_pfirst, w_pvld, w_prdy, w_plast, w_pirq, w_pfirst;
-  dma_addr_t r_paddr, w_paddr;
-  logic [ 9:0] r_pwords, w_pwords;
   logic r_ret, r_ret_first, r_irq, r_idle, w_ret, w_ret_first, w_irq, w_idle;
 
+  axis_if #(.DATA_W(DMA_PIECE_W)) r_pc ();
+  axis_if #(.DATA_W(DMA_PIECE_W)) w_pc ();
+
   dma_table u_rtab (
-      .clk(clk), .rst_n(rst_n), .max_bytes(mrrs), .value_hi(rr.value_hi), .value_lo(rr.value_lo),
-      .addr_msb(rr.addr_msb), .we_stb(rr.we_stb),
-      .loop_prog_n(rr.loop_prog_n), .reset_stb(rr.reset_stb), .loop_status(r_ls), .level(r_level),
-      .pc_vld(r_pvld), .pc_rdy(r_prdy), .pc_addr(r_paddr), .pc_words(r_pwords), .pc_last(r_plast),
-      .pc_irq_dis(r_pirq), .pc_first(r_pfirst), .retire(r_ret), .retire_first(r_ret_first)
+      .clk(clk), .rst_n(rst_n), .max_bytes(mrrs), .ctl(rr),
+      .loop_status(r_ls), .level(r_level),
+      .m_axis_pc(r_pc), .retire(r_ret), .retire_first(r_ret_first)
   );
 
   dma_table u_wtab (
-      .clk(clk), .rst_n(rst_n), .max_bytes(mps), .value_hi(wr.value_hi), .value_lo(wr.value_lo),
-      .addr_msb(wr.addr_msb), .we_stb(wr.we_stb),
-      .loop_prog_n(wr.loop_prog_n), .reset_stb(wr.reset_stb), .loop_status(w_ls), .level(w_level),
-      .pc_vld(w_pvld), .pc_rdy(w_prdy), .pc_addr(w_paddr), .pc_words(w_pwords), .pc_last(w_plast),
-      .pc_irq_dis(w_pirq), .pc_first(w_pfirst), .retire(w_ret), .retire_first(w_ret_first)
+      .clk(clk), .rst_n(rst_n), .max_bytes(mps), .ctl(wr),
+      .loop_status(w_ls), .level(w_level),
+      .m_axis_pc(w_pc), .retire(w_ret), .retire_first(w_ret_first)
   );
 
-  logic          q_vld, q_rdy, t_vld, t_rdy, t_last, t_err, unexpected;
   cpl_err_t      cpl_err;
-  dma_addr_t     q_addr;
-  logic [CW-1:0] q_dw;
-  logic   [63:0] t_dat;
-  logic          s_vld, s_rdy;
-  logic   [63:0] s_dat;
-  logic          mrd_vld, mrd_rdy, wrc_vld, wrc_rdy, wd_vld, wd_rdy;
-  dma_addr_t     mrd_addr, wrc_addr;
-  logic [CW-1:0] mrd_dw, wrc_dw;
-  logic   [ 7:0] mrd_tag;
-  logic   [63:0] wd_dat;
 
-  trn_rx_if cpl ();
-  trn_tx_if tx_tl ();
-  trn_tx_if tx_dn ();
-  trn_tx_if tx_csr ();
+  axis_if #(.DATA_W(DMA_REQ_W)) rd_req ();
+  axis_if #(.DATA_W(DMA_MRD_W)) mrd ();
+  axis_if #(.DATA_W(DMA_RD_W)) rd_dat ();
+  axis_if #(.DATA_W(DMA_WORD_W)) strm ();  // the loopback
+  axis_if #(.DATA_W(DMA_REQ_W)) wr_req ();
+  axis_if #(.DATA_W(DMA_WORD_W)) wr_dat ();
+
+  localparam core_rx_user_t CPL_USER = '{dma_csr: 1'b0, cpl: 1'b1, bar_hit: '0};  // a Completion
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) cpl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_tl ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_dn ();
+  axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_csr ();
+  trn_words_t tl_free;  // the TL's free TX beats
 
   dma_reader u_reader (
       .clk(clk), .rst_n(rst_n), .enable(rr.enable), .idle(r_idle),
-      .pc_vld(r_pvld), .pc_rdy(r_prdy), .pc_addr(r_paddr), .pc_words(r_pwords), .pc_last(r_plast),
-      .pc_irq_dis(r_pirq), .pc_first(r_pfirst), .retire(r_ret), .retire_first(r_ret_first), .irq(r_irq),
-      .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw), .t_vld(t_vld), .t_rdy(t_rdy),
-      .t_dat(t_dat), .t_last(t_last), .t_err(t_err), .src_vld(s_vld), .src_rdy(s_rdy), .src_dat(s_dat)
+      .s_axis_pc(r_pc), .retire(r_ret), .retire_first(r_ret_first), .irq(r_irq),
+      .m_axis_req(rd_req), .s_axis_rd(rd_dat), .m_axis_dma(strm)
   );
 
   // the TL sends an MRd: here a clock after dma_tags hands it on (it times
   // out from then)
   logic       mrd_go = 1'b0;
   logic [7:0] go_tag = '0;
+  dma_mrd_t   mrd_w;
+  assign mrd_w = dma_mrd_t'(mrd.tdata);
   always @(posedge clk) begin
-    mrd_go <= mrd_vld & mrd_rdy;
-    go_tag <= mrd_tag;
+    mrd_go <= mrd.tvalid & mrd.tready;
+    go_tag <= mrd_w.tag;
   end
 
   dma_tags #(
       .TO_W(TO_W)
   ) u_tags (
-      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .sent(mrd_go), .sent_drop(1'b0), .sent_tag(go_tag), .req_vld(q_vld), .req_rdy(q_rdy), .req_addr(q_addr), .req_dw(q_dw),
-      .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy), .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .cpl(cpl),
-      .out_vld(t_vld), .out_rdy(t_rdy), .out_dat(t_dat), .out_last(t_last), .out_err(t_err),
-      .pend(/*LINT:OK*/), .cpl_err(cpl_err), .unexpected(unexpected)
+      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .to_en(1'b1), .sent(mrd_go), .sent_drop(1'b0),
+      .sent_tag(go_tag), .s_axis_req(rd_req), .m_axis_mrd(mrd), .cpl(cpl),
+      .m_axis_rd(rd_dat),
+      .pend(/*LINT:OK*/), .cpl_err(cpl_err)
   );
 
   // loopback: the Reader's stream into the Writer
   dma_writer u_writer (
       .clk(clk), .rst_n(rst_n), .enable(wr.enable), .clr(wr.reset_stb), .idle(w_idle),
-      .pc_vld(w_pvld), .pc_rdy(w_prdy), .pc_addr(w_paddr), .pc_words(w_pwords), .pc_last(w_plast),
-      .pc_irq_dis(w_pirq), .pc_first(w_pfirst), .retire(w_ret), .retire_first(w_ret_first), .irq(w_irq),
-      .snk_vld(s_vld), .snk_rdy(s_rdy), .snk_dat(s_dat), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
-      .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat)
+      .s_axis_pc(w_pc), .retire(w_ret), .retire_first(w_ret_first), .irq(w_irq),
+      .s_axis_dma(strm), .m_axis_wr(wr_req), .m_axis_wd(wr_dat)
   );
 
-  // No backlog limit: this TL model's free_words stays near one TLP. Infinite NP
+  // No backlog limit: this TL model's tl_free stays near one TLP. Infinite NP
   // credits: no read waits for one. tb_dma_tx checks both.
   dma_tx #(
       .BACKLOG(0)
   ) u_tx (
-      .clk(clk), .rst_n(rst_n), .requester_id(REQ_ID), .bme(1'b1), .dn_req(1'b0), .fc_nph(8'h7F), .nph_in(1'b0), .mrd_vld(mrd_vld), .mrd_rdy(mrd_rdy),
-      .mrd_addr(mrd_addr), .mrd_dw(mrd_dw), .mrd_tag(mrd_tag), .wr_vld(wrc_vld), .wr_rdy(wrc_rdy),
-      .wr_addr(wrc_addr), .wr_dw(wrc_dw), .wd_vld(wd_vld), .wd_rdy(wd_rdy), .wd_dat(wd_dat),
-      .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_dn(tx_dn)
+      .clk(clk), .rst_n(rst_n), .id(REQ_ID), .bme(1'b1), .dn_req(1'b0), .fc_nph(8'h7F),
+      .nph_in(1'b0), .s_axis_mrd(mrd), .s_axis_wr(wr_req), .s_axis_wd(wr_dat),
+      .tx_csr(tx_csr), .tx_tl(tx_tl), .tx_tl_free(tl_free), .tx_dn(tx_dn), .tx_dn_free(  /*LINT:OK*/)
   );
 
-  assign tx_csr.vld = 1'b0;
-  assign tx_csr.sof = 1'b0;
-  assign tx_csr.eof = 1'b0;
-  assign tx_csr.dat = '0;
+  assign tx_csr.tvalid = 1'b0;
+  assign tx_csr.tlast  = 1'b0;
+  assign tx_csr.tdata  = '0;
+  assign tx_csr.tkeep  = '1;
+  assign tx_csr.tuser  = '0;
 
-  assign tx_dn.vld = 1'b0;
-  assign tx_dn.sof = 1'b0;
-  assign tx_dn.eof = 1'b0;
-  assign tx_dn.dat = '0;
+  assign tx_dn.tvalid = 1'b0;
+  assign tx_dn.tlast  = 1'b0;
+  assign tx_dn.tdata  = '0;
+  assign tx_dn.tkeep  = '1;
+  assign tx_dn.tuser  = '0;
 
   // ---- The host: memory, MRds answered, MemWrs taken ---------------------------
 
@@ -212,19 +194,19 @@ module tb_dma_loop
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      tx_tl.rdy        <= 1'b0;
-      tx_tl.free_words <= trn_words_t'(40);
+      tx_tl.tready <= 1'b0;
+      tl_free      <= trn_words_t'(40);
     end
     else begin
       if ((urnd() % 2) == 0) begin
-        automatic int f = int'(tx_tl.free_words) + ((urnd() % 2) ? 1 : -1);
-        tx_tl.free_words <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
+        automatic int f = int'(tl_free) + ((urnd() % 2) ? 1 : -1);
+        tl_free <= trn_words_t'((f < FREE_LO) ? FREE_LO : (f > FREE_HI) ? FREE_HI : f);
       end
-      if (tx_tl.vld && tx_tl.rdy) begin
-        got.push_back(tx_tl.dat[63:32]);
-        got.push_back(tx_tl.dat[31:0]);
-        tl_mid <= ~tx_tl.eof;
-        if (tx_tl.eof) begin
+      if (tx_tl.tvalid && tx_tl.tready) begin
+        got.push_back(tx_tl.tdata[31:0]);
+        got.push_back(tx_tl.tdata[63:32]);
+        tl_mid <= ~tx_tl.tlast;
+        if (tx_tl.tlast) begin
           automatic dw0_t        h = dw0_t'(got[0]);
           automatic int          n = int'(tlp_length_dw(h));
           automatic bit          h4 = h.fmt[0];  // a 4-DW header
@@ -273,19 +255,18 @@ module tb_dma_loop
           got.delete();
         end
       end
-      if ((tx_tl.vld && tx_tl.rdy) ? !tx_tl.eof : tl_mid) tx_tl.rdy <= 1'b1;
-      else tx_tl.rdy <= (tx_tl.free_words >= trn_words_t'(TRN_TLP_MAX_BEATS));
+      if ((tx_tl.tvalid && tx_tl.tready) ? !tx_tl.tlast : tl_mid) tx_tl.tready <= 1'b1;
+      else tx_tl.tready <= (tl_free >= trn_words_t'(TRN_TLP_MAX_BEATS));
     end
   end
 
   // CplDs: a random open read a TLP, split at its RCB
   initial begin
-    cpl.vld = 1'b0;
-    cpl.eof = 1'b0;
-    cpl.dat = '0;
-    cpl.bar_hit = '0;
-    cpl.cpl = 1'b1;
-    cpl.dma_csr = 1'b0;
+    cpl.tvalid = 1'b0;
+    cpl.tlast  = 1'b0;
+    cpl.tdata  = '0;
+    cpl.tkeep  = '1;
+    cpl.tuser  = CPL_USER;
     forever begin
       @(posedge clk);
       if (jobs.size() != 0 && (urnd() % 2) == 0) begin
@@ -318,13 +299,13 @@ module tb_dma_loop
         jobs[i].sent += n;
         if (jobs[i].sent == jobs[i].dw) jobs.delete(i);
         for (int k = 0; k < d.size(); k += 2) begin
-          cpl.dat <= {d[k], (k + 1 < d.size()) ? d[k+1] : 32'h0};
-          cpl.eof <= (k + 2 >= d.size());
-          cpl.vld <= 1'b1;
+          cpl.tdata  <= {(k + 1 < d.size()) ? d[k+1] : 32'h0, d[k]};
+          cpl.tlast  <= (k + 2 >= d.size());
+          cpl.tvalid <= 1'b1;
           @(posedge clk);
         end
-        cpl.vld <= 1'b0;
-        cpl.eof <= 1'b0;
+        cpl.tvalid <= 1'b0;
+        cpl.tlast  <= 1'b0;
       end
     end
   end
@@ -339,7 +320,7 @@ module tb_dma_loop
   int tx_stall = 0;
 
   always @(negedge clk) begin
-    if (aim_cut && wrc_vld && wrc_rdy) begin
+    if (aim_cut && wr_req.tvalid && wr_req.tready) begin
       wr.enable = 1'b0;
       aim_cut   = 0;
       n_cut++;
@@ -347,7 +328,7 @@ module tb_dma_loop
   end
 
   always @(posedge clk) begin
-    if (tl_mid && !(tx_tl.vld && tx_tl.rdy)) begin
+    if (tl_mid && !(tx_tl.tvalid && tx_tl.tready)) begin
       tx_stall++;
       if (tx_stall == TX_STALL_MAX) begin
         $error("a TLP begun on TX has not ended in %0d clocks: TX hangs", TX_STALL_MAX);
@@ -367,14 +348,14 @@ module tb_dma_loop
     if (w_ret) n_wret++;
     if (r_irq) n_rirq++;
     if (w_irq) n_wirq++;
-    if (unexpected) n_unexp++;
+    if (cpl_err.unexpected) n_unexp++;
     if (cpl_err.timeout) n_to++;
     if (cpl_err.ur) n_ur++;
   end
 
   // ---- The driver ----------------------------------------------------------------
 
-  task automatic push(ref regs_t r, input logic [63:0] a, input int len, input bit irq_dis);
+  task automatic push(ref dma_chan_ctl_t r, input logic [63:0] a, input int len, input bit irq_dis);
     r.value_hi = {6'd0, 1'b1, irq_dis, 24'(len)};  // last_disable, as the driver sets it
     r.value_lo = a[31:0];
     r.addr_msb = a[63:32];  // with table_we, as the driver writes it
@@ -385,7 +366,7 @@ module tb_dma_loop
     r.we_stb = 1'b0;
   endtask
 
-  task automatic strobe_reset(ref regs_t r);
+  task automatic strobe_reset(ref dma_chan_ctl_t r);
     r.reset_stb = 1'b1;
     @(posedge clk);
     r.reset_stb = 1'b0;

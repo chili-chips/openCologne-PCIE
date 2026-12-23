@@ -6,9 +6,10 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   trn_pkg: widths and DW order of TRN, between the TL and trn_bridge.
+//   trn_pkg: the TLP streams between the TL and trn_bridge, and TRN.
+//   The streams are axis_if, header DW0 in [31:0], as the SOC's.
 //   TRN is the transaction interface of AMD's PCIE_2_1 (UG477 in 0.doc/2.rtl).
-//   TRN carries header DW0 in [63:32]; the TL and AXI-Stream carry it in [31:0].
+//   It carries DW0 in [63:32]; only trn_compat rebuilds it.
 //==========================================================================
 
 package trn_pkg;
@@ -17,7 +18,7 @@ package trn_pkg;
   // TRN / AXI-Stream width. Set here once; interfaces and modules use it.
   localparam int TRN_DATA_W = 64;
 
-  // one beat on trn_tx_if / trn_rx_if
+  // one beat of a TLP: tdata, or a TRN beat (trn_compat)
   typedef logic [TRN_DATA_W-1:0] trn_dat_t;
 
   // The TL's TX buffer: 2^TRN_TX_ADDR_W - 1 beats (511). Its word (tl_txq_t,
@@ -35,9 +36,9 @@ package trn_pkg;
   // a count of largest TLPs, 6 bits like tbuf_av: enough up to TRN_TX_ADDR_W 10
   typedef logic [5:0] trn_tlps_t;
 
-  // the largest TLPs that fit in free_words: UG477 tbuf_av (trn_compat)
-  function automatic trn_tlps_t trn_tlps_fit(input trn_words_t free_words);
-    return trn_tlps_t'(free_words / trn_words_t'(TRN_TLP_MAX_BEATS));
+  // the largest TLPs that fit in tx_free: UG477 tbuf_av (trn_compat)
+  function automatic trn_tlps_t trn_tlps_fit(input trn_words_t free);
+    return trn_tlps_t'(free / trn_words_t'(TRN_TLP_MAX_BEATS));
   endfunction
 
   // BAR hit (UG477 rx_bar_hit): a bit per BAR, and the expansion ROM
@@ -46,13 +47,25 @@ package trn_pkg;
     logic [5:0] bar;  // [5:0] BAR0..5
   } bar_hit_t;
 
-  // BARs above BAR0 that the TL marks for a hw_pio (tl_rxq_t, tl_app_rx_t):
+  // tuser of the RX stream below the TL, on all beats of a TLP. trn_rx
+  // hands bar_hit on to the SOC (m_axis_rx, axis_pkg rx_tuser_t).
+  typedef struct packed {
+    logic     dma_csr;  // [8]   a 3-DW MWr or MRd to BAR0 0x8000-0xFFFF (PLUS_DMA)
+    logic     cpl;      // [7]   a Completion
+    bar_hit_t bar_hit;  // [6:0] a request's BAR (UG477 rx_bar_hit); 0 for a Completion
+  } core_rx_user_t;
+
+  // tuser of the TX stream below the TL: not read. The TL has no TX
+  // qualifier (trn_compat).
+  localparam int CORE_TX_USER_W = 1;
+
+  // BARs above BAR0 that the TL marks for a hw_pio (tl_rxq_t, tl_app_user_t):
   // [0] BAR2, [1] BAR1 only with PLUS_BAR1_PIO (a wider queue RAM). Neither:
   // BAR0.
-  localparam int PIO_HIT_W = 1 + PLUS_BAR1_PIO;
+  localparam int PIO_HIT_W      = 1 + PLUS_BAR1_PIO;
   typedef logic [PIO_HIT_W-1:0] pio_hit_t;
 
-  // TRN <-> TL / AXI-Stream: the two DWs of a word change places
+  // TRN <-> AXI-Stream: the two DWs of a word change places
   function automatic trn_dat_t trn_dw_swap(input trn_dat_t d);
     return {d[31:0], d[63:32]};
   endfunction

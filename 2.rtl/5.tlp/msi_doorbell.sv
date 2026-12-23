@@ -8,8 +8,8 @@
 // Description:
 //   msi_doorbell: for an endpoint without a CPU (top_pkg PLUS_EDUBOS5 0),
 //   in hardware what the EP firmware (3.sw/EP/main.c) does besides its PIO
-//   memory. On TRN RX just above BAR0's hw_pio; its MWr goes into that
-//   hw_pio's TX in trn_bridge's place (pcie_core). With the CPU: a wire.
+//   memory. On the RX stream just above BAR0's hw_pio; its MWr goes into
+//   that hw_pio's TX in trn_bridge's place (pcie_core). With the CPU: a wire.
 //
 //   Doorbell (openPCIE_BFM ep_msi.h, our choice):
 //   - A 1-DW MemWr to BAR0 0xF80-0xFFF, First DW BE 1111, with MSI Enable and
@@ -32,18 +32,18 @@ module msi_doorbell
     parameter bit ON = PLUS_BAR0_PIO  // 0: a wire (with the CPU)
 ) (
     input  logic     clk,
-    input  logic     rst_n,         // core_rst_n
+    input  logic     rst_n,    // core_rst_n
 
-    input  pcie_id_t completer_id,  // the core ID (cfg_if)
-    input  logic     msi_en,        // MSI Enable
-    input  logic     bme,           // Bus Master Enable
-    output logic     msi_req,       // to cfg.int_req, held until msi_rdy
-    input  logic     msi_rdy,       // cfg.int_rdy
-    output logic     pass,          // a MemRd to BAR0 has been taken
+    input  pcie_id_t id,       // the core ID (cfg_if)
+    input  logic     msi_en,   // MSI Enable
+    input  logic     bme,      // Bus Master Enable
+    output logic     msi_req,  // to cfg.int_req, held until msi_rdy
+    input  logic     msi_rdy,  // cfg.int_rdy
+    output logic     pass,     // a MemRd to BAR0 has been taken
 
-    trn_rx_if.dst    rx_tl,         // TLPs from above
-    trn_rx_if.src    rx_pio,        // on to the hw_pio of BAR0
-    trn_tx_if.src    tx_db          // the doorbell's MWr
+    axis_if.slave    rx_tl,    // TLPs from above; tuser: core_rx_user_t
+    axis_if.master   rx_pio,   // on to the hw_pio of BAR0
+    axis_if.master   tx_db     // the doorbell's MWr
 );
 
   typedef enum logic [1:0] {
@@ -53,52 +53,54 @@ module msi_doorbell
   } db_state_e;
 
   if (ON) begin : g_on
-    db_state_e        db_st;
-    logic             busy;  // the doorbell's MWr and MSI
-    logic             take;  // a BAR0 beat moves
-    logic      [ 1:0] pos;  // its beat in the TLP: 0, 1, 2 and on
-    trn_dat_t         beat;  // first DW in [31:0]
-    logic      [ 1:0] fmt;  // the first beat: DW0 Fmt [30:29] (2.2.1): [1] data, [0] 4-DW header
-    tlp_len_t         len;  // ... and Length [9:0]
-    logic             wr_1dw;  // the TLP is a 1-DW MemWr
-    logic             four;  // a 4-DW header
-    logic             hit_q;  // ... to the doorbell (its address beat)
-    logic             addr_hit;
-    logic      [31:0] db_now;  // the payload DW, in the last beat
-    logic             db_go;
-    logic      [31:0] db_dat;
-    dw0_t             mwr_h0;
-    dw1_req_t         mwr_h1;
+    db_state_e            db_st;
+    core_rx_user_t        rx_tuser;  // the TLP's flags
+    logic                 busy;  // the doorbell's MWr and MSI
+    logic                 take;  // a BAR0 beat moves
+    logic          [ 1:0] pos;  // its beat in the TLP: 0, 1, 2 and on
+    trn_dat_t             beat;  // first DW in [31:0]
+    hdr_dw01_t            b_dw01;  // the beat as header DW0, DW1
+    hdr_dw23_t            b_dw23;  // ... as DW2, DW3
+    logic                 wr_1dw;  // the TLP is a 1-DW MemWr
+    logic                 four;  // a 4-DW header
+    logic                 hit_q;  // ... to the doorbell (its address beat)
+    logic                 addr_hit;
+    logic          [31:0] db_now;  // the payload DW, in the last beat
+    logic                 db_go;
+    logic          [31:0] db_dat;
+    dw0_t                 mwr_h0;
+    dw1_req_t             mwr_h1;
     logic tx_vld, tx_sof, tx_eof;
     trn_dat_t tx_dat;
 
     assign busy = (db_st != DB_IDLE);
 
-    // TX: the MWr, into the hw_pio below
-    assign tx_db.dat = tx_dat;
-    assign tx_db.sof = tx_sof;
-    assign tx_db.eof = tx_eof;
-    assign tx_db.vld = tx_vld;
+    // TX: the MWr, into the hw_pio below; whole beats
+    assign tx_db.tdata = tx_dat;
+    assign tx_db.tkeep = '1;
+    assign tx_db.tuser = '0;
+    assign tx_db.tlast = tx_eof;
+    assign tx_db.tvalid = tx_vld;
 
     // RX: on to the PIO memory, none while busy
-    assign rx_pio.dat = rx_tl.dat;
-    assign rx_pio.eof = rx_tl.eof;
-    assign rx_pio.vld = rx_tl.vld & ~busy;
-    assign rx_pio.bar_hit = rx_tl.bar_hit;
-    assign rx_pio.cpl = rx_tl.cpl;
-    assign rx_pio.dma_csr = rx_tl.dma_csr;
-    assign rx_tl.rdy = rx_pio.rdy & ~busy;
+    assign rx_pio.tdata = rx_tl.tdata;
+    assign rx_pio.tkeep = rx_tl.tkeep;
+    assign rx_pio.tuser = rx_tl.tuser;
+    assign rx_pio.tlast = rx_tl.tlast;
+    assign rx_pio.tvalid = rx_tl.tvalid & ~busy;
+    assign rx_tl.tready = rx_pio.tready & ~busy;
 
     // ---- The doorbell: a 1-DW MemWr to BAR0 0xF80-0xFFF -------------------------
     // BAR1 and BAR2 above took theirs: a request here is BAR0's
-    assign take = rx_tl.vld & rx_tl.rdy & ~rx_tl.cpl;
-    assign beat = trn_dw_swap(rx_tl.dat);
-    assign fmt = beat[30:29];
-    assign len = beat[9:0];
+    assign rx_tuser = core_rx_user_t'(rx_tl.tuser);
+    assign take = rx_tl.tvalid & rx_tl.tready & ~rx_tuser.cpl;
+    assign beat = rx_tl.tdata;
+    assign b_dw01 = hdr_dw01_t'(beat);
+    assign b_dw23 = hdr_dw23_t'(beat);
     // the address beat: DW2 of a 3-DW header, DW3 (the low half) of a 4-DW one
-    assign addr_hit = (four ? beat[47:39] : beat[15:7]) == BAR0_DOORBELL;
-    assign db_now = (pos == 2'd1) ? beat[63:32] : beat[31:0];
-    assign db_go = take & rx_tl.eof & wr_1dw & msi_en & bme & ((pos == 2'd1) ? addr_hit : hit_q);
+    assign addr_hit = (four ? b_dw23.dw3.addr_lo[15:7] : b_dw23.dw2.addr_lo[15:7]) == BAR0_DOORBELL;
+    assign db_now = (pos == 2'd1) ? b_dw23.dw3.data : beat[31:0];
+    assign db_go = take & rx_tl.tlast & wr_1dw & msi_en & bme & ((pos == 2'd1) ? addr_hit : hit_q);
 
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
@@ -109,17 +111,19 @@ module msi_doorbell
         pass   <= 1'b0;
       end
       else if (take) begin
-        if (rx_tl.eof) begin
+        if (rx_tl.tlast) begin
           pos <= '0;
         end
         else if (pos != 2'd2) begin
           pos <= pos + 2'd1;
         end
         if (pos == 2'd0) begin
-          // a whole DW: First DW BE (DW1 [3:0]) 1111, as the firmware takes it
-          wr_1dw <= fmt[1] & (len == tlp_len_t'(1)) & (beat[35:32] == 4'hF);
-          four   <= fmt[0];
-          if (!fmt[1]) begin
+          // a whole DW: First DW BE 1111, as the firmware takes it
+          wr_1dw <= tlp_has_data(b_dw01.dw0)
+                 & (b_dw01.dw0.length == tlp_len_t'(1))
+                 & (b_dw01.dw1.req.first_be == 4'hF);
+          four <= tlp_4dw(b_dw01.dw0);
+          if (!tlp_has_data(b_dw01.dw0)) begin
             pass <= 1'b1;  // a MemRd
           end
         end
@@ -137,7 +141,7 @@ module msi_doorbell
       mwr_h0.tlp_type     = TLP_TYPE_MEM;
       mwr_h0.length       = tlp_len_t'(1);
       mwr_h1              = '0;
-      mwr_h1.requester_id = completer_id;
+      mwr_h1.requester_id = id;
       mwr_h1.first_be     = 4'hF;
     end
 
@@ -158,17 +162,17 @@ module msi_doorbell
               db_dat <= db_now;
               tx_vld <= 1'b1;
               tx_sof <= 1'b1;
-              tx_dat <= trn_dw_swap({mwr_h1, mwr_h0});
+              tx_dat <= {mwr_h1, mwr_h0};
               db_st  <= DB_SEND;
             end
           end
           DB_SEND: begin
-            if (tx_db.rdy && tx_sof) begin
+            if (tx_db.tready && tx_sof) begin
               tx_sof <= 1'b0;
               tx_eof <= 1'b1;
-              tx_dat <= trn_dw_swap({db_dat, BAR0_MSI_MARKER});
+              tx_dat <= {db_dat, BAR0_MSI_MARKER};
             end
-            else if (tx_db.rdy) begin
+            else if (tx_db.tready) begin
               tx_vld  <= 1'b0;
               tx_eof  <= 1'b0;
               msi_req <= 1'b1;
@@ -186,28 +190,26 @@ module msi_doorbell
       end
     end
 
-    logic  unused;  // the TX room: the hw_pio below holds the MWr until rdy
-    assign unused = ^tx_db.free_words;
   end
   else begin : g_wire
-    assign rx_pio.dat     = rx_tl.dat;
-    assign rx_pio.eof     = rx_tl.eof;
-    assign rx_pio.vld     = rx_tl.vld;
-    assign rx_pio.bar_hit = rx_tl.bar_hit;
-    assign rx_pio.cpl     = rx_tl.cpl;
-    assign rx_pio.dma_csr = rx_tl.dma_csr;
-    assign rx_tl.rdy      = rx_pio.rdy;
+    assign rx_pio.tdata  = rx_tl.tdata;
+    assign rx_pio.tkeep  = rx_tl.tkeep;
+    assign rx_pio.tuser  = rx_tl.tuser;
+    assign rx_pio.tlast  = rx_tl.tlast;
+    assign rx_pio.tvalid = rx_tl.tvalid;
+    assign rx_tl.tready  = rx_pio.tready;
 
-    assign tx_db.dat      = '0;
-    assign tx_db.sof      = 1'b0;
-    assign tx_db.eof      = 1'b0;
-    assign tx_db.vld      = 1'b0;
+    assign tx_db.tdata   = '0;
+    assign tx_db.tkeep   = '0;
+    assign tx_db.tuser   = '0;
+    assign tx_db.tlast   = 1'b0;
+    assign tx_db.tvalid  = 1'b0;
 
-    assign msi_req        = 1'b0;
-    assign pass           = 1'b0;
+    assign msi_req       = 1'b0;
+    assign pass          = 1'b0;
 
     logic  unused;  // the inputs of g_on
-    assign unused = ^{clk, rst_n, completer_id, msi_en, bme, msi_rdy, tx_db.rdy, tx_db.free_words};
+    assign unused = ^{clk, rst_n, id, msi_en, bme, msi_rdy, tx_db.tready};
   end
 
 endmodule : msi_doorbell

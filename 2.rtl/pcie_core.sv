@@ -9,7 +9,7 @@
 //   pcie_core: the soft PCIE stack, everything between the PIPE interface and
 //   the SOC, as in the RTL block diagram (0.doc/2.rtl/block-diagram.drawio):
 //
-//     pipe <-> MAC <-> DLL <-- dll --> TL <-- trn --> trn_bridge <-> s_axis_tx / m_axis_rx
+//     pipe <-> MAC <-> DLL <-- dll --> TL <-- axis --> trn_bridge <-> s_axis_tx / m_axis_rx
 //                                       \--- cfg ---------------------------------> SOC
 //
 //   - MAC (mac_top): the LTSSM trains the link. Then the MAC sends and
@@ -17,12 +17,14 @@
 //   - DLL (dll_top): sequence numbers and LCRC, Ack/Nak and replay,
 //     flow-control DLLPs. It starts once the LTSSM is in L0.
 //   - TL (tl_top): flow control, the configuration space, and the TLPs to
-//     and from the SOC. They go on trn_tx_if / trn_rx_if, derived from the
-//     TRN bus of the PCIE_2_1 hard block.
-//   - dma_top (PLUS_DMA): LitePCIe's DMA, on TRN below the TL. It takes the
+//     and from the SOC. They go on two axis_if streams (trn_pkg), as the
+//     AXI interface of the PCIE_2_1 hard block; trn_compat maps them to TRN.
+//   - dma_top (PLUS_DMA): LitePCIe's DMA, on the streams below the TL. It takes the
 //     Completions and the requests to its registers (BAR0 0x8000-0xFFFF),
 //     and sends its MRd, MemWr and CplD between the TLPs from below. Its MSI
-//     shares the one vector (cfg.int_req).
+//     shares the one vector (cfg.int_req). With loopback 0 its data goes to
+//     the user on usr_src and comes from usr_snk. Without it there is no
+//     requester: every Completion is Unexpected (AER), then dropped.
 //   - hw_pio, one per BAR (PLUS_BAR2_BURSTPIO, PLUS_BAR1_PIO, PLUS_BAR0_PIO:
 //     no CPU): PIO in hardware, block RAM and the user's soc_if (top_pkg
 //     BARn_SOC_IF). Each serves the MemWr and MemRd of its BAR and passes the
@@ -30,8 +32,8 @@
 //   - msi_doorbell (no CPU): the firmware's MSI doorbell and PASS, in
 //     hardware, above the BAR0 hw_pio. Without the CPU nothing reaches
 //     trn_bridge, and the Completions are dropped (the DMA takes its own).
-//   - trn_bridge (openPCIE): AXI-Stream to and from TRN, and the SOC's TX
-//     throttle.
+//   - trn_bridge (openPCIE): a register each way to and from the SOC, and
+//     the SOC's TX throttle.
 //
 //   Resets: dll_up (UG477 trn_lnk_up) is DL_Active. core_rst_n, of
 //   trn_bridge and the SOC, follows it a PCLK later; a link drop or
@@ -47,52 +49,109 @@ module pcie_core
   import trn_pkg::*;
   import dll_pkg::*;
 (
-    input logic rst_pipe_n,  // PIPE Reset#
-    input logic mac_rst_n,   // PCLK: MAC and DLL
+    input  logic   rst_pipe_n,  // PIPE Reset#
+    input  logic   mac_rst_n,   // PCLK: MAC and DLL
 
-    pipe_if.mac pipe,
+    pipe_if.mac    pipe,
 
-    output logic dll_up,     // PCLK
-    output logic core_rst_n, // PCLK
+    output logic   dll_up,      // PCLK
+    output logic   core_rst_n,  // PCLK
 
-    axis_if.slave  s_axis_tx,  // TLPs from the SOC (tuser: tx_tuser_t)
-    axis_if.master m_axis_rx,  // TLPs to the SOC   (tuser: rx_tuser_t)
+    axis_if.slave  s_axis_tx,   // TLPs from the SOC (tuser: tx_tuser_t)
+    axis_if.master m_axis_rx,   // TLPs to the SOC   (tuser: rx_tuser_t)
 
-    cfg_if.core cfg,  // status sideband to the SOC
+    cfg_if.core    cfg,         // status sideband to the SOC
 
-    soc_if.MST bar0_soc,  // the user's logic behind each hw_pio (BARn_SOC_IF)
-    soc_if.MST bar1_soc,
-    soc_if.MST bar2_soc,
+    soc_if.MST     bar0_soc,    // the user's logic behind each hw_pio (BARn_SOC_IF)
+    soc_if.MST     bar1_soc,
+    soc_if.MST     bar2_soc,
 
-    output logic hw_pass,  // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
+    output logic   hw_pass,     // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
 
-    // The DMA's user streams. Without the DMA: usr_src_vld and usr_snk_rdy 0
-    output logic        usr_src_vld,  // the Reader's data
-    input  logic        usr_src_rdy,
-    output logic [63:0] usr_src_dat,
-    input  logic        usr_snk_vld,  // the Writer's data
-    output logic        usr_snk_rdy,
-    input  logic [63:0] usr_snk_dat
+    // The DMA's user streams, DMA_WORD_W a beat (dma_top). Without the DMA:
+    // usr_src.tvalid and usr_snk.tready 0
+    axis_if.master usr_src,     // the Reader's data
+    axis_if.slave  usr_snk      // the Writer's data
 );
 
 
   mac_if mac ();
   dll_if dll ();
 
-  trn_tx_if trn_tx ();  // TL side
-  trn_rx_if trn_rx ();
-  trn_tx_if dm_tx ();  // below the DMA
-  trn_rx_if dm_rx ();
-  trn_tx_if b2_tx ();  // below the hw_pio of BAR2
-  trn_rx_if b2_rx ();
-  trn_tx_if b1_tx ();  // ... of BAR1
-  trn_rx_if b1_rx ();
-  trn_rx_if d0_rx ();  // below msi_doorbell
-  trn_tx_if db_tx ();  // its MWr
-  trn_tx_if b0_tx ();  // below the hw_pio of BAR0
-  trn_rx_if b0_rx ();
-  trn_tx_if br_tx ();  // trn_bridge side
-  trn_rx_if br_rx ();
+  // TLPs between the TL and the DLL, a 64-bit word a beat (dll_top);
+  // tuser: the DLL's ok, on the way in
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .USER_W (1)
+  ) tl_dll ();
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .USER_W (1)
+  ) dll_tl ();
+
+  // The TLP streams below the TL, a 64-bit word a beat (trn_pkg). Each
+  // block takes them from above and passes the rest on down. Beside each TX
+  // stream: the free TX beats, as the block above shows them
+  localparam int RXU_W = $bits(core_rx_user_t);
+  localparam int TXU_W = CORE_TX_USER_W;
+
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) tl_tx ();  // TL side
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) tl_rx ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) dm_tx ();  // below the DMA
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) dm_rx ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) b2_tx ();  // below the hw_pio of BAR2
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) b2_rx ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) b1_tx ();  // ... of BAR1
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) b1_rx ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) d0_rx ();  // below msi_doorbell
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) db_tx ();  // its MWr
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) b0_tx ();  // below the hw_pio of BAR0
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) b0_rx ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (TXU_W)
+  ) br_tx ();  // trn_bridge side
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W (RXU_W)
+  ) br_rx ();
+  trn_words_t tl_free, dm_free, b2_free, b1_free, b0_free, br_free;
   cfg_if cfg_tl ();  // the TL's: int_req is the SOC's, the DMA's and msi_doorbell's
 
   // PIPE Reset#: rst_pipe_n from clk_rst_gen, passed through
@@ -102,10 +161,8 @@ module pcie_core
   // After that, Icarus 14 reads no member of it here
   logic       pclk;
   rx_status_e rx_status;
-  logic  rx_buf_err;
-  assign pclk       = pipe.pclk;
-  assign rx_status  = pipe.rx_status;
-  assign rx_buf_err = pipe.rx_buf_err;
+  assign pclk      = pipe.pclk;
+  assign rx_status = pipe.rx_status;
 
   mac_top u_mac (
       .rst_n (mac_rst_n),
@@ -117,10 +174,12 @@ module pcie_core
   assign dll_reset = ~mac_rst_n;
 
   dll_top u_dll (
-      .phy_clk   (pclk),
-      .phy_reset (dll_reset),
-      .mac       (mac),
-      .tl        (dll)
+      .phy_clk    (pclk),
+      .phy_reset  (dll_reset),
+      .mac        (mac),
+      .tl         (dll),
+      .s_axis_tlp (tl_dll),
+      .m_axis_tlp (dll_tl)
   );
 
   assign dll_up = (dll.dl_state == DL_ACTIVE);
@@ -135,36 +194,35 @@ module pcie_core
     end
   end
 
-  // what goes wrong on the link, counted past a link down, for the host
+  // five link events, counted past a link down, for the host
   link_cnt_t                  link_cnt;
   logic      [LINK_CNT_N-1:0] link_cnt_clr;
 
   link_counters u_link_counters (
-      .clk             (pclk),
-      .rst_n           (mac_rst_n),
-      .ltssm_state     (mac.ltssm_state),
-      .link_up         (mac.link_up),
-      .rx_status       (rx_status),
-      .rx_buf_err      (rx_buf_err),
-      .bad_tlp         (dll.dl_err.bad_tlp),
-      .bad_dllp        (dll.dl_err.bad_dllp),
-      .replay_timeout  (dll.dl_err.replay_timeout),
-      .replay_rollover (dll.dl_err.replay_rollover),
-      .dl_ev           (dll.dl_ev),
-      .clr             (link_cnt_clr),
-      .cnt             (link_cnt)
+      .clk         (pclk),
+      .rst_n       (mac_rst_n),
+      .ltssm_state (mac.ltssm_state),
+      .link_up     (mac.link_up),
+      .rx_status   (rx_status),
+      .dl_ev       (dll.dl_ev),
+      .dl_err      (dll.dl_err),
+      .clr         (link_cnt_clr),
+      .cnt         (link_cnt)
   );
 
   logic     dma_msi_req;
-  cpl_err_t dma_cpl_err;  // the DMA's failed reads, to the Status registers
+  cpl_err_t dma_cpl_err;  // the DMA's failed reads, or stray Cpls: Status, AER
   logic     dma_rd_pend;  // it has reads outstanding
 
   tl_top u_tl (
       .clk          (pclk),
       .rst_n        (mac_rst_n),
       .dll          (dll),
-      .trn_tx       (trn_tx),
-      .trn_rx       (trn_rx),
+      .m_axis_tlp   (tl_dll),
+      .s_axis_tlp   (dll_tl),
+      .s_axis_tx    (tl_tx),
+      .m_axis_rx    (tl_rx),
+      .tx_free      (tl_free),
       .cpl_err      (dma_cpl_err),
       .rd_pend      (dma_rd_pend),
       .link_cnt     (link_cnt),
@@ -194,58 +252,74 @@ module pcie_core
     end
 
     dma_top u_dma (
-        .clk          (pclk),
-        .rst_n        (core_rst_n),
-        .id           (cfg_tl.id),
-        .link_up      (dll_up),
-        .msi_en       (cfg_tl.msi_en),
-        .bme          (cfg_tl.bme),
-        .max_payload  (cfg_tl.dcommand.max_payload),
-        .max_read_req (cfg_tl.dcommand.max_read_req),
-        .msi_req      (dma_msi_req),
-        .msi_rdy      (cfg_tl.int_rdy),
-        .cto_dis      (cfg_tl.cto_dis),
-        .rd_sent      (cfg_tl.rd_sent),
-        .rd_drop      (cfg_tl.rd_drop),
-        .rd_tag       (cfg_tl.rd_tag),
-        .fc_nph       (cfg_tl.fc_nph),
-        .nph_in       (cfg_tl.nph_in),
-        .cpl_err      (dma_cpl_err),
-        .rd_pend      (dma_rd_pend),
-        .rx_tl        (trn_rx),
-        .rx_dn        (dm_rx),
-        .tx_tl        (trn_tx),
-        .tx_dn        (dm_tx),
-        .usr_src_vld  (usr_src_vld),
-        .usr_src_rdy  (usr_src_rdy),
-        .usr_src_dat  (usr_src_dat),
-        .usr_snk_vld  (usr_snk_vld),
-        .usr_snk_rdy  (usr_snk_rdy),
-        .usr_snk_dat  (usr_snk_dat)
+        .clk        (pclk),
+        .rst_n      (core_rst_n),
+        .cfg        (cfg_tl),
+        .link_up    (dll_up),
+        .msi_req    (dma_msi_req),
+        .cpl_err    (dma_cpl_err),
+        .rd_pend    (dma_rd_pend),
+        .link_cnt   (link_cnt),
+        .rx_tl      (tl_rx),
+        .rx_dn      (dm_rx),
+        .tx_tl      (tl_tx),
+        .tx_tl_free (tl_free),
+        .tx_dn      (dm_tx),
+        .tx_dn_free (dm_free),
+        .usr_src    (usr_src),
+        .usr_snk    (usr_snk)
     );
   end
   else begin : g_no_dma
-    assign usr_src_vld      = 1'b0;
-    assign usr_src_dat      = '0;
-    assign usr_snk_rdy      = 1'b0;
-    logic  unused_usr;  // the user's side of the streams: no DMA to take it
-    assign unused_usr       = ^{usr_src_rdy, usr_snk_vld, usr_snk_dat};
-    assign dma_msi_req      = 1'b0;
-    assign dma_cpl_err      = '0;
-    assign dma_rd_pend      = 1'b0;
-    assign dm_rx.dat        = trn_rx.dat;
-    assign dm_rx.eof        = trn_rx.eof;
-    assign dm_rx.vld        = trn_rx.vld;
-    assign dm_rx.bar_hit    = trn_rx.bar_hit;
-    assign dm_rx.cpl        = trn_rx.cpl;
-    assign dm_rx.dma_csr    = trn_rx.dma_csr;
-    assign trn_rx.rdy       = dm_rx.rdy;
-    assign trn_tx.dat       = dm_tx.dat;
-    assign trn_tx.sof       = dm_tx.sof;
-    assign trn_tx.eof       = dm_tx.eof;
-    assign trn_tx.vld       = dm_tx.vld;
-    assign dm_tx.rdy        = trn_tx.rdy;
-    assign dm_tx.free_words = trn_tx.free_words;
+    // No requester, so every Completion is an Unexpected Completion (2.3.2).
+    // One pulse a TLP, on its last beat, for AER. The TLP goes on and is
+    // dropped below, by the firmware or at BAR0's hw_pio
+    logic          cpl_unexp;
+    core_rx_user_t rx_tuser;
+
+    assign rx_tuser = core_rx_user_t'(tl_rx.tuser);
+
+    always_ff @(posedge pclk or negedge core_rst_n) begin
+      if (!core_rst_n) begin
+        cpl_unexp <= 1'b0;
+      end
+      else begin
+        cpl_unexp <= tl_rx.tvalid & tl_rx.tready & tl_rx.tlast & rx_tuser.cpl;
+      end
+    end
+
+    always_comb begin
+      dma_cpl_err            = '0;
+      dma_cpl_err.unexpected = cpl_unexp;
+    end
+
+    // no DMA: the user's streams idle
+    assign usr_src.tdata  = '0;
+    assign usr_src.tkeep  = '1;
+    assign usr_src.tuser  = '0;
+    assign usr_src.tlast  = 1'b1;
+    assign usr_src.tvalid = 1'b0;
+    assign usr_snk.tready = 1'b0;
+
+    logic unused_usr;
+    assign unused_usr = ^{usr_src.tready, usr_snk.tdata, usr_snk.tkeep, usr_snk.tuser,
+                          usr_snk.tlast, usr_snk.tvalid};
+
+    assign dma_msi_req = 1'b0;
+    assign dma_rd_pend = 1'b0;
+    assign dm_rx.tdata = tl_rx.tdata;
+    assign dm_rx.tkeep = tl_rx.tkeep;
+    assign dm_rx.tuser = tl_rx.tuser;
+    assign dm_rx.tlast = tl_rx.tlast;
+    assign dm_rx.tvalid = tl_rx.tvalid;
+    assign tl_rx.tready = dm_rx.tready;
+    assign tl_tx.tdata = dm_tx.tdata;
+    assign tl_tx.tkeep = dm_tx.tkeep;
+    assign tl_tx.tuser = dm_tx.tuser;
+    assign tl_tx.tlast = dm_tx.tlast;
+    assign tl_tx.tvalid = dm_tx.tvalid;
+    assign dm_tx.tready = tl_tx.tready;
+    assign dm_free = tl_free;
   end
 
   // The hw_pio blocks and msi_doorbell are always here; without its option each
@@ -258,15 +332,17 @@ module pcie_core
       .RAM_SIZE_KB   (BAR2_RAM_KB),
       .SOC_IF        (BAR2_SOC_IF)
   ) u_pio_bar2 (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .max_payload  (cfg_tl.dcommand.max_payload),
-      .rx_tl        (dm_rx),
-      .rx_br        (b2_rx),
-      .tx_tl        (dm_tx),
-      .tx_br        (b2_tx),
-      .soc          (bar2_soc)
+      .clk         (pclk),
+      .rst_n       (core_rst_n),
+      .id          (cfg.id),
+      .max_payload (cfg_tl.dcommand.max_payload),
+      .rx_tl       (dm_rx),
+      .rx_br       (b2_rx),
+      .tx_tl       (dm_tx),
+      .tx_br       (b2_tx),
+      .tx_tl_free  (dm_free),
+      .tx_br_free  (b2_free),
+      .soc         (bar2_soc)
   );
 
   hw_pio #(
@@ -276,29 +352,31 @@ module pcie_core
       .RAM_SIZE_KB   (BAR1_RAM_KB),
       .SOC_IF        (BAR1_SOC_IF)
   ) u_pio_bar1 (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .max_payload  (cfg_tl.dcommand.max_payload),
-      .rx_tl        (b2_rx),
-      .rx_br        (b1_rx),
-      .tx_tl        (b2_tx),
-      .tx_br        (b1_tx),
-      .soc          (bar1_soc)
+      .clk         (pclk),
+      .rst_n       (core_rst_n),
+      .id          (cfg.id),
+      .max_payload (cfg_tl.dcommand.max_payload),
+      .rx_tl       (b2_rx),
+      .rx_br       (b1_rx),
+      .tx_tl       (b2_tx),
+      .tx_br       (b1_tx),
+      .tx_tl_free  (b2_free),
+      .tx_br_free  (b1_free),
+      .soc         (bar1_soc)
   );
 
   msi_doorbell u_msi_doorbell (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .msi_en       (cfg_tl.msi_en),
-      .bme          (cfg_tl.bme),
-      .msi_req      (db_msi_req),
-      .msi_rdy      (cfg_tl.int_rdy),
-      .pass         (hw_pass),
-      .rx_tl        (b1_rx),
-      .rx_pio       (d0_rx),
-      .tx_db        (db_tx)
+      .clk     (pclk),
+      .rst_n   (core_rst_n),
+      .id      (cfg.id),
+      .msi_en  (cfg_tl.msi_en),
+      .bme     (cfg_tl.bme),
+      .msi_req (db_msi_req),
+      .msi_rdy (cfg_tl.int_rdy),
+      .pass    (hw_pass),
+      .rx_tl   (b1_rx),
+      .rx_pio  (d0_rx),
+      .tx_db   (db_tx)
   );
 
   hw_pio #(
@@ -308,70 +386,71 @@ module pcie_core
       .RAM_SIZE_KB   (BAR0_RAM_KB),
       .SOC_IF        (BAR0_SOC_IF)
   ) u_pio_bar0 (
-      .clk          (pclk),
-      .rst_n        (core_rst_n),
-      .completer_id (cfg.id),
-      .max_payload  (cfg_tl.dcommand.max_payload),
-      .rx_tl        (d0_rx),
-      .rx_br        (b0_rx),
-      .tx_tl        (b1_tx),
-      .tx_br        (b0_tx),
-      .soc          (bar0_soc)
+      .clk         (pclk),
+      .rst_n       (core_rst_n),
+      .id          (cfg.id),
+      .max_payload (cfg_tl.dcommand.max_payload),
+      .rx_tl       (d0_rx),
+      .rx_br       (b0_rx),
+      .tx_tl       (b1_tx),
+      .tx_br       (b0_tx),
+      .tx_tl_free  (b1_free),
+      .tx_br_free  (b0_free),
+      .soc         (bar0_soc)
   );
 
   // Below the hw_pio of BAR0: trn_bridge with the CPU. Without it no TLP goes
   // to or comes from trn_bridge, so synthesis removes it, and msi_doorbell's
   // MWr takes its place on TX
   if (PLUS_EDUBOS5) begin : g_cpu
-    assign br_rx.dat        = b0_rx.dat;
-    assign br_rx.eof        = b0_rx.eof;
-    assign br_rx.vld        = b0_rx.vld;
-    assign br_rx.bar_hit    = b0_rx.bar_hit;
-    assign br_rx.cpl        = b0_rx.cpl;
-    assign br_rx.dma_csr    = b0_rx.dma_csr;
-    assign b0_rx.rdy        = br_rx.rdy;
+    assign br_rx.tdata  = b0_rx.tdata;
+    assign br_rx.tkeep  = b0_rx.tkeep;
+    assign br_rx.tuser  = b0_rx.tuser;
+    assign br_rx.tlast  = b0_rx.tlast;
+    assign br_rx.tvalid = b0_rx.tvalid;
+    assign b0_rx.tready = br_rx.tready;
 
-    assign b0_tx.dat        = br_tx.dat;
-    assign b0_tx.sof        = br_tx.sof;
-    assign b0_tx.eof        = br_tx.eof;
-    assign b0_tx.vld        = br_tx.vld;
-    assign br_tx.rdy        = b0_tx.rdy;
-    assign br_tx.free_words = b0_tx.free_words;
+    assign b0_tx.tdata  = br_tx.tdata;
+    assign b0_tx.tkeep  = br_tx.tkeep;
+    assign b0_tx.tuser  = br_tx.tuser;
+    assign b0_tx.tlast  = br_tx.tlast;
+    assign b0_tx.tvalid = br_tx.tvalid;
+    assign br_tx.tready = b0_tx.tready;
+    assign br_free      = b0_free;
 
-    assign db_tx.rdy        = 1'b0;
-    assign db_tx.free_words = '0;
+    assign db_tx.tready = 1'b0;
 
     logic  unused;  // msi_doorbell's MWr: none with the CPU
-    assign unused = ^{db_tx.dat, db_tx.sof, db_tx.eof, db_tx.vld};
+    assign unused = ^{db_tx.tdata, db_tx.tkeep, db_tx.tuser, db_tx.tlast, db_tx.tvalid};
   end
   else begin : g_no_cpu
-    assign br_rx.dat        = b0_rx.dat;
-    assign br_rx.eof        = b0_rx.eof;
-    assign br_rx.vld        = 1'b0;
-    assign br_rx.bar_hit    = '0;
-    assign br_rx.cpl        = 1'b0;
-    assign br_rx.dma_csr    = 1'b0;
-    assign b0_rx.rdy        = 1'b1;
+    assign br_rx.tdata  = b0_rx.tdata;
+    assign br_rx.tkeep  = b0_rx.tkeep;
+    assign br_rx.tuser  = '0;
+    assign br_rx.tlast  = b0_rx.tlast;
+    assign br_rx.tvalid = 1'b0;
+    assign b0_rx.tready = 1'b1;
 
-    assign b0_tx.dat        = db_tx.dat;
-    assign b0_tx.sof        = db_tx.sof;
-    assign b0_tx.eof        = db_tx.eof;
-    assign b0_tx.vld        = db_tx.vld;
-    assign db_tx.rdy        = b0_tx.rdy;
-    assign db_tx.free_words = b0_tx.free_words;
-    assign br_tx.rdy        = 1'b0;
-    assign br_tx.free_words = '0;
+    assign b0_tx.tdata  = db_tx.tdata;
+    assign b0_tx.tkeep  = db_tx.tkeep;
+    assign b0_tx.tuser  = db_tx.tuser;
+    assign b0_tx.tlast  = db_tx.tlast;
+    assign b0_tx.tvalid = db_tx.tvalid;
+    assign db_tx.tready = b0_tx.tready;
+    assign br_tx.tready = 1'b0;
+    assign br_free      = '0;
 
     logic unused;  // what is not taken: the rest of b0_rx, trn_bridge's TX
-    assign unused = ^{b0_rx.vld, b0_rx.bar_hit, b0_rx.cpl, b0_rx.dma_csr,
-                      br_rx.rdy, br_tx.dat, br_tx.sof, br_tx.eof, br_tx.vld};
+    assign unused = ^{b0_rx.tvalid, b0_rx.tuser, b0_free, br_rx.tready,
+                      br_tx.tdata, br_tx.tkeep, br_tx.tuser, br_tx.tlast, br_tx.tvalid};
   end
 
   trn_top u_trn_bridge (
       .s_axis_tx  (s_axis_tx),
       .m_axis_rx  (m_axis_rx),
-      .trn_tx     (br_tx),
-      .trn_rx     (br_rx),
+      .tx_tl      (br_tx),
+      .rx_tl      (br_rx),
+      .tx_free    (br_free),
       .clk        (pclk),
       .core_rst_n (core_rst_n)
   );

@@ -1,6 +1,6 @@
 # SOC: eduBOS5 + PCIE CSR window
 
-`soc_top` is the user side of our EP: a small RISC-V SOC. It talks to the PCIE core over the same AXI-Stream / TRN interface an AMD Artix-7 EP gives its user logic. It is a twin of the openPCIE SOC. Only the CSR window and the firmware change, because the roles swap: the RC sends requests and waits for Completions, the EP waits for requests and sends Completions.
+`soc_top` is the user side of our EP: a small RISC-V SOC. It talks to the PCIE core over the same AXI-Stream interface an AMD Artix-7 EP gives its user logic. It is a twin of the openPCIE SOC. Only the CSR window and the firmware change, because the roles swap: the RC sends requests and waits for Completions, the EP waits for requests and sends Completions.
 
 | File | What it is |
 |---|---|

@@ -11,6 +11,7 @@
 -F ../../3.mac/mac.filelist
 -F ../../4.dll/dll.filelist
 -F ../../5.tlp/tlp.filelist
+-F ../../6.trn_bridge/axis.filelist
 -F ../dma.filelist
 -F ../../sim/sim.filelist
 tb_dma_loop.sv
