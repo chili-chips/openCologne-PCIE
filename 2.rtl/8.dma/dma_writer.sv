@@ -9,8 +9,8 @@
 //   dma_writer: a stream to host memory. A port of LitePCIe's
 //   LitePCIeDMAWriter (frontend/dma.py, BSD-2).
 //
-//   Writes: the stream fills a FIFO of FIFO_DEPTH 64-bit words (LitePCIe's
-//   4 x 512 bytes). Each piece from dma_table (at most MPS) goes out as one
+//   Writes: the stream fills a FIFO of FIFO_DEPTH 64-bit words (4 KB at
+//   DMA_FIFO_DEPTH 512). Each piece from dma_table (at most MPS) goes out as one
 //   MemWr (dma_tx) once the FIFO holds all its data, so it never waits in
 //   the middle.
 //

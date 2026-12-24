@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The reset bench (run-rst.sh): clk_rst_gen sits beside pcie_core, with the
+// model of CC_USR_RSTN, then the bench. Yosys's cells_sim.v (CC_BUFG) is on
+// the command line.
+
+../../clk_rst_gen.sv
+../../../5.sim/models/gatemate_cells_sim.sv
+tb_clk_rst_gen.sv

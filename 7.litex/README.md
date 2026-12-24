@@ -6,7 +6,7 @@ The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#3
 - **Done:** the DMA's data leaves the core: with the driver's loopback 0, the Reader's words go out and the Writer takes its words from outside ([8.dma](../2.rtl/8.dma/README.md#the-users-streams)), as LitePCIe's DMA source and sink.
 - **Done:** every `top_pkg` setting is a LiteX option ([`top_pkg_gen.py`](top_pkg_gen.py)), and [`litepcie_gatemate`](../2.rtl/litepcie_gatemate.sv) gives the EP flat ports for Migen's `Instance`.
 - **Done:** the gasket, [`litepcie_gatemate.py`](litepcie_gatemate.py): `litepcie_gatemate` in a LiteX SoC, the DMA's streams crossed to `sys`, and the driver's headers.
-- **Next:** BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it.
+- **Next:** BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it. We offered it upstream ([litepcie#271](https://github.com/enjoy-digital/litepcie/issues/271)).
 
 ## Files
 

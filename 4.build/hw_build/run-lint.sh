@@ -604,6 +604,7 @@ tb_dll_phy:
 tb_dll_wavecrux:
 tb_dll_rx:
 tb_retry:
+tb_clk_rst_gen:
 tb_tlp_rx:
 tb_tlp_tx:
 tb_tl_top:

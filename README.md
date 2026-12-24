@@ -187,7 +187,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | Config | 🎁 Vendor-Specific: [link counters](#-aer-and-link-counters) | ✅ | five 16-bit counters at A0h: 8b/10b errors, Naks received, Recoveries, replay timeouts, link downs |
 | Data | Singular PIO: BAR0, firmware on eduBOS5 (`PLUS_EDUBOS5`) | ✅ | 4 KB, aliased over the BAR; control only while DMA runs ([why](#access-types)) |
 | Data | 🎁 Singular PIO: BAR0, in hardware ([`hw_pio`](2.rtl/README.md#without-the-cpu-plus_edubos5--0)) | ✅ | the default build; 4 KB, aliased over the BAR |
-| Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 64 KB block RAM, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
+| Data | 🎁 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2, hardware | ✅ | 4 KB block RAM, aliased over the 64 KB BAR, no CPU; off by default (`PLUS_BAR2_BURSTPIO`) |
 | Data | 🎁 [DMA](2.rtl/8.dma/README.md): LitePCIe's | ✅ | its driver unchanged; `PLUS_DMA`, run on a board |
 | Data | 🎁 [DMA test](6.test/README.md#dma-test-plus_dma_test): picture generator and checker | ✅ | a moving picture both ways over the DMA, checked pixel by pixel; `PLUS_DMA_TEST`; simulated, and on a Raspberry Pi CM5 (2026-12-21); built from @goran-mahovlic's seed |
 | Test | 🎁 [QEMU](#-qemu-for-driver-development-and-ci): real Linux drivers on our RTL | ✅ | a QEMU Linux guest sees our EP as a PCIe card; `lspci`, `litepcie.ko`, DMA and MSI run on the RTL under Verilator; in CI ([qemu.yml](.github/workflows/qemu.yml)); emulator by Goran Mahovlic / [Intergalaktik](https://intergalaktik.eu), CI by Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com) |
@@ -233,7 +233,7 @@ Our core has two kinds of PIO, so three access types in all:
 <table>
 <tr><th><sub>Access type</sub></th><th><sub>Who moves the data</sub></th><th><sub>What answers in our EP</sub></th><th><sub>Good for</sub></th></tr>
 <tr><td><sub><b>PIO</b> (BAR0)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware (<code>hw_pio</code>, the default), or firmware on our small RISC-V CPU (<code>PLUS_EDUBOS5 = 1</code>: Firmware PIO)</sub></td><td><sub>control, status, a few bytes</sub></td></tr>
-<tr><td><sub><b>Burst PIO</b> (BAR2)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware, a 64 KB block RAM</sub></td><td><sub>small blocks; large ones if the host can send full packets</sub></td></tr>
+<tr><td><sub><b>Burst PIO</b> (BAR2)</sub></td><td><sub>the host's CPU</sub></td><td><sub>hardware, a 4 KB block RAM</sub></td><td><sub>small blocks; large ones if the host can send full packets</sub></td></tr>
 <tr><td><sub><b>DMA</b></sub></td><td><sub>our EP</sub></td><td><sub>hardware</sub></td><td><sub>large blocks, with any host</sub></td></tr>
 </table>
 
@@ -276,7 +276,7 @@ With `PLUS_EDUBOS5 = 1`, firmware on eduBOS5 answers the host's Memory requests 
 
 ## HAL
 
-One SystemRDL file, [`4.build/csr_build/csr.rdl`](4.build/csr_build/csr.rdl), gives both the CSR RTL and its HAL, through [`peakrdl`](https://peakrdl-cheader.readthedocs.io/en/latest/) ([how](5.sim/README.md#hal)). The firmware reaches every register through one accessor, `CSR_REG32()`. On eduBOS5 it is a load or store. Compiled for the host in co-simulation, it is a *VProc* bus cycle.
+One SystemRDL file, [`4.build/csr_build/csr.rdl`](4.build/csr_build/csr.rdl), gives both the CSR RTL and its HAL, through [`peakrdl`](https://peakrdl-cheader.readthedocs.io/en/latest/) ([how](5.sim/README.md#hal)). The firmware reaches every register through four accessors: `CSR_REG32()` for a register, `CSR_GET()`, `CSR_SET()` and `CSR_RMW()` for a field. On eduBOS5 they are loads and stores; compiled for the host in co-simulation, *VProc* bus cycles.
 
 Details: [3.sw/README.md](3.sw/README.md)
 
@@ -376,10 +376,10 @@ Our CI runs it in [qemu.yml](.github/workflows/qemu.yml). Every push or pull req
 
 --------------------
 
-# Implementation Workflow
+# Project Workflow
 
 <div align="center">
- <img alt="Build flow: CSR generation, firmware, Yosys + nextpnr-himbaechel + gmpack to the GateMate bitstream, co-simulation, lint and logic equivalence" src="0.doc/4.build/build-flow.drawio.png" width="100%">
+ <img alt="Build flow, step by step: 1 CSR and 2 firmware (only with PLUS_EDUBOS5); 3 checks: lint, CDC, format, LEQ, LintCrux; 4 simulation with openPCIE_BFM, openSERDES_BFM and openPCIE, 4b QEMU with a Linux guest and real drivers; 5 build: Yosys, nextpnr, gmpack; 6 lab: interoperability and performance tests of the ULX5M-M2, ULX5-PCIe-1x and ULX5M-GS cards with an RPi5/CM5, a Linux PC and an Artix-7 Root Complex, direct and through an ASM1184e switch" src="0.doc/4.build/build-flow2.drawio.png" width="100%">
 </div>
 
 See [4.build/README.md](4.build/README.md)
@@ -398,17 +398,17 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,408 `CPE_LT` (50%)** and **5,923 `CPE_FF`**, and runs PCLK at **38.4 MHz**, the mean of seeds 1-5 (38.0 to 38.8), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **19,508 `CPE_LT` (48%)** and **5,897 `CPE_FF`**, and runs PCLK at **39.7 MHz**, the mean of seeds 1-5 (37.9 to 42.2), all above the 31.25 MHz target.
 
-**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,181 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
+**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,324 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>
-<tr><td><sub>DMA test (<code>PLUS_DMA_TEST</code>)</sub></td><td align="right"><sub>13,786</sub></td><td align="right"><sub>4</sub></td><td><sub>nothing lost: build it only for ceiling runs</sub></td></tr>
-<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>2,344</sub></td><td align="right"><sub><b>26</b></sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
-<tr><td><sub>CPU (<code>PLUS_EDUBOS5</code>)</sub></td><td align="right"><sub>2,048</sub></td><td align="right"><sub>8</sub></td><td><sub>no firmware; <code>hw_pio</code> answers the host</sub></td></tr>
-<tr><td><sub>BAR0's 4 KB RAM (<code>BAR0_RAM_KB</code> 0)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>2</sub></td><td><sub>your logic answers BAR0</sub></td></tr>
-<tr><td><sub>DMA tags 2 instead of 4 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>454</sub></td><td align="right"><sub>0</sub></td><td><sub>host to EP falls from 224 to 186 MB/s</sub></td></tr>
+<tr><td><sub>DMA test (<code>PLUS_DMA_TEST</code>)</sub></td><td align="right"><sub>15,055</sub></td><td align="right"><sub>4</sub></td><td><sub>nothing lost: build it only for ceiling runs</sub></td></tr>
+<tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>1,337</sub></td><td align="right"><sub>2</sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
+<tr><td><sub>CPU (<code>PLUS_EDUBOS5</code>)</sub></td><td align="right"><sub>1,883</sub></td><td align="right"><sub>8</sub></td><td><sub>no firmware; <code>hw_pio</code> answers the host</sub></td></tr>
+<tr><td><sub>BAR0's 4 KB RAM (<code>BAR0_RAM_KB</code> 0)</sub></td><td align="right"><sub>364</sub></td><td align="right"><sub>2</sub></td><td><sub>your logic answers BAR0</sub></td></tr>
+<tr><td><sub>DMA tags 2 instead of 4 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>337</sub></td><td align="right"><sub>0</sub></td><td><sub>host to EP falls from 224 to 186 MB/s</sub></td></tr>
 </table>
 
 Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole block at any depth. Every block and option: [Core budget](4.build/README.md#core-budget).
@@ -416,7 +416,7 @@ Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole 
 - **DMA64:** its descriptors are 80 bits wide (60-bit addresses), so each table still fits one `CC_FIFO_40K`.
 - **DMA test:** what it adds: [8.dma/test](2.rtl/8.dma/test/README.md#size).
 
-2026-12-21, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](6.test/README.md#performance).
+2026-12-23, [`run-synth.sh`, `run-pnr.sh`](4.build/README.md#utilization), Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), `speed` mode, ULX5M-M2 pins. Speed per way in: [Performance Metrics](6.test/README.md#performance).
 
 --------------------
 
@@ -674,6 +674,8 @@ A sampler of relevant posts:
 <table>
 <tr><th><sub>Tool</sub></th><th><sub>Contribution</sub></th><th><sub>What</sub></th><th><sub>State</sub></th></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1909">nextpnr#1909</a></sub></td><td><sub>report utilization per hierarchy level</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1910">nextpnr#1910</a></sub></td><td><sub>GateMate: multicycle paths, with pin-level <code>-to</code></sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1953">nextpnr#1953</a></sub></td><td><sub>timing report: the N worst paths per clock, not only one (<a href="4.build/README.md#routing-not-logic">routing</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1942">nextpnr#1942</a></sub></td><td><sub>router2 diverges: overuse falls, then rises (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/28">#28</a>)</sub></td><td><sub>closed: fixed by <a href="https://github.com/YosysHQ/nextpnr/pull/1943">nextpnr#1943</a>, OSS CAD Suite 2026-11-26</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/1732">nextpnr#1732</a> (comment)</sub></td><td><sub>router2 never clears one overused wire: two nets take it in turns</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn-test-cases</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn-test-cases/issues/12">#12</a></sub></td><td><sub>offer: this design as a test case for their regression and QA runs</sub></td><td><sub>open</sub></td></tr>
@@ -683,6 +685,7 @@ A sampler of relevant posts:
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2015">nextpnr#2015</a></sub></td><td><sub>static placer hangs in "Strict legalising" when 20K RAM halves take every block RAM; a 40K block finds no place (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/68">#68</a>)</sub></td><td><sub>closed 2026-12-18</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2030">nextpnr#2030</a></sub></td><td><sub>no per-cell location on GateMate: a flop cannot be pinned at its CC_SERDES port; floorplanning only by scope, so a module just for the constraint; a tight box: see <a href="https://github.com/YosysHQ/nextpnr/issues/2033">nextpnr#2033</a> (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/74">#74</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2033">nextpnr#2033</a></sub></td><td><sub>a floorplan box too small for its cells: 13-27 min in "Strict legalising", then a utilisation error (49 % used) on master; hangs on OSS CAD Suite 2026-12-17; we use the larger box (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/75">#75</a>)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>nextpnr</sub></td><td><sub><a href="https://github.com/YosysHQ/nextpnr/issues/2034">nextpnr#2034</a></sub></td><td><sub>two CC_USR_RSTN (the chip has one) abort the packer with "entry == nullptr" instead of an error; found in a LiteX SoC beside <code>pcie_litex_top</code>, which uses the one; the SoC's CRG must not add one (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/76">#76</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6587">yosys#6587</a></sub></td><td><sub>register and logic replication by fanout, <code>max_fanout</code> (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/38">#38</a>)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>prjpeppercorn</sub></td><td><sub><a href="https://github.com/YosysHQ/prjpeppercorn/issues/43">prjpeppercorn#43</a></sub></td><td><sub>no CC_SERDES port timing, so a timing PASS does not cover the SerDes ports (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/35">#35</a>, TX_NEG workaround); same gap in <a href="https://github.com/YosysHQ/nextpnr/issues/1882">nextpnr#1882</a></sub></td><td><sub>open: Cologne Chip will add the timings</sub></td></tr>
 <tr><td><sub>Yosys</sub></td><td><sub><a href="https://github.com/YosysHQ/yosys/issues/6500">yosys#6500</a></sub></td><td><sub><code>read_slang --best-effort-hierarchy</code>: a modport output the module never assigns (per-block build)</sub></td><td><sub>open</sub></td></tr>

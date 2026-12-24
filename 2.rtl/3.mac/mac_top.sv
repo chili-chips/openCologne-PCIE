@@ -46,6 +46,7 @@ module mac_top
       .rst_n      (rst_n),
       .pipe_rx    (pipe.rx),
       .rx_status  (pipe.rx_status),
+      .rx_valid   (pipe.rx_valid),
       .descramble (descramble),
       .pkt_en     (pkt_en),
       .rx         (mac.rx),

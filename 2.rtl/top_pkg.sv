@@ -31,9 +31,8 @@ package top_pkg;
   // DMA with 64-bit host addresses, as LitePCIe's address_width 64 (the
   // driver's soc.h: DMA_ADDR_WIDTH 64), for hosts with RAM above 4 GB (CM5).
   // A descriptor's address [63:32] comes with its table_we write; a request
-  // at 4 GB or above gets a 4-DW header (2.2.4.1). Cost on PLUS_DMA alone:
-  // +496 CPE_LT, +289 CPE_FF, no RAM_HALF; PCLK 41.38 MHz against 42.50, the
-  // median of seeds 1-5 (2026-12-22). Same MB/s: 4 bytes more a TLP, and the
+  // at 4 GB or above gets a 4-DW header (2.2.4.1). Its cost in logic and PCLK:
+  // 4.build/README.md. Same MB/s: 4 bytes more a TLP, and the
   // DMA does not fill the line. 0: 32-bit addresses, 3-DW headers only
   localparam bit PLUS_DMA_ADDR64 = 1'b0;
 
@@ -86,7 +85,7 @@ package top_pkg;
   localparam bit BAR0_SOC_IF = 1'b0;
   localparam int BAR1_RAM_KB = 4;
   localparam bit BAR1_SOC_IF = 1'b0;
-  localparam int BAR2_RAM_KB = 64;  // the whole window
+  localparam int BAR2_RAM_KB = 4;  // what all the tests use, aliased over the window
   localparam bit BAR2_SOC_IF = 1'b0;
 
   // BAR2 prefetchable, so 64-bit with BAR3 (7.5.2.1): Linux gives user space

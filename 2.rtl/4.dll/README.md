@@ -18,15 +18,7 @@ It is soft RTL in the FPGA fabric. Below it, the MAC and the GateMate SerDes han
 ## Architecture
 Five blocks. Everything that goes to the MAC and the TL comes straight from registers or a block RAM:
 
-```mermaid
-flowchart LR
-  mac_rx([MAC, received]) --> framer[rx_framer<br>aligns the packets] --> rx[dll_rx<br>CRC, LCRC, sequence number]
-  rx -- TLPs, credits --> tl_rx([TL])
-  rx -- Ack or Nak due --> tx[dll_tx<br>what goes out next]
-  rx -- Ack or Nak received --> retry[retry_buffer<br>TLPs kept until Acked,<br>when to replay]
-  tl_tx([TL]) -- TLPs --> retry -- TLP words --> tx --> mac_tx([MAC, to send])
-  tl_tx -- credits --> tx
-```
+<div align="center"><img alt="DLL blocks: MAC to rx_framer to dll_rx, which passes TLPs and credits to the TL, asks dll_tx for Acks and Naks, and hands received Acks and Naks to retry_buffer. The TL's TLPs go into retry_buffer, then through dll_tx to the MAC; the TL's credits go to dll_tx" src="./0.doc/DLL_Architecture.drawio.png" width="80%"></div>
 
 | Block | What it does |
 | --- | --- |
@@ -133,9 +125,9 @@ Field layout: `type | Reserved | AckNak_Seq_Num | 16-bit CRC`. The `type` is `00
 ## TLP Handler
 
 ### TX
-- The TL marks the first and last word of each TLP. The DLL stores the TLP in its retry buffer, gives it a **12-bit sequence number** and appends the **32-bit LCRC** ([above](#tlp)).
+- The TL marks the last word of each TLP (tlast). The DLL stores the TLP in its retry buffer, gives it a **12-bit sequence number** and appends the **32-bit LCRC** ([above](#tlp)).
 - **Error injection** (`PLUS_ERR_INJ`, a test of the host): `retry_buffer` corrupts the LCRC of one new TLP in N as it is read out, never the copy in the RAM, so the replay is good. Mode 1 flips bit 0 of its first byte. Mode 2 marks that byte, and `pipe_top` sends it as `INJ_CODE10`, a 10-bit code that is no 8b/10b symbol, through the SerDes' 8b/10b bypass. The next injection waits until the host has Acked the last one, so the host's Naks equal the count.
-- **Transmission priority**: packet in progress → NAK → ACK → UpdateFC → other DLLPs → TLP (new or replayed). Packets start only in L0, InitFC1/InitFC2 aside. In Recovery the MAC sends ordered sets, so whatever is due waits for L0. A packet in progress when the LTSSM leaves L0 is cut (4.2.6.5 permits finishing it but does not require it). A cut TLP is replayed. Back in L0, an Ack and an UpdateFC of every class go out at once, in case one was cut ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the scheduled Acks, Naks and DLLPs.
+- **Transmission priority**: packet in progress → NAK → ACK → UpdateFC → other DLLPs → TLP (new or replayed). Packets start only in L0, InitFC1/InitFC2 aside. In Recovery the MAC sends ordered sets, so whatever is due waits for L0. A packet in progress when the LTSSM leaves L0 goes out whole: the MAC drains it first (4.2.6.5, [3.mac](../3.mac/README.md#scrambling)). Back in L0, an Ack and an UpdateFC of every class go out at once, in case one was lost ([#32](https://github.com/chili-chips/openCologne-PCIE/issues/32)). A link down clears the scheduled Acks, Naks and DLLPs.
 
 ### RX
 A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the TL already has its words. Its queue keeps them if the verdict is good; if not, the next TLP overwrites them. So the DLL needs no receive buffer.
@@ -166,7 +158,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 - ACKs and NAKs follow the [RX table](#rx) above.
 
 ## Retry Buffer
-- **14 slots** in one block RAM, each for a largest TLP as it goes out, STP, sequence number, LCRC and END included ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). `RETRY_ADDR_WIDTH` in [`top_pkg`](../top_pkg.sv) sets the RAM's size.
+- **14 slots** in one block RAM, each for a largest TLP as it goes out, STP, sequence number, ECRC, LCRC and END included (36 words at MPS 256) ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). `RETRY_ADDR_WIDTH` in [`top_pkg`](../top_pkg.sv) sets the RAM's size.
 - **Sent back to back.** The next TLP follows in the clock after END, unless a DLLP is waiting; an SKP ordered set (`mac.skp_due`) takes one word. The TL hands over the next TLP 2 PCLKs after the last word of one, so one PCLK goes free between them at the TL. It never reaches the line: STP, sequence number, LCRC and END turn a 256-byte MemWr's 34 beats into 35 words (18 into 19 at 128 bytes), so the DLL needs that clock anyway. So EP → host runs near the line rate ([measured](../8.dma/README.md#performance-the-numbers-behind-the-chart)).
 - **Release** follows `ACKD_SEQ` alone: an Ack frees every slot up to the TLP it names.
 - **Replay**, on a NAK or when `REPLAY_TIMER` expires (3.5.2.1), restarts from the first TLP not Acked, once the TLP in flight is out. If an Ack comes meanwhile, the replay skips what it covers (5.sim SVA `a_release`).
@@ -176,7 +168,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 
 ## Errors to the TL
 `tl.dl_err` (`dl_err_t`) gives the TL a one-PCLK pulse per error. The TL logs and signals them (6.2.5, [5.tlp](../5.tlp/README.md#error-handling)):
-- **Correctable**: Receiver Error (an 8b/10b error in a TLP or DLLP); Bad TLP (any TLP Naked: bad LCRC, sequence number out of order, STP before END; not a nullified TLP); Bad DLLP (bad CRC); `REPLAY_NUM` Rollover; Replay Timer Timeout.
+- **Correctable**: Receiver Error (an 8b/10b error, or a word with RxValid low, in a TLP or DLLP); Bad TLP (any TLP Naked: bad LCRC, sequence number out of order, STP before END; not a nullified TLP); Bad DLLP (bad CRC); `REPLAY_NUM` Rollover; Replay Timer Timeout.
 - **Fatal**: Data Link Protocol Error.
 
 ## Where it departs from PCIe 2.1
@@ -190,7 +182,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 | No PM DLLPs: D3hot does not take the link to L1 | 3.4, 5.3.2.1 | |
 
 ## Sources and testbench
-The DLL sources are in this folder. The first block testbench, `tb_dll_logic.sv`, written by Hai Luong ([@HaiLuong01](https://github.com/HaiLuong01)) in this NLnet-funded project, loops the DLL's `phy_tx_data` back into `phy_rx_data`:
+The DLL sources are in this folder. [`sim/tb_dll_wavecrux.sv`](sim/tb_dll_wavecrux.sv) loops the DLL's `phy_tx_data` back into `phy_rx_data`. It is built on the first block bench, `tb_dll_logic` (not kept), written by Hai Luong ([@HaiLuong01](https://github.com/HaiLuong01)) in this NLnet-funded project:
 
 | Step | Exercises |
 |---|---|
@@ -203,12 +195,12 @@ It injects no out-of-sequence or duplicate TLPs and checks no timers. Our own be
 
 ## Viewing the DLL in WaveCrux
 
-Ferrite's [PCIe PIPE and Data Link Layer decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders) (`wcx-pcie` 0.1.0 or later) in [WaveCrux](https://wavecrux.app) decode the DLL's PHY-side stream. The source is `sim/tb_dll_wavecrux.sv`: Hai's first bench, `tb_dll_logic.sv`, with the same steps, but with real TLP headers (MWr32, MWr64, CplD) so the decoders can name them.
+Ferrite's [PCIe PIPE and Data Link Layer decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders) (`wcx-pcie` 0.1.0 or later) in [WaveCrux](https://wavecrux.app) decode the DLL's PHY-side stream. The source is `sim/tb_dll_wavecrux.sv` ([above](#sources-and-testbench)). Its TLPs carry real headers (MWr32, MWr64, CplD), so the decoders can name them.
 
 To reproduce, from `2.rtl/4.dll`:
 
 ```
-verilator --binary --timing --trace-fst --trace-structs -O0 -Wno-fatal --top-module tb_dll_wavecrux ../top_pkg.sv ../2.pipe/pipe_pkg.sv ../3.mac/mac_pkg.sv dll_pkg.sv ../3.mac/mac_if.sv $(ls *.sv | grep -v _pkg.sv) sim/rx_good.sv sim/tb_dll_wavecrux.sv sim/dll_wavecrux_view.sv
+verilator --binary --timing --trace-fst --trace-structs -O0 -Wno-fatal --top-module tb_dll_wavecrux ../top_pkg.sv ../2.pipe/pipe_pkg.sv ../3.mac/mac_pkg.sv dll_pkg.sv ../3.mac/mac_if.sv ../6.trn_bridge/axis_if.sv $(ls *.sv | grep -v _pkg.sv) sim/rx_good.sv sim/tb_dll_wavecrux.sv sim/dll_wavecrux_view.sv
 ./obj_dir/Vtb_dll_wavecrux          # writes sim/dll_wavecrux.fst
 ```
 

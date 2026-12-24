@@ -61,8 +61,9 @@ module retry_buffer
 
   localparam int ADDR_W     = RETRY_ADDR_WIDTH;
   localparam int DEPTH      = 1 << ADDR_W;
-  // A largest TLP: STP and sequence number, a 4-DW header, PCIE_MPS_BYTES, the LCRC and END
-  localparam int SLOT_WORDS = (3 + 16 + PCIE_MPS_BYTES + 5 + 7) / 8;
+  // A largest TLP: STP and sequence number, a 4-DW header, PCIE_MPS_BYTES, the
+  // digest (TD, ECRC), the LCRC and END
+  localparam int SLOT_WORDS = (3 + 16 + PCIE_MPS_BYTES + 4 + 5 + 7) / 8;
   localparam int SLOTS      = DEPTH / SLOT_WORDS;
   localparam int SLOT_W     = $clog2(SLOTS);
   typedef logic [ADDR_W-1:0] addr_t;
@@ -567,6 +568,16 @@ module retry_buffer
     end
   end
 
+  // The slot of the word written: a word waiting in pend keeps the slot it
+  // was made in, as store_slot moves on before pend is written
+  addr_t pend_base, w_base;
+  always @(posedge clk) begin
+    if ((tail0 && half_q) || m_we) begin
+      pend_base <= slot_addr(store_slot);
+    end
+  end
+  assign w_base = pend_vld ? pend_base : slot_addr(store_slot);
+
   always @(posedge clk or posedge reset) begin : a_store
     if (!reset && !inactive) begin
       // tkeep: TLP_KEEP_DW0 only on a TLP's last beat (dll_pkg)
@@ -594,9 +605,9 @@ module retry_buffer
       else begin
         $error("retry_buffer: TLP %0d has no slot", store_seq);
       end
-      assert (!(we && (wp >= slot_addr(store_slot) + addr_t'(SLOT_WORDS))))
+      assert (!(we && ((int'(waddr) < int'(w_base)) || (int'(waddr) >= int'(w_base) + SLOT_WORDS))))
       else begin
-        $error("retry_buffer: TLP %0d is too long for its slot", store_seq);
+        $error("retry_buffer: word %0d is outside its slot at %0d", waddr, w_base);
       end
       assert (!(tlp_avail && empty))
       else begin

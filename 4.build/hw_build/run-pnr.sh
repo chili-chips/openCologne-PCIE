@@ -80,7 +80,7 @@ if [ $rc -ne 0 ]; then
   exit $rc
 fi
 grep -E 'Max frequency for clock|Device utilisation' -A0 nextpnr.log | sed 's/^Info: //'
-"$GMPACK" top.txt top.bit || { echo "run-pnr: gmpack failed" >&2; exit 1; }
+"$GMPACK" --reset top.txt top.bit || { echo "run-pnr: gmpack failed" >&2; exit 1; }
 echo "run-pnr: done, $W/top.bit"
 
 # -----------------------------------------------------------------------------

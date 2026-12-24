@@ -144,11 +144,13 @@ module tb_pipe
   // falling-edge flops hold 0 until a falling edge has taken a word
   bit rx_on = 0;
   always @(negedge clk) begin : check_rx
-    automatic pipe_data_t want;
+    automatic pipe_data_t  want;
+    automatic pipe_flags_t want_k;
     #15ns;
-    want = rx.data;
+    want   = rx.data;
+    want_k = rx.kcode | rx.dec_err;  // EDB is a K symbol
     for (int b = 0; b < 8; b++) if (rx.dec_err[b]) want[8*b+:8] = 8'hFE;
-    if (rx_on && (pipe.rx.data !== want || pipe.rx.kcode !== rx.kcode)) fail("a received word");
+    if (rx_on && (pipe.rx.data !== want || pipe.rx.kcode !== want_k)) fail("a received word");
     if (rx_on && up) begin
       if (pipe.rx_status !== ((rx.dec_err != 0) ? DECODE_ERR : (rx.disp_err != 0) ? DISP_ERR : RX_OK)) fail("RxStatus");
       n_words++;

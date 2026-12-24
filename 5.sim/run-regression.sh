@@ -397,7 +397,7 @@ run rtl-headers    EP=rtl A7RC_CASE=headers "$@"
 run rtl-cfg-race   EP=rtl A7RC_CASE=cfg-race CFG_RACE=20000 SIM_ARGS=+verilator+error+limit+100000 USRSIMFLAGS=-GRUN_SIM_US=30000 OBJ_TAG=tester "$@"
 run rtl-txrace-bug EP=rtl TX_RACE=1 A7RC_CASE=cfg-race CFG_RACE=4000 "$@"
 cpu cpu-case-fw    EP=rtl A7RC_CASE=cpl-unexp,msi-be,msi-off "$@"
-# Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
+# Three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 4 KB
 # RAM, a memory model on soc_if (5.sim/models/soc_user_model.sv). The tester
 # reads and writes each BAR
 BAR3_DIR=$(bash top-copy.sh regress-3bar PLUS_EDUBOS5=0 PLUS_BAR1_PIO=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0 \
@@ -525,6 +525,7 @@ bench tlp-tx  ../2.rtl/5.tlp/sim   "run-tlp-tx.sh"     'TEST PASSED'  # the TL's
 bench tlp-tx-formal ../2.rtl/5.tlp/formal "run-formal.sh order wait old" 'TEST PASSED'  # bmc from reset: order, D2a, a Completion's wait; the old tlp_tx must fail
 bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: RAM, RAM + soc_if, soc_if
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
+bench rst     ../2.rtl/5.tlp/sim   "run-rst.sh"        'TEST PASSED'  # clk_rst_gen: PERST# and phy_rdy each reset the MAC
 bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
 bench dma-split ../2.rtl/8.dma/sim "run-split.sh"      'TEST PASSED'  # ... requests down, dn_req on reads only

@@ -11,7 +11,8 @@
 //
 //   RX: a random stream with no regard for words: SKP Ordered Sets of one to five
 //   SKP, TS1 and TS2 of either polarity, whole or with a symbol broken, other
-//   Ordered Sets, scrambled data with K symbols, Idle data. Every word to the DLL
+//   Ordered Sets (EIOS among them), scrambled data with K symbols, Idle data.
+//   RxValid low now and then: that word comes with rx_err. Every word to the DLL
 //   and every pulse to the LTSSM is compared, in its clock.
 //
 //   TX: random orders from the LTSSM, at any moment, and packets from a DLL that
@@ -68,14 +69,14 @@ module tb_mac
   //------------------------------------------------------------------------
   pipe_sym_t rx_in = '0;
   rx_status_e rx_status = RX_OK;
-  logic descramble = 1'b1, pkt_en = 1'b1;
+  logic descramble = 1'b1, pkt_en = 1'b1, rx_valid = 1'b1;
   pipe_sym_t rx;
   logic rx_err, idle, skp;
   rx_os_t os;
 
   mac_rx u_rx (
-      .clk(clk), .rst_n(rst_n), .pipe_rx(rx_in), .rx_status(rx_status), .descramble(descramble), .pkt_en(pkt_en),
-      .rx(rx), .rx_err(rx_err), .os(os), .idle(idle), .skp(skp)
+      .clk(clk), .rst_n(rst_n), .pipe_rx(rx_in), .rx_status(rx_status), .rx_valid(rx_valid), .descramble(descramble),
+      .pkt_en(pkt_en), .rx(rx), .rx_err(rx_err), .os(os), .idle(idle), .skp(skp)
   );
 
   sym_t        line [$];  // the symbols to come
@@ -154,7 +155,7 @@ module tb_mac
   logic with_key = 1'b1;  // the word is scrambled
   logic with_pkt = 1'b1;
   int run = 0;  // of Idle data
-  int n_ts = 0, n_os = 0, n_skp = 0, n_idle = 0;
+  int n_ts = 0, n_os = 0, n_eios = 0, n_skp = 0, n_idle = 0;
 
   initial begin : rx_drive
     exp_t e;
@@ -173,7 +174,8 @@ module tb_mac
       if (rnd(100) == 0) with_pkt = ~with_pkt;
       rx_status = RX_OK;
       if (rnd(20) == 0) rx_status = (rnd(2) == 0) ? DECODE_ERR : DISP_ERR;
-      e.err = (rx_status != RX_OK);
+      rx_valid = (rnd(40) != 0);  // no symbol lock, or an elastic buffer error
+      e.err = (rx_status != RX_OK) | ~rx_valid;
       begin  // the Ordered Set that starts with the last COM of the word
         int p;
         p = -1;
@@ -187,6 +189,7 @@ module tb_mac
             all = 1'b1;
             for (int i = 7; i < 16; i++) all &= (line[p+i][7:0] == id);
             e.os.valid   = 1'b1;
+            e.os.eios    = (line[p+1] == kk(K_IDL));
             e.os.ts1     = all && id == 8'h4A;
             e.os.ts2     = all && id == 8'h45;
             e.os.inv     = all && (id == 8'hB5 || id == 8'hBA);
@@ -236,11 +239,13 @@ module tb_mac
         if (os.valid !== hx[4].os.valid || (os.valid && {os.ts1, os.ts2, os.inv} !== {hx[4].os.ts1, hx[4].os.ts2, hx[4].os.inv}))
           fail($sformatf("os %b ts1 %b ts2 %b inv %b, expected %b %b %b %b", os.valid, os.ts1, os.ts2, os.inv,
                          hx[4].os.valid, hx[4].os.ts1, hx[4].os.ts2, hx[4].os.inv));
+        if (os.valid && os.eios !== hx[4].os.eios) fail($sformatf("os eios %b", os.eios));
         if (os.valid && (os.ts1 || os.ts2) && {os.link, os.lane, os.dis_scr} !== {hx[4].os.link, hx[4].os.lane, hx[4].os.dis_scr})
           fail($sformatf("os link %h lane %h dis_scr %b, expected %h %h %b", os.link, os.lane, os.dis_scr,
                          hx[4].os.link, hx[4].os.lane, hx[4].os.dis_scr));
         n_os += int'(os.valid);
         n_ts += int'(os.ts1 | os.ts2 | os.inv);
+        n_eios += int'(os.eios);
         n_skp += int'(skp);
         n_idle += int'(idle);
       end
@@ -366,9 +371,9 @@ module tb_mac
     repeat (4) @(negedge clk);
     rst_n = 1'b1;
     repeat (words) @(posedge clk);
-    $display("tb_mac: seed %0d, %0d words; RX: %0d Ordered Sets, %0d of them TSs, %0d SKP, %0d Idle; TX: %0d TSs, %0d packet words, %0d SKP",
-             seed, words, n_os, n_ts, n_skp, n_idle, tss, n_pkt, skps);
-    if (n_ts < words / 100 || n_idle < words / 100 || n_pkt < words / 100) fail("too little of it was tried");
+    $display("tb_mac: seed %0d, %0d words; RX: %0d Ordered Sets, %0d of them TSs, %0d EIOS, %0d SKP, %0d Idle; TX: %0d TSs, %0d packet words, %0d SKP",
+             seed, words, n_os, n_ts, n_eios, n_skp, n_idle, tss, n_pkt, skps);
+    if (n_ts < words / 100 || n_eios < words / 1000 || n_idle < words / 100 || n_pkt < words / 100) fail("too little of it was tried");
     if (errors == 0) $display("TEST PASSED");
     else $display("TEST FAILED");
     $finish;

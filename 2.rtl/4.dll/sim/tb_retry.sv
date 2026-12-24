@@ -14,7 +14,8 @@
 //        its sets back to back, with room for the SKP Ordered Sets (#5).
 //     1. Clean: 128-byte TLPs back to back, each Acked ACK_RTT clocks after
 //        its END. They must leave at line rate, several unacknowledged.
-//     2. Random: TLPs of 2 to 34 words; some arrive corrupted, some not at
+//     2. Random: TLPs of 2 to 35 words, the largest a 4-DW header, 256 bytes and
+//        a digest (TD); some arrive corrupted, some not at
 //        all; Acks late, merged or lost, Naks lost; the link retrains in
 //        the middle of packets, also when the DLL asks for it.
 //     3. No Ack or Nak arrives at all for a while: REPLAY_TIMER replays three
@@ -173,7 +174,7 @@ module tb_retry;
       if (!stop && tx_ready && (phase == CLEAN || urnd() % 4 != 0)) begin
         automatic dws_t d;
         automatic int   n;
-        n = (phase == CLEAN) ? 35 : (urnd() % 3 == 0) ? 3 + urnd() % 2 : 4 + urnd() % 65;
+        n = (phase == CLEAN) ? 35 : (urnd() % 3 == 0) ? 3 + urnd() % 2 : 4 + urnd() % 66;
         for (int i = 0; i < n; i++) d.push_back(urnd());
         d[0] = {16'hA55A, 16'(n_sent)};
         exp.push_back(d);

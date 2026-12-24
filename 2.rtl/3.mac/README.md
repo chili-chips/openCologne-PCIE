@@ -75,7 +75,7 @@ The heart of the MAC. Its top-level states, as an endpoint goes through them:
 | States | 11: Detect, Polling, Configuration, L0, L0s, L1, L2, Recovery, Disabled, Loopback, Hot Reset | 7: Detect, Polling, Configuration, L0, Recovery, Disabled, Hot Reset |
 | PIPE power states | P0, P0s, P1, P2 | P1 in Detect, P0 elsewhere |
 | Low power | L0s, L1, L2 | none |
-| Link control | Disabled, Loopback, Hot Reset | Hot Reset and Disabled, as an Upstream Port, when the host asks. Hot Reset: two TS1 with the bit in Recovery.Idle; TS1 with it back until 2 ms after the host's last, then an EIOS (4.2.4.2) and Detect. LinkUp drops, so DL_Down resets the DLL, the TL and the configuration space (4.2.6.11, 2.9.1). Disabled: two TS1 with Disable Link in Configuration.Linkwidth.Start or Recovery.Idle; 17 TS1 with the bit, EIOS, electrical idle, then Detect when the host leaves electrical idle (4.2.6.9). No Loopback |
+| Link control | Disabled, Loopback, Hot Reset | Hot Reset and Disabled, as an Upstream Port, when the host asks. Hot Reset: two TS1 with the bit in Recovery.Idle; TS1 with it back until 2 ms after the host's last, then an EIOS (4.2.4.2) and Detect. LinkUp drops, so DL_Down resets the DLL, the TL and the configuration space (4.2.6.11, 2.9.1). Disabled: two TS1 with Disable Link in Configuration.Linkwidth.Start or Recovery.Idle; 17 TS1 with the bit, EIOS, electrical idle, then Detect when the host leaves electrical idle, or 2 ms after entry with no EIOS from the host (4.2.6.9). No Loopback |
 | Speed change | Recovery.Speed | none: Gen1 only |
 
 ### State and transition table
@@ -123,7 +123,7 @@ A script reads this table from the RTL, so it cannot drift: the states from `lts
 | | | | | `DETECT_QUIET` | `timeout & idle_to_rlock` (timeout: 2 ms) |
 | | | | | `RECOVERY_RCVRLOCK` | `timeout` (timeout: 2 ms) |
 | `HOT_RESET` | Hot Reset (4.2.6.11) | the host resets us: TS1 with Hot Reset back, then EIOS | TS1, EIOS | `DETECT_QUIET` | `timeout & eidle` (timeout: 2 ms) |
-| `DISABLED` | Disabled (4.2.6.9) | the host turns the link off: TS1 with Disable Link, EIOS, electrical idle | TS1, EIOS, electrical idle | `DETECT_QUIET` | `rx_quiet & ~rx_elec_idle` |
+| `DISABLED` | Disabled (4.2.6.9) | the host turns the link off: TS1 with Disable Link, EIOS, electrical idle | TS1, EIOS, electrical idle | `DETECT_QUIET` | `(eios_rcvd & rx_quiet & ~rx_elec_idle) \| (timeout & ~eios_rcvd)` (timeout: 2 ms) |
 
 | Signal | Means |
 |---|---|
@@ -142,6 +142,7 @@ A script reads this table from the RTL, so it cannot drift: the states from `lts
 | `RX_DETECTED` | RxStatus 011: a receiver is on the line |
 | `rx_elec_idle` | the line from the host is electrically idle |
 | `rx_quiet` | both sides have been electrically idle since our EIOS |
+| `eios_rcvd` | the host's EIOS came (Disabled) |
 | `eidle` | our EIOS has gone out, our transmitter is idle |
 | `idle_to_rlock` | an Idle state has already timed out to Recovery once (#34) |
 
@@ -169,7 +170,7 @@ A script reads this table from the RTL, so it cannot drift: the states from `lts
 | L0s (Rx_L0s, Tx_L0s) | 4.2.6.6 | ❌ not implemented: required of every component; #11 |
 | L1 (Entry, Idle) | 4.2.6.7 | ❌ not implemented: no ASPM, no PCI-PM L1 |
 | L2 (Idle, TransmitWake) | 4.2.6.8 | ❌ not implemented: no auxiliary power |
-| Disabled | 4.2.6.9 | ✅ `DISABLED`: as the host directs it |
+| Disabled | 4.2.6.9 | ✅ `DISABLED`: as the host directs it; Detect 2 ms after entry with no EIOS from the host |
 | Loopback (Entry, Active, Exit) | 4.2.6.10 | ❌ not implemented: neither master nor slave |
 | Hot Reset | 4.2.6.11 | ✅ `HOT_RESET`: as the host directs it |
 
@@ -193,7 +194,7 @@ The MAC uses the PHY's control-symbol flags (`TxDataK`/`RxDataK`); 8b/10b lives 
 | STP    | K27.7  | Start TLP     | Starts a TLP |
 | SDP    | K28.2  | Start DLLP    | Starts a DLLP |
 | END    | K29.7  | End           | Ends a TLP or DLLP |
-| EDB    | K30.7  | EnD Bad       | TX: a packet end to the MAC. RX: the PHY puts it in place of a symbol with an 8b/10b error; a TLP that ends in EDB with an inverted LCRC is dropped by the DLL, no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) |
+| EDB    | K30.7  | EnD Bad       | TX: a packet end to the MAC. RX: the PHY puts it, as a K symbol, in place of a symbol with an 8b/10b error; a TLP that ends in EDB with an inverted LCRC is dropped by the DLL, no Nak ([#29](https://github.com/chili-chips/openCologne-PCIE/issues/29)) |
 
 The MAC sends and finds **TS1/TS2** in Polling, Configuration and Recovery. It sends **SKP** ordered sets: in L0 one, with four Idle data symbols, in the word; outside L0 two, right after an ordered set and right before the next, so those states carry ordered sets only ([#7](https://github.com/chili-chips/openCologne-PCIE/issues/7)). On RX it only checks that SKP keep coming; the SerDes passes them on unchanged, as both link partners share the REFCLK ([clock tolerance](../2.pipe/README.md#clock-tolerance-compensation)).
 
@@ -252,8 +253,8 @@ If the host is heard again, the link is back in a few microseconds and nothing i
 ## Tests
 | Bench | Checks |
 |---|---|
-| [`sim/tb_mac.sv`](sim/tb_mac.sv), `bash run-mac.sh` | `mac_rx` and `mac_tx` against a model that goes symbol by symbol through the spec: random Ordered Sets, whole and broken, at every place of a word, packets, Idle data; random orders from the LTSSM |
-| [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv), `bash run-ltssm.sh` | `ltssm`: each count with one less and with enough, each timeout to the clock, each way out of each state |
+| [`sim/tb_mac.sv`](sim/tb_mac.sv), `bash run-mac.sh` | `mac_rx` and `mac_tx` against a model that goes symbol by symbol through the spec: random Ordered Sets (EIOS among them), whole and broken, at every place of a word, packets, Idle data; RxValid low now and then, so that word comes with `rx_err`; random orders from the LTSSM |
+| [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv), `bash run-ltssm.sh` | `ltssm`: each count with one less and with enough, each timeout to the clock, each way out of each state. Disabled: from Configuration and Recovery.Idle; Detect after the host's EIOS and idle exit, or 2 ms after entry without one |
 | [`../4.dll/sim`](../4.dll/sim/README.md), `bash run-dll-phy.sh` | two of these MACs, with DLLs and SerDes models, against each other |
 | [5.sim](../../5.sim/README.md), `make EP=rtl run` | the whole endpoint against the host model |
 

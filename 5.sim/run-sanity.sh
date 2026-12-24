@@ -51,7 +51,7 @@ run rtl-icarus    EP=rtl A7RC=1 SIM=icarus "$@"
 DIR=$(bash top-copy.sh sanity-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
 DIR=$DIR run rtl-cpu   EP=rtl A7RC=1 "$@"
 DIR=$DIR run rtl-vproc EP=rtl CPU=vproc A7RC=1 "$@"
-# three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 64 KB
+# three hw_pio, in a copy: BAR0 4 KB RAM + soc_if, BAR1 all soc_if, BAR2 4 KB
 # RAM; the tester reads and writes each BAR
 DIR=$(bash top-copy.sh sanity-3bar PLUS_EDUBOS5=0 PLUS_BAR1_PIO=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0 \
       BAR0_SOC_IF=1 BAR1_RAM_KB=0 BAR1_SOC_IF=1) || exit 1
