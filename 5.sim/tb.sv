@@ -288,6 +288,10 @@ module tb #(
 
     pipe_if pipe_mac ();
 
+    // the DMA's user streams: tied off (models/ep_dma_tieoff.sv)
+    axis_if #(.DATA_W (64)) dma_src ();
+    axis_if #(.DATA_W (64)) dma_snk ();
+
     phy_vproc_rc #(
       .DATA_BYTES                        (PIPE_DATAWIDTH/8)
     ) u_phy
@@ -309,7 +313,15 @@ module tb #(
       .clk_aon                           (),
       .rst_pipe_n                        (),
       .dll_up                            (link_up),
-      .fw_pass                           (fw_pass)
+      .fw_pass                           (fw_pass),
+      .core_rst_n                        (),
+      .dma_src                           (dma_src),
+      .dma_snk                           (dma_snk)
+    );
+
+    ep_dma_tieoff u_dma_tieoff (
+      .dma_src                           (dma_src),
+      .dma_snk                           (dma_snk)
     );
 
     always @(link_up) $display("%t tb: dll_up = %b", $time, link_up);

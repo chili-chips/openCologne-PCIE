@@ -10,3 +10,4 @@
 // GateMate primitives for simulation, and the phy_top socket
 models/gatemate_cells_sim.sv
 models/phy_vproc_rc.sv
+models/ep_dma_tieoff.sv
