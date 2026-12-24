@@ -399,7 +399,7 @@ Cologne Chip's own analyzer ([UG1005](../0.doc/0.Cologne-Chip/ug1005-GateMate-IL
 # Future Development
 
 1. **Done:** Burst PIO ([BAR2 in hardware](#burst-pio-bar2-in-hardware)); MSI (capability at 90h, the TL sends the MWr; LitePCIe's driver needs it); DMA with [LitePCIe](https://github.com/enjoy-digital/litepcie) (`PLUS_DMA`, on a board: [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)), with Max_Payload_Size Supported raised to 256 bytes ([why](8.dma/README.md#max_payload_size-128-or-256-bytes)).
-2. **Next: LiteX integration**, the core as a LitePCIe PHY ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39), PR [#73](https://github.com/chili-chips/openCologne-PCIE/pull/73)).
+2. **LiteX integration**, the core as LitePCIe for GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)): part 1 merged (PR [#73](https://github.com/chili-chips/openCologne-PCIE/pull/73)); next: BAR0 to LiteX's bus.
 3. **Gen2, future work: dynamic rate change (Gen1 ↔ Gen2).**
    - First, the GateMate SerDes must run reliably at 5 Gbps; it has trouble there today ([1.pcb](../1.pcb/README.md)).
    - Every link trains at 2.5 GT/s first (4.2.4.7). The LTSSM negotiates speed in Recovery.Speed and drives a PIPE `Rate`, which our `pipe_if` and `pipe_top` would need too.

@@ -1,6 +1,6 @@
 # LiteX Integration
 
-The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The core already holds LitePCIe's DMA, so LiteX gets no LitePCIe endpoint or DMA of its own: a thin gasket connects the core's DMA streams and BAR0 to the SoC.
+The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The core already holds LitePCIe's DMA, so LiteX gets no LitePCIe endpoint or DMA of its own: a thin gasket connects the core's DMA streams and BAR0 to the SoC. Part 1, by Hai Luong, is merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)).
 
 - **Done:** LitePCIe's DMA lives in the core (`PLUS_DMA`, [8.dma](../2.rtl/8.dma/README.md)), with its register map. Its Linux driver and tools work unchanged. It has run on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 - **Done:** the DMA's data leaves the core: with the driver's loopback 0, the Reader's words go out and the Writer takes its words from outside ([8.dma](../2.rtl/8.dma/README.md#the-users-streams)), as LitePCIe's DMA source and sink.
