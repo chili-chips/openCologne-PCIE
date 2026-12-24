@@ -449,6 +449,11 @@ The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measure
   <a href="https://www.canva.com/design/DAHXSTcjxEc/odZj_VbgU20EEeZ1zuJlJA/watch?utm_content=DAHXSTcjxEc&utm_campaign=designshare&utm_medium=link2&utm_source=uniquelinks&utlId=h8306e0024f" target="_blank" rel="noopener"><img width="70%" alt="openPCIE backplane intro video (click to watch)" src="0.doc/artwork/openPCIE-backplane.png"></a>
 </div>
 
+<div align="center">
+  <img width="70%" alt="openPCIE's Artix-7 root complex board with the ULX5M-M2 card in its M.2 slot, a Xilinx Platform Cable USB and a Raspberry Pi Pico as JTAG probes" src="0.doc/1.pcb/A7RC-with-UMX5m-M2.png">
+  <br><em>The interop jig, work in progress: openPCIE's Artix-7 root complex (A7RC) with the ULX5M-M2 card in its M.2 slot</em>
+</div>
+
 How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-10: [6.test](6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream). Loading alone: [4.build](4.build/README.md#load-the-bitstream).
 
 ### References
@@ -659,6 +664,7 @@ A project nobody knows about is not finished. So we post, present and go to conf
 </div>
 
 A sampler of relevant posts:
+- [2026-12-24, LinkedIn (ULX5M-GS)](https://lnkd.in/p/gmUDgDzZ)
 - [2026-11-19, LinkedIn (Space Tech Expo)](https://lnkd.in/p/gEWy4Gix)
 - [2026-11-04, LinkedIn (JanusHDL)](https://lnkd.in/p/geXDYbsq)
 - [2026-10-17, LinkedIn (WaveCrux)](https://www.linkedin.com/posts/chili-chips_having-too-much-fun-cracking-ones-and-zeros-activity-7517129808020074496-Rmev?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
