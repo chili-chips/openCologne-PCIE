@@ -19,6 +19,7 @@ module tb_dma_split
   import top_pkg::*;
   import tl_pkg::*;
   import trn_pkg::*;
+  import dma_pkg::*;
   import rnd_pkg::*;
 ;
 
@@ -38,6 +39,8 @@ module tb_dma_split
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) rx_dn ();
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_tl ();
   axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tx_dn ();
+  axis_if #(.DATA_W(DMA_WORD_W)) dma_src ();
+  axis_if #(.DATA_W(DMA_WORD_W)) dma_snk ();
 
   // Sideband: Bus Master Enable clear, so the DMA never starts
   assign cfg.id       = EP_ID;
@@ -60,6 +63,14 @@ module tb_dma_split
   assign tx_dn.tuser  = '0;
   assign tx_dn.tlast  = 1'b0;
 
+  // the user's streams: idle, the DMA never starts
+  assign dma_src.tready = 1'b1;
+  assign dma_snk.tvalid = 1'b0;
+  assign dma_snk.tdata  = '0;
+  assign dma_snk.tkeep  = '1;
+  assign dma_snk.tuser  = '0;
+  assign dma_snk.tlast  = 1'b1;
+
   dma_top dut (
       .clk        (clk),
       .rst_n      (rst_n),
@@ -74,7 +85,9 @@ module tb_dma_split
       .tx_tl      (tx_tl),
       .tx_dn      (tx_dn),
       .tx_tl_free ('1),
-      .tx_dn_free (  /*LINT:OK*/)
+      .tx_dn_free (  /*LINT:OK*/),
+      .dma_src    (dma_src),
+      .dma_snk    (dma_snk)
   );
 
   typedef logic [31:0] dws_t[$];

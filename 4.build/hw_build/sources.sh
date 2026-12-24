@@ -53,14 +53,22 @@ design_rtl() {
   fi
 }
 
+# litepcie_gatemate, the EP for LiteX
+litex_rtl() {
+  render_rtl "$1" "$1/litepcie_gatemate.filelist" "$1/$SERDES_MODEL/synth.filelist"
+}
+
 compat_rtl() {
   render_rtl "$1" "$1/5.tlp/trn_compat.filelist"
 }
 
 own_rtl() {
-  local r=$1 top
+  local r=$1 top litex
   top=$(render_rtl "$r" "$r/top.filelist") || return 1
-  echo "$top" | grep -v -E '/CPU\.eduBOS5/|/csr_build/generated-files/'
+  litex=$(render_rtl "$r" "$r/litepcie_gatemate.filelist") || return 1
+  # top's sources, then the LiteX wrapper's: each file once
+  printf '%s\n%s\n' "$top" "$litex" | grep -v -E '/CPU\.eduBOS5/|/csr_build/generated-files/' |
+    awk '!seen[$0]++'
   compat_rtl "$r"
 }
 

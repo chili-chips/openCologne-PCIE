@@ -18,6 +18,8 @@
 //   - the user's logic on each hw_pio's soc_if: attach yours below, in
 //     place of the tie-off.
 //   - clk_rst_gen: clocks and resets.
+//   - the DMA's user streams (PLUS_DMA), dma_src and dma_snk: ports. top ties
+//     them off; litepcie_gatemate takes them to LiteX.
 //
 //   All but clk_rst_gen's rst_pipe_n runs on PCLK, which comes from the PHY
 //   with pipe_mac.
@@ -28,22 +30,28 @@ module pcie_top
   import tl_pkg::*;
   import axis_pkg::*;
   import trn_pkg::*;
+  import dma_pkg::*;
 (
-    input  logic clk_brd,     // board oscillator
-    input  logic perst_n,     // PERST# from the connector, active low
+    input  logic   clk_brd,     // board oscillator
+    input  logic   perst_n,     // PERST# from the connector, active low
 
-    pipe_if.mac  pipe_mac,    // to phy_top
-    input  logic phy_rdy,     // from phy_top: SerDes TX out of reset
+    pipe_if.mac    pipe_mac,    // to phy_top
+    input  logic   phy_rdy,     // from phy_top: SerDes TX out of reset
 
-    output logic clk_aon,     // to phy_top: the board clock, buffered, for the SerDes register file
-    output logic rst_pipe_n,  // to phy_top: PIPE Reset#, the SerDes reset
+    output logic   clk_aon,     // to phy_top: the board clock, buffered, for the SerDes registers
+    output logic   rst_pipe_n,  // to phy_top: PIPE Reset#, the SerDes reset
 
-    output logic dll_up,      // data link up
-    output logic fw_pass      // the firmware has reported PASS
+    output logic   dll_up,      // data link up
+    output logic   fw_pass,     // the firmware has reported PASS
+    output logic   core_rst_n,  // the core's reset, PCLK: low until the data link is up
+
+    // The DMA's user streams (PLUS_DMA, loopback 0), PCLK, DMA_WORD_W a beat.
+    // Without the DMA: dma_src.tvalid and dma_snk.tready 0
+    axis_if.master dma_src,     // the Reader's data
+    axis_if.slave  dma_snk      // the Writer's data
 );
 
   logic mac_rst_n;
-  logic core_rst_n;
   logic soc_pass;  // the firmware's PASS
   logic hw_pass;  // ... or msi_doorbell's, without the CPU (PLUS_EDUBOS5 0)
 
@@ -135,7 +143,9 @@ module pcie_top
       .bar0_soc   (bar0_soc),
       .bar1_soc   (bar1_soc),
       .bar2_soc   (bar2_soc),
-      .hw_pass    (hw_pass)
+      .hw_pass    (hw_pass),
+      .dma_src    (dma_src),
+      .dma_snk    (dma_snk)
   );
 
   soc_top #(

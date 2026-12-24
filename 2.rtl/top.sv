@@ -18,9 +18,14 @@
 //   clock are dedicated pins that CC_SERDES connects by itself. A GateMate
 //   netlist cannot reach them, so they are not ports of this module (on a
 //   Xilinx part they would be). They stay nets here (below).
+//
+//   The DMA's user streams (PLUS_DMA): a tie-off here. litepcie_gatemate
+//   takes them to LiteX instead.
 //==========================================================================
 
-module top (
+module top
+  import dma_pkg::*;
+(
     input  logic clk_brd,   // board oscillator
     input  logic perst_n,   // PERST# from the connector, active low
 
@@ -55,6 +60,24 @@ module top (
       .phy_rdy    (phy_rdy)
   );
 
+  // The DMA's user streams. Here a tie-off: with loopback 0 the Reader's
+  // data is dropped and the Writer gets none
+  axis_if #(.DATA_W (DMA_WORD_W)) dma_src ();
+  axis_if #(.DATA_W (DMA_WORD_W)) dma_snk ();
+
+  assign dma_src.tready = 1'b1;
+  assign dma_snk.tdata  = '0;
+  assign dma_snk.tkeep  = '1;
+  assign dma_snk.tuser  = '0;
+  assign dma_snk.tlast  = 1'b1;
+  assign dma_snk.tvalid = 1'b0;
+
+  logic unused_dma_user;  // the Reader's data, not used by the tie-off
+  assign unused_dma_user = ^{dma_src.tdata, dma_src.tkeep, dma_src.tuser, dma_src.tlast,
+                             dma_src.tvalid, dma_snk.tready};
+
+  logic core_rst_n;  // the core's reset: not used here
+
   pcie_top u_pcie_top (
       .clk_brd    (clk_brd),
       .perst_n    (perst_n),
@@ -63,8 +86,14 @@ module top (
       .clk_aon    (clk_aon),
       .rst_pipe_n (rst_pipe_n),
       .dll_up     (link_up),
-      .fw_pass    (fw_pass)
+      .fw_pass    (fw_pass),
+      .core_rst_n (core_rst_n),
+      .dma_src    (dma_src),
+      .dma_snk    (dma_snk)
   );
+
+  logic  unused_rst;
+  assign unused_rst = core_rst_n;
 
 endmodule : top
 

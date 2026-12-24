@@ -62,6 +62,8 @@
 #           VIEW=sim bash run-lint.sh        lint the simulation view of phy_top
 #                                            (no yosys or slang: the BFM is behavioural)
 #                                            (default chip: SYNTHESIS defined)
+#           VIEW=litex bash run-lint.sh      lint litepcie_gatemate, the EP for LiteX
+#                                            (7.litex), with SYNTHESIS defined
 #
 #   A phase whose tool is not found is skipped. The tool commands can be
 #   overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, PYTHON, VERIBLE,
@@ -122,7 +124,8 @@ VIEW=${VIEW:-chip}
 case $VIEW in
   chip) VL_DEFS="-DSYNTHESIS"; SL_DEFS="-D SYNTHESIS"; SIM="" ;;
   sim)  VL_DEFS=""; SL_DEFS=""; SIM=sim ;;
-  *) echo "VIEW must be chip or sim, got \"$VIEW\""; exit 1 ;;
+  litex) VL_DEFS="-DSYNTHESIS"; SL_DEFS="-D SYNTHESIS"; SIM=""; TOP=litepcie_gatemate ;;
+  *) echo "VIEW must be chip, sim or litex, got \"$VIEW\""; exit 1 ;;
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
@@ -156,7 +159,11 @@ rm -rf "$W/2.rtl" "$W/4.build" "$W/bb.v" "$W"/reset*.json "$W"/init*.json "$W"/r
    4.build/csr_build/generated-files/csr.sv "$W/")
 cp "$REPO/4.build/sw_build/firmware.hex" "$W/"
 cd "$W"
-SV=$(design_rtl 2.rtl $SIM | tr '\n' ' ')
+if [ "$VIEW" = litex ]; then
+  SV=$(litex_rtl 2.rtl | tr '\n' ' ')
+else
+  SV=$(design_rtl 2.rtl $SIM | tr '\n' ' ')
+fi
 OWN=$(own_rtl 2.rtl | tr '\n' ' ')
 COMPAT=$(compat_rtl 2.rtl)
 [ -n "$SV" ] && [ -n "$OWN" ] && [ -n "$COMPAT" ] || { echo "run-lint: the file lists do not render (see above)"; exit 2; }
@@ -312,6 +319,10 @@ lint_off -rule UNDRIVEN -file "*/2.openSERDES_BFM/1.gatemate/1.model/ccfpga_serd
 lint_off -rule UNDRIVEN -file "*2.rtl/top.sv" -match "*'refclk'*"
 lint_off -rule UNDRIVEN -file "*2.rtl/top.sv" -match "*'ser_rx?'*"
 lint_off -rule UNUSEDSIGNAL -file "*2.rtl/top.sv" -match "*'ser_tx?'*"
+// the same nets in litepcie_gatemate (VIEW=litex), which has them as top does
+lint_off -rule UNDRIVEN -file "*2.rtl/litepcie_gatemate.sv" -match "*'refclk'*"
+lint_off -rule UNDRIVEN -file "*2.rtl/litepcie_gatemate.sv" -match "*'ser_rx?'*"
+lint_off -rule UNUSEDSIGNAL -file "*2.rtl/litepcie_gatemate.sv" -match "*'ser_tx?'*"
 VLT
   # --timescale: the Cologne Chip code sets one, our RTL does not (no delays)
   "$VERILATOR" --lint-only -Wall -Wno-fatal --timing --timescale 1ns/10ps --top-module $TOP $VL_DEFS \

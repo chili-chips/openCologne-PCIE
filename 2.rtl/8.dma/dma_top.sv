@@ -20,8 +20,9 @@
 //   Writer: stream -> MemWr, split at Max_Payload_Size.
 //
 //   Loopback (pcie_dma0 loopback = 1, as dma_test sets it): the Reader's
-//   stream feeds the Writer. With 0, the Reader's data is dropped and the
-//   Writer gets none.
+//   stream feeds the Writer. With 0, both streams are the user's, as in
+//   LitePCIe: the Reader's data goes out on dma_src, and the Writer takes
+//   dma_snk (axis_if, a 64-bit word a beat).
 //
 //   DMA test (PLUS_DMA_TEST, dma_frame_test): its generator, when on, feeds
 //   the Writer instead, and waits while the Writer is off; its checker, when
@@ -61,7 +62,11 @@ module dma_top
     axis_if.master     tx_tl,       // to the TL
     axis_if.slave      tx_dn,       // from hw_pio / trn_bridge
     input  trn_words_t tx_tl_free,  // the TL's free TX beats (tl_top tx_free)
-    output trn_words_t tx_dn_free   // ... as the blocks below may see them
+    output trn_words_t tx_dn_free,  // ... as the blocks below may see them
+
+    // the user's streams (loopback 0), DMA_WORD_W a beat, no tuser or tlast
+    axis_if.master     dma_src,     // the Reader's data, to the user
+    axis_if.slave      dma_snk      // the Writer's data, from the user
 );
 
   // ---- MPS and MRRS, in bytes ----------------------------------------------
@@ -301,28 +306,49 @@ module dma_top
   end
 
   // The Writer's stream: the generator, while it is on (it waits while the
-  // Writer is off, which would drop its words), else the loopback. The
-  // Reader's: to the checker (it may halt it), or the loopback, or dropped
-  assign chk.tvalid   = rd_out.tvalid & chk_on;
-  assign chk.tdata    = rd_out.tdata;
-  assign gen.tready   = wr_in.tready & w_ctl.enable;
-  assign wr_in.tvalid = gen_on ? gen.tvalid : (rd_out.tvalid & loopback);
-  assign wr_in.tdata  = gen_on ? gen.tdata  : rd_out.tdata;
+  // Writer is off, which would drop its words), else the loopback, else the
+  // user's dma_snk (it waits likewise). The Reader's: to the checker (it may
+  // halt it), or the loopback, or the user's dma_src
+  assign chk.tvalid     = rd_out.tvalid & chk_on;
+  assign chk.tdata      = rd_out.tdata;
+  assign gen.tready     = wr_in.tready & w_ctl.enable;
+  assign dma_snk.tready = ~gen_on & ~loopback & wr_in.tready & w_ctl.enable;
+  assign dma_src.tvalid = rd_out.tvalid & ~chk_on & ~loopback;
+  assign dma_src.tdata  = rd_out.tdata;
+
+  always_comb begin
+    if (gen_on) begin
+      wr_in.tvalid = gen.tvalid;
+      wr_in.tdata  = gen.tdata;
+    end
+    else if (loopback) begin
+      wr_in.tvalid = rd_out.tvalid;
+      wr_in.tdata  = rd_out.tdata;
+    end
+    else begin
+      wr_in.tvalid = dma_snk.tvalid & w_ctl.enable;
+      wr_in.tdata  = dma_snk.tdata;
+    end
+  end
 
   // a word a beat: no tkeep, tuser or tlast
-  assign chk.tkeep    = '1;
-  assign chk.tuser    = '0;
-  assign chk.tlast    = 1'b1;
-  assign wr_in.tkeep  = '1;
-  assign wr_in.tuser  = '0;
-  assign wr_in.tlast  = 1'b1;
+  assign chk.tkeep     = '1;
+  assign chk.tuser     = '0;
+  assign chk.tlast     = 1'b1;
+  assign wr_in.tkeep   = '1;
+  assign wr_in.tuser   = '0;
+  assign wr_in.tlast   = 1'b1;
+  assign dma_src.tkeep = '1;
+  assign dma_src.tuser = '0;
+  assign dma_src.tlast = 1'b1;
 
   // ... so no block reads tlast
   logic unused_last;
   assign unused_last = ^{r_pc.tlast, w_pc.tlast, rd_req.tlast, mrd.tlast, rd_dat.tlast,
-                         rd_out.tlast, wr_req.tlast, wr_dat.tlast};
+                         rd_out.tlast, wr_req.tlast, wr_dat.tlast,
+                         dma_snk.tkeep, dma_snk.tuser, dma_snk.tlast};
 
-  // the Reader's stream waits for the checker, or for the loopback
+  // the Reader's stream waits for the checker, the loopback or the user
   always_comb begin
     if (chk_on) begin
       rd_out.tready = chk.tready;
@@ -330,8 +356,11 @@ module dma_top
     else if (loopback && !gen_on) begin
       rd_out.tready = wr_in.tready;
     end
+    else if (loopback) begin
+      rd_out.tready = 1'b1;  // the generator feeds the Writer: dropped
+    end
     else begin
-      rd_out.tready = 1'b1;
+      rd_out.tready = dma_src.tready;
     end
   end
 

@@ -22,7 +22,8 @@
 //   - dma_top (PLUS_DMA): LitePCIe's DMA, on the streams below the TL. It takes the
 //     Completions and the requests to its registers (BAR0 0x8000-0xFFFF),
 //     and sends its MRd, MemWr and CplD between the TLPs from below. Its MSI
-//     shares the one vector (cfg.int_req). Without it there is no
+//     shares the one vector (cfg.int_req). With loopback 0 its data goes to
+//     the user on dma_src and comes from dma_snk. Without it there is no
 //     requester: every Completion is Unexpected (AER), then dropped.
 //   - hw_pio, one per BAR (PLUS_BAR2_BURSTPIO, PLUS_BAR1_PIO, PLUS_BAR0_PIO:
 //     no CPU): PIO in hardware, block RAM and the user's soc_if (top_pkg
@@ -65,7 +66,12 @@ module pcie_core
     soc_if.MST     bar1_soc,
     soc_if.MST     bar2_soc,
 
-    output logic   hw_pass      // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
+    output logic   hw_pass,     // PCLK: msi_doorbell has taken a MemRd (PLUS_EDUBOS5 0; else 0)
+
+    // The DMA's user streams, DMA_WORD_W a beat (dma_top). Without the DMA:
+    // dma_src.tvalid and dma_snk.tready 0
+    axis_if.master dma_src,     // the Reader's data
+    axis_if.slave  dma_snk      // the Writer's data
 );
 
 
@@ -259,7 +265,9 @@ module pcie_core
         .tx_tl      (tl_tx),
         .tx_tl_free (tl_free),
         .tx_dn      (dm_tx),
-        .tx_dn_free (dm_free)
+        .tx_dn_free (dm_free),
+        .dma_src    (dma_src),
+        .dma_snk    (dma_snk)
     );
   end
   else begin : g_no_dma
@@ -285,21 +293,33 @@ module pcie_core
       dma_cpl_err.unexpected = cpl_unexp;
     end
 
-    assign dma_msi_req  = 1'b0;
-    assign dma_rd_pend  = 1'b0;
-    assign dm_rx.tdata  = tl_rx.tdata;
-    assign dm_rx.tkeep  = tl_rx.tkeep;
-    assign dm_rx.tuser  = tl_rx.tuser;
-    assign dm_rx.tlast  = tl_rx.tlast;
+    // no DMA: the user's streams idle
+    assign dma_src.tdata  = '0;
+    assign dma_src.tkeep  = '1;
+    assign dma_src.tuser  = '0;
+    assign dma_src.tlast  = 1'b1;
+    assign dma_src.tvalid = 1'b0;
+    assign dma_snk.tready = 1'b0;
+
+    logic unused_dma;
+    assign unused_dma = ^{dma_src.tready, dma_snk.tdata, dma_snk.tkeep, dma_snk.tuser,
+                          dma_snk.tlast, dma_snk.tvalid};
+
+    assign dma_msi_req = 1'b0;
+    assign dma_rd_pend = 1'b0;
+    assign dm_rx.tdata = tl_rx.tdata;
+    assign dm_rx.tkeep = tl_rx.tkeep;
+    assign dm_rx.tuser = tl_rx.tuser;
+    assign dm_rx.tlast = tl_rx.tlast;
     assign dm_rx.tvalid = tl_rx.tvalid;
     assign tl_rx.tready = dm_rx.tready;
-    assign tl_tx.tdata  = dm_tx.tdata;
-    assign tl_tx.tkeep  = dm_tx.tkeep;
-    assign tl_tx.tuser  = dm_tx.tuser;
-    assign tl_tx.tlast  = dm_tx.tlast;
+    assign tl_tx.tdata = dm_tx.tdata;
+    assign tl_tx.tkeep = dm_tx.tkeep;
+    assign tl_tx.tuser = dm_tx.tuser;
+    assign tl_tx.tlast = dm_tx.tlast;
     assign tl_tx.tvalid = dm_tx.tvalid;
     assign dm_tx.tready = tl_tx.tready;
-    assign dm_free      = tl_free;
+    assign dm_free = tl_free;
   end
 
   // The hw_pio blocks and msi_doorbell are always here; without its option each

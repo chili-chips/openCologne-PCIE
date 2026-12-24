@@ -21,7 +21,7 @@ The TL flags each TLP in tuser of its RX stream (`core_rx_user_t`), on all its b
 
 | Block | LitePCIe | What it does |
 |---|---|---|
-| [`dma_top`](dma_top.sv) | `LitePCIeDMA` | wires the blocks below; loopback; MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
+| [`dma_top`](dma_top.sv) | `LitePCIeDMA` | wires the blocks below; loopback, or the user's streams ([below](#the-users-streams)); MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
 | [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a multi-DW request covers the registers that follow. The single-vector MSI: enable, clear, vector |
 | [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable`, `LitePCIeDMADescriptorSplitter` | 511 descriptors in a `dma_fifo` (LitePCIe's ring needs 256; 511 fill the block); Prog and Loop modes; loop status and level as the driver reads them; table reset. Cuts the head into pieces of MPS (Writer) or MRRS (Reader), counted in 64-bit words, adding over all address bits kept (a descriptor may cross 4 GB). As in LitePCIe, pieces stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0. Simulation checks both (`a_4k`, `a_desc`) |
 | [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
@@ -38,6 +38,20 @@ The TL flags each TLP in tuser of its RX stream (`core_rx_user_t`), on all its b
 **Block RAM.** GateMate block RAM has no read-first mode. The tag buffers, and `dma_fifo` in the fabric (`PLUS_CC_FIFO_HM = 0`), read X when a read meets a write of the same word, as the RAM does. A simulation check (`a_mem_rw`) would say so; it never fires ([4.build](../../4.build/README.md), "Block RAM without read-first").
 
 **`CC_FIFO_40K`.** Its flags come from its pointers (synchronous FIFO, DS1001 2.4.9), and its output register is the head. So `dma_fifo` adds only a head-valid flag and a level count. Its reset is synchronized inside the chip, so the FIFO waits 3 clocks after one. The driver's first `table_we` after a table reset comes later than that (`a_push` checks it). Simulation uses Cologne Chip's model from Yosys (`cells_sim.v`). It runs on the board: tried on the Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+
+### The user's streams
+With loopback 0 (`pcie_dma0` `0x40`), the DMA's data leaves the core, as LitePCIe's DMA source and sink do: the Reader's words go out on `dma_src`, and the Writer takes its words from `dma_snk`. Both are `pcie_core` `axis_if` ports: a 64-bit word a beat (`DMA_WORD_W`), no tkeep, tuser or tlast, PCLK, host byte order. A design behind the DMA puts its logic there, such as LiteX's SDRAM (`7.litex`).
+
+| `loopback` | DMA test | Reader's data | Writer's data |
+|---|---|---|---|
+| 1 | off | the Writer | the Reader |
+| 1 | generator on | dropped | the generator |
+| 0 | off | `dma_src` | `dma_snk` |
+| 0 | generator / checker on | the checker, or `dma_src` | the generator, or `dma_snk` |
+
+- **A stalled `dma_src`** holds the Reader's tags, so no more MRds go out: nothing is lost, and the host's DMA waits.
+- **`dma_snk` while the Writer is off:** `dma_snk.tready` stays 0, so the user's words wait, as the DMA test's generator does.
+- **`pcie_top`** ties both off (`dma_src.tready` 1, `dma_snk.tvalid` 0): with loopback 0 the Reader's data is dropped and the Writer gets none. Without `PLUS_DMA`, `dma_src.tvalid` and `dma_snk.tready` are 0.
 
 ## Registers
 The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
