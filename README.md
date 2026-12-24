@@ -450,7 +450,7 @@ The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measure
 </div>
 
 <div align="center">
-  <img width="70%" alt="openPCIE's Artix-7 root complex board with the ULX5M-M2 card in its M.2 slot, a Xilinx Platform Cable USB and a Raspberry Pi Pico as JTAG probes" src="0.doc/1.pcb/A7RC-with-UMX5m-M2.png">
+  <img width="70%" alt="openPCIE's Artix-7 root complex board with the ULX5M-M2 card in its M.2 slot, a Xilinx Platform Cable USB and a Raspberry Pi Pico as JTAG probes" src="0.doc/1.pcb/A7RC-with-ULX5M-M2.png">
   <br><em>The interop jig, work in progress: openPCIE's Artix-7 root complex (A7RC) with the ULX5M-M2 card in its M.2 slot</em>
 </div>
 
