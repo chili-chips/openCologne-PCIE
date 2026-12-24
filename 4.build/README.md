@@ -44,7 +44,7 @@ g++ -shared -o ~/checkrtl/checkrtl.so obj/*.o
 
 ### Build Structure
 
-<div align="center"><img src="../0.doc/4.build/build-flow.drawio.png" width="100%" alt="Build flow: csr.rdl through PeakRDL into the register RTL and the firmware HAL, firmware build, Yosys + nextpnr-himbaechel to the bitstream, co-simulation, lint and logic equivalence"></div>
+<div align="center"><img src="../0.doc/4.build/build-flow2.drawio.png" width="100%" alt="Build flow, step by step: 1 CSR and 2 firmware (only with PLUS_EDUBOS5); 3 checks: lint, CDC, format, LEQ, LintCrux; 4 simulation with openPCIE_BFM, openSERDES_BFM and openPCIE, 4b QEMU with a Linux guest and real drivers; 5 build: Yosys, nextpnr, gmpack; 6 lab: interoperability and performance tests of the ULX5M-M2, ULX5-PCIe-1x and ULX5M-GS cards with an RPi5/CM5, a Linux PC and an Artix-7 Root Complex, direct and through an ASM1184e switch"></div>
 
 ## Tool versions
 
