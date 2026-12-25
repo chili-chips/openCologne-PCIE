@@ -40,7 +40,7 @@ from litedram.frontend.fifo import LiteDRAMFIFO
 
 from litepcie_gatemate import LitePCIeGateMate
 
-# IOs: ULX5M-M2 v002
+# IOs: ULX5M-M2
 
 _io = [
     # Clk: CLK0, 25 MHz
@@ -120,17 +120,20 @@ class BaseSoC(SoCMini):
         # SDRAM
         self.sdrphy = GENSDRPHY(platform.request("sdram"), sys_clk_freq)
         self.add_sdram("sdram",
-            phy    = self.sdrphy,
-            module = IS42S16160(sys_clk_freq, "1:1"))
+            phy           = self.sdrphy,
+            module        = IS42S16160(sys_clk_freq, "1:1"),
+            l2_cache_size = 0)
 
         # The DMA's data through the SDRAM
         self.dram_fifo = LiteDRAMFIFO(
-            data_width  = 64,
-            base        = 0,
-            depth       = fifo_words,
-            write_port  = self.sdram.crossbar.get_port(mode="write", data_width=64),
-            read_port   = self.sdram.crossbar.get_port(mode="read",  data_width=64),
-            with_bypass = False)
+            data_width      = 64,
+            base            = 0,
+            depth           = fifo_words,
+            write_port      = self.sdram.crossbar.get_port(mode="write", data_width=64),
+            read_port       = self.sdram.crossbar.get_port(mode="read",  data_width=64),
+            with_bypass     = False,
+            pre_fifo_depth  = 2,
+            post_fifo_depth = 2)
         self.comb += [
             self.pcie.source.connect(self.dram_fifo.sink),
             self.dram_fifo.source.connect(self.pcie.sink),
