@@ -773,4 +773,21 @@ Parts of this repo may have been helped by GenAI tools <img alt="Claude" height=
 In the end, it is us, the human devs, who are fully responsible for any shortfalls you may uncover while tapping into repo resources.
 
 --------------------
+
+### How to cite
+
+If this repo helps your work, please cite it:
+
+> Chili.CHIPS (2026). *openCologne-PCIE: an open-source full-stack PCIe Endpoint for the GateMate FPGA*. https://github.com/chili-chips/openCologne-PCIE
+
+```bibtex
+@software{opencologne_pcie,
+  author = {{Chili.CHIPS}},
+  title  = {openCologne-PCIE: an open-source full-stack PCIe Endpoint for the GateMate FPGA},
+  year   = {2026},
+  url    = {https://github.com/chili-chips/openCologne-PCIE}
+}
+```
+
+--------------------
 #### End of Document
