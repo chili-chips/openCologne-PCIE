@@ -38,8 +38,11 @@ module tb_retry;
   import dll_pkg::*;
   import mac_pkg::*;
   import rnd_pkg::*;
+  import top_pkg::*;  // PCIE_MPS_BYTES
 
   localparam int ACK_RTT = 45;  // clean: clocks from a TLP's END to its Ack in the DLL
+  // Max_Payload_Size on odd seeds: ours; else 128
+  localparam dll_mps_e MPS_TOP = (PCIE_MPS_BYTES == 512) ? DLL_MPS_512 : DLL_MPS_256;
 
   int seed = 1;
   int n_tlps = 4000;
@@ -90,7 +93,7 @@ module tb_retry;
   assign tl_rx.tready    = 1'b1;
   assign tl.credits      = {INIT_NPH, INIT_NPD, INIT_PH, INIT_PD};
   assign tl.credits_new  = '0;
-  assign tl.mps_256      = seed[0];
+  assign tl.mps          = seed[0] ? MPS_TOP : DLL_MPS_128;
   assign tl.ext_synch    = 1'b0;
   assign tx_ready        = tl_tx.tready;
   assign dl_state        = tl.dl_state;

@@ -143,7 +143,7 @@ module tl_top
       dl_up            <= 1'b0;
       dl_inactive      <= 1'b1;
       s_axis_tx.tready <= 1'b0;
-      dll.mps_256      <= 1'b0;
+      dll.mps          <= DLL_MPS_128;
       cfg.dcommand     <= '0;
     end
     else begin
@@ -153,7 +153,7 @@ module tl_top
       // Max_Payload_Size from flops: the config space is far from the DLL
       // and from the user's blocks. Only a config write changes it, so a
       // clock late makes no difference
-      dll.mps_256      <= pcie_mps_256(tl_cfg.dev_control.max_payload);
+      dll.mps          <= pcie_mps_dll(tl_cfg.dev_control.max_payload);
       cfg.dcommand     <= tl_cfg.dev_control;
     end
   end

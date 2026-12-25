@@ -108,7 +108,8 @@ The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its
 | `DMA_TX_BURST` | [`top_pkg`](../top_pkg.sv) | 6 | DMA TLPs a turn on TX ([why 6](#what-limits-it)) |
 | `DMA_TX_BACKLOG` | [`top_pkg`](../top_pkg.sv) | 3 | a MemWr starts only while the TL's TX queue holds fewer largest TLPs than this; a Completion then waits behind few writes. 0: no limit |
 | `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
-| `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size |
+| `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size; 512 with `PLUS_MPS512B` |
+| `PLUS_MPS512B` | [`top_pkg`](../top_pkg.sv) | `1'b0` | Max_Payload_Size Supported 512 bytes, for hosts that allow it ([below](#max_payload_size-128-or-256-bytes)); 0: 256 |
 | `PLUS_DMA_TEST` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the [DMA test](#dma-test), with `PLUS_DMA`; 0: no logic |
 | `DMA_TEST_LOGOS` | [`top_pkg`](../top_pkg.sv) | `1'b1` | its five logos, 4 `RAM_HALF`; 0: the plain test |
 | `DMA_TO_W` | [`top_pkg`](../top_pkg.sv) | 18 | Completion Timeout: 2 to 3 times 2^`DMA_TO_W` PCLK, 17 to 25 ms |
@@ -258,7 +259,7 @@ For Linux software:
 Size and speed of the full build, DMA included: [README](../../README.md#build-options-size-and-utilization); timing over seeds: [4.build](../../4.build/README.md#utilization).
 
 ## Max_Payload_Size: 128 or 256 bytes
-**Our EP supports 256 (`PCIE_MPS_BYTES` in [`top_pkg`](../top_pkg.sv)); the host picks.** It reads what each side supports, then sets one size for both in Device Control, and many hosts leave it at 128. On Linux, `sudo lspci -vvs <BDF>` shows both: `DevCap: MaxPayload 256`, and the size in use under `DevCtl: MaxPayload`. The kernel option `pci=pcie_bus_perf` or `pci=pcie_bus_safe` makes Linux raise it where the root port allows. We have not tried that on a board.
+**Our EP supports 256 (`PCIE_MPS_BYTES` in [`top_pkg`](../top_pkg.sv)), 512 with `PLUS_MPS512B`; the host picks.** It reads what each side supports, then sets one size for both in Device Control, and many hosts leave it at 128. On Linux, `sudo lspci -vvs <BDF>` shows both: `DevCap: MaxPayload 256`, and the size in use under `DevCtl: MaxPayload`. By default Linux gives the EP the size the root port already uses. The kernel option `pci=pcie_bus_perf` raises each port to the most both ends support (and MRRS to the same). We have not tried that on a board.
 
 LitePCIe splits its writes at the MPS the host sets and its reads at Max_Read_Request_Size, so it works with any MPS. MPS limits the TLPs that carry data to the host (DMA writes). Data from the host comes back in Completions, sized by MRRS and the host's RCB. Each TLP costs 20 bytes on the line (STP, sequence number, the 3-DW header the DMA uses below 4 GB, LCRC, END), 24 with a 4-DW header. Gen1 x1 carries 250 MB/s after 8b/10b; DLLPs are not counted here. These are line limits; what we measure is [above](#performance-the-numbers-behind-the-chart):
 
@@ -268,9 +269,9 @@ LitePCIe splits its writes at the MPS the host sets and its reads at Max_Read_Re
 | **256 B** | **93% (91%)** | **~232 MB/s** | 256-byte MemWr |
 | 512 B | 96% (95%) | ~241 MB/s | 512-byte MemWr |
 
-Our TX side sends each TLP in whole 8-byte words: 210.5 MB/s at most at 128 bytes, 228.6 at 256.
+Our TX side sends each TLP in whole 8-byte words: 210.5 MB/s at most at 128 bytes, 228.6 at 256, 238.8 at 512.
 
-**Why not 512?** 256 gains 6 to 7 points over 128, for half the buffer cost of 512. 512 adds only 3 to 4 more, and doubles what every receive path must hold for one TLP: the DLL ring's room, the TL's posted data credits, `hw_pio`, and the firmware's RX payload. Many root ports also stop at 128 or 256 bytes, and the host sets the smallest MPS on the path.
+**512: `PLUS_MPS512B`.** 256 gains 6 to 7 points over 128; 512 adds 3 to 4 more. The Raspberry Pi CM5's root port allows 512. What grows: the largest TLP on TX (66 beats, not 34) and a `hw_pio` CplD (128 DWs). The retry buffer doubles to 8 KB (`RETRY_ADDR_WIDTH` 10, 15 TLPs, +2 `RAM_HALF`): a slow host like the CM5 needs about 14 TLPs in flight. What stays: our 64 posted data credits (2 MemWr of 512, not 4 of 256), the TL's receive queues and the firmware's RX window. Many root ports stop at 128 or 256 bytes, and the host sets the smallest MPS on the path. In simulation ([DMA test](test/README.md#simulation), CM5 profile with 512-byte Completions): EP → host alone 215 → 230 MB/s, host → EP alone 228 → 235. Both ways at once, EP → host rises (200 → 218) but host → EP falls (206 → 171): to be checked on the board. The RC model takes MPS 512 only with a local change so far (`MPS_MAX` 512 in openPCIE_BFM).
 
 ## To do
 

@@ -38,7 +38,7 @@ interface dll_if
   dl_err_t         dl_err;  // DLL -> TL: errors detected, for Device Status and error Messages
   dl_ev_t          dl_ev;  // DLL -> link_counters: Naks and duplicates
 
-  logic            mps_256;  // TL -> DLL: the host set Max_Payload_Size 256 (REPLAY_TIMER), not 128
+  dll_mps_e        mps;  // TL -> DLL: Max_Payload_Size in use (REPLAY_TIMER)
   logic            ext_synch;  // TL -> DLL -> MAC: Link Control's Extended Synch, for the LTSSM
 
   // Error injection (PLUS_ERR_INJ): the host's control word, TL -> DLL, and
@@ -48,7 +48,7 @@ interface dll_if
 
   modport dll(
       input credits, credits_new,
-      input mps_256, ext_synch,
+      input mps, ext_synch,
       input err_inj,
       output rx_dllp,
       output dl_state,
@@ -57,7 +57,7 @@ interface dll_if
   );
   modport tl(
       output credits, credits_new,
-      output mps_256, ext_synch,
+      output mps, ext_synch,
       output err_inj,
       input rx_dllp,
       input dl_state,

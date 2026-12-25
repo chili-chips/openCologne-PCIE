@@ -1233,7 +1233,7 @@ module tb_tl_top
         cfg_write(10'h02A, 4'b0001, 32'h0);
         check("link counters: each one", clr_seen, 5'b11111);
         cfg_read(10'h015, rd_val);
-        check("DevCap MPS", rd_val[2:0], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
+        check("DevCap MPS", rd_val[2:0], 3'(PCIE_MPS_SZ));
         check("DevCap RBER", rd_val[15], 1'b1);
         cfg_read(10'h016, rd_val);
         check("DevCtl reset value", rd_val[15:0], 16'h2810);
@@ -1244,11 +1244,11 @@ module tb_tl_top
         check("trn_compat cfg_dcommand MRRS, MPS", {compat_dcommand[14:12], compat_dcommand[7:5]}, 6'b011_001);
         cfg_write(10'h016, 4'b0011, 32'h0000_2810);
         check("trn_compat cfg_dcommand back", compat_dcommand, 16'h2810);
-        // MPS 512, more than we support: the register keeps it, the core uses ours (U2)
+        // MPS 512, more than we support at 256: the register keeps it, the core uses ours (U2)
         cfg_write(10'h016, 4'b0011, 32'h0000_2850);
         cfg_read(10'h016, rd_val);
         check("DevCtl MPS 512 written", rd_val[7:5], 3'b010);
-        check("MPS 512: the core's is MPS Supported (U2)", compat_dcommand[7:5], (PCIE_MPS_BYTES == 256) ? 3'b001 : 3'b000);
+        check("MPS 512: the core's is MPS Supported (U2)", compat_dcommand[7:5], 3'(pcie_mps_cap(SZ_512B)));
         cfg_write(10'h016, 4'b0011, 32'h0000_2810);
         cfg_read(10'h017, rd_val);
         check("LinkCap speed/width", rd_val[9:0], 10'h011);
@@ -1580,7 +1580,7 @@ module tb_tl_top
         expect_no_tx(1500);
         check("MWrs without Bus Master Enable: all taken from the SOC", atx_rd, atx_wr);
         check("... and dropped: tx_free", tl_free, 9'd511);
-        check("... trn_compat tbuf_av", trn_tbuf_av, 6'd15);
+        check("... trn_compat tbuf_av", trn_tbuf_av, 6'(511 / TRN_TLP_MAX_BEATS));
         cfg_wr(8'd3, 3'd0, 10'h001, 4'b0011, 32'h0000_0006, 8'h15);
         seen_mwr = 0;
         seen_cpl = 0;
@@ -1964,6 +1964,7 @@ module tb_tl_top
         // 30 MWrs of 128 bytes (18 beats) wait for data credits (8 each, 4
         // given): trn_bridge starts one with 38 of its 511 beats free (a
         // largest TLP, 34, and 4), so 27 go in, and it holds the 28th; 25 stay
+        // (MPS 512: 66 and 4, 25 go in, 61 stay)
         // free. Bus Master Enable is cleared: they must not go (7.5.1.1), nor
         // hold the Completion of a BAR0 read behind them (2.4.1): dropped, all
         // 30. Set again: they stay gone (S5: msi_doorbell's marker held this
@@ -1975,7 +1976,7 @@ module tb_tl_top
             atx_mwr32(32'h8000_0300 + 128 * m, 32'h5A5A_0025 + m, 32'h5C00_0000);
         end
         expect_no_tx(800);
-        check("TX buffer full: tx_free", tl_free, 9'd25);
+        check("TX buffer full: tx_free", tl_free, 9'(511 - 18 * ((511 - TRN_TLP_MAX_BEATS - 4) / 18 + 1)));
         check("TX buffer full: trn_compat tbuf_av", trn_tbuf_av, 6'd0);
         check("trn_bridge holds the SOC back", atx_rd < atx_wr, 1'b1);
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);

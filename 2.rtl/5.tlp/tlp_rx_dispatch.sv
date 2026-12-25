@@ -64,7 +64,7 @@ module tlp_rx_dispatch
   pio_hit_t            hit;  // BAR2, BAR1
   logic                dma_csr;
   logic                is_cpl;
-  logic         [ 4:0] credits;
+  tl_rxq_cred_t        credits;
   logic         [ 1:0] n;  // the TLP's words so far: 0 to 2, then 3
   // checkrtl: data, the header as it was taken; acted on only after (DONE)
   (* checkrtl_data *)
@@ -237,7 +237,7 @@ module tlp_rx_dispatch
       else begin
         rel.fc_class <= FC_P;
       end
-      rel.data <= {7'd0, credits};
+      rel.data <= fc_data_t'(credits);
     end
   end
 

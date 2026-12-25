@@ -365,10 +365,10 @@ The same RTL behind a model of a host ([host profiles](../5.sim/vip/openPCIE_BFM
 <tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>206.2 / 205.9</sub></td></tr>
 <tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>, 2026-12-22)</sub></td><td><sub>215.0</sub></td><td><sub>227.7</sub></td><td><sub>199.6 / 206.2</sub></td><td><sub>206.1 / 205.6</sub></td></tr>
 <tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>195.3 / 181.1</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
-<tr><td><sub><b>The CM5 board</b> (<code>PLUS_DMA_TEST</code>, 2026-12-21)</sub></td><td><sub>219.1</sub></td><td><sub>224.3</sub></td><td><sub>– / 216.6</sub></td><td><sub>–</sub></td></tr>
+<tr><td><sub><b>The CM5 board</b> (<code>PLUS_DMA_TEST</code>, 2026-12-24)</sub></td><td><sub>219.1</sub></td><td><sub>224.3</sub></td><td><sub>206.0 / 216.9</sub></td><td><sub>–</sub></td></tr>
 </table>
 
-The board matches `cm5_rpi` within 2 % each way alone. Both at once, it moves 5 % more host to EP: 216.6 against 206.2 ([Rates](../README.md#rates), [fit](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
+The board matches `cm5_rpi` within 2 % each way alone. Both at once, it moves 3 % more EP to host and 5 % more host to EP: 206.0 / 216.9 against 199.6 / 206.2 ([Rates](../README.md#rates), [fit](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
 
 The CM5's CPU, build +BAR2 +DMA, on BAR2:
 

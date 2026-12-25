@@ -117,9 +117,12 @@ package top_pkg;
   localparam logic [15:0] PCIE_SUBSYS_VENDOR_ID = 16'h0000;
   localparam logic [15:0] PCIE_SUBSYS_ID = 16'hCABA;
 
-  // Max_Payload_Size Supported, bytes: 128 or 256; the host sets the size in
-  // use (Device Control), the buffers hold this one
-  localparam int PCIE_MPS_BYTES = 256;
+  // Max_Payload_Size Supported, bytes: 128, 256 or 512. The host sets the
+  // size in use (Device Control); the buffers hold this one.
+  // PLUS_MPS512B: 512, for hosts that allow it (a Raspberry Pi CM5): fewer
+  // headers a byte, +2 RAM_HALF for the retry buffer (RETRY_ADDR_WIDTH 10)
+  localparam bit PLUS_MPS512B = 1'b0;
+  localparam int PCIE_MPS_BYTES = 256 << PLUS_MPS512B;
 
   // BAR sizes, 2^N bytes. BAR0: the PIO window (4 KB of RAM, aliased). At
   // 64 KB a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
@@ -129,7 +132,9 @@ package top_pkg;
 
   // ---- Buffers --------------------------------------------------------------------
 
-  localparam int RETRY_ADDR_WIDTH = 9;  // DLL retry buffer, 2^N x 64 bit: 14 TLPs at 9
+  // DLL retry buffer, 2^N x 64 bit: 14 TLPs of 256 bytes at 9, 15 of 512 at 10.
+  // A slow host (CM5: Acks after 1000 Symbol Times) needs about 14 TLPs
+  localparam int RETRY_ADDR_WIDTH = 9 + PLUS_MPS512B;
   // The TL's receive queues: tl_pkg sizes them from our credits and DMA_TAGS,
   // DMA_MAX_DW below
 

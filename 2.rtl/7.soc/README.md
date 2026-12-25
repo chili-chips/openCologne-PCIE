@@ -39,7 +39,7 @@
 
 Things worth knowing:
 
-- **The Rx window takes any TLP as-is.** The RC version decoded only Completions, but an EP must see Memory requests. Every incoming TLP lands in `rx_payload`, header first, up to a MemWr of Max_Payload_Size (`PCIE_MPS_BYTES`, 256 bytes) behind a 4-DW header. The firmware decodes it. So the window is generic: the same RTL could serve the RC too.
+- **The Rx window takes any TLP as-is.** The RC version decoded only Completions, but an EP must see Memory requests. Every incoming TLP lands in `rx_payload`, header first, up to a MemWr of Max_Payload_Size (`PCIE_MPS_BYTES`, 256 bytes, 512 with `PLUS_MPS512B`) behind a 4-DW header. The firmware decodes it. So the window is generic: the same RTL could serve the RC too.
 - **The payload windows are RAMs.** `rx_payload` and `tx_payload` are PeakRDL external memories, each a true-dual-port block RAM of 1024 DWORDs. A 64-bit beat writes (Rx) or reads (Tx) both its DWORDs in one clock, one on each port.
 - **Rx is a ring.** TLPs queue up in it at link speed, each from an even entry. `m_axis_rx.tready` drops only while it is full (511 of its 512 beats; one stays free), and the PCIE core waits, so nothing is lost. A TLP longer than 511 beats would never fit, and a simulation check flags it. `rx.valid` reads 1 while the oldest TLP, the head, is there; writing 1 frees it for the next. The hardware reads the head's DW0 for its length.
 - **Rx drives the RAM from flops.** `rx_full` is a flop, so `tready` is too. A firmware read of `rx_payload` is registered and served a clock later. The head's DW0 is registered before its length is worked out. All three come from openPCIE, where these paths missed x4 Gen2's 250 MHz.

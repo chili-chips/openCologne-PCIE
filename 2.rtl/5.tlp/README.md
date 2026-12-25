@@ -70,7 +70,7 @@ Next to the TL:
   - On the SOC's side ([6.trn_bridge](../6.trn_bridge/README.md)) `tkeep` is `8'hFF`, and tuser carries the BAR hit in `[8:2]` (`rx_tuser_t`).
 - **TX** (`s_axis_tx`) takes the SOC's TLPs into the TX buffer. A TLP leaves whole, when the arbiter sends it. tkeep and tuser are not read.
   - The buffer is a FIFO of 2^`TRN_TX_ADDR_W` - 1 = 511 beats (`trn_pkg`): one 40K block RAM, 512 x 80 bit, which a 65-bit beat needs at any depth. `tx_free` is its free space.
-  - As on `PCIE_2_1`, `trn_bridge` does not wait for `tready` inside a TLP. It throttles `s_axis_tx` between TLPs while `tx_free` is below a largest TLP plus 4: 34 beats, a 4-DW header and `PCIE_MPS_BYTES` (256) of payload. So a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
+  - As on `PCIE_2_1`, `trn_bridge` does not wait for `tready` inside a TLP. It throttles `s_axis_tx` between TLPs while `tx_free` is below a largest TLP plus 4: 34 beats, a 4-DW header and `PCIE_MPS_BYTES` (256) of payload; 66 with `PLUS_MPS512B`. So a TLP it lets in always fits, if the SOC keeps to Max_Payload_Size.
   - `tready` is high in DL_Active, except between TLPs while a largest TLP would not fit. Once the TL has begun to take a TLP, it takes it whole (UG477, Destination Throttling of the Transmit Datapath). So a source that watches `tready` instead of `tx_free` cannot overfill the buffer either.
   - Credit type and length come from the header: no `rem`, and no TX qualifier.
   - SOC memory and I/O requests need Bus Master Enable (7.5.1.1). While it is clear, a request at the head is dropped, read or write, so it cannot block the Completions behind it (2.4.1).

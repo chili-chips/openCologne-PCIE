@@ -157,7 +157,7 @@ module dll_top
       .reset    (phy_reset),
       .dl_state (dl_state),
       .l0       (l0),
-      .mps_256  (tl.mps_256),
+      .mps      (tl.mps),
 
       .s_axis_tlp (s_axis_tlp),
 

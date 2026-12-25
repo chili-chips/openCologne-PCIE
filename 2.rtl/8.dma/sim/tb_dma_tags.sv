@@ -245,7 +245,7 @@ module tb_dma_tags
         j.dw    = mrd_dw;
         j.sent  = 0;
         j.stop  = (urnd() % 2) ? 0 : urnd() % int'(mrd_dw);
-        j.rcb   = 64 << (urnd() % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
+        j.rcb   = 64 << (urnd() % (int'(PCIE_MPS_SZ) + 2));  // up to ours: several RCBs in a CplD
         j.how   = r.how;
         j.go_at = 0;  // set when sent
         j.late  = 0;

@@ -424,15 +424,19 @@ package tl_pkg;
     return be[3] ? 2'd0 : be[2] ? 2'd1 : be[1] ? 2'd2 : 2'd3;
   endfunction
 
+  // a TLP's data credits in the receive queues: at most PCIE_MPS_BYTES / 16
+  typedef logic [$clog2(PCIE_MPS_BYTES / 16 + 1)-1:0] tl_rxq_cred_t;
+
   // A word in the receive queues; a block RAM's has 80 bits. All but last and
-  // data is the TLP's, in its first word
+  // data is the TLP's, in its first word. Bits at MPS 256 without
+  // PLUS_BAR1_PIO; each of PLUS_BAR1_PIO and PLUS_MPS512B adds one
   typedef struct packed {
-    logic                  last;     // [75]   (one up with PLUS_BAR1_PIO)
-    tl_act_e               act;      // [74:72] (one up with PLUS_BAR1_PIO)
+    logic                  last;     // [75]
+    tl_act_e               act;      // [74:72]
     pio_hit_t              hit;      // [71]   it is for BAR2 ([0]) or BAR1 ([1])
     logic                  dma_csr;  // [70]   it is for LitePCIe's registers (8.dma)
     logic                  is_cpl;   // [69]   a Completion: infinite credits
-    logic [4:0]            credits;  // [68:64] data credits, at most 16
+    tl_rxq_cred_t          credits;  // [68:64] data credits
     logic [TRN_DATA_W-1:0] data;     // [63:0]
   } tl_rxq_t;
 
@@ -543,10 +547,28 @@ package tl_pkg;
     return (sz > SZ_4096B) ? 13'd4096 : 13'd128 << sz;
   endfunction
 
-  // CplDs and TLPs up to 256 bytes: Max_Payload_Size above 128, and the
-  // buffers (PCIE_MPS_BYTES) hold 256
-  function automatic logic pcie_mps_256(input pcie_size_e max_payload);
-    return (PCIE_MPS_BYTES == 256) & (max_payload != SZ_128B);
+  // Max_Payload_Size Supported (DevCap): PCIE_MPS_BYTES, 128 to 512
+  localparam pcie_size_e PCIE_MPS_SZ = pcie_size_e'($clog2(PCIE_MPS_BYTES / 128));
+
+  // The host's Max_Payload_Size, at most ours. The config space caps it too
+  // (dev_ctl_use); this keeps a block safe on its own
+  function automatic pcie_size_e pcie_mps_cap(input pcie_size_e max_payload);
+    return (max_payload > PCIE_MPS_SZ) ? PCIE_MPS_SZ : max_payload;
+  endfunction
+
+  // ... for the DLL's REPLAY_TIMER
+  function automatic dll_mps_e pcie_mps_dll(input pcie_size_e max_payload);
+    dll_mps_e mps;
+    if ((max_payload == SZ_128B) || (PCIE_MPS_SZ == SZ_128B)) begin
+      mps = DLL_MPS_128;
+    end
+    else if ((max_payload == SZ_256B) || (PCIE_MPS_SZ == SZ_256B)) begin
+      mps = DLL_MPS_256;
+    end
+    else begin
+      mps = DLL_MPS_512;
+    end
+    return mps;
   endfunction
 
   typedef struct packed {

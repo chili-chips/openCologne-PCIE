@@ -12,7 +12,7 @@
 //   Two descriptor tables, filled as the driver fills them; dma_tx on a TL
 //   model; a host model that answers MRds from its memory in CplDs split at
 //   its RCB (64 or 128 bytes) and interleaved, and takes MemWrs.
-//   Each phase: random buffer size and count, MPS 128 or 256, MRRS 128 to
+//   Each phase: random buffer size and count, MPS 128 to ours, MRRS 128 to
 //   512; Prog mode (every buffer once) or Loop mode (the ring two times
 //   round, then stopped as the driver stops it). Checked: every TLP within
 //   MPS / MRRS and inside a 4 KB page, the retirements and IRQs, and the RX
@@ -386,7 +386,7 @@ module tb_dma_loop
     automatic int wret0, wirq0, rirq0, exp_irq;
     automatic int zone = PLUS_DMA_ADDR64 ? (p + p / 3) % 3 : 0;  // below 4 GB, above, across
     if (size > 4096) size = 4096;
-    mps  = 13'(128 << (urnd() % 2));
+    mps  = 13'(128 << (urnd() % (int'(PCIE_MPS_SZ) + 1)));
     mrrs = 13'(128 << (urnd() % 3));
     unique case (zone)
       1: begin  // RAM above 4 GB, as a Raspberry Pi CM5's

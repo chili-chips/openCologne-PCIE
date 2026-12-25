@@ -71,6 +71,11 @@ module hw_pio
   // TX room for a CplD, as in trn_tx_throttle: a largest TLP plus 4 beats in flight
   localparam trn_words_t FREE_MIN = trn_words_t'(TRN_TLP_MAX_BEATS + 4);
 
+  // A CplD: up to Max_Payload_Size Supported, its DWs and its beats less 1
+  localparam int CPL_DW_MAX = PCIE_MPS_BYTES / 4;
+  typedef logic [$clog2(CPL_DW_MAX + 1)-1:0] cpl_dw_t;
+  typedef logic [$clog2((CPL_DW_MAX + 4) / 2)-1:0] cpl_beat_t;
+
   if (ON && (SOC_IF ? (RAM_SIZE_KB % 4 != 0) || (RAM_SIZE_KB * 1024 >= (1 << BAR_SIZE_BITS))
                     : (RAM_SIZE_KB == 0) || (RAM_SIZE_KB * 1024 > (1 << BAR_SIZE_BITS))))
   begin : g_size_check
@@ -348,9 +353,9 @@ module hw_pio
   logic               c_soc;  // the read is for soc (SOC_IF)
 
   // the CplD being sent
-  logic        [ 6:0] c_n;  // its DWs, 1 .. 64
-  logic        [ 5:0] c_last;  // its last beat
-  logic        [ 5:0] c_j;  // the beat on tx_tl
+  cpl_dw_t            c_n;  // its DWs, 1 .. CPL_DW_MAX
+  cpl_beat_t          c_last;  // its last beat
+  cpl_beat_t          c_j;  // the beat on tx_tl
   logic               c_swap;  // a DW pair starts at an odd address: bank 1 first
   dw0_t               c_h0;
   dw1_cpl_t           c_h1;
@@ -363,9 +368,9 @@ module hw_pio
   logic               c_go;  // a MemRd's last header beat
   logic               c_ok;  // the CplD beat is ready (soc: its DWs are here)
   logic               c_beat;  // a CplD beat goes
-  logic               mps_256;  // CplDs up to 256 bytes, not 128
-  logic        [ 6:0] c_room;  // DWs to the end of the block
-  logic        [ 6:0] c_n_next;
+  cpl_dw_t            mps_dw;  // the block: Max_Payload_Size in use, DWs
+  cpl_dw_t            c_room;  // DWs to the end of the block
+  cpl_dw_t            c_n_next;
   logic        [ 1:0] m_lo;
   logic        [ 1:0] m_hi;
   logic        [12:0] m_bc;
@@ -375,11 +380,9 @@ module hw_pio
   assign c_beat   = (c_st == C_SEND) & tx_tl.tready & c_ok;
   assign rd_en    = c_beat;
 
-  assign mps_256  = pcie_mps_256(max_payload);
-  assign c_room   = mps_256
-                  ? 7'd64 - {1'b0, c_s[5:0]}
-                  : 7'd32 - {2'b00, c_s[4:0]};
-  assign c_n_next = (c_left < tlp_dw_cnt_t'(c_room)) ? c_left[6:0]              : c_room;
+  assign mps_dw   = cpl_dw_t'(pcie_size_bytes(pcie_mps_cap(max_payload)) >> 2);
+  assign c_room   = mps_dw - (cpl_dw_t'(c_s) & (mps_dw - cpl_dw_t'(1)));
+  assign c_n_next = (c_left < tlp_dw_cnt_t'(c_room)) ? cpl_dw_t'(c_left) : c_room;
 
   // Byte Count of the whole read (2.3.1.1); a zero-length read counts 1
   assign m_lo     = (h_fbe == '0)               ? 2'd0              : be_lo(h_fbe);
@@ -434,7 +437,7 @@ module hw_pio
 
         C_PREP: begin
           c_n               <= c_n_next;
-          c_last            <= 6'((c_n_next + 7'd4) >> 1) - 6'd1;
+          c_last            <= cpl_beat_t'((c_n_next + cpl_dw_t'(4)) >> 1) - cpl_beat_t'(1);
           c_j               <= '0;
           c_swap            <= ~c_s[0];
           rd_row0           <= c_s[RDAW-1:1];
@@ -466,13 +469,13 @@ module hw_pio
 
         C_SEND: begin
           if (c_beat) begin
-            c_j     <= c_j + 6'd1;
+            c_j     <= c_j + cpl_beat_t'(1);
             rd_row0 <= rd_row0 + row_t'(1);
             rd_row1 <= rd_row1 + row_t'(1);
             if (c_j == c_last) begin
               c_s     <= c_s + dw_addr_t'(c_n);
               c_left  <= c_left - tlp_dw_cnt_t'(c_n);
-              c_bc    <= c_bc - {4'd0, c_n, 2'b00} + (c_first ? 13'(c_lo) : 13'd0);
+              c_bc    <= c_bc - 13'({c_n, 2'b00}) + (c_first ? 13'(c_lo) : 13'd0);
               c_first <= 1'b0;
               if (c_left == tlp_dw_cnt_t'(c_n)) begin
                 own  <= 1'b0;
@@ -518,7 +521,7 @@ module hw_pio
     logic            s_full;  // the CplD beat's DWs are here
     logic            s_rlast;  // the DW being read is the CplD's last
     logic            s_fetch;
-    logic     [ 6:0] s_rleft;  // the CplD's DWs still to read
+    cpl_dw_t         s_rleft;  // the CplD's DWs still to read
 
     // a DW in the host's byte order (byte 0 in [7:0]), to and from the stream's
     function automatic logic [31:0] le(input logic [31:0] d);
@@ -602,7 +605,7 @@ module hw_pio
                 s_d0 <= le(soc.rdat);
               end
               s_ra    <= s_ra + dw_addr_t'(1);
-              s_rleft <= s_rleft - 7'd1;
+              s_rleft <= s_rleft - cpl_dw_t'(1);
               s_slot  <= 1'b1;
               s_full  <= s_slot | s_rlast;
             end
@@ -639,7 +642,7 @@ module hw_pio
       end
     end
 
-    assign s_rlast = (s_rleft == 7'd1);
+    assign s_rlast = (s_rleft == cpl_dw_t'(1));
 
     logic  unused;  // the window bits above the RAM: the RAM does not read them
     assign unused = ^(w_base >> SOC_LO);
@@ -670,7 +673,7 @@ module hw_pio
       c_beat_dat = {c_h1, c_h0};
     end
     else begin
-      c_beat_dat[31:0]  = (c_j == 6'd1) ? c_h2 : c_soc ? s_d0 : c_swap ? rd_dat1 : rd_dat0;
+      c_beat_dat[31:0] = (c_j == cpl_beat_t'(1)) ? c_h2 : c_soc ? s_d0 : c_swap ? rd_dat1 : rd_dat0;
       c_beat_dat[63:32] = c_soc ? s_d1 : c_swap ? rd_dat0 : rd_dat1;
     end
   end

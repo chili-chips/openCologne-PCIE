@@ -499,7 +499,9 @@ What the rows mean:
 - **Error injection:** the test corrupts data on purpose, to prove the checker would see a real error: "0 errors" means something only if a planted one is caught.
 - **Analysis on the card:** the FPGA computes each frame's statistics on the way and sends them with the frame, so the host's CPU does less.
 
-**The board matches our model of this host.** Behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board), simulation gives 215.0 MB/s EP to host and 227.7 host to EP; the board 219.1 and 224.3, within 2 %. Host to EP is as fast as our core with no host in the way ([Performance](6.test/README.md#performance)). So the CM5 must answer our reads in full 256-byte Completions, as the model now does: with 64-byte ones (its RCB) host to EP would stop near 178 MB/s.
+**The board matches our model of this host.** Behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board), simulation gives 215.0 MB/s EP to host and 227.7 host to EP; the board 219.1 and 224.3, within 2 %. Host to EP is as fast as our core with no host in the way ([Performance](6.test/README.md#performance)). The CM5 answers each 512-byte read with two full 256-byte Completions, counted on the card (2026-12-24), as the model does: with 64-byte ones (its RCB) host to EP would stop near 178 MB/s. Both ways at once, the board moves 206.0 MB/s EP to host and 216.9 host to EP.
+
+**A night on the board (2026-12-24):** the camera at 4056 x 3040, 17.3 frames a second, for 10.2 hours: 7.86 TB at 213.8 MB/s, 0 PCIe data errors (bit error rate below 4.8e-14). The test pattern at its ceiling, 219.2 MB/s for 30 minutes: 394.5 GB, every word checked, 0 errors. The link went through Recovery 13 times on its own and lost nothing; we are looking into why ([#77](https://github.com/chili-chips/openCologne-PCIE/issues/77)).
 
 --------------------
 # Performance Metrics
