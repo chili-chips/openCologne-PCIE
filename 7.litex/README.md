@@ -14,7 +14,6 @@ The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#3
 | File | What it is |
 |---|---|
 | [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `litepcie_gatemate` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; BAR0 as a Wishbone master, `bar0_bus` (`SocIfToWishbone`); `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
-| [`test_bar0_bus.py`](test_bar0_bus.py) | `SocIfToWishbone` in Migen's simulator, against a Wishbone SRAM: byte enables, reads, an address with no slave; in one clock, and from PCLK to `sys` |
 | [`top_pkg_gen.py`](top_pkg_gen.py) | each literal `localparam` of [`top_pkg`](../2.rtl/top_pkg.sv) as a `--pcie-<name>` option; writes the build's own `top_pkg.sv` with the values given. `--list` shows them |
 | [`../2.rtl/litepcie_gatemate.sv`](../2.rtl/litepcie_gatemate.sv) | `phy_top` and `pcie_top`, as `top` has them, with flat ports: clocks and resets, `fw_pass`, the DMA's streams `dma_src` and `dma_snk` |
 | [`../2.rtl/litepcie_gatemate.filelist`](../2.rtl/litepcie_gatemate.filelist) | its sources, in compile order; the SerDes model's `synth.filelist` comes after it, as for `top` |
