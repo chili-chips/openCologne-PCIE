@@ -210,7 +210,8 @@ module pipe_top
 
   // ---- The receiver, kept listening (our choice; README.md#when-the-serdes-does-not-do-its-part)
   // Equaliser: it may have locked on a line nobody drove (eqa_armed). So the EQA
-  //   reset restarts it 8 us after the signal comes.
+  //   reset restarts it 8 us after the signal comes. Not with symbol lock by then:
+  //   the reset would drop a good lock, often in Recovery, which then waits 2 ms.
   // COM alignment: a false COM from a bit error leaves a wrong symbol boundary with
   //   symbol lock held. 4 words with errors in 16 clocks, in P0 with symbol lock,
   //   restart the COM search for 1024 clocks.
@@ -235,12 +236,14 @@ module pipe_top
   logic [ 8:0] sig_cnt;  // clocks since ei_sync last changed, at most 511
   logic        idle_q;
   logic        eqa_armed;  // after reset, and after 2 us of electrical idle
+  logic        eqa_locked;  // symbol lock in the 8 clocks before the pulse
   logic [ 3:0] win_cnt;  // a window of 16 clocks
   logic [ 2:0] err_cnt;  // words with an error in it, at most 7
   logic        err_word;
   logic [ 9:0] align_cnt;  // clocks to look for COM
   logic [11:0] dog_cnt;  // clocks with a signal and no symbol lock
-  assign       err_word = (|rx_q.dec_err) | (|rx_q.disp_err);
+  assign       err_word   = (|rx_q.dec_err) | (|rx_q.disp_err);
+  assign       eqa_locked = rx_aligned_q & (sig_cnt[8:3] == 6'h1f);
 
   always_ff @(posedge clk or negedge pipe.reset_n) begin
     if (!pipe.reset_n) begin
@@ -262,7 +265,7 @@ module pipe_top
       if (ei_sync && idle_q && sig_cnt[6]) begin
         eqa_armed <= 1'b1;
       end
-      else if (!ei_sync && (sig_cnt[8:3] == 6'h21)) begin  // the pulse is over
+      else if (!ei_sync && ((sig_cnt[8:3] == 6'h21) || eqa_locked)) begin  // over, or not needed
         eqa_armed <= 1'b0;
       end
 
