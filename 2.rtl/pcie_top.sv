@@ -15,14 +15,15 @@
 //   - soc_top: eduBOS5 and its CSRs; the firmware answers the host's
 //     requests. Without the CPU (top_pkg PLUS_EDUBOS5 0) it is idle.
 //     pcie_core's hw_pio and msi_doorbell then answer in hardware.
-//   - the user's logic on each hw_pio's soc_if: attach yours below, in
-//     place of the tie-off.
+//   - the user's logic on each hw_pio's soc_if: BAR0's is a port (top ties
+//     it off, litepcie_gatemate takes it to LiteX's bus); BAR1's and BAR2's:
+//     attach yours below, in place of the tie-off.
 //   - clk_rst_gen: clocks and resets.
 //   - the DMA's user streams (PLUS_DMA), dma_src and dma_snk: ports. top ties
 //     them off; litepcie_gatemate takes them to LiteX.
 //
 //   All but clk_rst_gen's rst_pipe_n runs on PCLK, which comes from the PHY
-//   with pipe_mac.
+//   with pipe_mac; the pclk port gives it to the logic on the ports.
 //==========================================================================
 
 module pcie_top
@@ -43,7 +44,11 @@ module pcie_top
 
     output logic   dll_up,      // data link up
     output logic   fw_pass,     // the firmware has reported PASS
+    output logic   pclk,        // PCLK, for the logic on the ports below
     output logic   core_rst_n,  // the core's reset, PCLK: low until the data link is up
+
+    // The user's logic behind BAR0's hw_pio
+    soc_if.MST     bar0_soc,
 
     // The DMA's user streams (PLUS_DMA, loopback 0), PCLK, DMA_WORD_W a beat.
     // Without the DMA: dma_src.tvalid and dma_snk.tready 0
@@ -69,7 +74,6 @@ module pcie_top
 
   // PCLK, taken before pipe_mac goes on to u_core. After that, Icarus 14
   // reads no member of it here
-  logic  pclk;
   assign pclk = pipe_mac.pclk;
 
   // TLP streams between the SOC and the PCIE stack
@@ -84,16 +88,12 @@ module pcie_top
 
   cfg_if cfg ();
 
-  // The user's logic behind each hw_pio, on soc_if (top_pkg BARn_SOC_IF 1).
-  // A slave: it answers each request (vld) with rdy, and rdat on a read (we 0).
-  // Address: the word offset in the BAR window, past the hw_pio's RAM.
-  // Data: in the host's byte order.
-  // Here a tie-off: every request ends at once, reads give 0, writes are lost.
-  // The 3-BAR test puts a memory model in its place (SOC_USER_MODEL)
-  soc_if bar0_soc (
-      .arst_n (core_rst_n),
-      .clk    (pclk)
-  );
+  // The user's logic behind BAR1's and BAR2's hw_pio, on soc_if (top_pkg
+  // BARn_SOC_IF 1); BAR0's is the port bar0_soc. A slave: it answers each
+  // request (vld) with rdy, and rdat on a read (we 0). Address: the word
+  // offset in the BAR window, past the hw_pio's RAM. Data: in the host's byte
+  // order. Here a tie-off: every request ends at once, reads give 0, writes
+  // are lost. The 3-BAR test puts a memory model in its place (SOC_USER_MODEL)
   soc_if bar1_soc (
       .arst_n (core_rst_n),
       .clk    (pclk)
@@ -104,20 +104,16 @@ module pcie_top
   );
 
 `ifdef SOC_USER_MODEL
-  soc_user_model u_bar0_user (.bus (bar0_soc));
   soc_user_model u_bar1_user (.bus (bar1_soc));
   soc_user_model u_bar2_user (.bus (bar2_soc));
 `else
-  assign bar0_soc.rdy  = 1'b1;
-  assign bar0_soc.rdat = '0;
   assign bar1_soc.rdy  = 1'b1;
   assign bar1_soc.rdat = '0;
   assign bar2_soc.rdy  = 1'b1;
   assign bar2_soc.rdat = '0;
 
   logic unused_user;  // the requests, not used by the tie-off
-  assign unused_user = ^{bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat,
-                         bar1_soc.vld, bar1_soc.addr, bar1_soc.we, bar1_soc.wdat,
+  assign unused_user = ^{bar1_soc.vld, bar1_soc.addr, bar1_soc.we, bar1_soc.wdat,
                          bar2_soc.vld, bar2_soc.addr, bar2_soc.we, bar2_soc.wdat};
 `endif
 
