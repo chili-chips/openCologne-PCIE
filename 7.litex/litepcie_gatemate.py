@@ -13,9 +13,11 @@
 #   (2.rtl/8.dma), so LiteX adds no LitePCIe endpoint or DMA.
 #   This module puts litepcie_gatemate into the design and gives LiteX:
 #
-#     source  the DMA Reader's data (host -> card)
-#     sink    the DMA Writer's data (card -> host)
-#     cd_pcie PCLK and the core's reset, for logic that runs in it
+#     source   the DMA Reader's data (host -> card)
+#     sink     the DMA Writer's data (card -> host)
+#     bar0_bus with_bar0_bus: the host's BAR0 requests as a Wishbone master
+#              (add it to the SoC's bus: soc.bus.add_master())
+#     cd_pcie  PCLK and the core's reset, for logic that runs in it
 #     dll_up, fw_pass, and a link_status CSR
 #
 #   The streams carry data only while the driver's loopback is 0 (as
@@ -39,6 +41,7 @@ from migen.genlib.cdc import MultiReg
 from litex.gen import *
 
 from litex.soc.interconnect import stream
+from litex.soc.interconnect import wishbone
 from litex.soc.interconnect.csr import *
 
 import top_pkg_gen
@@ -55,6 +58,52 @@ FIRMWARE  = os.path.join(REPO_DIR, "4.build", "sw_build", "firmware.hex")
 def dma_data_layout(data_width=64):
     return [("data", data_width)]
 
+# soc_if to Wishbone
+
+class SocIfToWishbone(LiteXModule):
+    """The host's requests on a hw_pio's soc_if, as a Wishbone master.
+
+    soc_if is the master's side here: vld with addr, we and
+    wdat, held until rdy; we 0 is a read, whose rdat comes with rdy. One request at a
+    time, and each must be answered, or the BAR stalls. Wishbone classic takes it as it
+    is: cyc and stb from vld, rdy from ack or err.
+
+    addr      : the DW offset in the BAR window (soc_addr_t, 30 bits).
+    base      : the bus byte address of the window's first DW past the hw_pio's RAM
+                (ram_bytes): BAR offset ram_bytes + x reaches base + x.
+    ram_bytes : the hw_pio's RAM (BARn_RAM_KB x 1024).
+    bus       : the Wishbone master, 32-bit, word addressed.
+
+    A read that ends in err gives 0xFFFFFFFF, as a failed PCIe read does; a write that
+    ends in err is lost. An address with no slave is answered by the SoC's bus timeout
+    (SoC bus_timeout): keep it well under the host's Completion Timeout.
+    """
+    def __init__(self, base, ram_bytes):
+        if base % 4:
+            raise ValueError(f"base 0x{base:x}: not a multiple of 4")
+        self.vld  = Signal()
+        self.rdy  = Signal()
+        self.addr = Signal(30)
+        self.we   = Signal(4)
+        self.wdat = Signal(32)
+        self.rdat = Signal(32)
+        self.bus  = bus = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+
+        # # #
+
+        write = Signal()
+        self.comb += [
+            write.eq(self.we != 0),
+            bus.cyc.eq(self.vld),
+            bus.stb.eq(self.vld),
+            bus.we.eq(write),
+            bus.sel.eq(Mux(write, self.we, 0b1111)),
+            bus.adr.eq(self.addr + (((base - ram_bytes) >> 2) % 2**30)),
+            bus.dat_w.eq(self.wdat),
+            self.rdy.eq(bus.ack | bus.err),
+            self.rdat.eq(Mux(bus.err, 0xFFFFFFFF, bus.dat_r)),
+        ]
+
 # LitePCIe for GateMate
 
 class LitePCIeGateMate(LiteXModule):
@@ -67,6 +116,12 @@ class LitePCIeGateMate(LiteXModule):
     build_dir : where the build's top_pkg.sv and the GateMate stubs go.
     cd        : the clock domain of source and sink.
     fifo_depth: the words of each clock-crossing FIFO (block RAM: GateMate has no LUT RAM).
+    with_bar0_bus: BAR0 to LiteX's bus: the host's BAR0 requests past the hw_pio's RAM
+                (BAR0_SOC_IF 1, set here; no CPU) on bar0_bus, a Wishbone master in cd.
+                Add it to the SoC: soc.bus.add_master(name="pcie_bar0", master=bar0_bus).
+    bar0_base : with_bar0_bus: the bus byte address that BAR0 offset BAR0_RAM_KB KB
+                reaches (0x1000 with the default 4 KB): offset 0x1000 + x reaches
+                bar0_base + x, as far as 0x7FFF with the DMA (its registers above).
     firmware  : eduBOS5's RAM image; soc_top reads "firmware.hex" from Yosys's directory, the
                 gateware directory, whether the CPU is on or not.
     """
@@ -75,6 +130,8 @@ class LitePCIeGateMate(LiteXModule):
         fifo_depth = 64,
         pclk_freq  = 31.25e6, # PCLK at Gen1, 64-bit PIPE.
         firmware   = FIRMWARE,
+        with_bar0_bus = False,
+        bar0_base     = None,
         ):
         self.platform  = platform
         self.build_dir = os.path.abspath(build_dir)
@@ -89,6 +146,22 @@ class LitePCIeGateMate(LiteXModule):
                 raise KeyError(f"top_pkg has no setting {name}")
             self.settings[name] = value
         self.with_dma = bool(self.settings["PLUS_DMA"])
+
+        # BAR0 to LiteX's bus: BAR0's hw_pio, with soc_if past its RAM
+        self.with_bar0_bus = with_bar0_bus
+        if with_bar0_bus:
+            if self.settings["PLUS_EDUBOS5"]:
+                raise ValueError("with_bar0_bus: BAR0 needs its hw_pio, so PLUS_EDUBOS5 0 "
+                    "(with the CPU the firmware answers BAR0).")
+            if "BAR0_SOC_IF" in (settings or {}) and not settings["BAR0_SOC_IF"]:
+                raise ValueError("with_bar0_bus needs BAR0_SOC_IF 1.")
+            self.settings["BAR0_SOC_IF"] = 1
+            if bar0_base is None:
+                raise ValueError("with_bar0_bus: give bar0_base, the bus address BAR0 reaches.")
+            ram_kb = self.settings["BAR0_RAM_KB"]
+            if ram_kb != 0 and (ram_kb < 4 or ram_kb & (ram_kb - 1)):
+                raise ValueError(f"BAR0_RAM_KB {ram_kb}: 0, or a power of 2 of 4 and up, "
+                    "with BAR0_SOC_IF 1 (a TLP never crosses 4 KB).")
 
         # Streams
         self.source = stream.Endpoint(dma_data_layout()) # the Reader's data: host -> card
@@ -151,6 +224,41 @@ class LitePCIeGateMate(LiteXModule):
                 snk.valid.eq(0),
             ]
 
+        # BAR0: soc_if in PCLK -> Wishbone master in cd
+        bar0_vld  = Signal()
+        bar0_rdy  = Signal()
+        bar0_addr = Signal(30)
+        bar0_we   = Signal(4)
+        bar0_wdat = Signal(32)
+        bar0_rdat = Signal(32)
+
+        if with_bar0_bus:
+            self.bar0_bus = wishbone.Interface(data_width=32, adr_width=30, addressing="word")
+            conv = ClockDomainsRenamer("pcie")(SocIfToWishbone(
+                base      = bar0_base,
+                ram_bytes = self.settings["BAR0_RAM_KB"] * 1024,
+            ))
+            self.bar0_conv = conv
+            self.comb += [
+                conv.vld.eq(bar0_vld),
+                conv.addr.eq(bar0_addr),
+                conv.we.eq(bar0_we),
+                conv.wdat.eq(bar0_wdat),
+                bar0_rdy.eq(conv.rdy),
+                bar0_rdat.eq(conv.rdat),
+            ]
+            # PCLK to cd: one request in flight, so small FIFOs (a direct wire when cd is "pcie")
+            self.bar0_cdc = wishbone.ClockDomainCrossing(conv.bus, self.bar0_bus,
+                cd_from = "pcie",
+                cd_to   = cd,
+            )
+        else:
+            # No bus: every request ends at once (BAR0_SOC_IF 0 makes none)
+            self.comb += [
+                bar0_rdy.eq(1),
+                bar0_rdat.eq(0),
+            ]
+
         # Status to sys
         self.specials += [
             MultiReg(self.dll_up,  self._link_status.fields.dll_up,  "sys"),
@@ -177,6 +285,14 @@ class LitePCIeGateMate(LiteXModule):
             i_dma_snk_vld = snk.valid,
             o_dma_snk_rdy = snk.ready,
             i_dma_snk_dat = snk.data,
+
+            # BAR0: the host's requests past BAR0's RAM (PCLK)
+            o_bar0_vld    = bar0_vld,
+            i_bar0_rdy    = bar0_rdy,
+            o_bar0_addr   = bar0_addr,
+            o_bar0_we     = bar0_we,
+            o_bar0_wdat   = bar0_wdat,
+            i_bar0_rdat   = bar0_rdat,
         )
         self.add_sources()
 
@@ -245,5 +361,5 @@ class LitePCIeGateMate(LiteXModule):
 # Project:     openCologne-PCIE
 # Description: NLnet-sponsored open-source implementation
 # Version:     1.0
-# Date:        Dec 19, 2026
+# Date:        Dec 24, 2026
 # -----------------------------------------------------------------------------
