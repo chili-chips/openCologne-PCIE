@@ -622,7 +622,7 @@ This project was funded through the NGI0 Commons Fund, a fund established by NLn
   <a href="https://www.envox.eu"><img width="25%" alt="EEZ / Envox logo: openPCIE backplane" src="0.doc/artwork/EEZ-web-logo.png"></a>
 </div>
 
-**KiCad** turns an electrical idea into a board. **PrjPeppercorn**, with **Yosys** at its core, turns RTL into an FPGA bitfile. **PeakRDL** turns our SystemRDL file into CSR RTL, headers and register docs. **WaveCrux** makes waveforms readable. And that's not all: thank you all for these wonderful open-source tools.
+**KiCad** turns an electrical idea into a board. **PrjPeppercorn**, with **Yosys** at its core, turns RTL into an FPGA bitfile. **PeakRDL** turns our SystemRDL file into CSR RTL, headers and register docs. **WaveCrux** makes waveforms readable. **QEMU** runs real Linux drivers on our RTL. And that's not all: thank you all for these wonderful open-source tools.
 
 <div align="center">
    <a href="https://oshwa.org"><img width="20%" alt="Open Source Hardware Association logo" src="0.doc/artwork/oshw-logo-filled-black.png"></a>
@@ -638,6 +638,7 @@ This project was funded through the NGI0 Commons Fund, a fund established by NLn
   <a href="https://que.no/janushdl/"><img width="20%" alt="JanusHDL logo" src="0.doc/artwork/JanusHDL.logo.png"></a>
   <a href="https://github.com/yosyshq"><img width="20%" alt="Yosys logo" src="0.doc/artwork/Yosys.logo.png"></a>
   <a href="https://github.com/YosysHQ/prjpeppercorn"><img width="20%" alt="prjpeppercorn logo: nextpnr for GateMate" src="0.doc/artwork/prjpeppercorn.logo.png"></a>
+  <a href="https://wiki.qemu.org/Main_Page"><img width="20%" alt="QEMU logo" src="0.doc/artwork/QEMU.logo.png"></a>
 </div>
 
 <div align="center">
