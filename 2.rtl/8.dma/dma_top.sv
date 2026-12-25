@@ -32,7 +32,9 @@
 //   LitePCIe's address_width.
 //
 //   Sizes: MPS and MRRS from Device Control, clamped to the buffers: MPS to
-//   PCIE_MPS_BYTES (the Writer), MRRS to 512 bytes (a dma_tags buffer).
+//   PCIE_MPS_BYTES (the Writer), MRRS to DMA_RD_MAX_DW (a dma_tags slot). The
+//   Reader's reads are MRRS long, and dma_tags cuts its buffer into slots
+//   of MRRS.
 //
 //   MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
 //   cfg_if.int_req. The TL sends it behind the posted TLPs queued before
@@ -73,7 +75,7 @@ module dma_top
 
   // the largest sizes the buffers take, as size codes: a 3-bit compare
   localparam pcie_size_e MPS_TOP  = pcie_size_e'($clog2(PCIE_MPS_BYTES / 128));
-  localparam pcie_size_e MRRS_TOP = pcie_size_e'($clog2(DMA_MAX_DW * 4 / 128));
+  localparam pcie_size_e MRRS_TOP = pcie_size_e'($clog2(DMA_RD_MAX_DW * 4 / 128));
 
   logic [12:0] mps_bytes;
   logic [12:0] mrrs_bytes;
@@ -248,6 +250,7 @@ module dma_top
       .clk        (clk),
       .rst_n      (rst_n),
       .id         (cfg.id),
+      .mrrs_bytes (mrrs_bytes),
       .to_en      (to_en),
       .sent       (cfg.rd_sent),
       .sent_drop  (cfg.rd_drop),
@@ -399,9 +402,10 @@ module dma_top
   end
 
   dma_tx #(
-      .BURST   (DMA_TX_BURST),
-      .WINDOW  (DMA_TX_WINDOW),
-      .BACKLOG (DMA_TX_BACKLOG)
+      .BURST       (DMA_TX_BURST),
+      .BURST_BYTES (DMA_TX_BURST_BYTES),
+      .WINDOW      (DMA_TX_WINDOW),
+      .BACKLOG     (DMA_TX_BACKLOG)
   ) u_tx (
       .clk        (clk),
       .rst_n      (rst_n),

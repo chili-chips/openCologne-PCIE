@@ -9,15 +9,21 @@
 //   dma_tags: tags and Completion reassembly for the DMA Reader. A port of
 //   LitePCIe's TLP controller (litepcie/tlp/controller.py, BSD-2).
 //
-//   Requests: each MRd takes the next of TAGS tags, in turn, and waits while
+//   Slots: the buffer, BUF_DW DWs, is cut into slots of one read each, as
+//   large as the host's MRRS (mrrs_bytes, as dma_top clamps it): 4 slots at
+//   512 bytes, 8 at 256 and 128 (TAGS at most). So smaller reads keep as
+//   many bytes in flight. The cut follows MRRS while no read is out.
+//
+//   Requests: each MRd takes the next slot's tag, in turn, and waits while
 //   all are busy. Tags free up in request order, so the next one is always
 //   free.
 //
-//   Completions: each tag has its own buffer of MAX_DW DWs, so cpl.tready stays
-//   1. A read may come back in several CplDs (split at the host's RCB),
-//   interleaved with other tags' (2.4.1).
+//   Completions: each tag has its own slot, so cpl.tready stays 1. A read
+//   may come back in several CplDs (split at the host's RCB), interleaved
+//   with other tags' (2.4.1).
 //
-//   Data out: in request order, as soon as it is in. Host byte A+k is in
+//   Data out: in request order, as soon as it is in, a CplD's beat by beat:
+//   the TL passes only whole, good TLPs. Host byte A+k is in
 //   rd.dat[8k+7:8k].
 //
 //   Errors:
@@ -45,34 +51,65 @@ module dma_tags
   import trn_pkg::*;
   import dma_pkg::*;
 #(
-    parameter  int TAGS   = DMA_TAGS,            // requests outstanding
+    parameter  int TAGS   = DMA_TAGS,            // slots, at most
     parameter  int TO_W   = DMA_TO_W,            // Completion Timeout, see above
-    localparam int MAX_DW = DMA_MAX_DW,          // largest request: MRRS 512 bytes
+    localparam int MAX_DW = DMA_RD_MAX_DW,       // largest request (MRRS clamped)
+    localparam int BUF_DW = DMA_RD_BUF_DW,       // the buffer, all slots
     localparam int TW     = $clog2(TAGS),
-    localparam int GW     = 5 - TW,              // a tag: gen, then the buffer's number
-    localparam int RW     = $clog2(MAX_DW / 2),  // a row: two DWs
+    localparam int GW     = 5 - TW,              // a tag: gen, then the slot's number
+    localparam int RW     = $clog2(MAX_DW / 2),  // a row in a slot: two DWs
+    localparam int BW     = $clog2(BUF_DW / 2),  // ... in the buffer
     localparam int CW     = $clog2(MAX_DW) + 1   // a DW count, 0 .. MAX_DW
 ) (
-    input  logic     clk,
-    input  logic     rst_n,
-    input  pcie_id_t id,          // our Requester ID
-    input  logic     to_en,       // the Completion Timeout runs
-    input  logic     sent,        // a MemRd went to the link (the TL) ...
-    input  logic     sent_drop,   // ... or was dropped there, never sent
-    input  tlp_tag_t sent_tag,    // ... with this Tag
+    input  logic            clk,
+    input  logic            rst_n,
+    input  pcie_id_t        id,          // our Requester ID
+    input  logic     [12:0] mrrs_bytes,  // the host's MRRS, 128 .. MAX_DW x 4
+    input  logic            to_en,       // the Completion Timeout runs
+    input  logic            sent,        // a MemRd went to the link (the TL) ...
+    input  logic            sent_drop,   // ... or was dropped there, never sent
+    input  tlp_tag_t        sent_tag,    // ... with this Tag
 
-    axis_if.slave    s_axis_req,  // read requests from the Reader (dma_req_t)
-    axis_if.master   m_axis_mrd,  // the MRd to send, with its tag (dma_mrd_t)
-    axis_if.slave    cpl,         // Completions only
-    axis_if.master   m_axis_rd,   // the data, in request order (dma_rd_dat_t)
+    axis_if.slave           s_axis_req,  // read requests from the Reader (dma_req_t)
+    axis_if.master          m_axis_mrd,  // the MRd to send, with its tag (dma_mrd_t)
+    axis_if.slave           cpl,         // Completions only
+    axis_if.master          m_axis_rd,   // the data, in request order (dma_rd_dat_t)
 
-    output logic     pend,        // reads sent, not completed: Transactions Pending
-    output cpl_err_t cpl_err      // a pulse each, Unexpected Completions too
+    output logic            pend,        // reads sent, not completed: Transactions Pending
+    output cpl_err_t        cpl_err      // a pulse each, Unexpected Completions too
 );
 
-  typedef logic [TW-1:0] slot_t;  // a tag's buffer: the low TW bits of its Tag
+  typedef logic [TW-1:0] slot_t;  // a tag's slot: the low TW bits of its Tag
   typedef logic [CW-1:0] cnt_t;
   typedef logic [RW:0] row_t;  // 0 .. MAX_DW/2
+  typedef logic [BW-1:0] brow_t;  // a row in the buffer
+
+  // The cut: rows a slot (2^sh), and slots - 1 (the tags' wrap)
+  typedef logic [$clog2(RW + 1)-1:0] sh_t;
+  typedef struct packed {
+    sh_t   sh;
+    slot_t mask;
+  } cut_t;
+
+  function automatic cut_t cut_of(input logic [12:0] mrrs);
+    cut_t c;
+    c.sh   = sh_t'(RW);  // MAX_DW, if mrrs is none of them
+    c.mask = slot_t'(BUF_DW / MAX_DW - 1);
+    for (int i = 1; i <= RW; i++) begin
+      if (mrrs == 13'(8 << i)) begin
+        c.sh   = sh_t'(i);
+        c.mask = slot_t'((((BUF_DW / 2) >> i) > TAGS ? TAGS : ((BUF_DW / 2) >> i)) - 1);
+      end
+    end
+    return c;
+  endfunction
+
+  cut_t cut;
+
+  // a slot's row in the buffer
+  function automatic brow_t row_at(input slot_t t, input logic [RW-1:0] r, input sh_t sh);
+    return (brow_t'(t) << sh) | brow_t'(r);
+  endfunction
 
   // the streams' words
   dma_req_t    req;
@@ -123,7 +160,7 @@ module dma_tags
   logic  [TW:0] q_cnt;
 
   assign free_tag = q_wr;
-  assign any_free = (q_cnt != (TW + 1)'(TAGS));
+  assign any_free = (q_cnt != {1'b0, cut.mask} + (TW + 1)'(1));
 
   // ---- Completions in ------------------------------------------------------
 
@@ -204,8 +241,8 @@ module dma_tags
     end
   end
 
-  logic [  31:0] bank0[TAGS * MAX_DW / 2];
-  logic [  31:0] bank1[TAGS * MAX_DW / 2];
+  logic [  31:0] bank0[BUF_DW / 2];
+  logic [  31:0] bank1[BUF_DW / 2];
   logic          we0;
   logic          we1;
   logic [  31:0] wd0;
@@ -220,12 +257,17 @@ module dma_tags
   assign wr0 = RW'((p + cnt_t'(1)) >> 1);
   assign wr1 = RW'(p >> 1);
 
+  brow_t wrow0;  // the rows written, in the buffer
+  brow_t wrow1;
+  assign wrow0 = row_at(wt, wr0, cut.sh);
+  assign wrow1 = row_at(wt, wr1, cut.sh);
+
   always_ff @(posedge clk) begin
     if (we0) begin
-      bank0[{wt, wr0}] <= wd0;
+      bank0[wrow0] <= wd0;
     end
     if (we1) begin
-      bank1[{wt, wr1}] <= wd1;
+      bank1[wrow1] <= wd1;
     end
   end
 
@@ -266,10 +308,13 @@ module dma_tags
   assign retire   = (fire_rd & last_row) | fire_err;
   assign pop      = m_axis_rd.tvalid & m_axis_rd.tready;
 
+  brow_t rrow;  // the row read
+  assign rrow = row_at(h, rptr[RW-1:0], cut.sh);
+
   always_ff @(posedge clk) begin
     if (fire_rd) begin  // never meets a write: a_mem_rw
-      rd0_q <= (we0 & ({wt, wr0} == {h, rptr[RW-1:0]})) ? 'x : bank0[{h, rptr[RW-1:0]}];
-      rd1_q <= (we1 & ({wt, wr1} == {h, rptr[RW-1:0]})) ? 'x : bank1[{h, rptr[RW-1:0]}];
+      rd0_q <= (we0 & (wrow0 == rrow)) ? 'x : bank0[rrow];
+      rd1_q <= (we1 & (wrow1 == rrow)) ? 'x : bank1[rrow];
     end
   end
 
@@ -326,6 +371,7 @@ module dma_tags
       q_wr    <= '0;
       q_rd    <= '0;
       q_cnt   <= '0;
+      cut     <= cut_of(13'(MAX_DW * 4));
       c_st    <= C_H01;
       c_sc    <= 1'b0;
       c_ep    <= 1'b0;
@@ -355,6 +401,11 @@ module dma_tags
     else begin
       cpl_err <= '0;
 
+      // MRRS, while no read is out: a slot holds one read
+      if (q_cnt == '0 && !issue) begin
+        cut <= cut_of(mrrs_bytes);
+      end
+
       // the Completion Timeout
       for (int t = 0; t < TAGS; t++) begin
         if (sent_hit[t]) begin
@@ -375,13 +426,13 @@ module dma_tags
         live[free_tag] <= 1'b1;
         done[free_tag] <= 1'b0;
         err[free_tag]  <= 1'b0;
-        len[free_tag]  <= req.dw;
+        len[free_tag]  <= cnt_t'(req.dw);
         got[free_tag]  <= '0;
-        left[free_tag] <= req.dw;
+        left[free_tag] <= cnt_t'(req.dw);
         la[free_tag]   <= req.addr[6:2];
         age[free_tag]  <= '0;
         out[free_tag]  <= 1'b0;
-        q_wr           <= q_wr + 1'b1;
+        q_wr           <= (q_wr + 1'b1) & cut.mask;
       end
 
       // Completions
@@ -425,6 +476,9 @@ module dma_tags
             c_ptr <= c_ptr + cnt_t'(2);
             c_la  <= c_la + 5'd2;
             c_rem <= c_rem - cnt_t'(2);
+            if (!cpl.tlast) begin  // its data goes out as it comes
+              got[c_tag] <= c_ptr + cnt_t'(2);
+            end
             if (cpl.tlast) begin
               got[c_tag]  <= c_ptr + ((c_rem > cnt_t'(1)) ? cnt_t'(2) : cnt_t'(1));
               la[c_tag]   <= c_la + ((c_rem > cnt_t'(1)) ? 5'd2 : 5'd1);
@@ -457,22 +511,28 @@ module dma_tags
       end
       if (retire) begin
         live[h] <= 1'b0;
-        q_rd    <= q_rd + 1'b1;
+        q_rd    <= (q_rd + 1'b1) & cut.mask;
       end
       q_cnt <= q_cnt + (TW + 1)'(issue) - (TW + 1)'(retire);
     end
   end
 
 `ifndef SYNTHESIS
-  // the parameters: a tag is {gen, buffer} in 5 bits (2.2.6.2: no Extended
-  // Tag), so 2 to 16 buffers with a gen bit at least; tags in turn and rows
-  // by address bits, so powers of 2 (nit 11)
+  // the parameters: a tag is {gen, slot} in 5 bits (2.2.6.2: no Extended
+  // Tag), so 2 to 16 slots with a gen bit at least; tags in turn and rows
+  // by address bits, so powers of 2 (nit 11). The largest reads fill the
+  // buffer with no more slots than tags
   initial begin : a_params
     if (TAGS < 2 || TAGS > 16 || (TAGS & (TAGS - 1)) != 0) begin
       $fatal(1, "dma_tags: TAGS (DMA_TAGS) %0d: a power of 2, 2 .. 16", TAGS);
     end
     if (MAX_DW < 2 || (MAX_DW & (MAX_DW - 1)) != 0) begin
-      $fatal(1, "dma_tags: MAX_DW (DMA_MAX_DW) %0d: a power of 2", MAX_DW);
+      $fatal(1, "dma_tags: MAX_DW (DMA_RD_MAX_DW) %0d: a power of 2", MAX_DW);
+    end
+    if ((BUF_DW & (BUF_DW - 1)) != 0 || BUF_DW < 2 * MAX_DW || BUF_DW > TAGS * MAX_DW) begin
+      $fatal(1,
+             "dma_tags: BUF_DW (DMA_RD_BUF_BYTES / 4) %0d: a power of 2, 2 to TAGS reads of MAX_DW",
+             BUF_DW);
     end
   end
 
@@ -485,11 +545,12 @@ module dma_tags
   end
 
   always @(posedge clk or negedge rst_n) begin : a_req
-    assert (!(rst_n && issue && (req.dw < cnt_t'(2) || req.dw > cnt_t'(MAX_DW)
+    assert (!(rst_n && issue && (req.dw < dma_dw_t'(2) || req.dw > (dma_dw_t'(2) << cut.sh)
                   || req.dw[0] || req.addr[2:0] != 3'd0)))
     else begin
-      $error("dma_tags: a request of %0d DWs at 0x%08h: 8-byte aligned, 2 .. %0d DWs, even",
-             req.dw, req.addr, MAX_DW);
+      $error(
+          "dma_tags: a request of %0d DWs at 0x%08h: 8-byte aligned, 2 .. %0d DWs (a slot), even",
+          req.dw, req.addr, 2 << cut.sh);
     end
   end
 `endif
@@ -498,8 +559,7 @@ module dma_tags
   // GateMate block RAM has no read-first mode (4.build/README.md, "Block RAM
   // without read-first"): a row is read only once it is written
   always @(posedge clk or negedge rst_n) begin : a_mem_rw
-    assert (!(rst_n && fire_rd && ((we0 && ({wt, wr0} == {h, rptr[RW-1:0]}))
-                             || (we1 && ({wt, wr1} == {h, rptr[RW-1:0]})))))
+    assert (!(rst_n && fire_rd && ((we0 && (wrow0 == rrow)) || (we1 && (wrow1 == rrow)))))
     else begin
       $error("dma_tags: a read meets a write, tag %0d row %0d", h, rptr);
     end

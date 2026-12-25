@@ -315,6 +315,17 @@ HOST_CPL_NS   ?=
 export A7RC_HOST_CPL_NS := $(or $(HOST_CPL_NS),$(A7RC_HOST_CPL_NS))
 HOST_CPL_BYTES ?=
 export A7RC_HOST_CPL_BYTES := $(or $(HOST_CPL_BYTES),$(A7RC_HOST_CPL_BYTES))
+# MRRS, HOST_FC_EAGER, MPS_POLICY, RP_MPS: the host's read size, its eager
+# UpdateFCs, Linux's MPS policy and the root port's MPS (openPCIE_BFM
+# 3.sw/a7rc/README.md). Read at run time
+MRRS          ?=
+export A7RC_MRRS := $(or $(MRRS),$(A7RC_MRRS))
+HOST_FC_EAGER ?=
+export A7RC_HOST_FC_EAGER := $(or $(HOST_FC_EAGER),$(A7RC_HOST_FC_EAGER))
+MPS_POLICY    ?=
+export A7RC_MPS_POLICY := $(or $(MPS_POLICY),$(A7RC_MPS_POLICY))
+RP_MPS        ?=
+export A7RC_RP_MPS := $(or $(RP_MPS),$(A7RC_RP_MPS))
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit; past the EP's replay
@@ -327,7 +338,7 @@ ACK           ?=
 START_US      ?=
 export A7RC_START_US = $(START_US)
 export A7RC_ACK_TICKS = $(ACK)
-# MPS: the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP
+# MPS: the Max_Payload_Size the host sets, 128, 256 or 512 bytes, at most what the EP
 # supports (default: 256 for odd seeds, 128 for even ones)
 MPS           ?=
 export A7RC_MPS = $(MPS)

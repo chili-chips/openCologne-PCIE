@@ -358,17 +358,17 @@ Measured 2026-12-18 in co-simulation, our RTL against openPCIE_BFM's Root Comple
 
 ### With a real host
 
-The same RTL behind a model of a host ([host profiles](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. `cm5_rpi` answers our reads in MPS-sized Completions, fitted to the board, so host to EP runs as fast as with no host. `linux_pc` assumes 64-byte ones (its RCB), so host to EP stops near 178 there. Their memory latency (0.5-1 µs) costs nothing: our 4 reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
+The same RTL behind a model of a host ([host profiles](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. `cm5_rpi` answers our reads in MPS-sized Completions, fitted to the board, so host to EP runs as fast as with no host. `linux_pc` assumes 64-byte ones (its RCB), so host to EP stops near 178 there. Their memory latency (0.5-1 µs) costs nothing: our 2 KB of reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
 
 <table>
 <tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
-<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>223.9</sub></td><td><sub>205.4 / 223.0</sub></td><td><sub>206.2 / 205.9</sub></td></tr>
-<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>, 2026-12-22)</sub></td><td><sub>215.0</sub></td><td><sub>227.7</sub></td><td><sub>199.6 / 206.2</sub></td><td><sub>206.1 / 205.6</sub></td></tr>
-<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>195.3 / 181.1</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
+<tr><td><sub>none (<code>max_perf</code>, the table above)</sub></td><td><sub>215.0</sub></td><td><sub>226.6</sub></td><td><sub>204.3 / 225.3</sub></td><td><sub>206.3 / 206.0</sub></td></tr>
+<tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>, 2026-12-22)</sub></td><td><sub>215.0</sub></td><td><sub>223.1</sub></td><td><sub>204.7 / 221.3</sub></td><td><sub>206.2 / 205.6</sub></td></tr>
+<tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>203.7 / 180.2</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 <tr><td><sub><b>The CM5 board</b> (<code>PLUS_DMA_TEST</code>, 2026-12-24)</sub></td><td><sub>219.1</sub></td><td><sub>224.3</sub></td><td><sub>206.0 / 216.9</sub></td><td><sub>–</sub></td></tr>
 </table>
 
-The board matches `cm5_rpi` within 2 % each way alone. Both at once, it moves 3 % more EP to host and 5 % more host to EP: 206.0 / 216.9 against 199.6 / 206.2 ([Rates](../README.md#rates), [fit](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
+The board matches `cm5_rpi` within 2 % each way alone. Both at once, the board ran the RTL before the 8 read slots: 206.0 / 216.9, where `cm5_rpi` gives 204.0 / 211.0 for that RTL (204.7 / 221.3 now) ([Rates](../README.md#rates), [fit](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
 
 The CM5's CPU, build +BAR2 +DMA, on BAR2:
 

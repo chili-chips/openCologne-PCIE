@@ -66,6 +66,18 @@ module retry_buffer
   localparam int SLOT_WORDS = (3 + 16 + PCIE_MPS_BYTES + 4 + 5 + 7) / 8;
   localparam int SLOTS      = DEPTH / SLOT_WORDS;
   localparam int SLOT_W     = $clog2(SLOTS);
+
+  // a slow host's Acks need as many TLPs in flight (top_pkg)
+  if (SLOTS < RETRY_MIN_TLPS) begin : g_slots_check
+    $fatal(
+        1,
+        "retry_buffer: %0d TLPs of %0d bytes, %0d needed: raise RETRY_ADDR_WIDTH",
+        SLOTS,
+        PCIE_MPS_BYTES,
+        RETRY_MIN_TLPS
+    );
+  end
+
   typedef logic [ADDR_W-1:0] addr_t;
   typedef logic [SLOT_W-1:0] slot_t;
 

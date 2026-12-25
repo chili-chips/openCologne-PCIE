@@ -12,7 +12,8 @@
 //   table), then Loop mode or not; max_bytes 128, 256 or 512 a phase. The
 //   engine takes the pieces with random back-pressure and retires each
 //   descriptor after its last piece, a random while later, in order.
-//   Checked every clock: each piece against the model's head descriptor,
+//   Checked every clock: each piece against the model's head descriptor
+//   (cut at each multiple of max_bytes; some descriptors start off a page),
 //   the level, and the loop status after each retirement.
 //   With PLUS_DMA_ADDR64 (top_pkg; run-table.sh --addr64) the addresses are
 //   64-bit (below 2^60), address [63:32] written with table_we, some
@@ -169,8 +170,10 @@ module tb_dma_table;
           else begin
             automatic desc_t d = model[0];
             automatic int    left = d.len - off;
-            automatic int    n = (left < int'(max_bytes)) ? left : int'(max_bytes);
-            automatic bit    last = (left <= int'(max_bytes));
+            // up to the next multiple of max_bytes
+            automatic int    room = int'(max_bytes) - int'((d.addr + dma_addr_t'(off)) % dma_addr_t'(max_bytes));
+            automatic int    n = (left < room) ? left : room;
+            automatic bit    last = (left <= room);
             if (pc_addr !== d.addr + dma_addr_t'(off) || 8 * int'(pc_words) != n || pc_last !== last
                 || pc_irq_dis !== d.irq_dis || pc_first !== d.first) begin
               $error("piece: addr %h %0d bytes last %0d; expected %h %0d %0d", pc_addr, 8 * pc_words,
@@ -236,10 +239,12 @@ module tb_dma_table;
     we_stb <= 1'b0;
   endtask
 
-  // a page-aligned buffer; 64-bit: some above 4 GB, some just below a 4 GB
-  // boundary, so a descriptor longer than 4 or 8 KB crosses it
+  // a page-aligned buffer, or one in 4 at any 8-byte address (a short first
+  // piece); 64-bit: some above 4 GB, some just below a 4 GB boundary, so a
+  // descriptor longer than 4 or 8 KB crosses it
   function automatic logic [63:0] rnd_addr();
     logic [63:0] a = 64'((urnd() % 32'h10000) * 4096);
+    if ((urnd() % 4) == 0) a += 64'(8 * (urnd() % 512));
     if (PLUS_DMA_ADDR64) begin
       unique case (urnd() % 4)
         1: a[63:32] = 32'(1 + urnd() % 15);

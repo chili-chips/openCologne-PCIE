@@ -246,9 +246,40 @@ module pcie_core
   logic  db_msi_req;  // msi_doorbell's
   assign cfg_tl.int_req = cfg.int_req | dma_msi_req | db_msi_req;
 
+  // top_pkg's sizes (Sizes: one knob); the retry buffer checks its own
+  if (PCIE_MPS_BYTES != 128 && PCIE_MPS_BYTES != 256 && PCIE_MPS_BYTES != 512) begin : g_mps_check
+    $fatal(1, "PCIE_MPS_BYTES %0d: 128, 256 or 512", PCIE_MPS_BYTES);
+  end
+  if (TL_P_NEED_WORDS > 511) begin : g_tlq_check
+    $fatal(
+        1,
+        "TL P queue: %0d words, one block RAM holds 511: a smaller DMA_RD_BUF_BYTES",
+        TL_P_NEED_WORDS
+    );
+  end
+
   if (PLUS_DMA) begin : g_dma
     if (BAR0_SIZE_BITS < 16) begin : g_bar0_check
       $fatal(1, "PLUS_DMA: BAR0_SIZE_BITS must be 16 or more (DMA registers at 0x8000)");
+    end
+    if (DMA_TAGS < 2 || DMA_TAGS > 16 || (DMA_TAGS & (DMA_TAGS - 1)) != 0) begin : g_tags_check
+      $fatal(1, "DMA_TAGS %0d: a power of 2, 2 to 16", DMA_TAGS);
+    end
+    if ((DMA_RD_BUF_DW & (DMA_RD_BUF_DW - 1)) != 0 || DMA_RD_BUF_DW < 2 * DMA_RD_MAX_DW
+        || DMA_RD_BUF_DW > DMA_TAGS * DMA_RD_MAX_DW) begin : g_rdbuf_check
+      $fatal(
+          1,
+          "DMA_RD_BUF_BYTES %0d: a power of 2, 2 to DMA_TAGS reads of DMA_RD_MAX_DW",
+          DMA_RD_BUF_BYTES
+      );
+    end
+    if (DMA_TX_BURST_BYTES < PCIE_MPS_BYTES) begin : g_turn_check
+      $fatal(
+          1,
+          "DMA_TX_BURST_BYTES %0d: a largest MemWr (%0d) at least",
+          DMA_TX_BURST_BYTES,
+          PCIE_MPS_BYTES
+      );
     end
 
     dma_top u_dma (

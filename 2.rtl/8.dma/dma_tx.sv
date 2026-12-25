@@ -29,8 +29,16 @@
 //   no Tx room (tx_dn_free 0), and waits 3 clocks for a TLP they may just
 //   have started and for the one in flight to end. Then it sends up to
 //   BURST TLPs, and gives the Tx side back for at least WINDOW clocks.
+//   MemWr payload counts too: the turn ends once it reaches BURST_BYTES.
+//   That caps the turn's time on the line at any MPS: 6 MemWr of 256
+//   bytes, 3 of 512. At 128 and 256 the TLP count ends it first.
 //   The turn ends after 3 clocks with nothing to send, and after the TLP
 //   under way when a read went below (dn_req): its Completion waits there.
+//
+//   MRds first: an MRd that may go is picked before a MemWr. It is 2 beats,
+//   and dma_tags holds 8 at most. So the reads keep up with the writes when
+//   they are smaller (MRRS below MPS), and host to EP does not starve while
+//   EP to host runs.
 //
 //   Backlog: a MemWr starts only while the TL's TX queue holds fewer than
 //   BACKLOG largest TLPs. More would only make the MRds, and every
@@ -49,9 +57,10 @@ module dma_tx
   import trn_pkg::*;
   import dma_pkg::*;
 #(
-    parameter int BURST   = DMA_TX_BURST,   // DMA TLPs a turn
-    parameter int WINDOW  = DMA_TX_WINDOW,  // clocks the Tx side is back below
-    parameter int BACKLOG = DMA_TX_BACKLOG  // largest TLPs queued in the TL; 0: no limit
+    parameter int BURST       = DMA_TX_BURST,        // DMA TLPs a turn
+    parameter int BURST_BYTES = DMA_TX_BURST_BYTES,  // ... MemWr bytes a turn
+    parameter int WINDOW      = DMA_TX_WINDOW,       // clocks the Tx side is back below
+    parameter int BACKLOG     = DMA_TX_BACKLOG       // largest TLPs queued in the TL; 0: no limit
 ) (
     input  logic       clk,
     input  logic       rst_n,
@@ -99,10 +108,17 @@ module dma_tx
   localparam win_t  WIN_SET  = win_t'(WINDOW);
   localparam ntlp_t TLP_LAST = ntlp_t'(BURST - 1);  // the turn's last TLP
 
-  win_t  win;
-  ntlp_t n_tlp;
-  logic  dn_mid;  // a TLP from below is in flight
-  logic  pend;
+  // MemWr DWs in the turn, counted as each is picked: one more largest
+  // MemWr past BURST_BYTES at most
+  localparam int    BURST_DW = BURST_BYTES / 4;
+  typedef logic [$clog2(BURST_DW + PCIE_MPS_BYTES / 4)-1:0] turn_dw_t;
+  localparam turn_dw_t TURN_DW = turn_dw_t'(BURST_DW);
+
+  win_t     win;
+  ntlp_t    n_tlp;
+  turn_dw_t n_wdw;  // MemWr DWs picked in this turn
+  logic     dn_mid;  // a TLP from below is in flight
+  logic     pend;
 
   // The queue's room for BACKLOG largest TLPs gone: 511 - BACKLOG x 34 beats at MPS 256
   localparam int Q_BEATS = (1 << TRN_TX_ADDR_W) - 1;
@@ -171,7 +187,6 @@ module dma_tx
   logic             pick_csr;
   logic             pick_mrd;
   logic             pick_wr;
-  logic             last_wr;  // the last TLP was a MemWr: an MRd goes first next
   cnt_t             j;  // the beat
   cnt_t             n_dw;  // its payload DWs (MemWr), or the read's (MRd)
   tlp_tag_t         tag;  // the MRd's
@@ -187,11 +202,11 @@ module dma_tx
   logic             b_word;  // this beat takes a data word
   logic             b_go;  // a beat moves
 
-  assign pick_csr = (st == S_DMA) & (b == B_IDLE) & tx_csr.tvalid;
-  assign pick_mrd = (st == S_DMA) & (b == B_IDLE) & ~hold & mrd_go & (~wr_go | last_wr) & ~pick_csr;
-  assign pick_wr = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_go & ~pick_mrd & ~pick_csr;
+  assign pick_csr          = (st == S_DMA) & (b == B_IDLE) & tx_csr.tvalid;
+  assign pick_mrd          = (st == S_DMA) & (b == B_IDLE) & ~hold & mrd_go & ~pick_csr;
+  assign pick_wr           = (st == S_DMA) & (b == B_IDLE) & ~hold & wr_go & ~pick_mrd & ~pick_csr;
   assign s_axis_mrd.tready = pick_mrd;
-  assign s_axis_wr.tready = pick_wr;
+  assign s_axis_wr.tready  = pick_wr;
 
   // 3-DW or 4-DW header, all bytes on (2 DWs or more), TC 0, no attributes
   always_comb begin
@@ -282,12 +297,12 @@ module dma_tx
       gap      <= '0;
       win      <= '0;
       n_tlp    <= '0;
+      n_wdw    <= '0;
       dn_mid   <= 1'b0;
       dn_want  <= 1'b0;
       dn_armed <= 1'b0;
       dn_sent  <= 1'b0;
       b        <= B_IDLE;
-      last_wr  <= 1'b0;
       j        <= '0;
       word_q   <= 1'b0;
       end_q    <= 1'b0;
@@ -332,6 +347,7 @@ module dma_tx
           else if (!dn_mid && !tx_dn.tvalid) begin
             st       <= S_DMA;
             n_tlp    <= '0;
+            n_wdw    <= '0;
             dn_armed <= 1'b0;
           end
         end
@@ -349,7 +365,7 @@ module dma_tx
             end
           end
           else if (b_go && b_eof) begin
-            if (n_tlp < TLP_LAST && !dn_want) begin
+            if (n_tlp < TLP_LAST && n_wdw < TURN_DW && !dn_want) begin
               n_tlp <= n_tlp + 1'b1;
             end
             else begin
@@ -371,14 +387,16 @@ module dma_tx
         end_q  <= 1'b0;
       end
       else if (pick_mrd || pick_wr) begin
-        b       <= pick_mrd ? B_MRD : B_WR;
-        last_wr <= pick_wr;
-        j       <= '0;
-        word_q  <= 1'b0;
-        end_q   <= 1'b0;
-        n_dw    <= pick_mrd ? mrd.dw : wr.dw;
-        tag     <= mrd.tag;
-        addr    <= pick_mrd ? mrd.addr[31:2] : wr.addr[31:2];
+        b      <= pick_mrd ? B_MRD : B_WR;
+        j      <= '0;
+        word_q <= 1'b0;
+        end_q  <= 1'b0;
+        n_dw   <= pick_mrd ? mrd.dw : wr.dw;
+        if (pick_wr) begin
+          n_wdw <= n_wdw + turn_dw_t'(wr.dw);
+        end
+        tag  <= mrd.tag;
+        addr <= pick_mrd ? mrd.addr[31:2] : wr.addr[31:2];
       end
       else if (b_go) begin
         j      <= j + cnt_t'(1);

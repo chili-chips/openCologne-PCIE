@@ -23,11 +23,11 @@ The TL flags each TLP in tuser of its RX stream (`core_rx_user_t`), on all its b
 |---|---|---|
 | [`dma_top`](dma_top.sv) | `LitePCIeDMA` | wires the blocks below; loopback, or the user's streams ([below](#the-users-streams)); MPS and MRRS from Device Control, clamped to the buffers (256 and 512 bytes) |
 | [`dma_csr`](dma_csr.sv) | CSRs, `LitePCIeMSI` | the registers ([below](#registers)): a MemWr writes, a MemRd gets a CplD; a multi-DW request covers the registers that follow. The single-vector MSI: enable, clear, vector |
-| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable`, `LitePCIeDMADescriptorSplitter` | 511 descriptors in a `dma_fifo` (LitePCIe's ring needs 256; 511 fill the block); Prog and Loop modes; loop status and level as the driver reads them; table reset. Cuts the head into pieces of MPS (Writer) or MRRS (Reader), counted in 64-bit words, adding over all address bits kept (a descriptor may cross 4 GB). As in LitePCIe, pieces stay inside a 4 KB page only because the driver's buffers are page aligned, and a descriptor must be 8n bytes, n > 0. Simulation checks both (`a_4k`, `a_desc`) |
-| [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each tag has its own buffer, so a stalled stream only holds the tags. A failed read stops it ([below](#when-a-read-fails)) |
-| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | `DMA_TAGS` tags (4), a 512-byte buffer each. CplDs split at 64 or 128 bytes and interleaved across tags. Data out in request order and host byte order, straight from the buffer RAM's read register. Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
+| [`dma_table`](dma_table.sv) | `LitePCIeDMADescriptorTable`, `LitePCIeDMADescriptorSplitter` | 511 descriptors in a `dma_fifo` (LitePCIe's ring needs 256; 511 fill the block); Prog and Loop modes; loop status and level as the driver reads them; table reset. Cuts the head into pieces of MPS (Writer) or MRRS (Reader), counted in 64-bit words, adding over all address bits kept (a descriptor may cross 4 GB). Each piece ends at the next multiple of its size (LitePCIe: a fixed size from the descriptor's start), so no piece crosses 4 KB wherever the buffer starts, and a read of N DWs comes back in N/16 CplDs at most. A descriptor must be 8n bytes, n > 0. Simulation checks both (`a_4k`, `a_desc`) |
+| [`dma_reader`](dma_reader.sv) | `LitePCIeDMAReader` | descriptors to MRds through `dma_tags`, data out as a stream; retire and IRQ on its last read. No data FIFO or credit check: each read has its own slot, so a stalled stream only holds the slots. A failed read stops it ([below](#when-a-read-fails)) |
+| [`dma_tags`](dma_tags.sv) | `LitePCIeTLPController` | a 2 KB buffer (`DMA_RD_BUF_BYTES`) cut into slots of the host's MRRS, one read each: 8 at 128 and 256 bytes, 4 at 512 (`DMA_TAGS` 8 at most). CplDs split at 64 or 128 bytes and interleaved across reads. Data out in request order and host byte order, beat by beat as it comes in, straight from the buffer RAM's read register. Completion Timeout, and a check of every Completion against its request ([below](#when-a-read-fails)) |
 | [`dma_writer`](dma_writer.sv) | `LitePCIeDMAWriter` | the stream into a 4 KB FIFO (`DMA_FIFO_DEPTH`, 512 x 64 bits; [`dma_fifo`](dma_fifo.sv)); a MemWr once all its data is there; retire and IRQ after its last beat. Each piece's command is held from its start, because the driver's stop resets the table under it |
-| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs a turn (`DMA_TX_BURST`, [why 6](#what-limits-it)). The turn ends after 3 clocks with nothing to send, and after the TLP under way when a read for the blocks below comes in. A MemWr starts only while the TL's TX queue holds fewer than 3 largest TLPs (`DMA_TX_BACKLOG`), so a Completion waits behind few writes (D2a). An MRd starts only while the TL shows a non-posted header credit for it (`cfg_if.fc_nph`, less the requests the TL took but has not counted yet: `nph_in`, [5.tlp](../5.tlp/README.md#transmit-path)), so no read waits at the TL's head and writes and Completions go on (2.4.1). No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
+| [`dma_tx`](dma_tx.sv) | crossbar (TX) | builds MRd and MemWr: data one DW on, behind the 3-DW header; with [64-bit addresses](#64-bit-addresses), a 4-DW header at 4 GB and above, data in place behind it. Passes `dma_csr`'s CplDs. Shares the Tx side: takes it only between TLPs from below, after a 3-clock hold, for up to 6 TLPs or 1536 bytes of MemWr a turn (`DMA_TX_BURST`, `DMA_TX_BURST_BYTES`, [why 6](#what-limits-it)). An MRd goes before a MemWr: 2 beats, and they keep the reads going while EP → host runs. The turn ends after 3 clocks with nothing to send, and after the TLP under way when a read for the blocks below comes in. A MemWr starts only while the TL's TX queue holds fewer than 3 largest TLPs (`DMA_TX_BACKLOG`), so a Completion waits behind few writes (D2a). An MRd starts only while the TL shows a non-posted header credit for it (`cfg_if.fc_nph`, less the requests the TL took but has not counted yet: `nph_in`, [5.tlp](../5.tlp/README.md#transmit-path)), so no read waits at the TL's head and writes and Completions go on (2.4.1). No MRd or MemWr while Bus Master Enable is clear ([#55](https://github.com/chili-chips/openCologne-PCIE/issues/55); LitePCIe has the same gap: [litepcie#270](https://github.com/enjoy-digital/litepcie/issues/270)) |
 | [`dma_frame_test`](test/dma_frame_test.sv) | (Goran Mahovlic's `PLUS_DMA_FRAMESRC`) | the [DMA test](#dma-test): a frame generator before the Writer, a checker after the Reader, their registers (`PLUS_DMA_TEST`) |
 | [`dma_fifo`](dma_fifo.sv) | LiteX `SyncFIFO` | a FIFO that shows its oldest word, for the Writer's data and both tables. With `PLUS_CC_FIFO_HM`, it is GateMate's own FIFO controller in one 40K block RAM (`CC_FIFO_40K`), with no fabric logic for pointers and flags. LiteX's FIFO sits in LUT RAM, which GateMate does not have ([no LUT RAM](../../4.build/README.md#gatemate-has-no-lut-ram)) |
 
@@ -104,10 +104,13 @@ The timer of a read starts when the TL sends its MRd (`cfg_if.rd_sent`, with its
 | `PLUS_DMA` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the DMA in `pcie_core`; needs `BAR0_SIZE_BITS` 16 or more |
 | `PLUS_DMA_ADDR64` | [`top_pkg`](../top_pkg.sv) | `1'b0` | [64-bit addresses](#64-bit-addresses), for hosts with RAM above 4 GB; 0: 32-bit |
 | `PLUS_CC_FIFO_HM` | [`top_pkg`](../top_pkg.sv) | `1'b1` | `dma_fifo` on `CC_FIFO_40K`, tried on hardware (#58); 0: in the fabric, not yet tried on hardware |
-| `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 4 | reads outstanding: a power of 2, 2 to 16 (`dma_tags` checks). The TL's completion queue follows (`tl_pkg` `TL_P_ADDR_W`): 8 tags take one more block RAM |
+| `DMA_RD_BUF_BYTES` | [`top_pkg`](../top_pkg.sv) | 2048 | the Reader's buffer: bytes of reads in flight; a power of 2 |
+| `DMA_TAGS` | [`top_pkg`](../top_pkg.sv) | 8 | reads outstanding at most, a power of 2, 2 to 16: `DMA_RD_BUF_BYTES` / MRRS of them. The TL's P queue follows (`tl_pkg`): 500 of its 511 words |
 | `DMA_TX_BURST` | [`top_pkg`](../top_pkg.sv) | 6 | DMA TLPs a turn on TX ([why 6](#what-limits-it)) |
+| `DMA_TX_BURST_BYTES` | [`top_pkg`](../top_pkg.sv) | 1536 | MemWr bytes a turn: 3 TLPs at MPS 512, as long on the line as 6 of 256 |
 | `DMA_TX_BACKLOG` | [`top_pkg`](../top_pkg.sv) | 3 | a MemWr starts only while the TL's TX queue holds fewer largest TLPs than this; a Completion then waits behind few writes. 0: no limit |
-| `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MRd: MRRS clamped to 512 bytes; a power of 2 |
+| `DMA_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128 | largest MemWr or MRd, DWs; a power of 2 |
+| `DMA_RD_MAX_DW` | [`top_pkg`](../top_pkg.sv) | 128; 64 with `PLUS_MPS512B` | largest MRd: MRRS clamped to it ([why](#max_payload_size-128-or-256-bytes)) |
 | `PCIE_MPS_BYTES` | [`top_pkg`](../top_pkg.sv) | 256 | largest MemWr, bytes, with the host's Max_Payload_Size; 512 with `PLUS_MPS512B` |
 | `PLUS_MPS512B` | [`top_pkg`](../top_pkg.sv) | `1'b0` | Max_Payload_Size Supported 512 bytes, for hosts that allow it ([below](#max_payload_size-128-or-256-bytes)); 0: 256 |
 | `PLUS_DMA_TEST` | [`top_pkg`](../top_pkg.sv) | `1'b0` | the [DMA test](#dma-test), with `PLUS_DMA`; 0: no logic |
@@ -133,14 +136,14 @@ Addresses are 8-byte aligned: 32-bit by default (3-DW headers, `DMA_ADDR_WIDTH 3
 
 **MSI.** Our MSI Capability is 64-bit capable (an Endpoint must be, 7.7), and the MSI gets a 4-DW header when Message Upper Address is not 0 ([`cpl_gen`](../5.tlp/cpl_gen.sv)). The MSI address is the host's interrupt doorbell, not RAM. Some hosts put it above 4 GB, and Linux then refuses a function with 32-bit MSI only. Ours works either way, with nothing to change. The 64-bit co-simulation puts the MSI at `0xF_FFFF_FFFC`.
 
-**What it costs.** Logic: address [63:32] in the registers, the table's cut, the Writer and `dma_tx`; the table keeps 60-bit addresses, so a descriptor is 80 bits and each table still fits one `CC_FIFO_40K`. 60 bits are plenty: CPUs and IOMMUs stop at 52, a CM5's RAM ends below 2^37, and LitePCIe's driver passes the `dma_addr_t` as it is. Speed: `dma_test` in Loop mode, 8 KB buffers, without the CPU, `max_perf` ([`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-18). With 64 bits the buffers lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
+**What it costs.** Logic: address [63:32] in the registers, the table's cut, the Writer and `dma_tx`; the table keeps 60-bit addresses, so a descriptor is 80 bits and each table still fits one `CC_FIFO_40K`. 60 bits are plenty: CPUs and IOMMUs stop at 52, a CM5's RAM ends below 2^37, and LitePCIe's driver passes the `dma_addr_t` as it is. Speed: `dma_test` in Loop mode, 8 KB buffers, without the CPU, `max_perf` ([`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-24). With 64 bits the buffers lie at `0x10_0100_0000`, so every MRd and MemWr has a 4-DW header.
 
 | MB/s, host → EP / EP → host | 32-bit | 64-bit | |
 |---|---|---|---|
-| DMA, MPS 128 | 184.8 / 184.7 | 178.0 / 177.8 | -3.7% |
-| DMA, MPS 256 | 206.2 / 205.9 | 202.3 / 202.0 | -1.9% |
+| DMA, MPS 128 | 185.0 / 184.7 | 179.8 / 179.5 | -2.8% |
+| DMA, MPS 256 | 206.3 / 206.0 | 205.0 / 204.7 | -0.6% |
 
-On the line, a 4-DW header adds 4 bytes per MemWr and per MRd. The line limit drops 1.4% at MPS 256 (256 of 284 bytes instead of 280) and 2.6% at 128. The DMA runs close to that limit, so it loses about as much. The data needs no realigning either: behind a 4-DW header it stays 8-byte aligned, as it comes from the FIFO.
+On the line, a 4-DW header adds 4 bytes per MemWr and per MRd. The line limit drops 1.4% at MPS 256 (256 of 284 bytes instead of 280) and 2.6% at 128. The DMA loses less: 0.6% at 256, 2.8% at 128. The data needs no realigning either: behind a 4-DW header it stays 8-byte aligned, as it comes from the FIFO.
 
 ## DMA test
 A frame generator in front of the Writer (EP → host) and a checker behind the Reader (host → EP), each at full rate, alone or both at once (`PLUS_DMA_TEST`). The idea and the first seed are Goran Mahovlic's (Intergalaktik). Its RTL, registers, bench and size: [`test/`](test/README.md). How to run it: [6.test](../../6.test/README.md#dma-test-plus_dma_test).
@@ -172,13 +175,13 @@ Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no
 
   | `RC_HOST`, MPS 256 | EP → host alone | Host → EP alone | Both at once | Loop |
   |---|---|---|---|---|
-  | `max_perf` | 215.0 | 223.9 | 205.4 / 223.0 | 206.2 / 205.9 |
-  | `max_perf`, `MSI_EVERY=2` | | | | 200.8 / 196.3 |
-  | `cm5_rpi` (2026-12-22) | 215.0 | 227.7 | 199.6 / 206.2 | 206.1 / 205.6 |
-  | `linux_pc` (estimated) | 215.0 | 178.5 | 195.3 / 181.1 | 181.3 / 181.2 |
+  | `max_perf` | 215.0 | 226.6 | 204.3 / 225.3 | 206.3 / 206.0 |
+  | `max_perf`, `MSI_EVERY=2` | | | | 203.0 / 198.3 |
+  | `cm5_rpi` (2026-12-22) | 215.0 | 223.1 | 204.7 / 221.3 | 206.2 / 205.6 |
+  | `linux_pc` (estimated) | 215.0 | 178.5 | 203.7 / 180.2 | 181.3 / 181.2 |
 
-  The host's Completion size sets host → EP. `cm5_rpi` answers in MPS-sized Completions, fitted to the board, so it runs as fast as `max_perf`. `linux_pc` assumes 64-byte ones (its RCB): 64 of 84 bytes on the line, so host → EP stops near 178. Latency, 0.5-1 µs, costs nothing: 4 reads of 512 bytes in flight hide up to about 5 µs (2 µs with MPS-sized Completions).
-- **On a board** (Raspberry Pi CM5, MPS 256, MRRS 512, the DMA test, 2026-12-21): EP → host 219.1 MB/s, host → EP 224.3, 0 errors. `cm5_rpi` is within 2 % of both: 215.0 and 227.7. All board runs: [README](../../README.md#rates).
+  The host's Completion size sets host → EP. `cm5_rpi` answers in MPS-sized Completions, fitted to the board, so it runs as fast as `max_perf`. `linux_pc` assumes 64-byte ones (its RCB): 64 of 84 bytes on the line, so host → EP stops near 178. Latency, 0.5-1 µs, costs nothing: 2 KB of reads in flight (4 of 512 bytes, 8 of 256) hide up to about 5 µs (2 µs with MPS-sized Completions).
+- **On a board** (Raspberry Pi CM5, MPS 256, MRRS 512, the DMA test, 2026-12-21): EP → host 219.1 MB/s, host → EP 224.3, 0 errors. `cm5_rpi` is within 2 % of both: 215.0 and 223.1. All board runs: [README](../../README.md#rates).
 - **Linux CPU:** the RC model sends what such a CPU would: writes back to back, reads one at a time. The model answers fast; a real host's latency makes reads slower still.
 - **Hardware:** writes of Max_Payload_Size back to back; 512-byte reads, 8 outstanding. This is our EP's limit. Firmware PIO answers bursts only for reads (–: no such access).
 - **Embedded CPU:** not our measurement, but openPCIE's [own](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests): eduBOS5 at 62.5 MHz as the Root Complex, Gen2, another endpoint. Its firmware fills each packet, and that is what takes the time.
@@ -201,7 +204,7 @@ Time from the host's first access until it knows the data has arrived, in µs ([
 The DMA rows leave out the host's software, which adds microseconds or more. Bold: the fastest, or level with it.
 
 ### What limits it
-- **EP → host: the line** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the 210.5 our TX side can send with 128-byte packets, and 197 of 228.6 with 256: it sends each TLP in whole 8-byte words, 19 and 35 (the line itself: 216 and 232, [below](#max_payload_size-128-or-256-bytes)). The DLL's [retry buffer](../4.dll/README.md#retry-buffer) holds several TLPs: with one, each TLP waited for the Ack of the one before, and the DMA got 42 MB/s. The DMA rows are both directions at once, the Writer fed by the Reader. Each engine alone ([DMA test](test/README.md#simulation)): EP → host 215 MB/s at 256 bytes, 190.5 at 128. At 256 that is 37.2 PCLKs a MemWr (256 × 31.25 / 215), counted on the line, `max_perf`:
+- **EP → host: the line** ([#42](https://github.com/chili-chips/openCologne-PCIE/issues/42)). Burst PIO reaches 182 MB/s of the 210.5 our TX side can send with 128-byte packets, and 197 of 228.6 with 256: it sends each TLP in whole 8-byte words, 19 and 35 (the line itself: 216 and 232, [below](#max_payload_size-128-or-256-bytes)). The DLL's [retry buffer](../4.dll/README.md#retry-buffer) holds several TLPs: with one, each TLP waited for the Ack of the one before, and the DMA got 42 MB/s. The DMA rows are both directions at once, the Writer fed by the Reader. Each engine alone ([DMA test](test/README.md#simulation)): EP → host 215 MB/s at 256 bytes, 190.2 at 128. At 256 that is 37.2 PCLKs a MemWr (256 × 31.25 / 215), counted on the line, `max_perf`:
 
   | Where the PCLKs of one 256-byte MemWr go | PCLKs |
   |---|---|
@@ -217,17 +220,17 @@ The DMA rows leave out the host's software, which adds microseconds or more. Bol
 
   | `DMA_TX_BURST` | `max_perf`: EP → host alone | both at once | `max_perf`, MPS 128: alone | both | `cm5_rpi`: alone | both | `linux_pc`: alone | both |
   |---|---|---|---|---|---|---|---|---|
-  | **6** | 215.0 | 205.4 / 223.0 | 190.5 | 181.4 / 201.0 | 215.0 | 199.6 / 206.2 | 215.0 | 195.3 / 181.1 |
-  | 16 | 219.4 | 202.3 / 195.3 | | | 219.4 | 212.2 / 181.3 | 219.4 | 201.5 / 181.0 |
-  | 64 | 223.2 | 213.6 / 172.1 | 205.9 | 192.3 / 166.4 | 223.6 | 205.8 / 166.9 | 221.3 | 200.6 / 165.2 |
+  | **6** | 215.0 | 204.3 / 225.3 | 190.2 | 183.2 / 206.8 | 215.0 | 204.7 / 221.3 | 215.0 | 203.7 / 180.2 |
+  | 16 | 219.5 | 209.2 / 208.2 | 200.4 | 190.7 / 188.1 | 219.5 | 203.1 / 194.7 | 219.5 | 200.6 / 169.8 |
+  | 64 | 222.2 | 203.5 / 179.5 | 205.9 | 191.8 / 172.1 | 221.4 | 203.3 / 174.2 | 221.4 | 203.1 / 155.7 |
 
-  Host → EP alone barely changes: 223.9 (MPS 128: 206.6), 225-228 behind `cm5_rpi`, 178-180 behind `linux_pc`. A turn also holds back the blocks below. A read that comes in ends the turn, but a TLP of theirs that misses the window, such as the firmware's slower answer, waits up to a whole turn: about 7 µs at 6, 76 µs at 64. The 76 µs are past the shortest Completion Timeout a host may use, 50 µs (Base 2.1, 2.8). Measured with the [DMA test in the co-simulation](test/README.md#simulation), `SEED=1`.
+  Host → EP alone barely changes: 226.6 (MPS 128: 208.4), 223.1 behind `cm5_rpi`, 178.5-180.0 behind `linux_pc`. At MPS 512 a turn ends after 1536 bytes (`DMA_TX_BURST_BYTES`): 3 TLPs, as long on the line as 6 of 256. The 16 and 64 rows lift that limit too. A turn also holds back the blocks below. A read that comes in ends the turn, but a TLP of theirs that misses the window, such as the firmware's slower answer, waits up to a whole turn: about 7 µs at 6, 76 µs at 64. The 76 µs are past the shortest Completion Timeout a host may use, 50 µs (Base 2.1, 2.8). Measured with the [DMA test in the co-simulation](test/README.md#simulation), `SEED=1`.
 - **Host → EP: the read size the host allows** (Max_Read_Request_Size). The Reader alone, 4 KB buffers, the lab RC (128-byte Completions): 62 MB/s at 128 bytes, 117 at 256, 169 at 512. At 512 and with no host limit, the DMA test's Reader alone reaches 224 of 232 with MPS-sized (256-byte) Completions. A host's Completion size sets it: 64-byte ones (a typical RCB) about 178, 128-byte ones about 208.
 
 ### Why Loop is slower, and both ways alike
 Loop mode is one data flow: the Reader reads the host's buffers, the loopback FIFO feeds the Writer, the Writer writes them back. The Writer gets only what the Reader read, and the Reader waits while the FIFO is full. So both run at one rate. The table's 206.2 / 205.9 differ only at the end: the Writer's last MSI comes after the Reader's.
 
-PCLKs a 256-byte MemWr takes on the EP's Tx, from the rates (256 × 31.25 / MB/s; 35 on the line): EP → host alone 37.2, Loop 38.9 at an MSI every 64 buffers. The gap is the MSIs: each one, and the driver's reads and writes after it. At an MSI every 2 buffers Loop takes 40.8 (200.8 / 196.3). Behind `cm5_rpi` it costs about as much: 202.7 / 198.8 at every 2 buffers, 206.1 / 205.6 at every 32. At MPS 128 the Writer sets the pace either way, and the Reader waits for it.
+PCLKs a 256-byte MemWr takes on the EP's Tx, from the rates (256 × 31.25 / MB/s; 35 on the line): EP → host alone 37.2, Loop 38.8 at an MSI every 64 buffers. The gap is the MSIs: each one, and the driver's reads and writes after it. At an MSI every 2 buffers Loop takes 40.3 (203.0 / 198.3). Behind `cm5_rpi`, at every 32: 206.2 / 205.6. At MPS 128 the Writer sets the pace either way, and the Reader waits for it.
 
 ### 8-byte accesses and 32-bit BARs: data width is not address width
 PCIe uses "64-bit" for two different things:
@@ -271,7 +274,24 @@ LitePCIe splits its writes at the MPS the host sets and its reads at Max_Read_Re
 
 Our TX side sends each TLP in whole 8-byte words: 210.5 MB/s at most at 128 bytes, 228.6 at 256, 238.8 at 512.
 
-**512: `PLUS_MPS512B`.** 256 gains 6 to 7 points over 128; 512 adds 3 to 4 more. The Raspberry Pi CM5's root port allows 512. What grows: the largest TLP on TX (66 beats, not 34) and a `hw_pio` CplD (128 DWs). The retry buffer doubles to 8 KB (`RETRY_ADDR_WIDTH` 10, 15 TLPs, +2 `RAM_HALF`): a slow host like the CM5 needs about 14 TLPs in flight. What stays: our 64 posted data credits (2 MemWr of 512, not 4 of 256), the TL's receive queues and the firmware's RX window. Many root ports stop at 128 or 256 bytes, and the host sets the smallest MPS on the path. In simulation ([DMA test](test/README.md#simulation), CM5 profile with 512-byte Completions): EP → host alone 215 → 230 MB/s, host → EP alone 228 → 235. Both ways at once, EP → host rises (200 → 218) but host → EP falls (206 → 171): to be checked on the board. The RC model takes MPS 512 only with a local change so far (`MPS_MAX` 512 in openPCIE_BFM).
+**512: `PLUS_MPS512B`.** 256 gains 6 to 7 points over 128; 512 adds 3 to 4 more. The Raspberry Pi CM5's root port allows 512. What grows: the largest TLP on TX (66 beats, not 34) and a `hw_pio` CplD (128 DWs). The retry buffer doubles to 8 KB (`RETRY_ADDR_WIDTH` 10, 15 TLPs, +2 `RAM_HALF`): a slow host like the CM5 needs about 14 TLPs in flight. What stays: our 64 posted data credits (2 MemWr of 512, not 4 of 256), the TL's receive queues and the firmware's RX window. The reads stay at 256 bytes (`DMA_RD_MAX_DW` 64), 8 in flight: an MRd waits behind a 512-byte MemWr twice as long, and with 4 reads of 512 host → EP fell to 186 MB/s with both ways at once. Many root ports stop at 128 or 256 bytes, and the host sets the smallest MPS on the path. The RC model takes MPS 512 only with a local change so far (`MPS_MAX` 512 in openPCIE_BFM).
+
+In simulation ([DMA test](test/README.md#simulation), `cm5_rpi`, MRRS 512, MPS-sized Completions), MB/s:
+
+| MPS | EP → host alone | Host → EP alone | Both at once | Loop |
+|---|---|---|---|---|
+| 256 | 215.0 | 223.1 | 204.7 / 221.3 | 206.2 / 205.6 |
+| 512 | 226.6 | 221.2 | 200.7 / 206.1 | 205.5 / 205.3 |
+
+So 512 gains EP → host alone; both ways at once and the loop run as fast at 256.
+
+**Pick your host.** One knob, `PLUS_MPS512B` in [`top_pkg`](../top_pkg.sv); the sizes that follow it are in the table there, checked when the build starts.
+
+| Host | MPS | What to set |
+|---|---|---|
+| Raspberry Pi CM5 | 512 | `PLUS_MPS512B` 1; Linux boot option `pci=pcie_bus_perf`, or Linux keeps 256 |
+| x86 desktop, most root ports | 128 or 256 | nothing: 256 is the default, and the host lowers it |
+| not known | 256 | nothing; `lspci -vv` shows `MaxPayload` under DevCap (the most) and DevCtl (in use) |
 
 ## To do
 
@@ -292,10 +312,10 @@ Each block bench runs on Verilator from its script in [`sim/`](sim): `bash sim/r
 
 | Bench | What |
 |---|---|
-| [`run-tags.sh`](sim/run-tags.sh) | `dma_tags` against a host model: random reads of 2 to 128 DWs, CplDs split at 64 or 128 bytes and interleaved across tags, gaps between beats, random back-pressure; every beat checked against host memory, in request order. Some reads fail: UR, CA, poisoned, or lost and answered late; or their CplDs cross the timeout. MRds wait in a model of the TL's TX queue. A read sent, then Bus Master Enable cleared, times out; reads held while it is off do not. Transactions Pending only while a read is sent and not completed: not for one held or dropped, nor for data the Reader has not taken. Some Completions fit no request, or have one field wrong. Which TLPs reach the DMA is `tb_tlp_rx`'s job: it checks the TL's `cpl` and `dma_csr` flags |
+| [`run-tags.sh`](sim/run-tags.sh) | `dma_tags` against a host model: MRRS 128, 256 or 512 by seed, random reads of 2 DWs to MRRS, CplDs split at 64 or 128 bytes and interleaved across reads; the slots in use must reach 2 KB / MRRS (8 at most); gaps between beats, random back-pressure; every beat checked against host memory, in request order. Some reads fail: UR, CA, poisoned, or lost and answered late; or their CplDs cross the timeout. MRds wait in a model of the TL's TX queue. A read sent, then Bus Master Enable cleared, times out; reads held while it is off do not. Transactions Pending only while a read is sent and not completed: not for one held or dropped, nor for data the Reader has not taken. Some Completions fit no request, or have one field wrong. Which TLPs reach the DMA is `tb_tlp_rx`'s job: it checks the TL's `cpl` and `dma_csr` flags |
 | [`run-split.sh`](sim/run-split.sh) | `dma_top`'s RX side: random MRd and MWr down to `rx_dn`, 3- and 4-DW headers, random Requester IDs, gaps and back-pressure. Each TLP arrives whole and unchanged; `dn_req` is set on the first beat of a MRd only, never on a MWr |
 | [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`tready` low only between TLPs, while a largest TLP would not fit) and a `trn_bridge` model (a TLP whole once started, whatever `tready` says). Random MRds and MemWrs, and CplDs as `dma_csr` sends them. Every TLP on the Tx side checked whole, in each source's order, no beat from below lost. It also pauses at random: no MRd or MemWr may start under `pause`. The TL model grants 1 to 8 non-posted header credits, or infinite ones, and counts each request 3 clocks late, as `tlp_tx`, and shows it a clock after its first beat (`nph_in`); one TLP in 8 from below is an MRd. An MRd may start only with a credit for it and for every request ahead of it. `--addr64`: half of them at 4 GB or above, with 4-DW headers |
-| [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512. Each piece, the level and the loop status checked every clock. `--addr64`: address [63:32] with `table_we`, some descriptors across 4 GB; without, a random `table_we` value must be ignored |
+| [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512, buffers at any 8-byte address. Each piece cut at the next multiple of its size, the level and the loop status checked every clock. `--addr64`: address [63:32] with `table_we`, some descriptors across 4 GB; without, a random `table_we` value must be ignored |
 | [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved). Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence. Checks TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean. `--addr64`: buffers below 4 GB, above it (`0x10_1000_0000`), or across it (4 to 8 KB, one starting a page below 4 GB, on the Writer's side below 8 GB); each TLP's header size against its address (2.2.4.1) |
 | [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped. `table_we`: address [63:32] with `--addr64`, read back; ignored without |
 

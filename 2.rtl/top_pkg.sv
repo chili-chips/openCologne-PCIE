@@ -117,33 +117,55 @@ package top_pkg;
   localparam logic [15:0] PCIE_SUBSYS_VENDOR_ID = 16'h0000;
   localparam logic [15:0] PCIE_SUBSYS_ID = 16'hCABA;
 
-  // Max_Payload_Size Supported, bytes: 128, 256 or 512. The host sets the
-  // size in use (Device Control); the buffers hold this one.
-  // PLUS_MPS512B: 512, for hosts that allow it (a Raspberry Pi CM5): fewer
-  // headers a byte, +2 RAM_HALF for the retry buffer (RETRY_ADDR_WIDTH 10)
-  localparam bit PLUS_MPS512B = 1'b0;
-  localparam int PCIE_MPS_BYTES = 256 << PLUS_MPS512B;
-
   // BAR sizes, 2^N bytes. BAR0: the PIO window (4 KB of RAM, aliased). At
   // 64 KB a BAR hit compares 16 address bits, 4 fewer than at 4 KB (timing)
   localparam int BAR0_SIZE_BITS = 16;
   localparam int BAR1_SIZE_BITS = 12;  // PLUS_BAR1_PIO
   localparam int BAR2_SIZE_BITS = 16;  // PLUS_BAR2_BURSTPIO
 
+  // ---- Sizes: one knob --------------------------------------------------------------
+  // PLUS_MPS512B: Max_Payload_Size Supported 512 bytes, for hosts that allow
+  // it (a Raspberry Pi CM5; 2.rtl/8.dma/README.md, Pick your host); 0: 256. Fewer headers a
+  // byte, +2 RAM_HALF for the retry buffer. The host sets the size in use
+  // (Device Control), and its Max_Read_Request_Size (MRRS). The rest follows:
+  //
+  //   | Setting            | 0    | 1    | What for                                      |
+  //   |--------------------|------|------|-----------------------------------------------|
+  //   | PCIE_MPS_BYTES     | 256  | 512  | largest TLP with data, both ways              |
+  //   | RETRY_ADDR_WIDTH   | 9    | 10   | DLL retry buffer: 14 / 15 largest TLPs        |
+  //   | DMA_RD_BUF_BYTES   | 2048 | 2048 | Reader: bytes of reads in flight              |
+  //   | DMA_TAGS           | 8    | 8    | ... slots, one read each, at most             |
+  //   | DMA_RD_MAX_DW      | 128  | 64   | largest read: 512 / 256 bytes, MRRS if less   |
+  //   |                    |      |      | ... so 4 / 8 slots at MRRS 512                |
+  //   | DMA_TX_BURST_BYTES | 1536 | 1536 | MemWr bytes a TX turn: 6 / 3 TLPs             |
+  //   | TL P queue (words) | 500  | 500  | tl_pkg: credits, all slots' CplDs, a reserve  |
+  //
+  // Checked at elaboration: pcie_core, retry_buffer.
+  localparam bit PLUS_MPS512B = 1'b0;
+  localparam int PCIE_MPS_BYTES = 256 << PLUS_MPS512B;
+
   // ---- Buffers --------------------------------------------------------------------
 
   // DLL retry buffer, 2^N x 64 bit: 14 TLPs of 256 bytes at 9, 15 of 512 at 10.
   // A slow host (CM5: Acks after 1000 Symbol Times) needs about 14 TLPs
   localparam int RETRY_ADDR_WIDTH = 9 + PLUS_MPS512B;
-  // The TL's receive queues: tl_pkg sizes them from our credits and DMA_TAGS,
-  // DMA_MAX_DW below
+  localparam int RETRY_MIN_TLPS = 14;  // ... checked (retry_buffer)
+  // The TL's receive queues: tl_pkg sizes them from our credits and the
+  // Reader's slots below
 
   // ---- DMA (PLUS_DMA) ---------------------------------------------------------------
 
-  // reads outstanding: a power of 2, 2 to 16. Their Completions size the TL's
-  // P queue: 4 tags, 512 words (1 block RAM); 8, 1024; 16, 2048
-  localparam int DMA_TAGS = 4;
-  localparam int DMA_MAX_DW = 128;  // largest MRd, DWs: Max_Read_Request_Size 512 bytes
+  // The Reader's buffer (dma_tags), cut into one slot a read, each as large
+  // as the host's MRRS: 2 KB in 2 x 256 x 32 bit. DMA_TAGS: slots at most, a
+  // power of 2, 2 to 16. All slots' Completions size the TL's P queue
+  localparam int DMA_RD_BUF_BYTES = 2048;
+  localparam int DMA_RD_BUF_DW = DMA_RD_BUF_BYTES / 4;
+  localparam int DMA_TAGS = 8;
+  localparam int DMA_MAX_DW = 128;  // largest MRd or MemWr, DWs: 512 bytes
+  // Largest MRd, DWs (MRRS clamped to it): 512 bytes at MPS 256. At 512 the
+  // MRds wait behind MemWrs twice as long, so 8 reads of 256 bytes keep host
+  // to EP going with both ways at once (2.rtl/8.dma/README.md)
+  localparam int DMA_RD_MAX_DW = 128 >> PLUS_MPS512B;
   // Completion Timeout counter: 2^N PCLKs a step, 2 to 3 steps: 17 to 25 ms at
   // 18 (dma_tags)
   localparam int DMA_TO_W = 18;
@@ -152,6 +174,7 @@ package top_pkg;
   localparam int DMA_TABLE_DEPTH = 511;  // descriptors a table; its FIFO holds one more
   localparam int DMA_FIFO_DEPTH = 512;  // the Writer's data FIFO, 64-bit words
   localparam int DMA_TX_BURST = 6;  // dma_tx: DMA TLPs a turn on TX
+  localparam int DMA_TX_BURST_BYTES = 1536;  // ... MemWr bytes a turn, MPS at least
   localparam int DMA_TX_WINDOW = 4;  // ... clocks the TX side is back below
   localparam int DMA_TX_BACKLOG = 3;  // ... largest TLPs unsent in the TL's TX queue; 0: no limit
 

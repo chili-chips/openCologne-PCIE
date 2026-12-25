@@ -6,8 +6,9 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tb_dma_tags: dma_tags against a host model. Random read requests,
-//   8-byte aligned, 2 to 128 DWs. The host answers each in CplDs split at
+//   tb_dma_tags: dma_tags against a host model. MRRS 128, 256 or 512 by
+//   seed (seed % 3), so 8, 8 or 4 slots. Random read requests, 8-byte
+//   aligned, 2 DWs to MRRS. The host answers each in CplDs split at
 //   its RCB (64 or 128 bytes, by request), the CplDs of different tags
 //   interleaved, with gaps between beats. Some requests fail:
 //     - Unsupported Request, Completer Abort or a poisoned CplD, at once or
@@ -49,6 +50,7 @@ module tb_dma_tags
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd3, func: 3'd0};
 
   int unsigned seed = 1;
+  logic [12:0] mrrs = 13'd512;  // by seed
   int          n_reqs = 2000;
 
   logic        clk = 1'b0;
@@ -115,6 +117,7 @@ module tb_dma_tags
       .clk       (clk),
       .rst_n     (rst_n),
       .id        (REQ_ID),
+      .mrrs_bytes (mrrs),
       .to_en     (to_en),
       .sent      (sent),
       .sent_drop (sent_drop),
@@ -180,6 +183,9 @@ module tb_dma_tags
   int   n_slow_ok = 0;
   int   n_cpl = 0;
   int   max_live = 0;
+  int   max_q = 0;  // the DUT's reads out, at most: its slots
+
+  always @(posedge clk) if (rst_n && int'(dut.q_cnt) > max_q) max_q = int'(dut.q_cnt);
   bit   all_lost = 0;  // the end: no answer to any request
   bit   all_ok = 0;  // ... then every request answered in full
   bit   out_hold = 0;  // ... and no data taken
@@ -256,7 +262,7 @@ module tb_dma_tags
         if (issued + (req_vld && req_rdy) < n_reqs && (urnd() % 3) != 0) begin
           req_vld  <= 1'b1;
           req_addr <= dma_addr_t'({urnd() % 32'h1_0000} & ~32'h7);
-          req_dw   <= CW'(2 * (1 + urnd() % (MAX_DW / 2)));
+          req_dw   <= CW'(2 * (1 + urnd() % (int'(mrrs) / 8)));
         end
         else begin
           req_vld <= 1'b0;
@@ -505,6 +511,7 @@ module tb_dma_tags
     end
     if ($value$plusargs("reqs=%d", n_reqs)) begin
     end
+    mrrs = 13'(128 << (seed % 3));
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     fork
@@ -619,7 +626,12 @@ module tb_dma_tags
              n_how[M_SLOW], n_late, n_wrong);
       errors++;
     end
-    $display("tb_dma_tags: seed %0d, %0d reads, %0d CplDs, up to %0d tags in use", seed, checked, n_cpl, max_live);
+    if (max_q != ((DMA_RD_BUF_DW / (int'(mrrs) / 4) > TAGS) ? TAGS : DMA_RD_BUF_DW / (int'(mrrs) / 4))) begin
+      $error("up to %0d reads out: not the slots at MRRS %0d", max_q, mrrs);
+      errors++;
+    end
+    $display("tb_dma_tags: seed %0d, MRRS %0d, %0d reads, %0d CplDs, up to %0d tags in use", seed, mrrs,
+             checked, n_cpl, max_q);
     $display("tb_dma_tags: failed: %0d UR, %0d CA, %0d poisoned, %0d lost; %0d slow, %0d of them completed", n_ur,
              n_ca, n_ep, n_how[M_LOST], n_how[M_SLOW], n_slow_ok);
     $display("tb_dma_tags: unexpected: %0d, of them %0d late and %0d wrong", n_unexp_seen, n_late, n_wrong);

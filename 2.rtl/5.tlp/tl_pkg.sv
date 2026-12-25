@@ -18,7 +18,7 @@
 
 package tl_pkg;
 
-  import top_pkg::*;  // PLUS_DMA, DMA_TAGS, DMA_MAX_DW: the receive queues' depth
+  import top_pkg::*;  // PLUS_DMA, DMA_TAGS, DMA_RD_BUF_DW, DMA_RD_MAX_DW: the receive queues' depth
   import dll_pkg::*;  // dl_state_e, dllp_type_e, fc_class_e
   import trn_pkg::*;  // TRN_DATA_W
 
@@ -940,15 +940,38 @@ package tl_pkg;
   //   data credits (4 DWs each) take (6 xH + 4 xD) / 2 words.
   // - NP: our credits (dll_pkg INIT_NPH, INIT_NPD).
   // - P: our credits (INIT_PH, INIT_PD), plus the Completions (infinite
-  //   credits): all DMA_TAGS reads of DMA_MAX_DW (top_pkg) at once, in CplDs
-  //   ended at the RCB (64 bytes or more), DMA_MAX_DW / 16 + 1 of 3 header
-  //   DWs and a pad each; and a reserve for the other requesters on TRN (the
-  //   SOC, the user; 5.tlp/README.md). At least 9 bits: 7 to 9 take one block
-  //   RAM. Default, 4 tags of 512 bytes: 508 of 511 words; 8 tags: 10 bits.
-  localparam int TL_P_CREDIT_WORDS = (6 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
+  //   credits): all the Reader's slots at once (dma_tags: one read each, of
+  //   MRRS), at the MRRS that needs most. A read of N DWs ends on an N-DW
+  //   boundary (dma_table), so at an RCB of 64 bytes it comes in N / 16
+  //   CplDs at most, of 3 header DWs and a pad each. Then a reserve for the
+  //   other requesters on TRN (the SOC, the user; 5.tlp/README.md). At least
+  //   9 bits: 7 to 9 take one block RAM. Default, 2 KB of slots: 152 + 320 +
+  //   28 = 500 of 511 words (8 of 256 bytes or 4 of 512: 320).
+  localparam int TL_P_CREDIT_WORDS  = (6 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
   localparam int TL_NP_CREDIT_WORDS = (6 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
-  localparam int TL_DMA_READ_WORDS = (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2;  // a read's
-  localparam int TL_DMA_CPL_WORDS = PLUS_DMA ? DMA_TAGS * TL_DMA_READ_WORDS : 0;
+
+  // all slots' CplDs at an MRRS of n DWs (32 to DMA_RD_MAX_DW)
+  function automatic int tl_dma_cpl_words(input int n);
+    int slots;
+    slots = DMA_RD_BUF_DW / n;
+    if (slots > DMA_TAGS) begin
+      slots = DMA_TAGS;
+    end
+    return slots * (4 * (n / 16) + n) / 2;
+  endfunction
+
+  function automatic int tl_dma_cpl_max();
+    int w;
+    w = 0;
+    for (int n = 32; n <= DMA_RD_MAX_DW; n = n * 2) begin
+      if (tl_dma_cpl_words(n) > w) begin
+        w = tl_dma_cpl_words(n);
+      end
+    end
+    return w;
+  endfunction
+
+  localparam int TL_DMA_CPL_WORDS = PLUS_DMA ? tl_dma_cpl_max() : 0;
   localparam int TL_RD_RESERVE_WORDS = 28;  // e.g. nine 1-DW reads (3 words a CplD)
   localparam int TL_P_NEED_WORDS = TL_P_CREDIT_WORDS + TL_DMA_CPL_WORDS + TL_RD_RESERVE_WORDS;
   localparam int TL_P_ADDR_W = ($clog2(TL_P_NEED_WORDS + 1) > 9) ? $clog2(TL_P_NEED_WORDS + 1) : 9;

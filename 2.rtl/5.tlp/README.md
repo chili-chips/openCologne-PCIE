@@ -130,7 +130,7 @@ These are localparams, not module parameters (`tl_top` has none). Each row says 
 | `INIT_PD`          | `12'd64`       | Posted data credits advertised (`dll_pkg`): 4 MemWr of 256 bytes |
 | `INIT_NPH`         | `8'd8`         | Non-posted header credits advertised (`dll_pkg`)     |
 | `INIT_NPD`         | `12'd8`        | Non-posted data credits advertised (`dll_pkg`)       |
-| `TL_P_ADDR_W`      | `9`            | Posted/completion queue depth, `2^n` words, worked out in `tl_pkg`: the posted credits, all of the DMA's Completions (`DMA_TAGS` reads of `DMA_MAX_DW`) and 28 words for other requesters fit, each header counted with its ECRC digest; at least 9. With the DMA's 4 tags: 508 of 511 words; 8 tags: 10 |
+| `TL_P_ADDR_W`      | `9`            | Posted/completion queue depth, `2^n` words, worked out in `tl_pkg`: the posted credits, all of the DMA's Completions (every slot of `dma_tags` at the worst MRRS; an aligned read of N DWs takes N/16 CplDs) and 28 words for other requesters fit, each header counted with its ECRC digest; at least 9. With the DMA: 500 of 511 words. Past 511, `pcie_core` stops the build |
 | `TL_NP_ADDR_W`     | `6`            | Non-posted queue depth, `2^n` words, worked out in `tl_pkg` from the non-posted credits (digest counted) |
 | `ASPM_SUPPORT`     | `ASPM_NONE`    | Link Capabilities ASPM Support: none, as the MAC has no L0s or L1 (`config_space`, as are the rows below) |
 | `L0S_EXIT_LATENCY` | `3'b111`       | Link Capabilities L0s Exit Latency                   |

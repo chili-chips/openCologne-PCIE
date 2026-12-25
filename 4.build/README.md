@@ -61,7 +61,7 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | Icarus Verilog | 14.0 (devel, master `c8785cc6f`, 2026-12-18) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
 | Verilator | 5.055 (devel, master `v5.054-659-g929d7281`; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.40.0 | co-sim (`make SIM=janushdl run`): `EP=model` and `EP=rtl` ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
-| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 39.7 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
+| nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 36.2 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
 | gmpack | OSS CAD Suite 2026-12-17 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
 | OSS CAD Suite | 2026-12-17 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
 | openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
@@ -101,7 +101,7 @@ make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 | `economy` | 1.0 V ± 50 mV | 1000-2000 MHz |
 | `speed` (default) | 1.1 V ± 50 mV | 1250-2500 MHz |
 
-Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 39.7 MHz, the mean of seeds 1-5 (37.9 to 42.2); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
+Voltages and DCO ranges: DS1001, Nov 2026. In `speed` mode the full build (CPU, Burst PIO and DMA) routes at 36.2 MHz, the mean of seeds 1-5 (32.7 to 38.0); PCLK target 31.25 MHz ([Utilization](#utilization)). nextpnr stops with an error when timing fails; `--timing-allow-fail` in `PNR_OPTS` writes the bitstream anyway.
 
 ```bash
 SPEED_MODE=economy bash run-pnr.sh     # lowpower | economy | speed
@@ -143,11 +143,11 @@ Then the host tests: [6.test](../6.test/README.md).
 
 ## Utilization
 
-`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 19,508 `CPE_LT` (48%), 5,897 `CPE_FF`, 28 `RAM_HALF`; PCLK 42.22, 40.02, 40.04, 38.53 and 37.93 MHz on seeds 1-5, mean 39.7, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-23. The build options: [README](../README.md#build-options-size-and-utilization).
+`run-synth.sh`, then `run-pnr.sh`, on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`); PCLK target 31.25 MHz. The full build (CPU, BAR2, DMA with 32-bit addresses), `speed` mode: 20,461 `CPE_LT` (50%), 6,103 `CPE_FF`, 28 `RAM_HALF`; PCLK 38.01, 37.86, 32.70, 35.69 and 36.76 MHz on seeds 1-5, mean 36.2, all pass. Yosys 0.72+25 (`6655329b`), nextpnr-himbaechel 0.11.1-186 (`276a2f50`), 2026-12-24. The build options: [README](../README.md#build-options-size-and-utilization).
 
 ### Core budget
 
-**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **16,324 `CPE_LT` (40%)**, **4,768 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 39.6 MHz (median of seeds 1-5). The block rows come from an older build: with AER, the config space and link counters now take about 1,000 `CPE_LT` and 300 `CPE_FF` less. The option rows are current.
+**What each part costs.** A camera build needs the link, the TL and the DMA; the rest is optional. The base is that build: `PLUS_DMA` only, no CPU (`hw_pio` and `msi_doorbell` answer BAR0), MPS 256. It takes **17,128 `CPE_LT` (42%)**, **4,973 `CPE_FF`** and **18 of 64 `RAM_HALF`**, and runs PCLK at 38.1 MHz (median of seeds 1-5). The block rows come from an older build: with AER, the config space and link counters now take about 1,000 `CPE_LT` and 300 `CPE_FF` less. The option rows are current.
 
 <table>
 <tr><th><sub>Block</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>CPE_FF</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>What holds the RAM</sub></th></tr>
@@ -174,9 +174,9 @@ Then the host tests: [6.test](../6.test/README.md).
 <tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+15,055</b></sub></td><td align="right"><sub>+3,105</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;with <code>DMA_TEST_LOGOS</code> 0</sub></td><td align="right"><sub>+11,702</sub></td><td align="right"><sub>+2,825</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
 <tr><td><sub><code>PLUS_ERR_INJ</code></sub></td><td align="right"><sub>+172</sub></td><td align="right"><sub>+89</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
-<tr><td><sub><code>PLUS_MPS512B</code></sub></td><td align="right"><sub>+61</sub></td><td align="right"><sub>+11</sub></td><td align="right"><sub>+2</sub></td><td><sub>Max_Payload_Size 512; the retry buffer doubles (<code>RETRY_ADDR_WIDTH</code> 10). Measured with <code>PLUS_DMA_TEST</code>; PCLK 32.3 to 36.8 MHz, seeds 1-3</sub></td></tr>
+<tr><td><sub><code>PLUS_MPS512B</code></sub></td><td align="right"><sub>+138</sub></td><td align="right"><sub>−19</sub></td><td align="right"><sub>+2</sub></td><td><sub>Max_Payload_Size 512; the retry buffer doubles (<code>RETRY_ADDR_WIDTH</code> 10), reads of 256 at most. Measured with <code>PLUS_DMA_TEST</code>; PCLK 31.7 to 34.3 MHz, seeds 1-3</sub></td></tr>
 <tr><td><sub><code>PLUS_CC_FIFO_HM</code> 0</sub></td><td align="right"><sub>+564</sub></td><td align="right"><sub>+393</sub></td><td align="right"><sub>0</sub></td><td><sub>FIFO logic in the fabric</sub></td></tr>
-<tr><td><sub><code>DMA_TAGS</code> 2 / 8</sub></td><td align="right"><sub>−337 / +525</sub></td><td align="right"><sub>−87 / +166</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>host → EP at 2: 186 MB/s instead of 224 (<code>max_perf</code>)</sub></td></tr>
+<tr><td><sub><code>DMA_TAGS</code> 4</sub></td><td align="right"><sub>−973</sub></td><td align="right"><sub>−163</sub></td><td align="right"><sub>0</sub></td><td><sub>4 read slots: at MRRS 256, both ways at once, host → EP 165 MB/s instead of 218 (<code>cm5_rpi</code>)</sub></td></tr>
 <tr><td><sub><code>BAR0_RAM_KB</code> 0, <code>BAR0_SOC_IF</code> 1</sub></td><td align="right"><sub>−364</sub></td><td align="right"><sub>−104</sub></td><td align="right"><sub>−2</sub></td><td><sub>all of BAR0 to the user's logic; the doorbell stays</sub></td></tr>
 <tr><td><sub><code>RETRY_ADDR_WIDTH</code> 8 / 10</sub></td><td align="right"><sub>−193 / −9</sub></td><td align="right"><sub>−7 / +7</sub></td><td align="right"><sub>0 / +2</sub></td><td><sub>8: 7 slots at MPS 256, same block</sub></td></tr>
 <tr><td><sub><code>DMA_FIFO_DEPTH</code> 64 to 512, <code>DMA_TABLE_DEPTH</code> 64 to 511, <code>DMA_MAX_DW</code> 64, <code>PCIE_MPS_BYTES</code> 128, <code>DMA_TO_W</code> 12</sub></td><td colspan="3" align="center"><sub>−11 to −256 <code>CPE_LT</code> (MPS 128 the most), no <code>RAM_HALF</code></sub></td><td><sub>one <code>CC_FIFO_40K</code> at any depth up to 512</sub></td></tr>
@@ -212,7 +212,7 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 
 > **At a glance**
 > - **Routing-bound at half full.** Ours and Goran's pci_eerie port both use about 50% of CPE_LT, yet routing takes 75 to 87% of every worst path.
-> - **It meets timing with the DMA in:** 39.7 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
+> - **It meets timing with the DMA in:** 36.2 MHz on the full build, every seed above the 31.25 MHz target ([Utilization](#utilization)). Now and then a seed does not route: take another.
 > - **Register cuts and fan-out copies** on each worst path in turn got it there, many of them Goran Mahovlic's proposals.
 > - **The seed decides which path is critical.** The worst paths sit in several blocks, within a few levels of each other, so one netlist spans up to 5 MHz between seeds. Data posted on [prjpeppercorn#42](https://github.com/YosysHQ/prjpeppercorn/issues/42#issuecomment-7302621581).
 > - **nextpnr fixed router2 for us** ([our reports](#router-issues-we-reported)): it converges in 7 min; the chart below shows the divergence we reported.

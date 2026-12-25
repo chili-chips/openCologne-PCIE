@@ -176,7 +176,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | TL | 🎁 Messages | 🟠 | in: PME_Turn_Off, Set_Slot_Power_Limit; out: PME_TO_Ack, ERR_* |
 | TL | Ordering, transmit credit gate | ✅ | 2.4.1, 2.6.1.1 |
 | TL | 🎁 Max_Payload_Size, Max_Read_Request_Size | ✅ | MPS 128 or 256; MRRS up to 512 |
-| TL | 🎁 Reads outstanding (tags), the DMA's | ✅ | 4, each with a 512-byte buffer: 2 KB in flight, full speed while the host answers within about 5 µs; [`DMA_TAGS`](2.rtl/8.dma/README.md) 2 to 16 |
+| TL | 🎁 Reads outstanding (tags), the DMA's | ✅ | 8, in a 2 KB buffer cut by MRRS (4 at 512): 2 KB in flight, full speed while the host answers within about 5 µs; [`DMA_TAGS`](2.rtl/8.dma/README.md) 2 to 16 |
 | TL | ECRC, Traffic Classes, Virtual Channels | ❌ | TC0, VC0 |
 | TL | 🎁 Requests only with Bus Master Enable | ✅ | the SOC's and the DMA's |
 | TL | 🎁 Completion Timeout | 🟠 | the DMA's reads only |
@@ -398,9 +398,9 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
-**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **19,508 `CPE_LT` (48%)** and **5,897 `CPE_FF`**, and runs PCLK at **39.7 MHz**, the mean of seeds 1-5 (37.9 to 42.2), all above the 31.25 MHz target.
+**Size and speed** on the CCGM1A1 (40,960 `CPE_LT` and `CPE_FF`, 64 `RAM_HALF`). The full build (CPU, BAR2, DMA with 32-bit addresses) takes **20,461 `CPE_LT` (50%)** and **6,103 `CPE_FF`**, and runs PCLK at **36.2 MHz**, the mean of seeds 1-5 (32.7 to 38.0), all above the 31.25 MHz target.
 
-**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 16,324 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
+**Room for your logic.** What each option costs on the base camera build (`PLUS_DMA` only, no CPU: 17,128 `CPE_LT`, 18 `RAM_HALF`), so what turning it off frees:
 
 <table>
 <tr><th><sub>Option</sub></th><th><sub><code>CPE_LT</code></sub></th><th><sub><code>RAM_HALF</code></sub></th><th><sub>Without it</sub></th></tr>
@@ -408,7 +408,7 @@ A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 c
 <tr><td><sub>BAR2 Burst PIO (<code>PLUS_BAR2_BURSTPIO</code>)</sub></td><td align="right"><sub>1,337</sub></td><td align="right"><sub>2</sub></td><td><sub>no Burst PIO; a camera uses the DMA</sub></td></tr>
 <tr><td><sub>CPU (<code>PLUS_EDUBOS5</code>)</sub></td><td align="right"><sub>1,883</sub></td><td align="right"><sub>8</sub></td><td><sub>no firmware; <code>hw_pio</code> answers the host</sub></td></tr>
 <tr><td><sub>BAR0's 4 KB RAM (<code>BAR0_RAM_KB</code> 0)</sub></td><td align="right"><sub>364</sub></td><td align="right"><sub>2</sub></td><td><sub>your logic answers BAR0</sub></td></tr>
-<tr><td><sub>DMA tags 2 instead of 4 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>337</sub></td><td align="right"><sub>0</sub></td><td><sub>host to EP falls from 224 to 186 MB/s</sub></td></tr>
+<tr><td><sub>DMA read slots 4 instead of 8 (<code>DMA_TAGS</code>)</sub></td><td align="right"><sub>973</sub></td><td align="right"><sub>0</sub></td><td><sub>at MRRS 256, both ways at once, host to EP falls from 218 to 165 MB/s</sub></td></tr>
 </table>
 
 Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole block at any depth. Every block and option: [Core budget](4.build/README.md#core-budget).
@@ -499,7 +499,7 @@ What the rows mean:
 - **Error injection:** the test corrupts data on purpose, to prove the checker would see a real error: "0 errors" means something only if a planted one is caught.
 - **Analysis on the card:** the FPGA computes each frame's statistics on the way and sends them with the frame, so the host's CPU does less.
 
-**The board matches our model of this host.** Behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board), simulation gives 215.0 MB/s EP to host and 227.7 host to EP; the board 219.1 and 224.3, within 2 %. Host to EP is as fast as our core with no host in the way ([Performance](6.test/README.md#performance)). The CM5 answers each 512-byte read with two full 256-byte Completions, counted on the card (2026-12-24), as the model does: with 64-byte ones (its RCB) host to EP would stop near 178 MB/s. Both ways at once, the board moves 206.0 MB/s EP to host and 216.9 host to EP.
+**The board matches our model of this host.** Behind [`RC_HOST=cm5_rpi`](5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board), simulation gives 215.0 MB/s EP to host and 223.1 host to EP; the board 219.1 and 224.3, within 2 %. Host to EP is as fast as our core with no host in the way ([Performance](6.test/README.md#performance)). The CM5 answers each 512-byte read with two full 256-byte Completions, counted on the card (2026-12-24), as the model does: with 64-byte ones (its RCB) host to EP would stop near 178 MB/s. Both ways at once, the board moves 206.0 MB/s EP to host and 216.9 host to EP (the RTL before the 8 read slots; its simulation: 204.0 and 211.0).
 
 **A night on the board (2026-12-24):** the camera at 4056 x 3040, 17.3 frames a second, for 10.2 hours: 7.86 TB at 213.8 MB/s, 0 PCIe data errors (bit error rate below 4.8e-14). The test pattern at its ceiling, 219.2 MB/s for 30 minutes: 394.5 GB, every word checked, 0 errors. The link went through Recovery 13 times on its own and lost nothing; we are looking into why ([#77](https://github.com/chili-chips/openCologne-PCIE/issues/77)).
 
