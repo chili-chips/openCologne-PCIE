@@ -1,19 +1,22 @@
 # LiteX Integration
 
-The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The core already holds LitePCIe's DMA, so LiteX gets no LitePCIe endpoint or DMA of its own: a thin gasket connects the core's DMA streams and BAR0 to the SoC. Part 1, by Hai Luong, is merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)).
+The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)). The core already holds LitePCIe's DMA, so LiteX gets no LitePCIe endpoint or DMA of its own: a thin gasket connects the core's DMA streams and BAR0 to the SoC.
 
 - **Done:** LitePCIe's DMA lives in the core (`PLUS_DMA`, [8.dma](../2.rtl/8.dma/README.md)), with its register map. Its Linux driver and tools work unchanged. It has run on a Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 - **Done:** the DMA's data leaves the core: with the driver's loopback 0, the Reader's words go out and the Writer takes its words from outside ([8.dma](../2.rtl/8.dma/README.md#the-users-streams)), as LitePCIe's DMA source and sink.
 - **Done:** every `top_pkg` setting is a LiteX option ([`top_pkg_gen.py`](top_pkg_gen.py)), and [`litepcie_gatemate`](../2.rtl/litepcie_gatemate.sv) gives the EP flat ports for Migen's `Instance`.
 - **Done:** the gasket, [`litepcie_gatemate.py`](litepcie_gatemate.py): `litepcie_gatemate` in a LiteX SoC, the DMA's streams crossed to `sys`, and the driver's headers.
-- **Next:** BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it. We offered it upstream ([litepcie#271](https://github.com/enjoy-digital/litepcie/issues/271)).
+- **Done:** BAR0 to LiteX's bus ([below](#bar0-to-litexs-bus)): the host's BAR0 requests past BAR0's RAM as a Wishbone master.
+- **In progress:** Example 1, host DMA to SDRAM on the ULX5M-M2 ([below](#example-1-host-dma-to-sdram-on-the-ulx5m-m2)).
+- **Next:** two example SoCs on the ULX5M-M2: host-driven DMA to SDRAM, and eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it. We offered it upstream ([litepcie#271](https://github.com/enjoy-digital/litepcie/issues/271)).
 
 ## Files
 
 | File | What it is |
 |---|---|
-| [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `litepcie_gatemate` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
+| [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `litepcie_gatemate` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; BAR0 as a Wishbone master, `bar0_bus` (`SocIfToWishbone`); `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
 | [`top_pkg_gen.py`](top_pkg_gen.py) | each literal `localparam` of [`top_pkg`](../2.rtl/top_pkg.sv) as a `--pcie-<name>` option; writes the build's own `top_pkg.sv` with the values given. `--list` shows them |
+| [`ulx5m_m2_dma_sdram.py`](ulx5m_m2_dma_sdram.py) | Example 1: a LiteX SoC on the ULX5M-M2, no CPU: the DMA's data through the SDRAM (`LiteDRAMFIFO`), BAR0 to the CSRs |
 | [`../2.rtl/litepcie_gatemate.sv`](../2.rtl/litepcie_gatemate.sv) | `phy_top` and `pcie_top`, as `top` has them, with flat ports: clocks and resets, `fw_pass`, the DMA's streams `dma_src` and `dma_snk` |
 | [`../2.rtl/litepcie_gatemate.filelist`](../2.rtl/litepcie_gatemate.filelist) | its sources, in compile order; the SerDes model's `synth.filelist` comes after it, as for `top` |
 
@@ -52,8 +55,62 @@ The chip has one `CC_USR_RSTN`, and `clk_rst_gen` in `pcie_top` uses it: a CRG b
 | `dll_up`, `fw_pass` | out | for LEDs: the data link is up; PASS, the firmware's or, without the CPU, `msi_doorbell`'s |
 | `dma_src_vld`, `dma_src_rdy`, `dma_src_dat[63:0]` | out, in, out | the DMA Reader's data, in `pcie_clk` |
 | `dma_snk_vld`, `dma_snk_rdy`, `dma_snk_dat[63:0]` | in, out, in | the DMA Writer's data, in `pcie_clk` |
+| `bar0_vld`, `bar0_rdy`, `bar0_addr[29:0]`, `bar0_we[3:0]`, `bar0_wdat[31:0]`, `bar0_rdat[31:0]` | out, in, out, out, out, in | BAR0's `soc_if` (`BAR0_SOC_IF = 1`), in `pcie_clk`: a DW a request, held until `bar0_rdy`; `we` 0 is a read |
 
-The SOC is in it, as `pcie_top` has it: with `PLUS_EDUBOS5 = 1`, eduBOS5 and its firmware answer BAR0 below `0x8000`; with 0, `soc_top` is off and `hw_pio` and `msi_doorbell` answer BAR0 in hardware. BAR0's `soc_if` is still tied off here.
+The SOC is in it, as `pcie_top` has it: with `PLUS_EDUBOS5 = 1`, eduBOS5 and its firmware answer BAR0 below `0x8000`; with 0, `soc_top` is off and `hw_pio` and `msi_doorbell` answer BAR0 in hardware.
+
+## BAR0 to LiteX's bus
+
+With `with_bar0_bus=True`, the gasket sets `BAR0_SOC_IF = 1`: BAR0's `hw_pio` keeps its RAM at the start of the window and sends the rest out on `soc_if`, which `SocIfToWishbone` makes a Wishbone master (`bar0_bus`, 32-bit, word addressed) in the gasket's `cd`. It needs BAR0's `hw_pio`, so no CPU (`PLUS_EDUBOS5 = 0`).
+
+```python
+self.pcie = LitePCIeGateMate(platform, platform.request("pcie_x1"), self.crg.clk_brd,
+    settings      = {"PLUS_DMA": 1},
+    with_bar0_bus = True,
+    bar0_base     = 0x1000_0000)           # where BAR0 offset 0x1000 lands on the bus
+self.bus.add_master(name="pcie_bar0", master=self.pcie.bar0_bus)
+```
+
+| BAR0 offset | What answers |
+|---|---|
+| `0x0000`-`0x0FFF` | `hw_pio`'s RAM (`BAR0_RAM_KB` 4), the MSI doorbell at `0x0F80` |
+| `0x1000`-`0x7FFF` | LiteX: `bar0_base` + (offset - `0x1000`) |
+| `0x8000`-`0xFFFF` | LitePCIe's DMA registers (`PLUS_DMA`); without the DMA, LiteX up to `0xFFFF` |
+
+- **A DW a request.** Each of the host's DWs is a Wishbone access, one at a time, and a MemRd waits for each: a control path for registers and setup, such as the SDRAM's, not for data (the DMA's streams are).
+- **Byte enables** become `sel`; a DW with none is not sent. Data is in the host's byte order, as LiteX's.
+- **Every request is answered.** An `err` ends it, a read giving `0xFFFFFFFF`, as a failed PCIe read does. An address with no slave is ended by the SoC's bus timeout: keep it (`bus_timeout`, `--bus-timeout`) well under the host's Completion Timeout (50 us to 50 ms), as `hw_pio` waits for the answer and the BAR stalls meanwhile.
+- **Clocks.** `soc_if` runs on PCLK; `wishbone.ClockDomainCrossing` takes it to `cd` (a wire when `cd` is `"pcie"`).
+- **`bar0_base`** need not be aligned: the gasket adds it.
+
+## Example 1: host DMA to SDRAM on the ULX5M-M2
+
+[`ulx5m_m2_dma_sdram.py`](ulx5m_m2_dma_sdram.py): a LiteX SoC with no CPU. The DMA Reader's words go into the card's SDRAM and come back out to the DMA Writer, so LitePCIe's external-loopback test runs through it. BAR0 reaches LiteX's CSRs (`with_bar0_bus`, `bar0_base` the CSR region), so the host can set the SDRAM up.
+
+```
+host → DMA Reader → pcie.source → LiteDRAMFIFO (SDRAM, 8 MB ring) → pcie.sink → DMA Writer → host
+```
+
+- **CRG and SDRAM** as litex-boards' `intergalaktik_ulx5m_gs.py`: `sys` (31.25 MHz) and `sys_ps` (90° later) from the 25 MHz board clock, the SDRAM's clock from `sys_ps` through a `DDROutput`; `GENSDRPHY`, `IS42S16160`. Without its `CC_USR_RSTN`: the gasket has the chip's one.
+- **Pins:** PCIe and LEDs from [`top.M2.ccf`](../4.build/hw_build/top.M2.ccf): PERST# `IO_SA_A1`, CLKREQ# `IO_SA_B3`, LED0 (data link up) `IO_EB_A7`, LED1 (PASS) `IO_EB_B6`.
+- **The SDRAM FIFO** has no bypass: every word goes through the SDRAM. Its ports are 64-bit; the crossbar converts to the SDRAM's 16 bits. A full FIFO holds the Reader: nothing is lost.
+- **Rate:** the SDRAM's one 16-bit bus at 31.25 MHz peaks at 62.5 MB/s, shared by the FIFO's writes and reads, so well under 31 MB/s each way. The DMA does ~225 MB/s: the SDRAM caps this example.
+
+Run from the repo root (LiteX master, with LiteDRAM; the firmware built once in `4.build/sw_build`):
+
+```bash
+python3 7.litex/ulx5m_m2_dma_sdram.py build/m2            # Verilog only
+python3 7.litex/ulx5m_m2_dma_sdram.py build/m2 --build    # + Yosys, nextpnr, bitstream
+python3 7.litex/ulx5m_m2_dma_sdram.py build/m2 --load     # load it (openFPGALoader, --cable, default dirtyJtag)
+```
+
+`build/m2/software/litepcie` gets `csr.h` and `soc.h` for LitePCIe's driver and `litepcie_util`. On the host, with the card in its slot:
+
+```bash
+./litepcie_util info              # BAR0: the SoC's identifier
+./litepcie_util dma_test          # the DMA's own loopback: PCIe and the DMA
+./litepcie_util -e dma_test       # external loopback: the data through the SDRAM
+```
 
 #### References:
 - [Gowin AroraV integration (tested)](https://github.com/enjoy-digital/litepcie/blob/master/litepcie/phy/gw5apciephy.py)

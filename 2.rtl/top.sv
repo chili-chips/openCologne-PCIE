@@ -19,8 +19,8 @@
 //   netlist cannot reach them, so they are not ports of this module (on a
 //   Xilinx part they would be). They stay nets here (below).
 //
-//   The DMA's user streams (PLUS_DMA): a tie-off here. litepcie_gatemate
-//   takes them to LiteX instead.
+//   The DMA's user streams (PLUS_DMA) and BAR0's soc_if (BAR0_SOC_IF): a
+//   tie-off here. litepcie_gatemate takes them to LiteX instead.
 //==========================================================================
 
 module top
@@ -76,7 +76,21 @@ module top
   assign unused_dma_user = ^{dma_src.tdata, dma_src.tkeep, dma_src.tuser, dma_src.tlast,
                              dma_src.tvalid, dma_snk.tready};
 
-  logic core_rst_n;  // the core's reset: not used here
+  logic pclk;
+  logic core_rst_n;
+
+  // The user's logic behind BAR0's hw_pio (BAR0_SOC_IF 1). Here a tie-off:
+  // every request ends at once, reads give 0, writes are lost
+  soc_if bar0_soc (
+      .arst_n (core_rst_n),
+      .clk    (pclk)
+  );
+
+  assign bar0_soc.rdy  = 1'b1;
+  assign bar0_soc.rdat = '0;
+
+  logic  unused_bar0;  // the requests, not used by the tie-off
+  assign unused_bar0 = ^{bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat};
 
   pcie_top u_pcie_top (
       .clk_brd    (clk_brd),
@@ -87,13 +101,13 @@ module top
       .rst_pipe_n (rst_pipe_n),
       .dll_up     (link_up),
       .fw_pass    (fw_pass),
+      .pclk       (pclk),
       .core_rst_n (core_rst_n),
+      .bar0_soc   (bar0_soc),
       .dma_src    (dma_src),
       .dma_snk    (dma_snk)
   );
 
-  logic  unused_rst;
-  assign unused_rst = core_rst_n;
 
 endmodule : top
 
