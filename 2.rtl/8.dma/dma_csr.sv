@@ -42,9 +42,11 @@
 //   MSI: LitePCIe's single-vector LitePCIeMSI. irqs[0] is the Reader's,
 //   irqs[1] the Writer's. vector latches them while enabled, until cleared.
 //   An enabled IRQ asks one MSI (msi_req, held until msi_rdy); IRQs while
-//   it waits share it. In LiteX, enable, clear and vector are 32 bits; we
-//   keep the 2 IRQs that exist, the rest read 0. The driver
-//   read-modify-writes enable, so it sees no difference.
+//   it waits share it. msi_req has a bit per IRQ: the TL drops the Writer's
+//   MSI after its data was dropped, never the Reader's (cpl_gen).
+//   In LiteX, enable, clear and vector are 32 bits; we keep the 2 IRQs that
+//   exist, the rest read 0. The driver read-modify-writes enable, so it
+//   sees no difference.
 //==========================================================================
 
 module dma_csr
@@ -86,7 +88,7 @@ module dma_csr
 
     // MSI
     input  logic          [1:0]  irqs,        // [0] Reader, [1] Writer: a pulse per descriptor done
-    output logic                 msi_req,
+    output logic          [1:0]  msi_req,     // ... a bit per IRQ, held until msi_rdy
     input  logic                 msi_rdy
 );
 
@@ -557,7 +559,7 @@ module dma_csr
     end
   end
 
-  assign msi_req = (msi_pend != '0);
+  assign msi_req = msi_pend;
 
 `ifndef SYNTHESIS
   // tlp_rx sends only 3-DW requests here

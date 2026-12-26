@@ -48,27 +48,27 @@ module dma_top
   import trn_pkg::*;
   import dma_pkg::*;
 (
-    input  logic       clk,
-    input  logic       rst_n,
+    input logic clk,
+    input logic rst_n,
 
     // the TL's sideband: our ID, enables, MPS and MRRS, the reads sent, NP credits
-    cfg_if.mon         cfg,
-    input  logic       link_up,
-    output logic       msi_req,     // to cfg.int_req, held until cfg.int_rdy
-    output cpl_err_t   cpl_err,     // failed reads, to the Status registers
-    output logic       rd_pend,     // reads outstanding: Transactions Pending
-    input  link_cnt_t  link_cnt,    // link_counters, for the DMA test's record
+           cfg_if.mon       cfg,
+    input  logic            link_up,
+    output logic      [1:0] msi_req,  // [0] Reader, [1] Writer: to cfg.int_req, until cfg.int_rdy
+    output cpl_err_t        cpl_err,  // failed reads, to the Status registers
+    output logic            rd_pend,  // reads outstanding: Transactions Pending
+    input  link_cnt_t       link_cnt, // link_counters, for the DMA test's record
 
-    axis_if.slave      rx_tl,       // from the TL; tuser: core_rx_user_t
-    axis_if.master     rx_dn,       // requests on: hw_pio / trn_bridge
-    axis_if.master     tx_tl,       // to the TL
-    axis_if.slave      tx_dn,       // from hw_pio / trn_bridge
-    input  trn_words_t tx_tl_free,  // the TL's free TX beats (tl_top tx_free)
-    output trn_words_t tx_dn_free,  // ... as the blocks below may see them
+           axis_if.slave  rx_tl,       // from the TL; tuser: core_rx_user_t
+           axis_if.master rx_dn,       // requests on: hw_pio / trn_bridge
+           axis_if.master tx_tl,       // to the TL
+           axis_if.slave  tx_dn,       // from hw_pio / trn_bridge
+    input  trn_words_t    tx_tl_free,  // the TL's free TX beats (tl_top tx_free)
+    output trn_words_t    tx_dn_free,  // ... as the blocks below may see them
 
     // the user's streams (loopback 0), DMA_WORD_W a beat, no tuser or tlast
-    axis_if.master     dma_src,     // the Reader's data, to the user
-    axis_if.slave      dma_snk      // the Writer's data, from the user
+    axis_if.master dma_src,  // the Reader's data, to the user
+    axis_if.slave  dma_snk   // the Writer's data, from the user
 );
 
   // ---- MPS and MRRS, in bytes ----------------------------------------------
@@ -148,9 +148,11 @@ module dma_top
 
   dma_chan_ctl_t r_ctl, w_ctl;  // each channel's registers
   dma_chan_sta_t r_sta, w_sta;
-  logic r_irq, w_irq, loopback;
-  logic ft_we;  // the DMA test's registers
-  logic [8:0] ft_waddr, ft_raddr;
+  logic        r_irq, w_irq, loopback;
+  logic        wr_drop;  // the TL dropped a MemWr, the DMA's or the SOC's: bme_drops
+  assign       wr_drop = cfg.wr_drop.dma | cfg.wr_drop.soc;
+  logic        ft_we;  // the DMA test's registers
+  logic [8:0]  ft_waddr, ft_raddr;
   logic [31:0] ft_wdata, ft_rdata;
 
   dma_csr u_csr (
@@ -175,7 +177,7 @@ module dma_top
       .ft_raddr   (ft_raddr),
       .ft_rdata   (ft_rdata),
       .cpl_err    (cpl_err),
-      .wr_drop    (cfg.wr_drop),
+      .wr_drop    (wr_drop),
       .rd_drop    (cfg.rd_drop),
       .irqs       ({w_irq, r_irq}),
       .msi_req    (msi_req),

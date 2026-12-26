@@ -15,7 +15,8 @@
 //   does not starve it (msi_ahead, below). No MSI or Message starts in the
 //   clock a request we answer is taken (cpl_due): its Completion goes first.
 //   An MSI asked for while Bus Master Enable is 0 waits (msi_pend), unless
-//   the data it follows was dropped.
+//   the data it follows was dropped. Data dropped before the request came
+//   drops that source's next MSI (lost).
 //==========================================================================
 
 module cpl_gen
@@ -44,8 +45,9 @@ module cpl_gen
     input  logic     bus_master,  // Bus Master Enable: MSI is a write
     input  logic     app_p_in,    // a user's posted TLP: its first word into the TX queue
     input  logic     app_p_out,   // ... and out of it
-    input  logic     app_p_drop,  // ... dropped: Bus Master Enable 0 (tlp_tx wr_drop)
+    input  tx_src_t  app_p_drop,  // ... dropped: Bus Master Enable 0 (tlp_tx wr_drop)
     input  logic     int_req,     // UG477 cfg_interrupt: held until int_rdy
+    input  msi_src_t int_src,     // ... who asks: the data it reports
     output logic     int_rdy,     // UG477 cfg_interrupt_rdy: the MSI is on its way
     axis_if.master   m_axis_tlp   // our TLPs to tlp_tx; tuser: tl_src_user_t
 );
@@ -90,6 +92,7 @@ module cpl_gen
   // An MSI may not pass the error Messages or the user's earlier posted TLPs (2.4.1)
   logic  msi_clear;  // no posted TLP of the user ahead of the MSI
   logic  msi_pend;  // an MSI held back by Bus Master Enable 0 (below)
+  logic  msi_kill;  // a request for data dropped before: taken, no MSI (below)
   assign start_msi = (state == IDLE)
                    & ~cpl_req
                    & ~cpl_hold
@@ -103,7 +106,7 @@ module cpl_gen
   // 7.5.1.1). The request is taken at once all the same: holding it would
   // stall msi_doorbell, and the CfgWr that sets the bits again waits
   // behind it (S5).
-  assign int_rdy = int_req & (start_msi | ~(msi.enable & bus_master));
+  assign int_rdy = int_req & (start_msi | ~(msi.enable & bus_master) | msi_kill);
   assign msi_4dw = (msi.uaddr != '0);
 
   assign cpl_ready = (state == IDLE) & ~cpl_req;
@@ -309,7 +312,9 @@ module cpl_gen
   // app_p_drop comes with that TLP's app_p_out, so msi_ahead still holds it.
   // A request coming now has it ahead too: it is in the queue.
   logic  msi_lost;
-  assign msi_lost = app_p_drop & ((msi_ahead != '0) | (int_req & ~msi_armed));
+  logic  p_ahead;  // a TLP leaving now is ahead of a request
+  assign p_ahead  = (msi_ahead != '0) | (int_req & ~msi_armed);
+  assign msi_lost = (app_p_drop.dma | app_p_drop.soc) & p_ahead;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -318,8 +323,61 @@ module cpl_gen
     else if (!msi.enable || msi_lost || start_msi) begin
       msi_pend <= 1'b0;
     end
-    else if (int_req && !bus_master) begin
+    else if (int_req && !bus_master && !msi_kill) begin
       msi_pend <= 1'b1;
+    end
+  end
+
+  // ---- Data dropped before the request (2.4.1) ---------------------------------
+  // msi_ahead sees only the TLPs still queued as a request comes. A posted
+  // TLP dropped before that sets lost for its source. That source's next
+  // request is then taken at once, and no MSI goes (msi_kill): it would
+  // report data the host never got. Per source, so a SOC drop never kills a
+  // DMA MSI, nor the other way round.
+  // lost clears:
+  // - with a request of that source, sent or dropped;
+  // - with MSI Enable 0, as msi_pend.
+  // A request with the Reader's IRQ always goes: no posted data of its own.
+  // A drop ahead of a waiting MSI that reports that source sets nothing: that
+  // MSI is lost already (msi_lost). msi_who: the sources msi_ahead covers.
+  tx_src_t lost;
+  tx_src_t ask;  // the sources whose data this request reports
+  tx_src_t msi_who;
+  tx_src_t who_now;  // msi_who, with the request now
+
+  assign ask.dma = int_src.wr;
+  assign ask.soc = int_src.soc;
+  assign who_now.dma = msi_who.dma | (int_req & ask.dma);
+  assign who_now.soc = msi_who.soc | (int_req & ask.soc);
+  assign msi_kill    = int_req
+                     & ~msi_armed
+                     & ~int_src.rd
+                     & (ask.dma | ask.soc)
+                     & (~ask.dma | lost.dma)
+                     & (~ask.soc | lost.soc);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      msi_who <= '0;
+    end
+    else if (int_req) begin
+      msi_who <= who_now;
+    end
+    else if (msi_ahead == '0) begin
+      msi_who <= '0;
+    end
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      lost <= '0;
+    end
+    else if (!msi.enable) begin
+      lost <= '0;
+    end
+    else begin
+      lost.dma <= (lost.dma & ~(int_rdy & ask.dma)) | (app_p_drop.dma & ~(p_ahead & who_now.dma));
+      lost.soc <= (lost.soc & ~(int_rdy & ask.soc)) | (app_p_drop.soc & ~(p_ahead & who_now.soc));
     end
   end
 

@@ -278,12 +278,15 @@ module dma_tx
   logic conn;  // the ones below are on tx_tl
   logic dn_sof;  // ... and a TLP of theirs starts
 
+  // our MRd and MemWr: marked the DMA's, so the TL knows whose a drop is
+  localparam core_tx_user_t OWN_USER = '{dma: 1'b1};
+
   assign conn          = (st != S_DMA);
   assign dn_sof        = tx_dn.tvalid & ~dn_mid;
 
   assign tx_tl.tdata   = conn ? tx_dn.tdata : (b == B_CSR) ? tx_csr.tdata : beat;
   assign tx_tl.tkeep   = conn ? tx_dn.tkeep : (b == B_CSR) ? tx_csr.tkeep : '1;
-  assign tx_tl.tuser   = conn ? tx_dn.tuser : (b == B_CSR) ? tx_csr.tuser : '0;
+  assign tx_tl.tuser   = conn ? tx_dn.tuser : (b == B_CSR) ? tx_csr.tuser : OWN_USER;
   assign tx_tl.tlast   = conn ? tx_dn.tlast  : b_eof;
   assign tx_tl.tvalid  = conn ? tx_dn.tvalid : b_vld;
   assign tx_dn.tready  = conn & tx_tl.tready;

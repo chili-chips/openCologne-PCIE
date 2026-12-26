@@ -88,12 +88,21 @@ module tb_tl_top
     axis_if #(.USER_W(1)) dll_tl ();  // ... and from it: tuser ok
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(tx_tuser_t))) s_axis_tx ();
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(rx_tuser_t))) m_axis_rx ();
-    axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tl_tx ();  // the TL's side of trn_compat
+    axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) tl_tx ();  // the TL's TX: trn_compat's, ...
+    axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) compat_tx ();
+    logic tx_dma = 1'b0;  // ... its TLPs marked the DMA's (dma_tx does that in pcie_core)
+    assign tl_tx.tdata     = compat_tx.tdata;
+    assign tl_tx.tkeep     = compat_tx.tkeep;
+    assign tl_tx.tuser     = core_tx_user_t'{dma: tx_dma};
+    assign tl_tx.tlast     = compat_tx.tlast;
+    assign tl_tx.tvalid    = compat_tx.tvalid;
+    assign compat_tx.tready = tl_tx.tready;
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) tl_rx ();
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W(CORE_TX_USER_W)) bridge_tx ();  // trn_bridge's side, through trn_compat
     axis_if #(.DATA_W(TRN_DATA_W), .USER_W($bits(core_rx_user_t))) bridge_rx ();
     trn_words_t tl_free;  // the TL's free TX beats
     cfg_if cfg ();
+    msi_src_t int_src;  // who asks for the MSI, as pcie_core tells the TL (below)
     cpl_err_t cpl_err = '0;  // the DMA's, as dma_top drives them
     logic     rd_pend = 1'b0;
     // link_counters': fixed values, to read back
@@ -115,6 +124,7 @@ module tb_tl_top
         .tx_free(tl_free),
         .cpl_err(cpl_err),
         .rd_pend(rd_pend),
+        .int_src(int_src),
         .link_cnt(link_cnt),
         .link_cnt_clr(link_cnt_clr),
         .cfg(cfg)
@@ -164,9 +174,11 @@ module tb_tl_top
     wire        cfg_interrupt_rdy;
     wire        cfg_interrupt_msienable;
     reg         msi_req = 1'b0;  // the user's MSI request, held until cfg_interrupt_rdy
+    logic [1:0] dma_msi = '0;  // the DMA's, as dma_csr asks: [0] Reader, [1] Writer
+    assign int_src = '{rd: dma_msi[0], wr: dma_msi[1], soc: msi_req};
 
     trn_compat u_trn_compat (
-        .tl_tx        (tl_tx),
+        .tl_tx        (compat_tx),
         .tl_rx        (tl_rx),
         .tx_free      (tl_free),
         .cfg          (cfg),
@@ -199,7 +211,7 @@ module tb_tl_top
         .cfg_function_number     (compat_func),
         .cfg_command             (compat_command),
         .cfg_dcommand            (compat_dcommand),
-        .cfg_interrupt           (msi_req),
+        .cfg_interrupt           (msi_req | (dma_msi != '0)),  // the requests joined, as in pcie_core
         .cfg_interrupt_rdy       (cfg_interrupt_rdy),
         .cfg_interrupt_msienable (cfg_interrupt_msienable),
         .rst_n        (bridge_rst_n)
@@ -264,14 +276,17 @@ module tb_tl_top
     always @(posedge clk) begin
         if (cfg_interrupt_rdy) begin
             msi_req  <= 1'b0;
+            dma_msi  <= '0;
             msi_rdys = msi_rdys + 1;
         end
     end
 
-    // the SOC's MemWrs the TL dropped without Bus Master Enable (cfg.wr_drop)
-    integer wr_drops = 0;
+    // the SOC's MemWrs the TL dropped without Bus Master Enable (cfg.wr_drop),
+    // and those marked the DMA's
+    integer wr_drops = 0, wr_drops_dma = 0;
     always @(posedge clk) begin
-        if (cfg.wr_drop) wr_drops = wr_drops + 1;
+        if (cfg.wr_drop.soc) wr_drops = wr_drops + 1;
+        if (cfg.wr_drop.dma) wr_drops_dma = wr_drops_dma + 1;
     end
 
     assign cfg_bus_number        = cfg.id.bus;
@@ -1958,6 +1973,101 @@ module tb_tl_top
             tx_wait(2000, got);
             check("MSI right behind the SOC's MWr: then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
         end
+        // Data dropped before the request came: msi_ahead never saw it, so a
+        // per-source bit (lost) drops that source's next MSI. Writer and SOC
+        // apart: one's drop never kills the other's MSI. The Reader's always goes.
+        rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
+                dut.u_tx.fc[FC_P].consumed.data + 12'd200);
+        // the SOC's MWr dropped; its request at Bus Master Enable 0 taken, not pending
+        n = wr_drops;
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0300, 32'h5C00_0000);
+        wait_cycles(100);
+        check("lost: the SOC's MWr dropped", wr_drops - n, 1);
+        check("lost: set for the SOC", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b01);
+        msi_req = 1'b1;
+        wait_cycles(10);
+        check("lost: the SOC's request taken", {msi_req, dut.u_cpl_gen.msi_pend}, 2'b00);
+        check("lost: ... and cleared", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b00);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        expect_no_tx(300);
+        msi_req = 1'b1;
+        tx_wait(2000, got);
+        check("lost: the SOC's next MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        // the same with Bus Master Enable back before the request
+        n = wr_drops;
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0301, 32'h5C00_0000);
+        wait_cycles(100);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        n = msi_rdys;
+        msi_req = 1'b1;
+        expect_no_tx(300);
+        check("lost, Bus Master Enable back: the SOC's request taken, no MSI", msi_rdys - n, 1);
+        // the DMA's MemWr dropped: the SOC's MSI and the Reader's go, the Writer's does not
+        n = wr_drops_dma;
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        tx_dma = 1'b1;
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0302, 32'h5C00_0000);
+        wait_cycles(100);
+        tx_dma = 1'b0;
+        check("lost: the DMA's MemWr dropped, flagged the DMA's", wr_drops_dma - n, 1);
+        check("lost: set for the DMA", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b10);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        msi_req = 1'b1;
+        tx_wait(2000, got);
+        check("lost DMA: the SOC's MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        dma_msi = 2'b01;
+        tx_wait(2000, got);
+        check("lost DMA: the Reader's MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        check("lost DMA: still set", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b10);
+        n = msi_rdys;
+        dma_msi = 2'b10;
+        expect_no_tx(300);
+        check("lost DMA: the Writer's request taken, no MSI", msi_rdys - n, 1);
+        check("... lost cleared", dut.u_cpl_gen.lost.dma, 1'b0);
+        dma_msi = 2'b10;
+        tx_wait(2000, got);
+        check("lost DMA: the Writer's next MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        // the SOC's MWr dropped: the Writer's MSI goes, the SOC's next does not
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0303, 32'h5C00_0000);
+        wait_cycles(100);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        dma_msi = 2'b10;
+        tx_wait(2000, got);
+        check("lost SOC: the Writer's MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        n = msi_rdys;
+        msi_req = 1'b1;
+        expect_no_tx(300);
+        check("lost SOC: the SOC's request taken, no MSI", msi_rdys - n, 1);
+        // Reader and Writer in one request after a DMA drop: it goes, and clears lost
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        tx_dma = 1'b1;
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0304, 32'h5C00_0000);
+        wait_cycles(100);
+        tx_dma = 1'b0;
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        dma_msi = 2'b11;
+        tx_wait(2000, got);
+        check("lost DMA: Reader and Writer together, the MSI goes", {got, t0[7:0], t1[63:32]},
+              {1'b1, 8'h40, 32'h0000_4321});
+        check("... lost cleared", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b00);
+        // MSI Enable 0 clears lost, as msi_pend
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        tx_dma = 1'b1;
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0305, 32'h5C00_0000);
+        wait_cycles(100);
+        tx_dma = 1'b0;
+        check("lost: set for the DMA again", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b10);
+        cfg_write(10'h024, 4'b0100, 32'h0000_0000);   // MSI off
+        check("MSI Enable cleared: lost cleared", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b00);
+        cfg_write(10'h024, 4'b0100, 32'h00FF_0000);   // MSI on
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        dma_msi = 2'b10;
+        tx_wait(2000, got);
+        check("MSI Enable cleared: the Writer's MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        expect_no_tx(300);
         cfg_write(10'h024, 4'b0100, 32'h0000_0000);    // MSI off
 
         $display("=== Step 24: a full P queue drops a Completion whole ===");

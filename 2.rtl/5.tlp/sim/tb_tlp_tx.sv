@@ -20,7 +20,8 @@
 //     - a Completion of ours does not pass the user's posted TLPs made before
 //       its request came (2.4.1, D2a), and later ones do not hold it; a
 //       request of the user is not sent without Bus Master Enable (7.5.1.1):
-//       one at the head, or in the park, is dropped
+//       one at the head, or in the park, is dropped; a posted one flagged
+//       with its source (wr_drop)
 //     - neither source waits for ever, nor is passed more than twice in a row
 //==========================================================================
 
@@ -68,13 +69,13 @@ module tb_tlp_tx
   assign app_txq.tvalid = app_tx.valid;
   assign app_txq.tlast  = app_tx.last;
   assign app_txq.tkeep  = TLP_KEEP_ALL;
-  assign app_txq.tuser  = tl_txq_user_t'{fc_class: app_info.fc_class, req: app_info.req, half: app_info.half,
-                                         credits: app_info.credits, first: app_tx.first};
+  assign app_txq.tuser  = tl_txq_user_t'{dma: app_info.dma, fc_class: app_info.fc_class, req: app_info.req,
+                                         half: app_info.half, credits: app_info.credits, first: app_tx.first};
   assign app_txq.tdata  = app_tx.data;
   assign app_tx_ready   = app_txq.tready;
   logic room = 1'b1, in_tlp = 1'b0;  // the DLL model (below): a slot free; a TLP comes in
   logic rd_sent, rd_drop;  // a read went, or was dropped
-  logic wr_drop;  // a posted request was dropped
+  tx_src_t wr_drop;  // a posted request was dropped: whose
   logic app_p_in = 1'b0;  // a posted TLP of the user enters the queue
   logic app_np_in = 1'b0;  // ... a non-posted request
   logic [7:0] fc_nph;
@@ -113,11 +114,13 @@ module tb_tlp_tx
   // timer runs, and it is not pending (7.8.5). Checked out of reset only:
   // before the first clock in reset the flops hold their start values.
   int n_rd_drop = 0;
-  int n_wr_drop = 0;  // wr_drop: once per posted request dropped
+  int n_wr_drop[2] = '{default: 0};  // wr_drop: once per posted request dropped, [1] the DMA's
   always @(posedge clk) begin
     if (dl_up) begin
       if (rd_drop) n_rd_drop++;
-      if (wr_drop) n_wr_drop++;
+      if (wr_drop.soc) n_wr_drop[0]++;
+      if (wr_drop.dma) n_wr_drop[1]++;
+      if (wr_drop.soc && wr_drop.dma) fail("wr_drop: both sources at once");
       if (rd_drop && !rd_sent) fail("rd_drop without rd_sent");
     end
   end
@@ -135,6 +138,7 @@ module tb_tlp_tx
     int          bar;      // a Completion: the latest request before it was taken came; it waits for what is older
     bit          gone;     // a user's: it started, or is being dropped
     bit          parked;   // a user's read in the park: later TLPs may pass it
+    bit          dma;      // a user's: the DMA's (tl_txq_user_t dma), whose a drop is
     logic [63:0] w[$];
   } tlp_t;
 
@@ -142,6 +146,7 @@ module tb_tlp_tx
   tlp_t exp_app[$], exp_int[$];  // ... not out on tx yet
   int app_pos = 0, int_pos = 0;  // the head's next word
   int no = 0, n_app = 0, n_int = 0, made = 0, n_drop = 0, n_drop_np = 0, n_park = 0;
+  int n_drop_src[2] = '{default: 0};  // Posted Requests dropped: [0] the SOC's, [1] the DMA's
   tlp_t pk;  // the read in the park
   bit pk_on = 1'b0;
   int now = 0;  // clocks
@@ -160,6 +165,7 @@ module tb_tlp_tx
     t.show = now;
     t.gone = 1'b0;
     t.parked = 1'b0;
+    t.dma = app & (rnd(2) == 0);
     k     = rnd(100);
     hdr   = 3 + rnd(2);
     if (app) begin
@@ -341,7 +347,10 @@ module tb_tlp_tx
         else if (i < 0 || exp_app[i].no != app_q[0].no) fail($sformatf("TLP %0d dropped out of order", app_q[0].no));
         else begin
           exp_app.delete(i);
-          if (app_q[0].cls == FC_P) n_drop++;
+          if (app_q[0].cls == FC_P) begin
+            n_drop++;
+            n_drop_src[app_q[0].dma]++;
+          end
           else begin
             n_drop_np++;
             np_q--;
@@ -430,8 +439,8 @@ module tb_tlp_tx
         automatic tlp_t t = app_q[0];
         app_tx <= '{valid: 1'b1, first: app_pos == 0, last: app_pos == t.w.size() - 1, data: t.w[app_pos]};
         // the TLP's fields are in its first word; the others carry noise there
-        if (app_pos == 0) app_info <= '{fc_class: t.cls, req: t.req, half: t.half, credits: 9'(t.credits), first: 1'b0};
-        else app_info <= '{fc_class: fc_class_e'(rnd(3)), req: 1'(urnd()), half: 1'(urnd()), credits: 9'(urnd()), first: 1'b0};
+        if (app_pos == 0) app_info <= '{dma: t.dma, fc_class: t.cls, req: t.req, half: t.half, credits: 9'(t.credits), first: 1'b0};
+        else app_info <= '{dma: 1'(urnd()), fc_class: fc_class_e'(rnd(3)), req: 1'(urnd()), half: 1'(urnd()), credits: 9'(urnd()), first: 1'b0};
       end
       else app_tx <= '0;
       if (int_q.size() != 0 && int_q[0].show <= now) begin
@@ -564,14 +573,19 @@ module tb_tlp_tx
     end
     $display("tb_tlp_tx: seed %0d, %0d TLPs: %0d of the user, %0d of cpl_gen; %0d P, %0d NP, %0d Cpl; %0d DLLPs to ignore",
              seed, n_app + n_int, n_app, n_int, n_cls[FC_P], n_cls[FC_NP], n_cls[FC_CPL], n_dllp_junk);
-    $display("tb_tlp_tx: %0d Posted Requests and %0d reads of the user dropped without Bus Master Enable", n_drop, n_drop_np);
+    $display("tb_tlp_tx: %0d Posted Requests (%0d the SOC's, %0d the DMA's) and %0d reads of the user dropped without Bus Master Enable",
+             n_drop, n_drop_src[0], n_drop_src[1], n_drop_np);
     $display("tb_tlp_tx: %0d reads parked without an NP header credit", n_park);
     $display("tb_tlp_tx: %0d Completions went before later posted TLPs (D2a lets them)", n_cpl_pass);
     if (n_cpl_pass == 0) fail("no Completion went before a later posted TLP");
     if (n_drop == 0) fail("no Posted Request dropped: Bus Master Enable never off with one at the head");
     if (n_drop_np == 0) fail("no read dropped: Bus Master Enable never off with one at the head");
     if (n_rd_drop != n_drop_np) fail($sformatf("%0d reads dropped, %0d rd_drop", n_drop_np, n_rd_drop));
-    if (n_wr_drop != n_drop) fail($sformatf("%0d writes dropped, %0d wr_drop", n_drop, n_wr_drop));
+    for (int s = 0; s < 2; s++) begin
+      if (n_wr_drop[s] != n_drop_src[s])
+        fail($sformatf("%s: %0d writes dropped, %0d wr_drop", s ? "DMA" : "SOC", n_drop_src[s], n_wr_drop[s]));
+    end
+    if (n_drop_src[0] == 0 || n_drop_src[1] == 0) fail("no Posted Request of each source dropped");
     if (n_park == 0) fail("no read parked: the host never ran out of NP header credits");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

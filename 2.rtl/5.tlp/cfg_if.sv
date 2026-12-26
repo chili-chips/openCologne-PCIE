@@ -24,7 +24,8 @@ interface cfg_if
   // pulse when the TL starts the MSI MWr, after every TLP the SOC sent
   // before. Without MSI Enable and Bus Master Enable, int_rdy comes at once.
   // Without Bus Master Enable alone the MSI waits, pending, until it is set
-  // again; without MSI Enable no MSI goes (cpl_gen).
+  // again; without MSI Enable no MSI goes. After its source's data was
+  // dropped (wr_drop), int_rdy comes at once and no MSI goes (cpl_gen).
   logic     msi_en;  // cfg_interrupt_msienable
   logic     bme;  // Bus Master Enable (UG477 cfg_command[2])
   logic     int_req;  // cfg_interrupt
@@ -45,8 +46,9 @@ interface cfg_if
   tlp_tag_t rd_tag;
 
   // Ours: the TL dropped a user's MemWr without Bus Master Enable, a
-  // one-PCLK pulse. It never reached the link (dma_csr counts it).
-  logic     wr_drop;
+  // one-PCLK pulse, by source. It never reached the link (dma_csr counts
+  // it). That source's next MSI goes too (cpl_gen).
+  tx_src_t  wr_drop;
 
   // Non-posted header credits the user may still use: UG477 fc_nph with
   // fc_sel 100b (Transmit Credits Available Space). Above 0: a request written

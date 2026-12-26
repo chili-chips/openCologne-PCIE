@@ -256,7 +256,7 @@ The TL's `config_space` answers the host's CfgRd0/CfgWr0 in hardware, as AMD's `
 | Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes; BAR0 32-bit, non-prefetchable; BAR2 64-bit prefetchable (BAR3 its upper half) with `BAR2_PF`, else as BAR0 |
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size Supported 256 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
-| MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
+| MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Not after data dropped at Bus Master Enable 0: that source's MSI is dropped too ([5.tlp](5.tlp/README.md#configuration-space)). Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
 | Vendor-Specific | ✅ | five 16-bit [link counters](../6.test/README.md#the-a0h-register-block) that wrap: 8b/10b errors, Naks received, Recoveries, replay timeouts, link downs. [`link_counters`](link_counters.sv), reset by PERST# only, so after a link drop they tell what led to it |
 | 🎁 AER | ✅ | at 100h, the only extended capability ([5.tlp](5.tlp/README.md#aer-capability-100h)) |
 | Other extended capabilities | ❌ | |

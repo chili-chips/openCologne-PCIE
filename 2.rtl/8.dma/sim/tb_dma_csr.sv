@@ -49,7 +49,8 @@ module tb_dma_csr
   dma_chan_ctl_t w_ctl, r_ctl;  // the DUT's channel registers
   dma_chan_sta_t w_sta, r_sta;
   logic [31:0] w_msb_pushed = '0, r_msb_pushed = '0;  // address [63:32] beside the last push
-  logic        loopback, msi_req;
+  logic        loopback;
+  logic [ 1:0] msi_req;  // [0] Reader, [1] Writer
   logic [31:0] w_loop_status = 32'h0003_0011;
   logic [31:0] r_loop_status = 32'h0004_0022;
   logic [ 8:0] w_level = 9'd5;
@@ -328,6 +329,7 @@ module tb_dma_csr
       $error("no MSI asked");
       errors++;
     end
+    check("msi_req: a bit per IRQ, both", 32'(msi_req), 32'h3);
     mem_rd(16'h9808, 1, v);
     check("vector", v[0], 32'h3);
     msi_rdy = 1'b1;

@@ -441,8 +441,9 @@ package tl_pkg;
   } tl_rxq_t;
 
   // ... and in the transmit queue: the beat of its stream to tlp_tx (tuser,
-  // tlast, tdata). fc_class to credits is the TLP's, in its first word
+  // tlast, tdata). dma to credits is the TLP's, in its first word
   typedef struct packed {
+    logic       dma;       // [14]   the DMA's (core_tx_user_t): whose a drop is
     fc_class_e  fc_class;  // [13:12]
     logic       req;       // [11]   a request: it waits for Bus Master Enable
     logic       half;      // [10]   its last word has one DW
@@ -451,13 +452,27 @@ package tl_pkg;
   } tl_txq_user_t;
 
   typedef struct packed {
-    tl_txq_user_t          user;  // [78:65]
+    tl_txq_user_t          user;  // [79:65]
     logic                  last;  // [64]
     logic [TRN_DATA_W-1:0] data;  // [63:0]
   } tl_txq_t;
 
   // a count of TLPs in the transmit queue: each has a word at least
   typedef logic [TRN_TX_ADDR_W-1:0] p_cnt_t;
+
+  // The user's posted TLPs by source: whose a drop at Bus Master Enable 0
+  // is (cfg_if wr_drop). The DMA's are the Writer's MemWr.
+  typedef struct packed {
+    logic dma;  // [1]   the DMA's (dma_tx)
+    logic soc;  // [0]   the rest: the SOC, msi_doorbell, a hw_pio
+  } tx_src_t;
+
+  // Who asks for the MSI on cfg_if int_req (cpl_gen), by the data it reports
+  typedef struct packed {
+    logic rd;   // [2]   the DMA Reader: no posted data of its own
+    logic wr;   // [1]   the DMA Writer: after its MemWr (tx_src_t dma)
+    logic soc;  // [0]   the SOC or msi_doorbell (tx_src_t soc)
+  } msi_src_t;
 
   typedef struct packed {
     logic      valid;     // [14]

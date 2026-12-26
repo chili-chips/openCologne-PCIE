@@ -41,7 +41,7 @@ module tl_top
     axis_if.master m_axis_tlp,  // TLPs to the DLL (dll_top)
     axis_if.slave  s_axis_tlp,  // TLPs from the DLL
 
-    axis_if.slave  s_axis_tx,  // TLPs from trn_bridge; tuser not read
+    axis_if.slave  s_axis_tx,  // TLPs from trn_bridge; tuser: core_tx_user_t
     axis_if.master m_axis_rx,  // TLPs to trn_bridge; tuser: core_rx_user_t
 
     // free beats in the TX buffer (of 511), freed as the TL sends them.
@@ -52,6 +52,9 @@ module tl_top
     input cpl_err_t cpl_err,  // its failed reads, Unexpected Completions: Status, AER
     input logic     rd_pend,  // it has reads outstanding: Transactions Pending
 
+    // who asks for the MSI on cfg.int_req: the SOC, msi_doorbell, the DMA
+    input msi_src_t int_src,
+
     // the link counters (link_counters), for configuration space
     input  link_cnt_t                  link_cnt,
     output logic      [LINK_CNT_N-1:0] link_cnt_clr,
@@ -60,66 +63,69 @@ module tl_top
 );
 
 
-  logic               dl_up;
-  logic               dl_inactive;
+  logic                 dl_up;
+  logic                 dl_inactive;
 
   // the receive queues, [0] P with the Completions, [1] NP
-  tl_rxq_t            q_word;
-  logic               q_start;
-  logic        [ 1:0] q_we;
-  logic        [ 1:0] q_commit;
-  logic        [ 1:0] q_drop;  // a TLP that did not fit, dropped whole
-  logic               p_kept;  // ... not dropped: the ordering counts take only these
-  logic               np_kept;
-  logic               p_commit;
-  logic        [ 1:0] q_pop;
-  logic        [ 1:0] q_valid;
-  tl_rxq_t     [ 1:0] q_head;
+  tl_rxq_t              q_word;
+  logic                 q_start;
+  logic          [ 1:0] q_we;
+  logic          [ 1:0] q_commit;
+  logic          [ 1:0] q_drop;  // a TLP that did not fit, dropped whole
+  logic                 p_kept;  // ... not dropped: the ordering counts take only these
+  logic                 np_kept;
+  logic                 p_commit;
+  logic          [ 1:0] q_pop;
+  logic          [ 1:0] q_valid;
+  tl_rxq_t       [ 1:0] q_head;
 
   // the transmit queue
-  logic               app_in;
-  logic               app_we;
+  logic                 app_in;
+  logic                 app_we;
   // checkrtl: data, the beat, a clock later; its kind counts only with
   // app_we (fc_nph, nph_in)
   (* checkrtl_data *)
-  hdr_dw01_t          app_q_dw01;
-  logic               app_q_first;
+  hdr_dw01_t            app_q_dw01;
+  // checkrtl: data, the beat's source, taken only with app_we
+  (* checkrtl_data *)
+  core_tx_user_t        app_q_src;
+  logic                 app_q_first;
   // checkrtl: data, the beat's eof; taken only with app_we
   (* checkrtl_data *)
-  logic               app_q_last;
-  tlp_kind_e          app_kind;
-  tl_txq_t            app_word;
-  logic               app_commit;
-  logic               app_p_in;  // a posted TLP's first word goes in: tlp_tx counts it (D2a)
-  logic               app_p_out;  // ... and out: cpl_gen counts them for the MSI
-  logic               app_np_in;  // a non-posted request's first word goes in (fc_nph)
-  logic               np_take;  // the RX dispatcher takes a non-posted TLP ...
-  logic               np_cpl;  // ... and cpl_gen answers it
-  tl_txq_t            app_head;
-  logic               app_valid;
-  trn_words_t         app_free;  // words there is room for
-  trn_words_t         app_free_next;
-  logic               app_q_mid;
-  logic               app_q_mid_next;
-  logic               tx_room;
-  logic               app_tx_ready;
+  logic                 app_q_last;
+  tlp_kind_e            app_kind;
+  tl_txq_t              app_word;
+  logic                 app_commit;
+  logic                 app_p_in;  // a posted TLP's first word goes in: tlp_tx counts it (D2a)
+  logic                 app_p_out;  // ... and out: cpl_gen counts them for the MSI
+  logic                 app_np_in;  // a non-posted request's first word goes in (fc_nph)
+  logic                 np_take;  // the RX dispatcher takes a non-posted TLP ...
+  logic                 np_cpl;  // ... and cpl_gen answers it
+  tl_txq_t              app_head;
+  logic                 app_valid;
+  trn_words_t           app_free;  // words there is room for
+  trn_words_t           app_free_next;
+  logic                 app_q_mid;
+  logic                 app_q_mid_next;
+  logic                 tx_room;
+  logic                 app_tx_ready;
 
-  fc_rel_t            dp_rel;
-  tl_err_t            err;
-  tl_cfg_acc_t        cfg_acc;
-  logic        [31:0] cfg_rdata;
-  tl_id_t             id;
-  tl_sspl_t           sspl;
-  tl_cfg_t            tl_cfg;
-  tl_msi_t            msi;
-  err_msg_t           msg;  // config_space to cpl_gen
+  fc_rel_t              dp_rel;
+  tl_err_t              err;
+  tl_cfg_acc_t          cfg_acc;
+  logic          [31:0] cfg_rdata;
+  tl_id_t               id;
+  tl_sspl_t             sspl;
+  tl_cfg_t              tl_cfg;
+  tl_msi_t              msi;
+  err_msg_t             msg;  // config_space to cpl_gen
 
-  logic               cpl_ready;
-  logic               cpl_soon;
-  logic               cpl_due;
-  logic               cpl_hold;
-  logic               cpl_req;
-  tl_cpl_t            cpl;
+  logic                 cpl_ready;
+  logic                 cpl_soon;
+  logic                 cpl_due;
+  logic                 cpl_hold;
+  logic                 cpl_req;
+  tl_cpl_t              cpl;
 
   // The inner TLP streams, a 64-bit word a beat (tl_pkg). TX: cpl_gen's
   // and the TX queue's head to tlp_tx. RX: to the user, on to m_axis_rx
@@ -164,6 +170,7 @@ module tl_top
   // the way into the RAM
   assign app_in = s_axis_tx.tvalid & s_axis_tx.tready;
   assign app_kind = tlp_kind(app_q_dw01.dw0);
+  assign app_word.user.dma = app_q_src.dma;
   assign app_word.user.fc_class = tlp_class(app_kind);
   assign app_word.user.req      = (app_kind == K_MRD)
                                 | (app_kind == K_MRDLK)
@@ -192,6 +199,7 @@ module tl_top
   always_ff @(posedge clk) begin
     app_q_dw01 <= s_axis_tx.tdata;
     app_q_last <= s_axis_tx.tlast;
+    app_q_src  <= core_tx_user_t'(s_axis_tx.tuser);
   end
 
   // room for a whole TLP at its first beat: free after this clock's write,
@@ -437,6 +445,7 @@ module tl_top
       .app_p_out  (app_p_out),
       .app_p_drop (cfg.wr_drop),
       .int_req    (cfg.int_req),
+      .int_src    (int_src),
       .int_rdy    (cfg.int_rdy),
       .m_axis_tlp (int_tlp)
   );

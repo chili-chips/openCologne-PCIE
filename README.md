@@ -516,6 +516,10 @@ Throughput and latency of each way in (Firmware PIO, Burst PIO, DMA), with no ho
   <a href="https://github.com/enjoy-digital/litex"><img width="25%" alt="LiteX logo" src="0.doc/artwork/LiteX.logo.png"></a>
 </div>
 
+Our core is LitePCIe for GateMate: LiteX gets PCIE on GateMate with no LitePCIe endpoint or DMA of its own. LitePCIe's DMA already lives in the core (`PLUS_DMA`), so its Linux driver and tools work unchanged; they have run on a Raspberry Pi CM5. A thin gasket, [`litepcie_gatemate.py`](7.litex/litepcie_gatemate.py), puts the core in a LiteX SoC: the DMA's streams cross to `sys`, and every `top_pkg` setting is a LiteX option.
+
+Next ([#80](https://github.com/chili-chips/openCologne-PCIE/pull/80)): BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host DMA to SDRAM, and eduBOS5 in charge.
+
 See [7.litex/README.md](7.litex/README.md)
 
 --------------------
