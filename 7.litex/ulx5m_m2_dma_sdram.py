@@ -97,7 +97,7 @@ class _CRG(LiteXModule):
 # SoC
 
 class BaseSoC(SoCMini):
-    def __init__(self, settings, build_dir, sys_clk_freq=31.25e6, fifo_words=2**20):
+    def __init__(self, settings, build_dir, sys_clk_freq=30e6, fifo_words=2**20):
         platform = CologneChipPlatform("CCGM1A1", _io, [], toolchain="peppercorn")
         platform.add_period_constraint(platform.lookup_request("clk25", loose=True), 1e9/25e6)
 
@@ -145,7 +145,7 @@ class BaseSoC(SoCMini):
             platform.request("user_led", 1).eq(self.pcie.fw_pass),
         ]
 
-# Build --------------------------------------------------------------------------------------------
+# Build
 
 def main():
     parser = argparse.ArgumentParser(description="LiteX SoC on the ULX5M-M2: PCIe DMA to SDRAM")
