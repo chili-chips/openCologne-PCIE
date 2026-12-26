@@ -237,7 +237,7 @@ module tlp_tx
   // Bus Master Enable 0 forbids Memory Requests (7.5.1.1). A user's request
   // at the head is dropped word by word, posted or not. A held one would hold
   // the TLPs behind it, and with them every Completion (D2a). A dropped read
-  // counts as sent (rd_sent): its requester's Completion Timeout ends it.
+  // is flagged (rd_sent with rd_drop): its requester fails it at once.
   logic drop_go;  // its first word is at the head: dropping from the next clock
   logic drop_take;
   assign drop_go   = ~dropping
@@ -507,9 +507,10 @@ module tlp_tx
 
   // A user's non-posted request goes out: its Completion Timeout starts now
   // (2.8, "when the Request is transmitted"), not while it waits here for
-  // credits. A read dropped without Bus Master Enable counts as sent: it
-  // never gets its Completion. rd_drop marks it: it never reached the link,
-  // so it is not pending (7.8.5). The first word holds DW1 with the Tag (2.2.6.2).
+  // credits. A read dropped without Bus Master Enable is flagged too: rd_drop.
+  // It never reached the link, so it gets no Completion and is not pending
+  // (7.8.5): its requester fails it at once. The first word holds DW1 with the
+  // Tag (2.2.6.2).
   hdr_dw01_t a_dw01;
   assign a_dw01 = hdr_dw01_t'(a_head.data);
 

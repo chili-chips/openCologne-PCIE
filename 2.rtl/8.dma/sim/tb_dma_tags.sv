@@ -25,7 +25,7 @@
 //   timeout while to_en is 0, and one once it is 1; a read sent, then Bus
 //   Master Enable cleared: it times out (U5, Base 2.8); reads held in the
 //   TX queue while it is 0: no timeout, until sent; one the TL drops then
-//   (sent_drop) times out. Transactions Pending (pend, 7.8.5) only from send
+//   (sent_drop) fails at once. Transactions Pending (pend, 7.8.5) only from send
 //   to Completion or timeout: not for a read held or dropped, nor for data
 //   the Reader has not taken. Random back-pressure on
 //   the MRd and on the data out. Every beat out is checked against host
@@ -152,6 +152,7 @@ module tb_dma_tags
     how_e        how;  // how the host answers it
     int          at;   // the clock it went out, -1 until sent
     int          tag;
+    bit          drop;  // the TL dropped it: it fails at once
   } req_t;
 
   req_t exp_q[$];  // in request order, for the checker
@@ -202,7 +203,10 @@ module tb_dma_tags
       if (drop_rd && !bme && held.size() != 0) begin  // never on the link: the host never sees it
         automatic job_t j = held.pop_front();
         foreach (exp_q[i]) begin
-          if (exp_q[i].tag == j.tag && exp_q[i].at < 0) exp_q[i].at = now;
+          if (exp_q[i].tag == j.tag && exp_q[i].at < 0) begin
+            exp_q[i].at   = now;
+            exp_q[i].drop = 1;
+          end
         end
         sent      <= 1'b1;
         sent_drop <= 1'b1;
@@ -242,6 +246,7 @@ module tb_dma_tags
         r.addr = 32'(mrd_addr);
         r.dw   = mrd_dw;
         r.at   = -1;
+        r.drop = 0;
         r.tag  = int'(mrd_tag);
         r.how  = all_ok ? M_OK : (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
         exp_q.push_back(r);
@@ -463,7 +468,7 @@ module tb_dma_tags
               $error("request 0x%08h (%0d DW, %s): an error, last %0d", r.addr, r.dw, r.how.name(), out_last);
               errors++;
             end
-            if ((r.how == M_LOST || r.how == M_SLOW) && now - r.at < TO_MIN) begin
+            if ((r.how == M_LOST || r.how == M_SLOW) && !r.drop && now - r.at < TO_MIN) begin
               $error("request 0x%08h timed out after %0d clocks, at least %0d expected", r.addr, now - r.at, TO_MIN);
               errors++;
             end
@@ -578,7 +583,7 @@ module tb_dma_tags
     end
     while (jobs.size() != 0) @(posedge clk);
     // (d) a read the TL drops without Bus Master Enable: never on the link,
-    // so not pending (7.8.5); it times out all the same
+    // so not pending (7.8.5); it fails at once, no timeout
     bme     = 1'b0;
     drop_rd = 1;
     n_reqs  = n_reqs + 1;
@@ -588,9 +593,9 @@ module tb_dma_tags
       $error("(d) a read dropped: pending");
       errors++;
     end
-    repeat (TO_MAX + 200) @(posedge clk);
+    repeat (200) @(posedge clk);
     if (checked != n_reqs || pend) begin
-      $error("(d) a read dropped: no Completion Timeout (%0d of %0d checked, pending %0d)", checked, n_reqs, pend);
+      $error("(d) a read dropped: not failed at once (%0d of %0d checked, pending %0d)", checked, n_reqs, pend);
       errors++;
     end
     drop_rd = 0;

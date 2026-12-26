@@ -192,7 +192,7 @@ BAR hits require Memory Space Enable and the function in D0. An Unsupported Requ
 
 `(CREDIT_LIMIT - (CREDITS_CONSUMED + needed)) mod 2^[Field Size] <= 2^[Field Size] / 2`
 
-Credit types advertised as 0 in InitFC are infinite and always pass. A SOC request needs Bus Master Enable: one at the head is dropped while it is clear, posted or not. That drop is our choice. Held, it would block every Completion behind it, BAR0 reads included. A D3hot write to PMCSR clears it: a DMA read held at the head once kept that write's own Completion back for good (5.sim `rtl-case-d3`). A dropped read counts as sent, so the DMA's Completion Timeout ends it.
+Credit types advertised as 0 in InitFC are infinite and always pass. A SOC request needs Bus Master Enable: one at the head is dropped while it is clear, posted or not. That drop is our choice. Held, it would block every Completion behind it, BAR0 reads included. A D3hot write to PMCSR clears it: a DMA read held at the head once kept that write's own Completion back for good (5.sim `rtl-case-d3`). A dropped read is flagged (`cfg_if.rd_drop`): the DMA fails it at once, with no Completion Timeout logged.
 
 A read that finds no NP header credit steps aside, into a park of one read, and the TLPs behind it go on. A posted request must be able to pass a non-posted one, and a Completion may (Table 2-40, A3 and D3). The read goes from the park as soon as a credit comes. A second blocked read waits at the head, and the TLPs behind it with it.
 

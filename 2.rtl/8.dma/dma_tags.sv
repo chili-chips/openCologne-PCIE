@@ -31,8 +31,10 @@
 //     beat, its err and last set.
 //   - Completion Timeout (2.8): 2 to 3 times 2^TO_W clocks, 17 to 25 ms at
 //     31.25 MHz, from when the TL sends the MRd (sent, sent_tag). A read the
-//     TL holds back for credits does not time out. One it drops without Bus
-//     Master Enable counts as sent, so it does.
+//     TL holds back for credits does not time out.
+//   - A read the TL drops without Bus Master Enable (sent_drop) never reached
+//     the link: no Completion comes. It fails at once, no timeout logged, so
+//     a Reader restart drains it now, not 17 to 25 ms later.
 //   - A Completion must match the part due next: our Requester ID, the tag,
 //     Byte Count, Lower Address and Length. Otherwise it is Unexpected
 //     (2.3.2) and dropped; the request waits on.
@@ -140,8 +142,8 @@ module dma_tags
   logic [GW-1:0] gen[TAGS];  // the tag's upper bits
   logic [1:0] age[TAGS];  // ticks since it went out, up to 3
   logic [TAGS-1:0] out;  // its MRd is on the link: its timer runs
-  logic [TAGS-1:0] dropped;  // ... or was dropped: only its timeout ends it
   logic [TAGS-1:0] sent_hit;  // ... from this clock: the Tag is the request's
+  logic [TAGS-1:0] lost;  // ... or the TL dropped it: it fails
 
   slot_t free_tag;
   logic any_free;
@@ -333,9 +335,9 @@ module dma_tags
   logic [TAGS-1:0] expire;
 
   // Transactions Pending (7.8.5): a read on the link, not yet completed or
-  // timed out. Not one held in the TX queue or dropped there, nor data
-  // waiting for the Reader
-  assign pend = ((live & out & ~dropped & ~done) != '0);
+  // timed out. Not one held in the TX queue or dropped there (done), nor
+  // data waiting for the Reader
+  assign pend = ((live & out & ~done) != '0);
 
   always_comb begin
     for (int t = 0; t < TAGS; t++) begin
@@ -343,6 +345,7 @@ module dma_tags
       // another requester's MRd (the SOC's) never has the Tag of one of ours
       // outstanding (2.2.6.2); a match on one not yet sent is ours
       sent_hit[t] = sent & (sent_tag == tlp_tag_t'({gen[t], TW'(t)})) & live[t] & ~out[t];
+      lost[t]     = sent_hit[t] & sent_drop;
     end
   end
 
@@ -365,7 +368,6 @@ module dma_tags
     if (!rst_n) begin
       live    <= '0;
       out     <= '0;
-      dropped <= '0;
       done    <= '0;
       err     <= '0;
       q_wr    <= '0;
@@ -409,16 +411,15 @@ module dma_tags
       // the Completion Timeout
       for (int t = 0; t < TAGS; t++) begin
         if (sent_hit[t]) begin
-          out[t]     <= 1'b1;
-          dropped[t] <= sent_drop;
-          age[t]     <= '0;
+          out[t] <= 1'b1;
+          age[t] <= '0;
         end
         else if (tick && out[t]) begin
           age[t] <= age[t] + 2'(age[t] != 2'd3);
         end
       end
-      err             <= err | expire;
-      done            <= done | expire;
+      err             <= err | expire | lost;
+      done            <= done | expire | lost;
       cpl_err.timeout <= (expire != '0);
 
       // a request goes out

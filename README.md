@@ -473,7 +473,7 @@ How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-1
 
 Both survive a link down; only PERST# clears them. The counters wrap and keep no time window: for a rate over 60 s, the host reads them every 60 s and subtracts, mod 2^16. The layout, the board test procedure and what a clean link reads: [6.test](6.test/README.md#link-counters).
 
-## DMA testing: Video over our PCIE. Perf is limited by RPi
+## 🎁 DMA testing: Video over our PCIE. Perf is limited by RPi
 
 https://github.com/user-attachments/assets/0b3a61e7-79f8-4700-b701-1464db311722
 
@@ -510,7 +510,7 @@ Throughput and latency of each way in (Firmware PIO, Burst PIO, DMA), with no ho
 
 --------------------
 
-# LiteX integration
+# 🎁 LiteX integration
 
 <div align="center">
   <a href="https://github.com/enjoy-digital/litex"><img width="25%" alt="LiteX logo" src="0.doc/artwork/LiteX.logo.png"></a>
@@ -774,9 +774,9 @@ In the end, it is us, the human devs, who are fully responsible for any shortfal
 
 --------------------
 
-### How to cite
+### Star and cite
 
-If this repo helps your work, please cite it:
+If this project helps your work, give it a ⭐ and cite it 📚:
 
 > Chili.CHIPS (2026). *openCologne-PCIE: an open-source full-stack PCIe Endpoint for the GateMate FPGA*. https://github.com/chili-chips/openCologne-PCIE
 
