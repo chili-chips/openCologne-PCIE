@@ -74,6 +74,7 @@ module tb_tlp_tx
   assign app_tx_ready   = app_txq.tready;
   logic room = 1'b1, in_tlp = 1'b0;  // the DLL model (below): a slot free; a TLP comes in
   logic rd_sent, rd_drop;  // a read went, or was dropped
+  logic wr_drop;  // a posted request was dropped
   logic app_p_in = 1'b0;  // a posted TLP of the user enters the queue
   logic app_np_in = 1'b0;  // ... a non-posted request
   logic [7:0] fc_nph;
@@ -90,7 +91,8 @@ module tb_tlp_tx
   tlp_tx u_dut (
       .clk(clk), .rst_n(rst_n), .dl_up(dl_up), .dl_inactive(dl_inactive), .rx_dllp(rx_dllp),
       .s_axis_int(int_tlp), .s_axis_app(app_txq), .app_p_in(app_p_in), .app_np_in(app_np_in), .fc_nph(fc_nph), .np_in(np_in), .np_take(np_take), .np_cpl(np_cpl),
-      .bus_master_enable(bme), .m_axis_tlp(tl_dll), .rd_sent(rd_sent), .rd_drop(rd_drop), .rd_tag(  /*LINT:OK*/)
+      .bus_master_enable(bme), .m_axis_tlp(tl_dll), .rd_sent(rd_sent), .rd_drop(rd_drop), .rd_tag(  /*LINT:OK*/),
+      .wr_drop(wr_drop)
   );
 
   int errors = 0;
@@ -111,9 +113,11 @@ module tb_tlp_tx
   // timer runs, and it is not pending (7.8.5). Checked out of reset only:
   // before the first clock in reset the flops hold their start values.
   int n_rd_drop = 0;
+  int n_wr_drop = 0;  // wr_drop: once per posted request dropped
   always @(posedge clk) begin
     if (dl_up) begin
       if (rd_drop) n_rd_drop++;
+      if (wr_drop) n_wr_drop++;
       if (rd_drop && !rd_sent) fail("rd_drop without rd_sent");
     end
   end
@@ -567,6 +571,7 @@ module tb_tlp_tx
     if (n_drop == 0) fail("no Posted Request dropped: Bus Master Enable never off with one at the head");
     if (n_drop_np == 0) fail("no read dropped: Bus Master Enable never off with one at the head");
     if (n_rd_drop != n_drop_np) fail($sformatf("%0d reads dropped, %0d rd_drop", n_drop_np, n_rd_drop));
+    if (n_wr_drop != n_drop) fail($sformatf("%0d writes dropped, %0d wr_drop", n_drop, n_wr_drop));
     if (n_park == 0) fail("no read parked: the host never ran out of NP header credits");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

@@ -175,6 +175,8 @@ module dma_top
       .ft_raddr   (ft_raddr),
       .ft_rdata   (ft_rdata),
       .cpl_err    (cpl_err),
+      .wr_drop    (cfg.wr_drop),
+      .rd_drop    (cfg.rd_drop),
       .irqs       ({w_irq, r_irq}),
       .msi_req    (msi_req),
       .msi_rdy    (cfg.int_rdy)

@@ -268,6 +268,12 @@ module tb_tl_top
         end
     end
 
+    // the SOC's MemWrs the TL dropped without Bus Master Enable (cfg.wr_drop)
+    integer wr_drops = 0;
+    always @(posedge clk) begin
+        if (cfg.wr_drop) wr_drops = wr_drops + 1;
+    end
+
     assign cfg_bus_number        = cfg.id.bus;
     assign cfg_device_number     = cfg.id.device;
     assign cfg_memory_enable     = dut.tl_cfg.memory_enable;
@@ -1574,12 +1580,14 @@ module tb_tl_top
         // the Completions behind it). 30 MWrs of 128 bytes (18 beats): none
         // goes out, the buffer drains, trn_bridge never holds the SOC back
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        n = wr_drops;
         for (m = 0; m < 30; m = m + 1) begin
             atx_mwr32(32'h8000_0000 + 128 * m, 32'h0000_0042 + m, 32'h4200_0000);
         end
         expect_no_tx(1500);
         check("MWrs without Bus Master Enable: all taken from the SOC", atx_rd, atx_wr);
         check("... and dropped: tx_free", tl_free, 9'd511);
+        check("... each one flagged: wr_drop", wr_drops - n, 30);
         check("... trn_compat tbuf_av", trn_tbuf_av, 6'(511 / TRN_TLP_MAX_BEATS));
         cfg_wr(8'd3, 3'd0, 10'h001, 4'b0011, 32'h0000_0006, 8'h15);
         seen_mwr = 0;
@@ -1883,28 +1891,57 @@ module tb_tl_top
         check("MSI 4DW: data", t2[31:0], 32'h0000_4321);
         check("MSI 4DW: 3 words, the last half", {t_len[3:0], t_half}, {4'd3, 1'b1});
         cfg_write(10'h026, 4'b1111, 32'h0000_0000);
-        // Bus Master Enable clear: none (MSI is a write); the request dropped
+        // Bus Master Enable clear: none (MSI is a write). The request is taken
+        // at once and waits, pending: one MSI once Bus Master Enable is back
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
         msi_req = 1'b1;
         expect_no_tx(200);
-        check("Bus Master Enable off: the request dropped, int_rdy", msi_rdys, 4);
+        check("Bus Master Enable off: the request taken, int_rdy", msi_rdys, 4);
+        check("Bus Master Enable off: the MSI pending", dut.u_cpl_gen.msi_pend, 1'b1);
         cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        tx_wait(2000, got);
+        check("Bus Master Enable again: the pending MSI", {got, t0[7:0], t1[63:32]},
+              {1'b1, 8'h40, 32'h0000_4321});
+        expect_no_tx(300);
+        check("... once", dut.u_cpl_gen.msi_pend, 1'b0);
+        // MSI Enable cleared while one is pending: it is gone (PCI 3.0, 6.8.1.3)
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        msi_req = 1'b1;
         expect_no_tx(200);
-        check("no MSI after Bus Master Enable again", msi_rdys, 4);
+        check("Bus Master Enable off again: int_rdy", msi_rdys, 5);
+        cfg_write(10'h024, 4'b0100, 32'h0000_0000);   // MSI off
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        cfg_write(10'h024, 4'b0100, 32'h00FF_0000);   // MSI on
+        expect_no_tx(300);
+        check("MSI Enable cleared: no pending MSI", dut.u_cpl_gen.msi_pend, 1'b0);
+        // The SOC's MWr waits for data credits (8, 4 left), the MSI behind it.
+        // Bus Master Enable cleared: the MWr is dropped, so the pending MSI
+        // is lost too: it must not report data the host never got (2.4.1)
+        atx_mwr32(32'h8000_0100, 32'h5A5A_0022, 32'h5A00_0000);
+        wait_cycles(100);
+        msi_req = 1'b1;
+        expect_no_tx(300);
+        check("MSI behind a waiting MWr", msi_rdys, 5);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        wait_cycles(100);
+        check("Bus Master Enable off: the request taken", msi_rdys, 6);
+        check("... the MWr ahead dropped: no pending MSI", dut.u_cpl_gen.msi_pend, 1'b0);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        expect_no_tx(300);
         // not before the SOC's MWr handed over before it (2.4.1): the MWr
         // waits for data credits (8, 4 left) that the MSI alone would have
         atx_mwr32(32'h8000_0100, 32'h5A5A_0023, 32'h5A00_0000);
         wait_cycles(100);
         msi_req = 1'b1;
         expect_no_tx(300);
-        check("MSI waits behind the SOC's MWr", msi_rdys, 4);
+        check("MSI waits behind the SOC's MWr", msi_rdys, 6);
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd64);
         tx_wait(2000, got);
         check("SOC MWr first", t1[63:32], 32'h5A5A_0023);
         tx_wait(2000, got);
         check("then the MSI", {t0[7:0], t1[63:32]}, {8'h40, 32'h0000_4321});
-        check("int_rdy per MSI", msi_rdys, 5);
+        check("int_rdy per MSI", msi_rdys, 7);
         // the same with the request right behind the MWr's last beat, 0 to 9 clocks
         // later: the MWr is in the queue, not at its output yet
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
@@ -1970,6 +2007,7 @@ module tb_tl_top
         // 30. Set again: they stay gone (S5: msi_doorbell's marker held this
         // way left BAR0 unanswered)
         wait_cycles(50);
+        n = wr_drops;
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd4);
         for (m = 0; m < 30; m = m + 1) begin
@@ -1983,6 +2021,7 @@ module tb_tl_top
         wait_cycles(1500);
         check("Bus Master Enable off: all 30 taken from the SOC", atx_rd, atx_wr);
         check("... and dropped: tx_free", tl_free, 9'd511);
+        check("... each one flagged: wr_drop", wr_drops - n, 30);
         check("Bus Master Enable off", cfg_bus_master_enable, 1'b0);
         rx_dllp(DLLP_UPDATEFC, FC_P, dut.u_tx.fc[FC_P].consumed.hdr + 8'd64,
                 dut.u_tx.fc[FC_P].consumed.data + 12'd200);

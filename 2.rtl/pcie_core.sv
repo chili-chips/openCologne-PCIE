@@ -240,6 +240,7 @@ module pcie_core
   assign cfg.rd_sent    = cfg_tl.rd_sent;
   assign cfg.rd_drop    = cfg_tl.rd_drop;
   assign cfg.rd_tag     = cfg_tl.rd_tag;
+  assign cfg.wr_drop    = cfg_tl.wr_drop;
   assign cfg.fc_nph     = cfg_tl.fc_nph;
   assign cfg.nph_in     = cfg_tl.nph_in;
   assign cfg.int_rdy    = cfg_tl.int_rdy;

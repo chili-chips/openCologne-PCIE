@@ -16,7 +16,8 @@
 //   of more than one DW covers the registers that follow.
 //
 //     BAR0    bank         registers (offset in the bank)
-//     0x8000  ctrl         reset 0x00 (no effect), scratch 0x04, bus_errors 0x08
+//     0x8000  ctrl         reset 0x00 (no effect), scratch 0x04, bus_errors 0x08,
+//                          bme_drops 0x0C (ours, not LiteX's)
 //     0x9000  pcie_phy     link_status 0x00, msi_enable 0x04, msix_enable 0x08,
 //                          bus_master_enable 0x0C, max_request_size 0x10,
 //                          max_payload_size 0x14
@@ -32,6 +33,11 @@
 //   bus_errors: the Reader's errors, three counters that stop at 255:
 //   [7:0] Completion Timeouts, [15:8] failed Completions (UR, CA, poisoned),
 //   [23:16] Unexpected Completions. A write clears them.
+//
+//   bme_drops: Memory Requests the TL dropped at Bus Master Enable 0
+//   (tlp_tx), the DMA's and the SOC's. [7:0] MemWr: a buffer counted as
+//   written, its data never sent. [15:8] MRd, which the Reader also fails.
+//   Counters that stop at 255; a write clears them, as bus_errors.
 //
 //   MSI: LitePCIe's single-vector LitePCIeMSI. irqs[0] is the Reader's,
 //   irqs[1] the Writer's. vector latches them while enabled, until cleared.
@@ -75,6 +81,8 @@ module dma_csr
     output logic          [ 8:0] ft_raddr,
     input  logic          [31:0] ft_rdata,
     input  cpl_err_t             cpl_err,     // a pulse an error, into bus_errors
+    input  logic                 wr_drop,     // the TL dropped a MemWr: Bus Master Enable 0
+    input  logic                 rd_drop,     // ... an MRd, into bme_drops
 
     // MSI
     input  logic          [1:0]  irqs,        // [0] Reader, [1] Writer: a pulse per descriptor done
@@ -96,6 +104,8 @@ module dma_csr
   logic [ 7:0] n_timeout;  // bus_errors
   logic [ 7:0] n_failed;
   logic [ 7:0] n_unexp;
+  logic [ 7:0] n_wr_drop;  // bme_drops
+  logic [ 7:0] n_rd_drop;
 
   // the identifier with its first byte in [7:0], NULs after it
   function automatic logic [511:0] id_bytes();
@@ -121,6 +131,9 @@ module dma_csr
         end
         if (r == 9'd2) begin
           v = {8'd0, n_unexp, n_failed, n_timeout};
+        end
+        if (r == 9'd3) begin
+          v = {16'd0, n_rd_drop, n_wr_drop};
         end
       end
       4'd2: begin  // pcie_phy
@@ -503,6 +516,30 @@ module dma_csr
       end
       if (cpl_err.unexpected && (n_unexp != '1)) begin
         n_unexp <= n_unexp + 8'd1;
+      end
+    end
+  end
+
+  // ---- bme_drops ---------------------------------------------------------------
+
+  logic  drop_clr;
+  assign drop_clr = wr_en & (wr_off[14:11] == 4'd0) & (wr_off[10:2] == 9'd3);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      n_wr_drop <= '0;
+      n_rd_drop <= '0;
+    end
+    else if (drop_clr) begin
+      n_wr_drop <= '0;
+      n_rd_drop <= '0;
+    end
+    else begin
+      if (wr_drop && (n_wr_drop != '1)) begin
+        n_wr_drop <= n_wr_drop + 8'd1;
+      end
+      if (rd_drop && (n_rd_drop != '1)) begin
+        n_rd_drop <= n_rd_drop + 8'd1;
       end
     end
   end

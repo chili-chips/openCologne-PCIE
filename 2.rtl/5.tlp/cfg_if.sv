@@ -22,8 +22,9 @@ interface cfg_if
 
   // MSI (UG477 cfg_interrupt_*). The SOC holds int_req until int_rdy, a
   // pulse when the TL starts the MSI MWr, after every TLP the SOC sent
-  // before. Without MSI Enable and Bus Master Enable, int_rdy comes at once
-  // and no MSI goes (cpl_gen).
+  // before. Without MSI Enable and Bus Master Enable, int_rdy comes at once.
+  // Without Bus Master Enable alone the MSI waits, pending, until it is set
+  // again; without MSI Enable no MSI goes (cpl_gen).
   logic     msi_en;  // cfg_interrupt_msienable
   logic     bme;  // Bus Master Enable (UG477 cfg_command[2])
   logic     int_req;  // cfg_interrupt
@@ -43,6 +44,10 @@ interface cfg_if
   logic     rd_drop;
   tlp_tag_t rd_tag;
 
+  // Ours: the TL dropped a user's MemWr without Bus Master Enable, a
+  // one-PCLK pulse. It never reached the link (dma_csr counts it).
+  logic     wr_drop;
+
   // Non-posted header credits the user may still use: UG477 fc_nph with
   // fc_sel 100b (Transmit Credits Available Space). Above 0: a request written
   // now never waits for a credit in the TL. 80h-FFh negative, 7Fh infinite.
@@ -55,12 +60,12 @@ interface cfg_if
 
   modport core(
       output id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
-      nph_in,
+      nph_in, wr_drop,
       input int_req
   );
   modport soc(
       input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
-      nph_in,
+      nph_in, wr_drop,
       output int_req
   );
 
@@ -68,7 +73,7 @@ interface cfg_if
   // int_req in pcie_core
   modport mon(
       input id, msi_en, bme, int_rdy, command, dcommand, cto_dis, rd_sent, rd_drop, rd_tag, fc_nph,
-      nph_in
+      nph_in, wr_drop
   );
 endinterface : cfg_if
 // -----------------------------------------------------------------------------

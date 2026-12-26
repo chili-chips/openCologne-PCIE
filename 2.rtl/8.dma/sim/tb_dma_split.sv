@@ -52,6 +52,7 @@ module tb_dma_split
   assign cfg.cto_dis  = 1'b0;
   assign cfg.rd_sent  = 1'b0;
   assign cfg.rd_drop  = 1'b0;
+  assign cfg.wr_drop  = 1'b0;
   assign cfg.rd_tag   = '0;
   assign cfg.fc_nph   = 8'h7F;
   assign cfg.nph_in   = 1'b0;

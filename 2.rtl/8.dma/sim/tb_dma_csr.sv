@@ -12,9 +12,9 @@
 //   tag, TC, length; at most Max_Payload_Size and split at an RCB, Byte
 //   Count and Lower Address by Base 2.1, 2.2.9 also for partial Byte Enables
 //   and reads of up to 1024 DWs); the identifier, scratch, pcie_phy, the DMA bank (the
-//   strobes and values the tables see, the status the engines give), and
-//   LitePCIeMSI (vector, enable, clear, one MSI held until taken). Random
-//   back-pressure on the CplDs. table_we: with PLUS_DMA_ADDR64 (top_pkg;
+//   strobes and values the tables see, the status the engines give),
+//   LitePCIeMSI (vector, enable, clear, one MSI held until taken) and
+//   bme_drops. Random back-pressure on the CplDs. table_we: with PLUS_DMA_ADDR64 (top_pkg;
 //   run-csr.sh --addr64) its value is address [63:32], beside the push
 //   strobe and read back; without, it is ignored and reads 0.
 //==========================================================================
@@ -58,6 +58,8 @@ module tb_dma_csr
   logic        r_idle = 1'b0;
   logic [ 1:0] irqs = 2'b00;
   cpl_err_t    cpl_err = '0;
+  logic        wr_drop = 1'b0;  // the TL dropped a MemWr, an MRd: bme_drops
+  logic        rd_drop = 1'b0;
   logic        msi_rdy = 1'b0;
 
   assign w_sta = '{loop_status: w_loop_status, level: w_level, idle: w_idle};
@@ -67,7 +69,7 @@ module tb_dma_csr
       .clk(clk), .rst_n(rst_n), .id(CPL_ID), .link_up(1'b1), .msi_en(1'b1), .bme(1'b1),
       .mrrs_bytes(13'd512), .mps_bytes(13'd256), .rx(rx), .tx(tx),
       .w_ctl(w_ctl), .w_sta(w_sta), .r_ctl(r_ctl), .r_sta(r_sta), .loopback(loopback), .irqs(irqs),
-      .cpl_err(cpl_err),
+      .cpl_err(cpl_err), .wr_drop(wr_drop), .rd_drop(rd_drop),
       .msi_req(msi_req), .msi_rdy(msi_rdy)
   );
 
@@ -365,6 +367,30 @@ module tb_dma_csr
     wr1(16'h8008, 32'h0);
     mem_rd(16'h8008, 1, v);
     check("bus_errors cleared", v[0], 32'h0);
+
+    // bme_drops: 3 MemWr and 300 MRd dropped at Bus Master Enable 0; cleared by a write
+    mem_rd(16'h800C, 1, v);
+    check("bme_drops at first", v[0], 32'h0);
+    for (int k = 0; k < 300; k++) begin
+      wr_drop = (k < 3);
+      rd_drop = 1'b1;
+      @(posedge clk);
+      if (k == 99) begin
+        rd_drop = 1'b0;
+        wr_drop = 1'b0;
+        mem_rd(16'h800C, 1, v);
+        check("bme_drops", v[0], 32'h0000_6403);
+      end
+    end
+    rd_drop = 1'b0;
+    wr_drop = 1'b0;
+    mem_rd(16'h800C, 1, v);
+    check("bme_drops, at its end", v[0], 32'h0000_FF03);
+    mem_rd(16'h8008, 1, v);
+    check("bme_drops apart from bus_errors", v[0], 32'h0);
+    wr1(16'h800C, 32'h0);
+    mem_rd(16'h800C, 1, v);
+    check("bme_drops cleared", v[0], 32'h0);
 
     // reads over Max_Payload_Size or across an RCB: split CplDs (S1), the
     // identifier in them; 1024 DWs (Length 0) from 0xB000, its second half the

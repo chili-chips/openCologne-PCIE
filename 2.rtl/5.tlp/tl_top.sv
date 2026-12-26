@@ -435,6 +435,7 @@ module tl_top
       .bus_master (tl_cfg.bus_master_enable),
       .app_p_in   (app_p_in),
       .app_p_out  (app_p_out),
+      .app_p_drop (cfg.wr_drop),
       .int_req    (cfg.int_req),
       .int_rdy    (cfg.int_rdy),
       .m_axis_tlp (int_tlp)
@@ -458,7 +459,8 @@ module tl_top
       .m_axis_tlp        (m_axis_tlp),
       .rd_sent           (cfg.rd_sent),
       .rd_drop           (cfg.rd_drop),
-      .rd_tag            (cfg.rd_tag)
+      .rd_tag            (cfg.rd_tag),
+      .wr_drop           (cfg.wr_drop)
   );
 
 endmodule : tl_top

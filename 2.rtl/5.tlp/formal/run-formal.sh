@@ -42,7 +42,7 @@ prepare() {  # the tlp_tx to prove: "" this checkout's, else a git revision's
     cp "${HERE}/fv_tlp_tx.sby" "${B}/"
     if [ -n "$1" ]; then
         # the old tlp_tx had no app_p_in, app_np_in, np_in, np_take, np_cpl:
-        # ports it ignores; nor fc_nph and rd_drop: 0. Its beat to the DLL
+        # ports it ignores; nor fc_nph, rd_drop and wr_drop: 0. Its beat to the DLL
         # (tx, tx_half, tx_ready) and its two sources (int_src, app_head)
         # go onto axis_if, as today's: the glue below, after its ports
         cat > "${B}/old_glue.sv" <<'EOF'
@@ -79,12 +79,12 @@ EOF
                 -e '/^    output logic           int_ready,$/d' \
                 -e '/^    input  logic           app_valid, .*$/d' \
                 -e '/^    input  tl_txq_t        app_head, .*$/d' \
-                -e 's|^    output logic           app_tx_ready,$|    axis_if.slave          s_axis_app,\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,\n    output logic           rd_drop,|' \
+                -e 's|^    output logic           app_tx_ready,$|    axis_if.slave          s_axis_app,\n    input  logic           app_p_in, app_np_in, np_in, np_take, np_cpl,\n    output logic     [7:0] fc_nph,\n    output logic           rd_drop,\n    output logic           wr_drop,|' \
                 -e 's|^    output tl_beat_t       tx, .*$|    axis_if.master         m_axis_tlp,|' \
                 -e '/^    output logic           tx_half,$/d' \
                 -e '/^    input  logic           tx_ready, .*$/d' \
                 -e '0,/^);$/{/^);$/r '"${B}/old_glue.sv" -e '}' \
-                -e "s|^endmodule|  assign fc_nph = '0;\n  assign rd_drop = 1'b0;\nendmodule|" > "${B}/src/tlp_tx.sv"
+                -e "s|^endmodule|  assign fc_nph = '0;\n  assign rd_drop = 1'b0;\n  assign wr_drop = 1'b0;\nendmodule|" > "${B}/src/tlp_tx.sv"
     fi
 }
 

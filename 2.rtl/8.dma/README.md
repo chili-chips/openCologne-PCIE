@@ -33,7 +33,7 @@ The TL flags each TLP in tuser of its RX stream (`core_rx_user_t`), on all its b
 
 **Sharing the Tx side.** `trn_bridge` sends a TLP whole once it starts, so the DMA cannot cut in. Like `hw_pio`, `dma_tx` shows the blocks below no Tx room, then waits 3 clocks for a TLP they may just have started, and for the one in flight to end.
 
-**MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`, and one MSI serves both. The Writer raises its IRQ once a buffer's last MemWr is in the TL's TX queue. The TL sends the MSI behind the posted TLPs queued before the request (2.4.1), so after that MemWr. Later TLPs never hold it, so the DMA runs on while an MSI waits. While MSI Enable or Bus Master Enable is clear, the TL drops the request (`int_rdy`, no MSI), but the vector register still shows the IRQ.
+**MSI.** One vector. The DMA's MSI request is ORed with the firmware's on `cfg_if.int_req`, and one MSI serves both. The Writer raises its IRQ once a buffer's last MemWr is in the TL's TX queue. The TL sends the MSI behind the posted TLPs queued before the request (2.4.1), so after that MemWr. Later TLPs never hold it, so the DMA runs on while an MSI waits. While Bus Master Enable is clear, the TL takes the request (`int_rdy`) and keeps the MSI pending. It goes once Bus Master Enable is set again: an MSI whose data reached the host is not lost. If a MemWr it follows was dropped, the MSI is dropped too: it would report a buffer the host never got (2.4.1). `bme_drops` then tells the driver why no MSI came. While MSI Enable is clear the request is dropped, and clearing MSI Enable drops a pending one too ([5.tlp](../5.tlp/README.md#configuration-space)). The vector register still shows the IRQ.
 
 **Block RAM.** GateMate block RAM has no read-first mode. The tag buffers, and `dma_fifo` in the fabric (`PLUS_CC_FIFO_HM = 0`), read X when a read meets a write of the same word, as the RAM does. A simulation check (`a_mem_rw`) would say so; it never fires ([4.build](../../4.build/README.md), "Block RAM without read-first").
 
@@ -63,7 +63,7 @@ The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
 
 | Bank | BAR0 | Registers |
 |---|---|---|
-| ctrl | `0x8000` | reset (no effect), scratch (`0x12345678`), bus_errors ([below](#when-a-read-fails)) |
+| ctrl | `0x8000` | reset (no effect), scratch (`0x12345678`), bus_errors ([below](#when-a-read-fails)); ours at `0x0C`: bme_drops (below) |
 | pcie_phy | `0x9000` | link status, MSI enable, Bus Master Enable, MRRS, MPS |
 | pcie_msi | `0x9800` | enable, clear, vector |
 | identifier | `0xB800` | the ID string, one byte per word: "openCologne-PCIE: LitePCIe DMA on GateMate" |
@@ -71,6 +71,15 @@ The driver maps BAR0 only, with 32-bit registers. So BAR0 splits in two:
 | frame test | `0xC800` | the [DMA test](#dma-test)'s, with `PLUS_DMA_TEST`; else reads 0 |
 
 IRQs: Reader bit 0, Writer bit 1.
+
+**`bme_drops` (`0x800C`, ours).** Clearing Bus Master Enable stops the DMA's new requests, but some may already wait in the TL's TX queue. The TL drops those ([5.tlp](../5.tlp/README.md#transmit-path)). A dropped read fails at once ([below](#when-a-read-fails)). A dropped MemWr has no error path: its buffer counts as written, and host memory keeps stale data. This register counts them, the SOC's requests too:
+
+| Bits | Count, stops at 255 |
+|---|---|
+| `[7:0]` | MemWr dropped (`cfg_if.wr_drop`) |
+| `[15:8]` | MRd dropped (`cfg_if.rd_drop`) |
+
+Any write clears it, as `bus_errors`; a read leaves it, so a debugger's read loses nothing. LiteX has no register there, so LitePCIe's layout is unchanged.
 
 `table_we` (`0x0C`, Reader `0x2C`): a write pushes the descriptor. With [64-bit addresses](#64-bit-addresses) its value is the descriptor's address [63:32] (LitePCIe's `address_msb`), and it reads back. With 32-bit ones it is ignored and reads 0.
 
@@ -317,7 +326,7 @@ Each block bench runs on Verilator from its script in [`sim/`](sim): `bash sim/r
 | [`run-tx.sh`](sim/run-tx.sh) | `dma_tx` between a TL model (`tready` low only between TLPs, while a largest TLP would not fit) and a `trn_bridge` model (a TLP whole once started, whatever `tready` says). Random MRds and MemWrs, and CplDs as `dma_csr` sends them. Every TLP on the Tx side checked whole, in each source's order, no beat from below lost. It also pauses at random: no MRd or MemWr may start under `pause`. The TL model grants 1 to 8 non-posted header credits, or infinite ones, and counts each request 3 clocks late, as `tlp_tx`, and shows it a clock after its first beat (`nph_in`); one TLP in 8 from below is an MRd. An MRd may start only with a credit for it and for every request ahead of it. `--addr64`: half of them at 4 GB or above, with 4-DW headers |
 | [`run-table.sh`](sim/run-table.sh) | `dma_table`, its table and its cut, against a model of LitePCIe's rules, in the driver's phases: table reset, Prog pushes (some into a running engine, some past a full table), Loop mode or not, MPS/MRRS 128 to 512, buffers at any 8-byte address. Each piece cut at the next multiple of its size, the level and the loop status checked every clock. `--addr64`: address [63:32] with `table_we`, some descriptors across 4 GB; without, a random `table_we` value must be ignored |
 | [`run-loop.sh`](sim/run-loop.sh) | the engines end to end, as `dma_test` runs them: tables filled as the driver fills them, Reader, loopback, Writer, `dma_tags` and `dma_tx`, against a host model at TLP level (CplDs split at its RCB, interleaved). Prog and Loop mode, MPS 128 or 256, MRRS 128 to 512, the driver's stop sequence. Checks TLP sizes, IRQs, loop status, levels, and every RX buffer against its TX buffer. In every third phase a read is refused or lost: the Reader stops there, and the next phase runs clean. `--addr64`: buffers below 4 GB, above it (`0x10_1000_0000`), or across it (4 to 8 KB, one starting a page below 4 GB, on the Writer's side below 8 GB); each TLP's header size against its address (2.2.4.1) |
-| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), a 4-DW header dropped. `table_we`: address [63:32] with `--addr64`, read back; ignored without |
+| [`run-csr.sh`](sim/run-csr.sh) | `dma_csr` through MemWr and MemRd TLPs, as the driver's `readl`/`writel` send them, and multi-DW ones: every CplD header, the identifier, scratch, pcie_phy, the DMA bank (strobes, values, status), bus_errors, the MSI (vector, enable, clear, one MSI held until taken), bme_drops, a 4-DW header dropped. `table_we`: address [63:32] with `--addr64`, read back; ignored without |
 
 Mutants caught (a bug put in by hand; the bench must fail): data dropped, the IRQ flag ignored, a CplD one beat long, the MSI not released, no byte swap on reads. Each Completion check left out, a tag reused unchanged after a timeout, a timeout too soon, never, or in the middle of a CplD, a Reader that goes on after a failed read or reports its buffer done. With 64-bit addresses: always 3 DWs, always 4 DWs, DW2 and DW3 swapped, no carry into address [63:32] in the table's cut, the Reader's `table_we` value not kept, the Writer's address [63:32] dropped. Credits: an MRd without the `fc_nph` gate, or without the requests still on their way to the TL, or with `nph_in` stuck at 0. DMA test: [its own bench](test/README.md#simulation).
 

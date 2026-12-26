@@ -504,7 +504,7 @@ What the rows mean:
 **A night on the board (2026-12-24):** the camera at 4056 x 3040, 17.3 frames a second, for 10.2 hours: 7.86 TB at 213.8 MB/s, 0 PCIe data errors (bit error rate below 4.8e-14). The test pattern at its ceiling, 219.2 MB/s for 30 minutes: 394.5 GB, every word checked, 0 errors. The link went through Recovery 13 times on its own and lost nothing; we are looking into why ([#77](https://github.com/chili-chips/openCologne-PCIE/issues/77)).
 
 --------------------
-# Performance Metrics
+# 🎁 Performance Metrics
 
 Throughput and latency of each way in (Firmware PIO, Burst PIO, DMA), with no host limit, behind host models and on the board: [6.test, Performance](6.test/README.md#performance).
 

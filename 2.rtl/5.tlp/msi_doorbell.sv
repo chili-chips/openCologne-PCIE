@@ -17,9 +17,12 @@
 //   - It writes that DW to host memory at BAR0_MSI_MARKER, then raises one
 //     MSI (6.1.4), which the TL sends after the marker (2.4.1).
 //   - No request is taken meanwhile, as in the firmware.
-//   - If either enable is cleared meanwhile, the TL drops the MSI request
-//     (cpl_gen), and without Bus Master Enable a waiting marker (tlp_tx): the
-//     doorbell goes idle and BAR0 is answered.
+//   - If either enable is cleared meanwhile, the TL takes the MSI request at
+//     once, and without Bus Master Enable drops a waiting marker (tlp_tx):
+//     the doorbell goes idle and BAR0 is answered. The TL drops the MSI with
+//     its marker. After the marker it waits until Bus Master Enable is back.
+//     MSI Enable 0 drops it (cpl_gen).
+//   - A ring without both enables is not taken: no marker, no MSI to keep.
 //
 //   pass: the first MemRd to BAR0, the firmware's PASS (an LED).
 //==========================================================================

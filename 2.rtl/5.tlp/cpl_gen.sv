@@ -14,6 +14,8 @@
 //   only. TLPs queued after the request never hold it, so a running DMA
 //   does not starve it (msi_ahead, below). No MSI or Message starts in the
 //   clock a request we answer is taken (cpl_due): its Completion goes first.
+//   An MSI asked for while Bus Master Enable is 0 waits (msi_pend), unless
+//   the data it follows was dropped.
 //==========================================================================
 
 module cpl_gen
@@ -42,6 +44,7 @@ module cpl_gen
     input  logic     bus_master,  // Bus Master Enable: MSI is a write
     input  logic     app_p_in,    // a user's posted TLP: its first word into the TX queue
     input  logic     app_p_out,   // ... and out of it
+    input  logic     app_p_drop,  // ... dropped: Bus Master Enable 0 (tlp_tx wr_drop)
     input  logic     int_req,     // UG477 cfg_interrupt: held until int_rdy
     output logic     int_rdy,     // UG477 cfg_interrupt_rdy: the MSI is on its way
     axis_if.master   m_axis_tlp   // our TLPs to tlp_tx; tuser: tl_src_user_t
@@ -86,20 +89,21 @@ module cpl_gen
   assign start_msg = (state == IDLE) & ~cpl_req & ~cpl_hold & ~cpl_due & pending;
   // An MSI may not pass the error Messages or the user's earlier posted TLPs (2.4.1)
   logic  msi_clear;  // no posted TLP of the user ahead of the MSI
+  logic  msi_pend;  // an MSI held back by Bus Master Enable 0 (below)
   assign start_msi = (state == IDLE)
                    & ~cpl_req
                    & ~cpl_hold
                    & ~cpl_due
                    & ~pending
-                   & int_req
+                   & (int_req | msi_pend)
                    & msi.enable
                    & bus_master
                    & msi_clear;
   // With MSI Enable or Bus Master Enable clear no MSI may go (6.1.4,
-  // 7.5.1.1): the request is dropped. Holding it would stall msi_doorbell,
-  // and the CfgWr that sets the bits again waits behind it (S5). The user's
-  // status still shows the event.
-  assign int_rdy = start_msi | (int_req & ~(msi.enable & bus_master));
+  // 7.5.1.1). The request is taken at once all the same: holding it would
+  // stall msi_doorbell, and the CfgWr that sets the bits again waits
+  // behind it (S5).
+  assign int_rdy = int_req & (start_msi | ~(msi.enable & bus_master));
   assign msi_4dw = (msi.uaddr != '0);
 
   assign cpl_ready = (state == IDLE) & ~cpl_req;
@@ -266,6 +270,8 @@ module cpl_gen
   // written to their first word read. A request takes that count as it
   // comes, with the one entering now (msi_ahead). It counts down as they
   // leave. The DMA's IRQ comes after its MemWr's first word is in.
+  // A newer request takes a new count: the queue keeps order, so it covers
+  // the older one too (a pending MSI, below).
   p_cnt_t p_queued, msi_ahead;
   logic msi_armed;  // msi_ahead is the waiting request's
 
@@ -276,12 +282,9 @@ module cpl_gen
       msi_armed <= 1'b0;
     end
     else begin
-      p_queued <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
-      if (int_rdy) begin
-        msi_armed <= 1'b0;
-      end
-      else if (int_req && !msi_armed) begin
-        msi_armed <= 1'b1;
+      p_queued  <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
+      msi_armed <= int_req & ~int_rdy;
+      if (int_req && !msi_armed) begin
         msi_ahead <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
       end
       else if (app_p_out && (msi_ahead != '0)) begin
@@ -290,7 +293,35 @@ module cpl_gen
     end
   end
 
-  assign msi_clear = msi_armed & ((msi_ahead == '0) | SIM_MSI_PASS);
+  // A request's count is ready a clock after it comes
+  assign msi_clear = (~int_req | msi_armed) & ((msi_ahead == '0) | SIM_MSI_PASS);
+
+  // ---- The pending MSI (6.1.4) -----------------------------------------------
+  // Bus Master Enable 0 with MSI Enable 1: the MSI is not lost. It waits as
+  // msi_pend, like the Pending bit of a masked vector (PCI 3.0, 6.8.3.4),
+  // and goes once Bus Master Enable is 1 again. Dropped, it would leave a
+  // driver waiting for it forever. One vector: more requests share it.
+  // It is cleared, the MSI lost:
+  // - MSI Enable 0: the function may not use MSI (PCI 3.0, 6.8.1.3). Sent
+  //   after software sets it up again, it would be spurious (6.1.4).
+  // - A posted TLP ahead of it dropped: the MSI must follow that data
+  //   (2.4.1), and it never reached the host. bme_drops counts it (dma_csr).
+  // app_p_drop comes with that TLP's app_p_out, so msi_ahead still holds it.
+  // A request coming now has it ahead too: it is in the queue.
+  logic  msi_lost;
+  assign msi_lost = app_p_drop & ((msi_ahead != '0) | (int_req & ~msi_armed));
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      msi_pend <= 1'b0;
+    end
+    else if (!msi.enable || msi_lost || start_msi) begin
+      msi_pend <= 1'b0;
+    end
+    else if (int_req && !bus_master) begin
+      msi_pend <= 1'b1;
+    end
+  end
 
   // One Message per pending kind, the most severe first (err_code)
   always_ff @(posedge clk or negedge rst_n) begin

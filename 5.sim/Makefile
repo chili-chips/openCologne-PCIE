@@ -179,6 +179,10 @@ export A7RC_BURST = $(BURST)
 # 5000, about 4 min
 SOAK          ?= 0
 export A7RC_SOAK = $(SOAK)
+# CASE: run only this stage of the tester (openPCIE_BFM 3.sw/a7rc/README.md),
+# e.g. CASE=txn-pend; read at run time (A7RC_CASE). Unset: every stage
+CASE          ?=
+export A7RC_CASE := $(or $(CASE),$(A7RC_CASE))
 # CFG_RACE: the tester's silent-endpoint trigger (openPCIE_BFM CfgRace()): N
 # reads of BAR0 and BAR2, all 32 tags busy, config reads of 00h-FFh among
 # them; read at run time (A7RC_CFG_RACE); 0 (default): off; with

@@ -323,7 +323,8 @@ module fv_tlp_tx
       .m_axis_tlp        (tl_dll),
       .rd_sent           (rd_sent),
       .rd_drop           (  /*LINT:OK*/),
-      .rd_tag            (  /*LINT:OK*/)
+      .rd_tag            (  /*LINT:OK*/),
+      .wr_drop           (  /*LINT:OK*/)
   );
 
   // ---- Order: each user word leaves once, in order, and goes out or is dropped -------------

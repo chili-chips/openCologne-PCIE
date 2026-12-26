@@ -314,7 +314,7 @@ This is the default. The endpoint is then pure hardware: no eduBOS5, no SOC RAM,
 |---|---|
 | BAR0: 4 KB PIO memory, aliased over the 64 KB BAR | the same: a `hw_pio` with 4 KB of block RAM (`BAR0_RAM_KB`), MemWr with Byte Enables, MemRd with CplDs |
 | CplDs split at the 128-byte RCB | split at Max_Payload_Size blocks (128 or 256 bytes), as BAR2: also legal (2.3.1.1) |
-| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out. If Bus Master Enable or MSI Enable is cleared meanwhile, the MSI is dropped; with Bus Master Enable, the marker too if not yet sent |
+| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out. If Bus Master Enable is cleared meanwhile, a marker not yet sent is dropped, and its MSI with it; after the marker, the MSI waits in the TL until Bus Master Enable is set again. If MSI Enable is cleared, the MSI is dropped |
 | PASS (`fw_pass`) after the first MemRd | the same |
 | Completions: none expected | dropped |
 
