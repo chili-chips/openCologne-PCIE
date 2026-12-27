@@ -41,7 +41,8 @@ ${VERILATOR} --binary --timing --assert -Wno-fatal -Wno-lint -Wno-style --timesc
     -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
-./obj/tb_dll_rx +seed="${SEED}" +packets="${PACKETS}" "${INIT_ARGS[@]}"
+./obj/tb_dll_rx +seed="${SEED}" +packets="${PACKETS}" "${INIT_ARGS[@]}" | tee run.log
+grep -q "TEST PASSED" run.log || exit 1
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

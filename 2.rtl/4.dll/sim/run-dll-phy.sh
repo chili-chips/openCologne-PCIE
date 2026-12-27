@@ -60,10 +60,11 @@ ${IVL} -g2012 -c <(echo +timescale+1ns/10ps) -gspecify -Ttyp ${DUMP} ${DEFS} \
        -c "${BUILD}/sources.f"
 
 cd "${BUILD}"
-${VVP} -N dll_phy.vvp ${DUMP:+-fst} ${PLUS}
+${VVP} -N dll_phy.vvp ${DUMP:+-fst} ${PLUS} | tee run.log
 if [ -n "${DUMP}" ]; then
   echo "waveform: ${BUILD}/sim/dll_phy.fst"
 fi
+grep -q "TEST PASSED" run.log || exit 1
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

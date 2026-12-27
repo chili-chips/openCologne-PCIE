@@ -42,7 +42,8 @@ ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/1
     -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"
-./obj/tb_link_counters +seed="${SEED}" "${INIT_ARGS[@]}"
+./obj/tb_link_counters +seed="${SEED}" "${INIT_ARGS[@]}" | tee run.log
+grep -q "TEST PASSED" run.log || exit 1
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

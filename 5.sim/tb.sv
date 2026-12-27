@@ -38,13 +38,17 @@
 // boards with their own reference clocks (SRNS). RX_RETIME: the host's
 // receiver for a partner on its own clock (make RETIME, default 1). POL_DN:
 // the host -> EP pair with P and N swapped (make POL=1), so the EP's MAC
-// must invert its lane in Polling (4.2.4.4); with our PHY on the line
+// must invert its lane in Polling (4.2.4.4); with our PHY on the line.
+// SSC: a spread-spectrum REFCLK, common clock (make SSC=1, EP=rtl
+// IFACE=serial): one ssc_refclk at the serial rate, the host's clocks and
+// the EP's REFCLK divided from it
 module tb #(
    parameter      RUN_SIM_US     = 10000,
                   PIPE_DATAWIDTH = 64,
    parameter real PPM            = 0.0,
    parameter int  RX_RETIME      = 1,
    parameter bit  POL_DN         = 1'b0,
+   parameter bit  SSC            = 1'b0,  // make SSC=1: a spread-spectrum REFCLK, common clock
    parameter bit  EP_RTL         = 1'b0,  // make EP=rtl: our EP RTL + firmware
    parameter bit  IFACE_SERIAL   = 1'b0,  // make IFACE=serial or phy: the host on the serial line
    parameter bit  IFACE_PHY      = 1'b0,  // make IFACE=phy: the EP model behind our PHY
@@ -176,11 +180,29 @@ module tb #(
   logic       ser_dn;
   logic       ser_up;
 
+  // SSC: the one clock all others follow, at the serial rate (ssc_refclk,
+  // openSERDES_BFM; +ssc_ppm, +ssc_khz from make)
+  logic       ssc_clk;
+
+  if (SSC) begin : g_ssc
+    ssc_refclk #(
+      .FREQ_MHZ                          (1.0e6 / (2 * HALF_SER_PERIOD_PS))
+    ) u_clk
+    (
+      .clk_o                             (ssc_clk)
+    );
+  end : g_ssc
+  else begin : g_no_ssc
+    assign ssc_clk = 1'b0;
+  end : g_no_ssc
+
   initial begin
     serclk = 1'b0;
     if (IFACE_SERIAL) begin
       forever begin
-        #(HALF_SER_PERIOD_PS * 1ns / 1000.0) serclk = ~serclk;
+        if (SSC) @(ssc_clk);
+        else     #(HALF_SER_PERIOD_PS * 1ns / 1000.0);
+        serclk = ~serclk;
       end
     end
   end
@@ -189,7 +211,9 @@ module tb #(
     pcieclk2 = 1'b0;
     if (IFACE_SERIAL) begin
       forever begin
-        #(HALF_PCIE2_PERIOD_PS * 1ns / 1000.0) pcieclk2 = ~pcieclk2;
+        if (SSC) repeat (HALF_PCIE2_PERIOD_PS / HALF_SER_PERIOD_PS) @(ssc_clk);
+        else     #(HALF_PCIE2_PERIOD_PS * 1ns / 1000.0);
+        pcieclk2 = ~pcieclk2;
       end
     end
   end
@@ -223,7 +247,13 @@ module tb #(
     real    half_ns;
     half_ns = (HALF_REF_PERIOD_PS / 1000.0) / (1.0 + PPM * 1.0e-6);
     refclk  = 1'b0;
-    if (GM_PHY) begin
+    if (GM_PHY && SSC) begin  // divided from the SSC clock, as the host's
+      forever begin
+        repeat (HALF_REF_PERIOD_PS / HALF_SER_PERIOD_PS) @(ssc_clk);
+        refclk = ~refclk;
+      end
+    end
+    else if (GM_PHY) begin
       for (k = 1; ; k++) begin
         /* verilator lint_off ZERODLY */  // never 0: k grows each edge
         #((k * half_ns) * 1ns - $realtime);

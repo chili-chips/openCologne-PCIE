@@ -48,7 +48,7 @@ The demo is for show. The 34-minute run is a separate test that loops by itself:
 
 JTAG only starts the test and reads the results at the end.
 
-**Spread spectrum ([#82](https://github.com/chili-chips/openCologne-PCIE/issues/82)).** An earlier 31-minute run had 1,025 link errors: some packets were replayed, and the link retrained 4 times. It never went down, and no data arrived wrong. The cause was spread spectrum on the backplane's REFCLK (pin `SS_SEL_TRI` of the clock generator), which the GateMate SerDes PLL did not track well. With `PLL_CI` raised from 1 to 4, every counter stayed at zero for the whole 34 minutes.
+**Spread spectrum ([#82](https://github.com/chili-chips/openCologne-PCIE/issues/82)).** An earlier 31-minute run had 1,025 link errors: some packets were replayed, and the link retrained 4 times. It never went down, and no data arrived wrong. The backplane's REFCLK had spread spectrum on (pin `SS_SEL_TRI` of its [clock generator](https://github.com/chili-chips/openPCIE/blob/main/1.pcb/1.datasheets/ClkGen--PI6CG18801.pdf): -0.5 %, triangular, 30-33 kHz, within the PCIe spec). With `PLL_CI` raised from 1 to 4, every counter stayed at zero for the whole 34 minutes. That points to the SerDes PLL not tracking the sweep at CI 1, but it is one run each way: an A/B test on the board is to confirm it.
 
 **Why CI, a classic control problem.** The SerDes PLL is all-digital: it measures the phase error, filters it, and steers its oscillator ([4.build](../4.build/README.md)). The filter is a PI controller:
 
@@ -57,7 +57,9 @@ JTAG only starts the test and reads the results at the end.
 | CP, proportional | the phase error now | quick correction of each step |
 | CI, integral | the error summed over time | pulls the frequency onto the reference, and follows it when it moves |
 
-Spread spectrum sweeps the REFCLK down by up to 5000 ppm and back, about 31,500 times a second: a moving target. With CI 1 the integral path was too slow to follow it. The phase error piled up until bits landed wrong. CI 4 follows the sweep. The price is the usual one: a stronger integral term filters less of the reference's own jitter and, set too high, overshoots and rings. Cologne Chip's default is 3; how CI scales is not in the datasheet, so 4 is a measured value, not a computed one (asked on #82).
+Spread spectrum sweeps the REFCLK down by up to 5000 ppm and back, about 31,500 times a second: a moving target. If the integral path is too weak, the phase error piles up until bits land wrong; the board result points to that at CI 1, and CI 4 ran clean. The price is the usual one: a stronger integral term filters less of the reference's own jitter and, set too high, overshoots and rings. Cologne Chip's default is 3; how CI scales is not in the datasheet, so 4 is a measured value, not a computed one (asked on #82).
+
+**In simulation.** `make EP=rtl IFACE=serial SSC=1 run` ([5.sim](../5.sim/README.md#make-options)) drives both link ends from one spread clock, 5000 ppm at 31.5 kHz, with the SerDes model's PLL loop on. At CI 4 the PLL stays within 0.01 ns of REFCLK and the link runs clean. The loop's gain scale is an assumption, fitted to this one board run, so simulation does not yet confirm CI 1 as the cause. At CI 1 the model's PLL slips, yet its RX buffer may still deliver correct data.
 
 ## Test and debug features
 

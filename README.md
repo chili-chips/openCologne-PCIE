@@ -44,7 +44,8 @@
 #### 🧪 Lab-tested for interoperability
 - A Raspberry Pi CM5 host ran PIO and DMA over 15 loads, then 44 more. No data was corrupted, even through line errors ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), [board campaign](6.test/README.md#board-campaign-2026-12-10)).
 - The bit error rate meets the spec (1e-12): below 9.8e-14 on one 4.2 h load under DMA. Card to host, 327 GB of DMA frames arrived with 0 bad ([more](6.test/README.md#bit-error-rate)).
-- Next: a Linux PC, then the AMD/Xilinx Artix-7 Root Complex, Direct and behind a PCIE Gen2.1 Switch (ASM1184e).
+- openPCIE's AMD/Xilinx Artix-7 Root Complex, direct on the backplane: PIO and DMA both ways, DMA at about 220 MB/s, and 355.5 GB in 34 minutes with no errors ([videos and stress test](6.test/README.md#interoperability-with-artix7-rc)).
+- Next: a Linux PC, and behind a PCIE Gen2.1 Switch (ASM1184e).
 
 #### 🧩 LiteX integration
 - Our core is LitePCIe for GateMate: [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA is already inside, and a thin gasket connects it to a LiteX SoC. Part 1 is merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)), a step toward a community-maintained _openCompute_ PCIE ecosystem.
