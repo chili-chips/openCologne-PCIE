@@ -210,10 +210,10 @@ module pcie_core
       .cnt         (link_cnt)
   );
 
-  logic     [1:0] dma_msi_req;  // [0] Reader, [1] Writer
-  msi_src_t       int_src;  // who asks for the MSI: cpl_gen drops a source's after its data
-  cpl_err_t       dma_cpl_err;  // the DMA's failed reads, or stray Cpls: Status, AER
-  logic           dma_rd_pend;  // it has reads outstanding
+  msi_src_t dma_msi;  // the DMA's: Reader, Writer, the Writer's restarts
+  msi_src_t int_src;  // who asks for the MSI: cpl_gen drops a source's after its data
+  cpl_err_t dma_cpl_err;  // the DMA's failed reads, or stray Cpls: Status, AER
+  logic     dma_rd_pend;  // it has reads outstanding
 
   tl_top u_tl (
       .clk          (pclk),
@@ -233,23 +233,24 @@ module pcie_core
   );
 
 
-  assign cfg.id         = cfg_tl.id;
-  assign cfg.msi_en     = cfg_tl.msi_en;
-  assign cfg.bme        = cfg_tl.bme;
-  assign cfg.command    = cfg_tl.command;
-  assign cfg.dcommand   = cfg_tl.dcommand;
-  assign cfg.cto_dis    = cfg_tl.cto_dis;
-  assign cfg.rd_sent    = cfg_tl.rd_sent;
-  assign cfg.rd_drop    = cfg_tl.rd_drop;
-  assign cfg.rd_tag     = cfg_tl.rd_tag;
-  assign cfg.wr_drop    = cfg_tl.wr_drop;
-  assign cfg.fc_nph     = cfg_tl.fc_nph;
-  assign cfg.nph_in     = cfg_tl.nph_in;
-  assign cfg.int_rdy    = cfg_tl.int_rdy;
+  assign cfg.id       = cfg_tl.id;
+  assign cfg.msi_en   = cfg_tl.msi_en;
+  assign cfg.bme      = cfg_tl.bme;
+  assign cfg.command  = cfg_tl.command;
+  assign cfg.dcommand = cfg_tl.dcommand;
+  assign cfg.cto_dis  = cfg_tl.cto_dis;
+  assign cfg.rd_sent  = cfg_tl.rd_sent;
+  assign cfg.rd_drop  = cfg_tl.rd_drop;
+  assign cfg.rd_tag   = cfg_tl.rd_tag;
+  assign cfg.wr_drop  = cfg_tl.wr_drop;
+  assign cfg.fc_nph   = cfg_tl.fc_nph;
+  assign cfg.nph_in   = cfg_tl.nph_in;
+  assign cfg.int_rdy  = cfg_tl.int_rdy;
   logic  db_msi_req;  // msi_doorbell's
-  assign int_src.rd     = dma_msi_req[0];
-  assign int_src.wr     = dma_msi_req[1];
-  assign int_src.soc    = cfg.int_req | db_msi_req;
+  always_comb begin
+    int_src     = dma_msi;
+    int_src.soc = cfg.int_req | db_msi_req;
+  end
   assign cfg_tl.int_req = int_src.rd | int_src.wr | int_src.soc;
 
   // top_pkg's sizes (Sizes: one knob); the retry buffer checks its own
@@ -293,7 +294,7 @@ module pcie_core
         .rst_n      (core_rst_n),
         .cfg        (cfg_tl),
         .link_up    (dll_up),
-        .msi_req    (dma_msi_req),
+        .msi        (dma_msi),
         .cpl_err    (dma_cpl_err),
         .rd_pend    (dma_rd_pend),
         .link_cnt   (link_cnt),
@@ -342,7 +343,7 @@ module pcie_core
     assign unused_dma = ^{dma_src.tready, dma_snk.tdata, dma_snk.tkeep, dma_snk.tuser,
                           dma_snk.tlast, dma_snk.tvalid};
 
-    assign dma_msi_req = '0;
+    assign dma_msi = '0;
     assign dma_rd_pend = 1'b0;
     assign dm_rx.tdata = tl_rx.tdata;
     assign dm_rx.tkeep = tl_rx.tkeep;

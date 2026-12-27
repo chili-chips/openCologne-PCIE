@@ -175,7 +175,8 @@ module tb_tl_top
     wire        cfg_interrupt_msienable;
     reg         msi_req = 1'b0;  // the user's MSI request, held until cfg_interrupt_rdy
     logic [1:0] dma_msi = '0;  // the DMA's, as dma_csr asks: [0] Reader, [1] Writer
-    assign int_src = '{rd: dma_msi[0], wr: dma_msi[1], soc: msi_req};
+    logic       wr_restart = 1'b0;  // a pulse: the Writer stopped or started (dma_top)
+    assign int_src = '{rd: dma_msi[0], wr: dma_msi[1], wr_restart: wr_restart, soc: msi_req};
 
     trn_compat u_trn_compat (
         .tl_tx        (compat_tx),
@@ -2053,6 +2054,48 @@ module tb_tl_top
         check("lost DMA: Reader and Writer together, the MSI goes", {got, t0[7:0], t1[63:32]},
               {1'b1, 8'h40, 32'h0000_4321});
         check("... lost cleared", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b00);
+        // The driver stops the Writer after a dropped buffer whose IRQ never
+        // came, and starts it again: the next buffer's MSI must go
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        tx_dma = 1'b1;
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0306, 32'h5C00_0000);
+        wait_cycles(100);
+        tx_dma = 1'b0;
+        check("restart: lost set for the DMA", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b10);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        @(posedge clk);
+        #1ns;
+        wr_restart = 1'b1;  // stopped
+        @(posedge clk);
+        #1ns;
+        wr_restart = 1'b0;
+        wait_cycles(20);
+        @(posedge clk);
+        #1ns;
+        wr_restart = 1'b1;  // started
+        @(posedge clk);
+        #1ns;
+        wr_restart = 1'b0;
+        check("restart: lost cleared", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b00);
+        dma_msi = 2'b10;
+        tx_wait(2000, got);
+        check("restart: next buffer's MSI goes", {got, t0[7:0], t1[63:32]}, {1'b1, 8'h40, 32'h0000_4321});
+        // a SOC drop stays: no restart for the SOC
+        cfg_write(10'h001, 4'b0011, 32'h0000_0002);
+        atx_mwr32(32'h8000_0300, 32'h5A5A_0307, 32'h5C00_0000);
+        wait_cycles(100);
+        cfg_write(10'h001, 4'b0011, 32'h0000_0006);
+        @(posedge clk);
+        #1ns;
+        wr_restart = 1'b1;
+        @(posedge clk);
+        #1ns;
+        wr_restart = 1'b0;
+        check("restart: the SOC's lost kept", {dut.u_cpl_gen.lost.dma, dut.u_cpl_gen.lost.soc}, 2'b01);
+        n = msi_rdys;
+        msi_req = 1'b1;
+        expect_no_tx(300);
+        check("restart: SOC request, no MSI", msi_rdys - n, 1);
         // MSI Enable 0 clears lost, as msi_pend
         cfg_write(10'h001, 4'b0011, 32'h0000_0002);
         tx_dma = 1'b1;

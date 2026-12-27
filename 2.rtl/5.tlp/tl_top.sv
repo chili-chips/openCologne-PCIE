@@ -52,7 +52,8 @@ module tl_top
     input cpl_err_t cpl_err,  // its failed reads, Unexpected Completions: Status, AER
     input logic     rd_pend,  // it has reads outstanding: Transactions Pending
 
-    // who asks for the MSI on cfg.int_req: the SOC, msi_doorbell, the DMA
+    // who asks for the MSI on cfg.int_req: the SOC, msi_doorbell, the DMA;
+    // and the Writer's restarts (cpl_gen lost)
     input msi_src_t int_src,
 
     // the link counters (link_counters), for configuration space

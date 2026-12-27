@@ -77,7 +77,7 @@ module tb_dma_split
       .rst_n      (rst_n),
       .cfg        (cfg),
       .link_up    (1'b1),
-      .msi_req    (  /*LINT:OK*/),
+      .msi        (  /*LINT:OK*/),
       .cpl_err    (  /*LINT:OK*/),
       .rd_pend    (  /*LINT:OK*/),
       .link_cnt   ('0),

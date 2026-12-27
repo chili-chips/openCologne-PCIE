@@ -16,7 +16,7 @@
 //   clock a request we answer is taken (cpl_due): its Completion goes first.
 //   An MSI asked for while Bus Master Enable is 0 waits (msi_pend), unless
 //   the data it follows was dropped. Data dropped before the request came
-//   drops that source's next MSI (lost).
+//   drops that source's next MSI (lost), unless the Writer restarts first.
 //==========================================================================
 
 module cpl_gen
@@ -336,7 +336,11 @@ module cpl_gen
   // DMA MSI, nor the other way round.
   // lost clears:
   // - with a request of that source, sent or dropped;
-  // - with MSI Enable 0, as msi_pend.
+  // - with MSI Enable 0, as msi_pend;
+  // - the Writer's, when it is stopped or started (wr_restart). The driver
+  //   reprograms it then, so the next buffer is new data. This beats a drop
+  //   in the same clock: no new MemWr is queued yet.
+  // The SOC and msi_doorbell have no stop or start: their lost waits for a request.
   // A request with the Reader's IRQ always goes: no posted data of its own.
   // A drop ahead of a waiting MSI that reports that source sets nothing: that
   // MSI is lost already (msi_lost). msi_who: the sources msi_ahead covers.
@@ -378,6 +382,9 @@ module cpl_gen
     else begin
       lost.dma <= (lost.dma & ~(int_rdy & ask.dma)) | (app_p_drop.dma & ~(p_ahead & who_now.dma));
       lost.soc <= (lost.soc & ~(int_rdy & ask.soc)) | (app_p_drop.soc & ~(p_ahead & who_now.soc));
+      if (int_src.wr_restart) begin
+        lost.dma <= 1'b0;
+      end
     end
   end
 

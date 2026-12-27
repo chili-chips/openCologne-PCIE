@@ -469,9 +469,10 @@ package tl_pkg;
 
   // Who asks for the MSI on cfg_if int_req (cpl_gen), by the data it reports
   typedef struct packed {
-    logic rd;   // [2]   the DMA Reader: no posted data of its own
-    logic wr;   // [1]   the DMA Writer: after its MemWr (tx_src_t dma)
-    logic soc;  // [0]   the SOC or msi_doorbell (tx_src_t soc)
+    logic rd;          // [3]   the DMA Reader: no posted data of its own
+    logic wr;          // [2]   the DMA Writer: after its MemWr (tx_src_t dma)
+    logic wr_restart;  // [1]   a pulse: the Writer stopped or started, no request
+    logic soc;         // [0]   the SOC or msi_doorbell (tx_src_t soc)
   } msi_src_t;
 
   typedef struct packed {
