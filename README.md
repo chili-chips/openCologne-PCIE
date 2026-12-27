@@ -125,7 +125,7 @@ On the board: [Load the bitstream](4.build/README.md#load-the-bitstream).
   <a href="https://canva.link/vyykwt6k7odhs3t" target="_blank" rel="noopener"><img width="70%" alt="ULX5M-M2 promo video (click to watch with sound)" src="0.doc/1.pcb/Intergalaktik-ULX5M.png"></a>
 </div>
 
-Our M.2 card is the [ULX5M-M2](1.pcb/README.md) by [Intergalaktik](https://intergalaktik.eu) and [Radiona](https://radiona.org) ([sources](https://github.com/intergalaktik/ulx5m-m2)). The slot card is in [1.pcb](1.pcb/README.md#pcie-edgeslot-card). How we test them: [Hosts](#hosts).
+Our M.2 card is the [ULX5M-M2](1.pcb/README.md) by [Intergalaktik](https://intergalaktik.eu) and [Radiona](https://radiona.org) ([sources](https://github.com/intergalaktik/ulx5m-m2)). The slot card is in [1.pcb](1.pcb/README.md#pcie-edgeslot-card), and so is the [ULX5M-GS](1.pcb/README.md#cm4-module-ulx5m-gs) CM4 module. How we test them: [Hosts](#hosts).
 
 --------------------
 

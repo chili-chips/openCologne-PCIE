@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Pins for top (2.rtl/top.sv) on the Intergalaktik ULX5M-GS module, v005
+#   (https://github.com/intergalaktik/ulx5m-gs), from its KiCad PCB. The SerDes
+#   pins and REFCLK are fixed by the chip and need no entry.
+#   Use: BOARD=gs bash run-pnr.sh (with top.GS.sdc: board clock 25 MHz)
+#
+#   Board setup (run-pnr.sh prints these lines):
+#   - Carrier: a CM4-format module; SerDes and REFCLK reach J1's CM4 PCIe pins. Needs a carrier with a PCIe card edge, e.g. ULX4M-PCIe-IO.
+#   - PERST#: CM4 PCIe_nRST (J1 pin 9) is not routed to the GateMate. BTN1 stands in: press and release to reset the link. A host reset does not reach the core.
+#   - CLKREQ#: CM4 PCIe_CLK_nREQ (J1 pin 2) is not routed to the GateMate. clkreq_n drives LED7 instead (held low, so dark).
+#   - REFCLK: X2 (100 MHz) shares SER_CLK with the host's PCIe_CLK (C136/C137). Remove X2 to use the host's common clock.
+#   - VDD_CORE: ships at 0.9 V. Set it to 1.1 V for the speed build (SPEED_MODE must match the board).
+#   - LEDs: active high on the PCB. litex-boards has them active low and LED4-LED7 swapped in pairs.
+#==========================================================================
+
+Pin_in  "clk_brd"  Loc = "IO_SB_A8" | SCHMITT_TRIGGER=true;  # CLK0, CLK_25MHz (Y1)
+Pin_in  "perst_n"  Loc = "IO_EA_B4" | PULLUP=true;           # BTN1, low when pressed: PERST#
+Pin_out "clkreq_n" Loc = "IO_SB_A3" | DRIVE=12;              # LED7: CLKREQ# held low, so dark
+Pin_out "link_up"  Loc = "IO_SB_A0" | DRIVE=12;              # LED0, active high
+Pin_out "fw_pass"  Loc = "IO_SB_B0" | DRIVE=12;              # LED1, active high
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 27, 2026
+# -----------------------------------------------------------------------------

@@ -15,6 +15,8 @@
 #          the board the RTL runs on (Goran Mahovlic's pinout, 25 MHz CLK0)
 #     pcie top.PCIE.ccf, top.PCIE.sdc: the Intergalaktik ULX5-PCIe-1x card, with
 #          the host REFCLK routed to the SerDes
+#     gs   top.GS.ccf, top.GS.sdc: the Intergalaktik ULX5M-GS module (v005), in a
+#          carrier with a card edge; its board setup is printed before and after
 #     evb  top.EVB.ccf, top.EVB.sdc: a mock on the GateMate A1 EVB
 #
 #   usage:  bash run-synth.sh && bash run-pnr.sh
@@ -60,7 +62,8 @@ case "$BOARD" in
   evb) CCF=top.EVB.ccf; SDC=top.EVB.sdc ;;
   m2)  CCF=top.M2.ccf;  SDC=top.M2.sdc ;;
   pcie) CCF=top.PCIE.ccf; SDC=top.PCIE.sdc ;;
-  *)   echo "run-pnr: BOARD must be evb, m2 or pcie (got \"$BOARD\")" >&2; exit 2 ;;
+  gs)  CCF=top.GS.ccf;  SDC=top.GS.sdc ;;
+  *)   echo "run-pnr: BOARD must be evb, m2, pcie or gs (got \"$BOARD\")" >&2; exit 2 ;;
 esac
 
 for t in "$NEXTPNR" "$GMPACK"; do
@@ -68,8 +71,18 @@ for t in "$NEXTPNR" "$GMPACK"; do
 done
 [ -f "$W/top.json" ] || { echo "run-pnr: no $W/top.json, run run-synth.sh first" >&2; exit 2; }
 
+# A board with caveats lists them in its .ccf, under "Board setup": print them
+# before P&R and again next to the result, so they are not scrolled away.
+board_setup() {
+  local notes
+  notes=$(sed -n '/^#   Board setup/,/^#====/p' "$HERE/$CCF" | sed -n 's/^#   - /  - /p')
+  [ -n "$notes" ] && printf 'run-pnr: %s board setup:\n%s\n' "$BOARD" "$notes"
+  return 0
+}
+
 cd "$W"
 echo "run-pnr: BOARD=$BOARD, SPEED_MODE=$SPEED_MODE, $CCF, $SDC, $("$NEXTPNR" --version 2>&1 | grep -o 'Version [^)]*')"
+board_setup
 # shellcheck disable=SC2086  # PNR_OPTS is several options
 "$NEXTPNR" --device CCGM1A1 --json top.json --vopt ccf="$HERE/$CCF" --sdc "$HERE/$SDC" \
   --vopt out=top.txt --vopt fpga_mode=$MODE_N $PNR_OPTS --seed "$SEED" --report report.json -l nextpnr.log >/dev/null 2>&1
@@ -81,6 +94,7 @@ if [ $rc -ne 0 ]; then
 fi
 grep -E 'Max frequency for clock|Device utilisation' -A0 nextpnr.log | sed 's/^Info: //'
 "$GMPACK" --reset top.txt top.bit || { echo "run-pnr: gmpack failed" >&2; exit 1; }
+board_setup
 echo "run-pnr: done, $W/top.bit"
 
 # -----------------------------------------------------------------------------
