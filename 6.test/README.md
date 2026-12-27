@@ -8,6 +8,57 @@ Tests of our EndPoint on a board, run from the Linux host it plugs into (a Raspb
 | [`1.sw/host/test-ep-link-test.sh`](1.sw/host/test-ep-link-test.sh) | `ep-link-test` against a mock sysfs tree, no board needed: each fault (a dead EP, a retrain, an uncorrectable error, ...) must fail it |
 | [`1.sw/host/dma-frame-test.c`](1.sw/host/dma-frame-test.c) | the [DMA test](#dma-test-plus_dma_test): frames both ways over LitePCIe's DMA, every pixel checked; a live picture for ffplay |
 
+## Interoperability with Artix7-RC
+
+Two open-source PCIe cores now talk to each other on a board, with no vendor IP on either side. The Root Complex is [openPCIE](https://github.com/chili-chips/openpcie) on its Artix-7 card (A7RC); the EndPoint is ours, on Goran Mahovlic's ULX5M-M2 GateMate card. Both plug into the openPCIE backplane, and the link runs at Gen1 x1. Anes built the test and ran it; what follows is his report.
+
+| Access | Both directions | Notes |
+|---|---|---|
+| Singular PIO | ✅ | |
+| Burst PIO | ✅ | |
+| DMA | ✅ | about 220 MB/s |
+| Stress test, 34 min | ✅ | 355.5 GB, 4.2 million pictures: no wrong data, no link errors, no link drop |
+
+### The demo
+
+https://github.com/user-attachments/assets/f797f828-c7e3-4fb3-9055-e3a540eb5fa5
+
+<div align="center"><em>A picture sent from a laptop to a PC over PCIe, then the time the transfer took</em></div>
+
+https://github.com/user-attachments/assets/585f892f-5c29-4923-8574-7efc91bda52b
+
+<div align="center"><em>Drawn on the laptop, shown on the PC as it is drawn</em></div>
+
+https://github.com/user-attachments/assets/85978007-eaf3-4217-bedc-adbfc52175f3
+
+<div align="center"><em>A small game played on the laptop, every frame sent to the PC over PCIe</em></div>
+
+- The laptop connects only to the Artix-7 (JTAG), the PC only to the GateMate (through a Pico). The only data path between the two boards is PCIe.
+- There is one program on each side. A double-click loads the FPGA and brings up the link.
+- On the laptop you choose a picture, choose DMA, Burst PIO or Singular PIO, and press Send. The picture shows up on the PC, with the time the PCIe transfer took.
+
+### The stress test
+
+The demo is for show. The 34-minute run is a separate test that loops by itself:
+
+1. The RISC-V in the Artix-7 runs round after round. The GateMate generates pictures and writes them by DMA into the Artix-7's memory, then reads them back and checks them.
+2. A comparator in the GateMate checks every pixel against what it should be, and counts the errors.
+3. Five counters watch the link itself: code errors, Naks, Recoveries, replay timeouts and link drops.
+4. At the end the Artix-7 flips one bit on purpose, and the comparator must find exactly that one. That proves the check works.
+
+JTAG only starts the test and reads the results at the end.
+
+**Spread spectrum ([#82](https://github.com/chili-chips/openCologne-PCIE/issues/82)).** An earlier 31-minute run had 1,025 link errors: some packets were replayed, and the link retrained 4 times. It never went down, and no data arrived wrong. The cause was spread spectrum on the backplane's REFCLK (pin `SS_SEL_TRI` of the clock generator), which the GateMate SerDes PLL did not track well. With `PLL_CI` raised from 1 to 4, every counter stayed at zero for the whole 34 minutes.
+
+**Why CI, a classic control problem.** The SerDes PLL is all-digital: it measures the phase error, filters it, and steers its oscillator ([4.build](../4.build/README.md)). The filter is a PI controller:
+
+| Term | Acts on | Role |
+|---|---|---|
+| CP, proportional | the phase error now | quick correction of each step |
+| CI, integral | the error summed over time | pulls the frequency onto the reference, and follows it when it moves |
+
+Spread spectrum sweeps the REFCLK down by up to 5000 ppm and back, about 31,500 times a second: a moving target. With CI 1 the integral path was too slow to follow it. The phase error piled up until bits landed wrong. CI 4 follows the sweep. The price is the usual one: a stronger integral term filters less of the reference's own jitter and, set too high, overshoots and rings. Cologne Chip's default is 3; how CI scales is not in the datasheet, so 4 is a measured value, not a computed one (asked on #82).
+
 ## Test and debug features
 
 What finds a fault, and what proves there is none. ✅ done, 🟠 partly, ⬜ planned.
