@@ -1,12 +1,16 @@
-#
 # SPDX-FileCopyrightText: 2025 Miodrag Milanovic <mmicko@gmail.com>
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-# Intergalaktik ULX5M-M2, v002: an M.2 card (https://github.com/intergalaktik/ulx5m-m2).
-# In the form of litex-boards' intergalaktik_ulx5m_gs.py. PCIe, clock and LEDs as
-# 4.build/hw_build/top.M2.ccf; the SDRAM's pins from the KiCad PCB.
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Intergalaktik ULX5M-M2, v002: an M.2 card (https://github.com/intergalaktik/ulx5m-m2).
+#   In the form of litex-boards' intergalaktik_ulx5m_gs.py. PCIe, clock and LEDs as
+#   4.build/hw_build/top.M2.ccf; the SDRAM's pins from the KiCad PCB.
+#==========================================================================
 
 from litex.build.generic_platform import *
 from litex.build.colognechip.platform import CologneChipPlatform
@@ -60,3 +64,10 @@ class Platform(CologneChipPlatform):
 
     def create_programmer(self, cable="dirtyJtag"):
         return OpenFPGALoader(cable=cable)
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 24, 2026
+# -----------------------------------------------------------------------------

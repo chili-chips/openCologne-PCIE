@@ -1,13 +1,17 @@
-#
 # SPDX-FileCopyrightText: 2025 Miodrag Milanovic <mmicko@gmail.com>
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-# Intergalaktik ULX5M-GS, v005: a CM4-format module (https://github.com/intergalaktik/ulx5m-gs).
-# Based on litex-boards' intergalaktik_ulx5m_gs.py; pins checked against the KiCad PCB. The LEDs
-# are active high on the PCB. PCIe as 4.build/hw_build/top.GS.ccf, whose "Board setup" applies:
-# a carrier with a PCIe card edge, X2 removed for the host's REFCLK, VDD_CORE set to 1.1 V.
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   Intergalaktik ULX5M-GS, v005: a CM4-format module (https://github.com/intergalaktik/ulx5m-gs).
+#   Based on litex-boards' intergalaktik_ulx5m_gs.py; pins checked against the KiCad PCB. The LEDs
+#   are active high on the PCB. PCIe as 4.build/hw_build/top.GS.ccf, whose "Board setup" applies:
+#   a carrier with a PCIe card edge, X2 removed for the host's REFCLK, VDD_CORE set to 1.1 V.
+#==========================================================================
 
 from litex.build.generic_platform import *
 from litex.build.colognechip.platform import CologneChipPlatform
@@ -62,3 +66,10 @@ class Platform(CologneChipPlatform):
 
     def create_programmer(self, cable="dirtyJtag"):
         return OpenFPGALoader(cable=cable)
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 24, 2026
+# -----------------------------------------------------------------------------
