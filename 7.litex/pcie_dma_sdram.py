@@ -5,22 +5,26 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-"""pcie_dma_sdram.py: LiteX SoC on the ULX5M-GS, ULX5M-M2 or ULX5-PCIe-1x (--board):
-the host's DMA through the card's SDRAM. No CPU: BAR0 reaches LiteX's CSRs
-(with_bar0_bus), so the host can set the SDRAM up; the DMA Reader's data goes into the
-SDRAM (LiteDRAMFIFO) and comes back out to the DMA Writer. Once the host has set the
-SDRAM up, `litepcie_util -e dma_test` checks the data through it.
-
-Based on litex-boards' intergalaktik_ulx5m_gs.py (CRG; Copyright (c) 2025 Miodrag
-Milanovic, BSD-2-Clause). The boards' pins: platforms/.
-
-Run from the repo root:
-  python3 7.litex/pcie_dma_sdram.py build/m2                        # Verilog only
-  python3 7.litex/pcie_dma_sdram.py build/m2 --build                # + Yosys, nextpnr, bitstream
-  python3 7.litex/pcie_dma_sdram.py build/m2 --load                 # load the bitstream (SRAM)
-  python3 7.litex/pcie_dma_sdram.py build/pcie --board pcie --build # another board: gs, m2, pcie
-  python3 7.litex/pcie_dma_sdram.py build/m2 PLUS_DMA_ADDR64=1 ...  # more top_pkg settings
-"""
+#==========================================================================
+# openCologne-PCIE * NLnet-sponsored open-source implementation
+#--------------------------------------------------------------------------
+# Description:
+#   LiteX SoC on the ULX5M-GS, ULX5M-M2 or ULX5-PCIe-1x (--board):
+#   the host's DMA through the card's SDRAM. No CPU: BAR0 reaches LiteX's CSRs
+#   (with_bar0_bus), so the host can set the SDRAM up; the DMA Reader's data goes into the
+#   SDRAM (LiteDRAMFIFO) and comes back out to the DMA Writer. Once the host has set the
+#   SDRAM up, `litepcie_util -e dma_test` checks the data through it.
+#
+#   Based on litex-boards' intergalaktik_ulx5m_gs.py (CRG; Copyright (c) 2025 Miodrag
+#   Milanovic, BSD-2-Clause). The boards' pins: platforms/.
+#
+#   Run from the repo root:
+#     python3 7.litex/pcie_dma_sdram.py build/m2                        # Verilog only
+#     python3 7.litex/pcie_dma_sdram.py build/m2 --build                # + Yosys, nextpnr, bitstream
+#     python3 7.litex/pcie_dma_sdram.py build/m2 --load                 # load the bitstream (SRAM)
+#     python3 7.litex/pcie_dma_sdram.py build/pcie --board pcie --build # another board: gs, m2, pcie
+#     python3 7.litex/pcie_dma_sdram.py build/m2 PLUS_DMA_ADDR64=1 ...  # more top_pkg settings
+#==========================================================================
 
 import os
 import sys
@@ -85,12 +89,13 @@ class _CRG(LiteXModule):
 
 class BaseSoC(SoCMini):
     def __init__(self, settings, build_dir, board="m2", sys_clk_freq=31.25e6, speed_mode="speed",
-        bank_machines = None,
+        bank_machines = 2,
         fifo_words    = 2**20,
         ):
         platform = BOARDS[board]()
 
-        # the core supply's delays and the static placer
+        # the core supply's delays and the static placer. _pnr_opts is LiteX-internal:
+        # the peppercorn toolchain has no public option for nextpnr's flags
         platform.toolchain._pnr_opts += f"--vopt fpga_mode={SPEED_MODES[speed_mode]} --placer static "
 
         # CRG
@@ -152,8 +157,8 @@ def main():
     parser.add_argument("--sys-clk-freq", default=31.25e6, type=float, help="sys clock (default 31.25e6)")
     parser.add_argument("--speed-mode", default="speed", choices=sorted(SPEED_MODES),
         help="The board's core supply: speed (1.1 V, default), economy (1.0 V), lowpower (0.9 V)")
-    parser.add_argument("--bank-machines", default=None, type=int, choices=[1, 2, 4],
-        help="LiteDRAM's bank machines (default: one a bank, 4)")
+    parser.add_argument("--bank-machines", default=2, type=int, choices=[1, 2, 4],
+        help="LiteDRAM's bank machines (default 2; 4 is one a bank)")
     parser.add_argument("--seed", default=1, type=int, help="nextpnr's seed")
     parser.add_argument("--timing-allow-fail", action="store_true",
         help="Write the bitstream even when timing fails")
@@ -180,3 +185,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# -----------------------------------------------------------------------------
+# Project:     openCologne-PCIE
+# Description: NLnet-sponsored open-source implementation
+# Version:     1.0
+# Date:        Dec 24, 2026
+# -----------------------------------------------------------------------------
