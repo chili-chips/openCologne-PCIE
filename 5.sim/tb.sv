@@ -334,6 +334,26 @@ module tb #(
       .host_rx                           (up)
     );
 
+    // BAR0's soc_if (BAR0_SOC_IF 1), as in top: a memory model with
+    // SOC_USER_MODEL (the 3-BAR test), else a tie-off
+    logic       ep_pclk;
+    logic       ep_core_rst_n;
+
+    soc_if bar0_soc (
+      .arst_n                            (ep_core_rst_n),
+      .clk                               (ep_pclk)
+    );
+
+`ifdef SOC_USER_MODEL
+    soc_user_model u_bar0_user (.bus (bar0_soc));
+`else
+    assign bar0_soc.rdy  = 1'b1;
+    assign bar0_soc.rdat = '0;
+
+    logic       unused_bar0;  // the requests, not used by the tie-off
+    assign unused_bar0 = ^{bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat};
+`endif
+
     pcie_top dut
     (
       .clk_brd                           (clk_brd),
@@ -344,7 +364,9 @@ module tb #(
       .rst_pipe_n                        (),
       .dll_up                            (link_up),
       .fw_pass                           (fw_pass),
-      .core_rst_n                        (),
+      .pclk                              (ep_pclk),
+      .core_rst_n                        (ep_core_rst_n),
+      .bar0_soc                          (bar0_soc),
       .dma_src                           (dma_src),
       .dma_snk                           (dma_snk)
     );

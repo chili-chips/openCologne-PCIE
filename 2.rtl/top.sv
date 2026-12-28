@@ -76,21 +76,26 @@ module top
   assign unused_dma_user = ^{dma_src.tdata, dma_src.tkeep, dma_src.tuser, dma_src.tlast,
                              dma_src.tvalid, dma_snk.tready};
 
-  logic pclk;
-  logic core_rst_n;
+  logic pclk;  // PCLK from pcie_top, for bar0_soc
+  logic core_rst_n;  // the core's reset, PCLK: bar0_soc's reset
 
   // The user's logic behind BAR0's hw_pio (BAR0_SOC_IF 1). Here a tie-off:
-  // every request ends at once, reads give 0, writes are lost
+  // every request ends at once, reads give 0, writes are lost. The 3-BAR
+  // test puts a memory model in its place (SOC_USER_MODEL)
   soc_if bar0_soc (
       .arst_n (core_rst_n),
       .clk    (pclk)
   );
 
+`ifdef SOC_USER_MODEL
+  soc_user_model u_bar0_user (.bus (bar0_soc));
+`else
   assign bar0_soc.rdy  = 1'b1;
   assign bar0_soc.rdat = '0;
 
   logic  unused_bar0;  // the requests, not used by the tie-off
   assign unused_bar0 = ^{bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat};
+`endif
 
   pcie_top u_pcie_top (
       .clk_brd    (clk_brd),
@@ -107,7 +112,6 @@ module top
       .dma_src    (dma_src),
       .dma_snk    (dma_snk)
   );
-
 
 endmodule : top
 
