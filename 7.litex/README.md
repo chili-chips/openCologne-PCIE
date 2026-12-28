@@ -7,7 +7,7 @@ The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#3
 - **Done:** every `top_pkg` setting is a LiteX option ([`top_pkg_gen.py`](top_pkg_gen.py)), and [`litepcie_gatemate`](../2.rtl/litepcie_gatemate.sv) gives the EP flat ports for Migen's `Instance`.
 - **Done:** the gasket, [`litepcie_gatemate.py`](litepcie_gatemate.py): `litepcie_gatemate` in a LiteX SoC, the DMA's streams crossed to `sys`, and the driver's headers.
 - **Done:** BAR0 to LiteX's bus ([below](#bar0-to-litexs-bus)): the host's BAR0 requests past BAR0's RAM as a Wishbone master.
-- **In progress:** Example 1, host DMA to SDRAM on the ULX5M-M2 and ULX5-PCIe-1x ([below](#example-1-host-dma-to-sdram-on-the-ulx5m-m2)).
+- **In progress:** Example 1, host DMA to SDRAM on the ULX5M-GS, ULX5M-M2 and ULX5-PCIe-1x ([below](#example-1-host-dma-to-sdram-on-the-ulx5m-m2)).
 - **Next:** the SDRAM's setup by the host over BAR0, then Example 2, eduBOS5 in charge (`PLUS_EDUBOS5 = 1`). The first PHY wrapper ([#60](https://github.com/chili-chips/openCologne-PCIE/pull/60), closed) stacked LitePCIe's endpoint and DMA on the core; this replaces it. We offered it upstream ([litepcie#271](https://github.com/enjoy-digital/litepcie/issues/271)).
 
 ## Files
@@ -16,7 +16,8 @@ The plan: our core as LitePCIe for GateMate, so LiteX gets PCIE on GateMate ([#3
 |---|---|
 | [`litepcie_gatemate.py`](litepcie_gatemate.py) | `LitePCIeGateMate`, the gasket: `litepcie_gatemate` as an `Instance`, its sources and the build's `top_pkg.sv`; the DMA's streams as `source` (host to card) and `sink` (card to host) in `sys`, through clock-crossing FIFOs in block RAM; BAR0 as a Wishbone master, `bar0_bus` (`SocIfToWishbone`); `cd_pcie`; a `link_status` CSR; `generate_software()`, the driver's `csr.h` and `soc.h` |
 | [`top_pkg_gen.py`](top_pkg_gen.py) | each literal `localparam` of [`top_pkg`](../2.rtl/top_pkg.sv) as a `--pcie-<name>` option; writes the build's own `top_pkg.sv` with the values given. `--list` shows them |
-| [`ulx5m_m2_dma_sdram.py`](ulx5m_m2_dma_sdram.py) | Example 1: a LiteX SoC on the ULX5M-M2 or the ULX5-PCIe-1x, no CPU: the DMA's data through the SDRAM (`LiteDRAMFIFO`), BAR0 to the CSRs |
+| [`pcie_dma_sdram.py`](pcie_dma_sdram.py) | Example 1: a LiteX SoC with no CPU, on the ULX5M-GS, ULX5M-M2 or ULX5-PCIe-1x: the DMA's data through the SDRAM (`LiteDRAMFIFO`), BAR0 to the CSRs |
+| [`platforms/`](platforms) | one LiteX platform file a board, as in litex-boards: its pins and SDRAM module |
 | [`../2.rtl/litepcie_gatemate.sv`](../2.rtl/litepcie_gatemate.sv) | `phy_top` and `pcie_top`, as `top` has them, with flat ports: clocks and resets, `fw_pass`, the DMA's streams `dma_src` and `dma_snk` |
 | [`../2.rtl/litepcie_gatemate.filelist`](../2.rtl/litepcie_gatemate.filelist) | its sources, in compile order; the SerDes model's `synth.filelist` comes after it, as for `top` |
 
@@ -85,25 +86,52 @@ self.bus.add_master(name="pcie_bar0", master=self.pcie.bar0_bus)
 
 ## Example 1: host DMA to SDRAM on the ULX5M-M2
 
-[`ulx5m_m2_dma_sdram.py`](ulx5m_m2_dma_sdram.py): a LiteX SoC with no CPU. The DMA Reader's words go into the card's SDRAM and come back out to the DMA Writer, so LitePCIe's external-loopback test runs through it. BAR0 reaches LiteX's CSRs (`with_bar0_bus`, `bar0_base` the CSR region), so the host can set the SDRAM up.
+[`pcie_dma_sdram.py`](pcie_dma_sdram.py): a LiteX SoC with no CPU. The DMA Reader's words go into the card's SDRAM and come back out to the DMA Writer, so LitePCIe's external-loopback test runs through it. BAR0 reaches LiteX's CSRs (`with_bar0_bus`, `bar0_base` the CSR region), so the host can set the SDRAM up.
 
 ```
 host → DMA Reader → pcie.source → LiteDRAMFIFO (SDRAM, 8 MB ring) → pcie.sink → DMA Writer → host
 ```
 
-- **CRG** as litex-boards' `intergalaktik_ulx5m_gs.py`: `sys` (30 MHz) and `sys_ps` (90° later) from the 25 MHz board clock, the SDRAM's clock from `sys_ps` through a `DDROutput`. Without its `CC_USR_RSTN`: the gasket has the chip's one.
-- **SDRAM:** 64 MB, 16 bits wide: IS42S16320D on the ULX5M-M2, IS42VM16320E on the ULX5-PCIe-1x; `GENSDRPHY`, LiteDRAM's `IS42S16320`. The pins are the same on both cards, from their KiCad boards ([ulx5m-m2](https://github.com/intergalaktik/ulx5m-m2), [ulx5-PCIe-1x](https://github.com/intergalaktik/ulx5-PCIe-1x)). The ULX5M-GS has others.
-- **Boards:** `--board m2` (default) or `--board pcie`, the ULX5-PCIe-1x slot card. Only PERST# and CLKREQ# differ: `IO_SA_A1` and `IO_SA_B3` ([`top.M2.ccf`](../4.build/hw_build/top.M2.ccf)), or `IO_SB_A1` and `IO_SB_B3` ([`top.PCIE.ccf`](../4.build/hw_build/top.PCIE.ccf)). LED0 (`IO_EB_A7`) is the data link up, LED1 (`IO_EB_B6`) PASS.
+- **CRG** as litex-boards' `intergalaktik_ulx5m_gs.py`: `sys` (31.25 MHz) and `sys_ps` (90° later) from the 25 MHz board clock, the SDRAM's clock from `sys_ps` through a `DDROutput`. Without its `CC_USR_RSTN`: the gasket has the chip's one.
+- **SDRAM:** 64 MB, 16 bits wide, on all three boards; `GENSDRPHY`, LiteDRAM's `IS42S16320`. Pins from the boards' KiCad files.
+- **Boards** (`--board`), each a file in [`platforms/`](platforms). A new one is a file there and a line in the script's `BOARDS`:
+
+  | `--board` | Board | PERST#, CLKREQ# | LED0 (link up), LED1 (PASS) | SDRAM |
+  |---|---|---|---|---|
+  | `gs` | ULX5M-GS | BTN1 `IO_EA_B4`, LED7 `IO_SB_A3`: neither is routed. See "Board setup" in [`top.GS.ccf`](../4.build/hw_build/top.GS.ccf) | `IO_SB_A0`, `IO_SB_B0` | IS42VM16320E |
+  | `m2` (default) | ULX5M-M2 | `IO_SA_A1`, `IO_SA_B3` | `IO_EB_A7`, `IO_EB_B6` | IS42S16320D |
+  | `pcie` | ULX5-PCIe-1x | `IO_SB_A1`, `IO_SB_B3` | `IO_EB_A7`, `IO_EB_B6` | IS42VM16320E |
+
 - **The SDRAM FIFO** has no bypass: every word goes through the SDRAM. Its ports are 64-bit; the crossbar converts to the SDRAM's 16 bits. A full FIFO holds the Reader: nothing is lost.
-- **Rate:** the SDRAM's one 16-bit bus at 30 MHz peaks at 60 MB/s, shared by the FIFO's writes and reads, so under 30 MB/s (0.24 Gbps) each way. The DMA does ~225 MB/s: the SDRAM caps this example.
+- **Rate:** the SDRAM's one 16-bit bus at 31.25 MHz peaks at 62.5 MB/s, shared by the FIFO's writes and reads, so under 31 MB/s (0.25 Gbps) each way. The DMA does ~225 MB/s: the SDRAM caps this example.
+- **Size:** no L2 cache (`l2_cache_size` 0: it serves a CPU, and there is none) and 2-word buffers around the SDRAM FIFO. GateMate has no LUT RAM, so small FIFOs become flip-flops and muxes. The LiteX side alone, our core a black box, after Yosys:
+
+  | LiteX side | LUTs | MX2 + MX4 | Flip-flops | 20K / 40K RAMs |
+  |---|---|---|---|---|
+  | 8 KB L2 cache, 16-word buffers | 3,025 | 5,752 | 16,661 | 17 / 3 |
+  | no L2 cache, 16-word buffers | 2,190 | 2,078 | 6,146 | 1 / 3 |
+  | no L2 cache, 2-word buffers | 2,083 | 1,564 | 4,336 | 1 / 3 |
+  | the same, 2 bank machines (now) | 1,830 | 1,443 | 3,893 | 1 / 3 |
+
+  With the cache and the 16-word buffers, the whole design took 47,938 `CPE_LT`, 117% of the CCGM1A1.
+- **Timing:** `sys` and PCLK both need 31.25 MHz. The build stops when one misses it (`--timing-allow-fail` writes the bitstream anyway). It uses the static placer, as `run-pnr.sh`; `--seed` tries another placement.
+
+  LiteDRAM has 2 bank machines for the SDRAM's 4 banks (`--bank-machines`): a shorter command arbitration, but fewer rows open at once, which may cost some rate (not measured). After routing, on the ULX5-PCIe-1x, `speed` mode:
+
+  | Bank machines | `sys`, seeds 1 / 2 / 3 | PCLK, seeds 1 / 2 / 3 |
+  |---|---|---|
+  | 4 | 34.62 / 31.08 (fails) / 34.23 MHz | 32.51 / 37.75 / 36.00 MHz |
+  | 2 (default) | 40.97 / 42.41 / 44.07 MHz | 33.07 / 33.60 / 35.93 MHz |
+
+- **Core voltage:** `--speed-mode speed` (default) is for VDD 1.1 V, `economy` 1.0 V, `lowpower` 0.9 V. It sets both nextpnr's delays and the PLL's mode, and must match the board ([4.build](../4.build/README.md#core-voltage)).
 
 Run from the repo root (LiteX master, with LiteDRAM; the firmware built once in `4.build/sw_build`):
 
 ```bash
-python3 7.litex/ulx5m_m2_dma_sdram.py build/m2            # Verilog only
-python3 7.litex/ulx5m_m2_dma_sdram.py build/m2 --build    # + Yosys, nextpnr, bitstream
-python3 7.litex/ulx5m_m2_dma_sdram.py build/m2 --load     # load it (openFPGALoader, --cable, default dirtyJtag)
-python3 7.litex/ulx5m_m2_dma_sdram.py build/pcie --board pcie --build   # the ULX5-PCIe-1x slot card
+python3 7.litex/pcie_dma_sdram.py build/m2            # Verilog only
+python3 7.litex/pcie_dma_sdram.py build/m2 --build    # + Yosys, nextpnr, bitstream
+python3 7.litex/pcie_dma_sdram.py build/m2 --load     # load it (openFPGALoader, --cable, default dirtyJtag)
+python3 7.litex/pcie_dma_sdram.py build/pcie --board pcie --build   # the ULX5-PCIe-1x slot card
 ```
 
 `build/m2/software/litepcie` gets `csr.h` and `soc.h` for LitePCIe's driver and `litepcie_util`. On the host, with the card in its slot:
@@ -116,7 +144,7 @@ python3 7.litex/ulx5m_m2_dma_sdram.py build/pcie --board pcie --build   # the UL
 
 `dma_rate r` alone stops once the 8 MB ring is full, and `dma_rate w` alone gets only what the ring holds: use `rw`.
 
-**Not done yet: the SDRAM's setup.** With no CPU, the host must run LiteDRAM's init sequence over BAR0 first. Until then the SDRAM does not keep the data, so `./litepcie_util -e dma_test`, which checks it, fails.
+**Not done yet: the SDRAM's setup.** With no CPU, the host must run LiteDRAM's init sequence over BAR0 first, before any DMA through the SDRAM. Until then the SDRAM does not keep the data, so `./litepcie_util -e dma_test`, which checks it, fails. `dma_rate rw` does not need it: LiteDRAM's DFII starts under the controller's control, not software's, so the FIFO moves words from reset on. The IS42VM16320E is a mobile SDRAM: its init must also load the extended mode register, which LiteDRAM's SDR sequence does not.
 
 #### References:
 - [Gowin AroraV integration (tested)](https://github.com/enjoy-digital/litepcie/blob/master/litepcie/phy/gw5apciephy.py)
