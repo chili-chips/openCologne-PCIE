@@ -83,6 +83,7 @@ module tl_shadow
       .tx_free (  /*LINT:OK*/),
       .cpl_err('0),
       .rd_pend (1'b0),
+      .int_src ('0),
       .link_cnt ('0),
       .link_cnt_clr (  /*LINT:OK*/),
       .cfg    (cfg)

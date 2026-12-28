@@ -245,13 +245,21 @@ package dll_pkg;
 
   // Credits advertised in InitFC1 and InitFC2: the TL's receive buffers. 0 = infinite.
   localparam fc_hdr_t  INIT_PH   = 8'd8;
-  localparam fc_data_t INIT_PD   = 12'd64;  // 4 MemWr of 256 bytes (Max_Payload_Size)
+  localparam fc_data_t INIT_PD   = 12'd64;  // 4 MemWr of 256 bytes, 2 of 512 (PLUS_MPS512B)
 
   localparam fc_hdr_t  INIT_NPH  = 8'd8;
   localparam fc_data_t INIT_NPD  = 12'd8;
 
   localparam fc_hdr_t  INIT_CPLH = 8'd0;
   localparam fc_data_t INIT_CPLD = 12'd0;
+
+  // Max_Payload_Size in use, coded as in Device Control: it sets
+  // REPLAY_TIMER (Table 3-4). The TL passes it down (tl_pkg pcie_mps_dll)
+  typedef enum logic [1:0] {
+    DLL_MPS_128 = 2'd0,
+    DLL_MPS_256 = 2'd1,
+    DLL_MPS_512 = 2'd2
+  } dll_mps_e;
 
   // Flow-control credit class
   typedef enum logic [1:0] {

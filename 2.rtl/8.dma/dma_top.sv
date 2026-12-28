@@ -32,12 +32,14 @@
 //   LitePCIe's address_width.
 //
 //   Sizes: MPS and MRRS from Device Control, clamped to the buffers: MPS to
-//   PCIE_MPS_BYTES (the Writer), MRRS to 512 bytes (a dma_tags buffer).
+//   PCIE_MPS_BYTES (the Writer), MRRS to DMA_RD_MAX_DW (a dma_tags slot). The
+//   Reader's reads are MRRS long, and dma_tags cuts its buffer into slots
+//   of MRRS.
 //
 //   MSI: LitePCIe's single vector (dma_csr), beside the firmware's MSI on
 //   cfg_if.int_req. The TL sends it behind the posted TLPs queued before
 //   the request (cpl_gen), so after the Writer's last MemWr. The DMA runs
-//   on meanwhile.
+//   on meanwhile. A Writer stop or start clears its dropped data there.
 //==========================================================================
 
 module dma_top
@@ -52,7 +54,7 @@ module dma_top
     // the TL's sideband: our ID, enables, MPS and MRRS, the reads sent, NP credits
     cfg_if.mon         cfg,
     input  logic       link_up,
-    output logic       msi_req,     // to cfg.int_req, held until cfg.int_rdy
+    output msi_src_t   msi,         // rd, wr: to cfg.int_req, until cfg.int_rdy; soc 0
     output cpl_err_t   cpl_err,     // failed reads, to the Status registers
     output logic       rd_pend,     // reads outstanding: Transactions Pending
     input  link_cnt_t  link_cnt,    // link_counters, for the DMA test's record
@@ -73,7 +75,7 @@ module dma_top
 
   // the largest sizes the buffers take, as size codes: a 3-bit compare
   localparam pcie_size_e MPS_TOP  = pcie_size_e'($clog2(PCIE_MPS_BYTES / 128));
-  localparam pcie_size_e MRRS_TOP = pcie_size_e'($clog2(DMA_MAX_DW * 4 / 128));
+  localparam pcie_size_e MRRS_TOP = pcie_size_e'($clog2(DMA_RD_MAX_DW * 4 / 128));
 
   logic [12:0] mps_bytes;
   logic [12:0] mrrs_bytes;
@@ -146,9 +148,12 @@ module dma_top
 
   dma_chan_ctl_t r_ctl, w_ctl;  // each channel's registers
   dma_chan_sta_t r_sta, w_sta;
-  logic r_irq, w_irq, loopback;
-  logic ft_we;  // the DMA test's registers
-  logic [8:0] ft_waddr, ft_raddr;
+  logic        r_irq, w_irq, loopback;
+  logic [1:0]  msi_req;  // dma_csr's: [0] Reader, [1] Writer
+  logic        wr_drop;  // the TL dropped a MemWr, the DMA's or the SOC's: bme_drops
+  assign       wr_drop = cfg.wr_drop.dma | cfg.wr_drop.soc;
+  logic        ft_we;  // the DMA test's registers
+  logic [8:0]  ft_waddr, ft_raddr;
   logic [31:0] ft_wdata, ft_rdata;
 
   dma_csr u_csr (
@@ -173,10 +178,31 @@ module dma_top
       .ft_raddr   (ft_raddr),
       .ft_rdata   (ft_rdata),
       .cpl_err    (cpl_err),
+      .wr_drop    (wr_drop),
+      .rd_drop    (cfg.rd_drop),
       .irqs       ({w_irq, r_irq}),
       .msi_req    (msi_req),
       .msi_rdy    (cfg.int_rdy)
   );
+
+  // The Writer stopped or started: the TL forgets its dropped data (cpl_gen lost)
+  logic w_on;  // w_ctl.enable a clock ago
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      w_on <= 1'b0;
+    end
+    else begin
+      w_on <= w_ctl.enable;
+    end
+  end
+
+  always_comb begin
+    msi            = '0;
+    msi.rd         = msi_req[0];
+    msi.wr         = msi_req[1];
+    msi.wr_restart = w_ctl.enable ^ w_on;
+  end
 
   // ---- Descriptor tables -----------------------------------------------------
 
@@ -248,6 +274,7 @@ module dma_top
       .clk        (clk),
       .rst_n      (rst_n),
       .id         (cfg.id),
+      .mrrs_bytes (mrrs_bytes),
       .to_en      (to_en),
       .sent       (cfg.rd_sent),
       .sent_drop  (cfg.rd_drop),
@@ -399,9 +426,10 @@ module dma_top
   end
 
   dma_tx #(
-      .BURST   (DMA_TX_BURST),
-      .WINDOW  (DMA_TX_WINDOW),
-      .BACKLOG (DMA_TX_BACKLOG)
+      .BURST       (DMA_TX_BURST),
+      .BURST_BYTES (DMA_TX_BURST_BYTES),
+      .WINDOW      (DMA_TX_WINDOW),
+      .BACKLOG     (DMA_TX_BACKLOG)
   ) u_tx (
       .clk        (clk),
       .rst_n      (rst_n),

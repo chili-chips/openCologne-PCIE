@@ -130,7 +130,8 @@ module phy_top
       .PLL_EN_ADPLL_CTRL    (1'b1),
       .PLL_CONFIG_SEL       (1'b1),
       .PLL_REF_SEL          (1'b1),                // PLL: Goran's recipe
-      .PLL_CI               (5'h1),
+      // CI 4: clean with a spread-spectrum REFCLK; CI 1 had link errors (#82)
+      .PLL_CI               (5'h4),
       .PLL_CP               (10'h50),
       .PLL_BISC_MODE        (3'h5),
       // START no longer matters while MIN = MAX: the calibration has one

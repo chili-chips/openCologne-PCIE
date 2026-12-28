@@ -179,6 +179,10 @@ export A7RC_BURST = $(BURST)
 # 5000, about 4 min
 SOAK          ?= 0
 export A7RC_SOAK = $(SOAK)
+# CASE: run only this stage of the tester (openPCIE_BFM 3.sw/a7rc/README.md),
+# e.g. CASE=txn-pend; read at run time (A7RC_CASE). Unset: every stage
+CASE          ?=
+export A7RC_CASE := $(or $(CASE),$(A7RC_CASE))
 # CFG_RACE: the tester's silent-endpoint trigger (openPCIE_BFM CfgRace()): N
 # reads of BAR0 and BAR2, all 32 tags busy, config reads of 00h-FFh among
 # them; read at run time (A7RC_CFG_RACE); 0 (default): off; with
@@ -315,6 +319,17 @@ HOST_CPL_NS   ?=
 export A7RC_HOST_CPL_NS := $(or $(HOST_CPL_NS),$(A7RC_HOST_CPL_NS))
 HOST_CPL_BYTES ?=
 export A7RC_HOST_CPL_BYTES := $(or $(HOST_CPL_BYTES),$(A7RC_HOST_CPL_BYTES))
+# MRRS, HOST_FC_EAGER, MPS_POLICY, RP_MPS: the host's read size, its eager
+# UpdateFCs, Linux's MPS policy and the root port's MPS (openPCIE_BFM
+# 3.sw/a7rc/README.md). Read at run time
+MRRS          ?=
+export A7RC_MRRS := $(or $(MRRS),$(A7RC_MRRS))
+HOST_FC_EAGER ?=
+export A7RC_HOST_FC_EAGER := $(or $(HOST_FC_EAGER),$(A7RC_HOST_FC_EAGER))
+MPS_POLICY    ?=
+export A7RC_MPS_POLICY := $(or $(MPS_POLICY),$(A7RC_MPS_POLICY))
+RP_MPS        ?=
+export A7RC_RP_MPS := $(or $(RP_MPS),$(A7RC_RP_MPS))
 # BURST_ROUNDS: R rounds of the burst, each read back (default 1). ACK: the
 # host's Ack delay in symbol times (default: the Artix-7 RC's, 92 at x1); a
 # slow host, as the CM5 (1000), past the Ack latency limit; past the EP's replay
@@ -327,7 +342,7 @@ ACK           ?=
 START_US      ?=
 export A7RC_START_US = $(START_US)
 export A7RC_ACK_TICKS = $(ACK)
-# MPS: the Max_Payload_Size the host sets, 128 or 256 bytes, at most what the EP
+# MPS: the Max_Payload_Size the host sets, 128, 256 or 512 bytes, at most what the EP
 # supports (default: 256 for odd seeds, 128 for even ones)
 MPS           ?=
 export A7RC_MPS = $(MPS)
@@ -362,6 +377,15 @@ CDR           ?= FAST
 # MAC must invert its lane (RxPolarity). With SIM_ARGS=+serdes_rx_pol_lat=N
 # the SerDes BFM applies RxPolarity N words late, as a slow PHY
 POL           ?= 0
+# SSC=1 (EP=rtl IFACE=serial): a spread-spectrum REFCLK, common clock, as a
+# slot and its card. One ssc_refclk (openSERDES_BFM) at the serial rate; the
+# host's clocks and our EP's REFCLK are divided from it. SSC_PPM down-spread
+# (default 5000), SSC_KHZ modulation (default 31.5), read at run time. The
+# SerDes BFM's ADPLL loop runs (+serdes_pll_loop=1): a PLL cycle slip fails
+# the run (models/tb_glue_ep_rtl_serial.sv, #82)
+SSC           ?= 0
+SSC_PPM       ?= 5000
+SSC_KHZ       ?= 31.5
 SEEDS         ?= 10
 REGRESS_S     ?= 900
 REGRESS_TRIES ?= 3
@@ -402,6 +426,18 @@ ifneq ($(PPM),0)
   ifeq ($(if $(filter phy,$(IFACE)),1,$(if $(filter rtlserial,$(EP)$(IFACE)),1)),)
     $(error PPM needs our PHY on the line: IFACE=phy, or EP=rtl IFACE=serial)
   endif
+endif
+ifeq ($(SSC),1)
+  ifneq ($(EP)$(IFACE),rtlserial)
+    $(error SSC=1 needs our EP on the serial line: EP=rtl IFACE=serial)
+  endif
+  ifneq ($(PPM),0)
+    $(error SSC=1 is a common clock: PPM must be 0)
+  endif
+  SSC_SV       = ../2.rtl/1.phy/2.openSERDES_BFM/1.gatemate/1.model/ssc_refclk.sv
+  SSC_ARGS     = +ssc_ppm=$(SSC_PPM) +ssc_khz=$(SSC_KHZ) +serdes_pll_loop=1
+else ifneq ($(SSC),0)
+  $(error SSC must be 0 or 1 (got "$(SSC)"))
 endif
 ifeq ($(filter none crs nocpl late,$(SIM_FAULT)),)
   $(error SIM_FAULT must be none, crs, nocpl or late (got "$(SIM_FAULT)"))
@@ -531,7 +567,7 @@ INCLPATHS      = -I$(USRCODEDIR) -I$(A7RC_DIR) -I$(VIP_DIR)/include
 # with copies of the files it reads there; its FST goes there too
 OBJ_TAG       ?=
 RUN_DIR       ?= $(CURDIR)
-OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(LITEPCIE)),_lp)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(filter 1,$(BAR_HI)),_barhi)$(if $(OBJ_TAG),_$(OBJ_TAG))
+OBJDIR         = $(CURDIR)/obj/$(SIM)$(EP_OBJ)$(if $(filter 1,$(A7RC)),_a7rc)$(if $(filter 1,$(DMA)),_dma)$(if $(filter 1,$(LITEPCIE)),_lp)$(if $(filter 1,$(DUMP)),_dump)$(if $(filter-out none,$(SIM_FAULT)),_fault-$(SIM_FAULT))$(if $(filter-out 0,$(PPM)),_ppm$(PPM))$(if $(filter-out 1,$(RETIME)),_rt$(RETIME))$(if $(filter-out FAST,$(CDR)),_$(CDR))$(if $(filter 1,$(POL)),_pol)$(if $(filter 1,$(SSC)),_ssc)$(if $(filter 0,$(SCRAMBLE)),_noscr)$(if $(filter 1,$(BAR_HI)),_barhi)$(if $(OBJ_TAG),_$(OBJ_TAG))
 USERLIB        = $(OBJDIR)/libuser.a
 
 USER_ALL       = $(USER_C) VUserMain2.cpp a7rc_check.cpp ltssm.c
@@ -591,13 +627,13 @@ endif
 # (models/tb_glue_*.sv, bound into tb)
 TB_GLUE        = $(if $(filter rtl,$(EP)),models/tb_glue_ep_rtl$(if $(filter serial,$(IFACE)),_serial).sv, \
                  $(if $(filter phy,$(IFACE)),models/tb_glue_ep_phy.sv))
-EP_VLT        += $(TB_GLUE)
-EP_JHDL_SV    += $(TB_GLUE)
+EP_VLT        += $(TB_GLUE) $(SSC_SV)
+EP_JHDL_SV    += $(TB_GLUE) $(SSC_SV)
 
 # tb.sv's parameters (no macros), name=value; each simulator's way: Verilator
 # -G, Icarus -Ptb., JanusHDL -g. DUMP is VLTDUMP's and ICADUMP's (JanusHDL
 # dumps with its own --fst)
-TB_PARAMS      = PPM=$(PPM) RX_RETIME=$(RETIME) POL_DN=$(POL) \
+TB_PARAMS      = PPM=$(PPM) RX_RETIME=$(RETIME) POL_DN=$(POL) SSC=$(SSC) \
                  EP_RTL=$(if $(filter rtl,$(EP)),1,0) \
                  IFACE_SERIAL=$(if $(filter serial phy,$(IFACE)),1,0) \
                  IFACE_PHY=$(if $(filter phy,$(IFACE)),1,0)
@@ -634,9 +670,9 @@ ICA_CPU_SED    = -e "s/^\( *state *<= *\)\([^;]*?[^;]*\);/\1state_t'(\2);/"
 # Nor bind: tb.sv's glue (models/tb_glue_*.sv, which names all by tb.) is a top of its own
 ICA_GLUE       = $(basename $(notdir $(strip $(TB_GLUE))))
 ICA_DEFS       = $(if $(filter serial phy,$(IFACE)),+define+CDR_MODEL=$(CDR))
-EP_ICA_SV      = $(TB_GLUE)
+EP_ICA_SV      = $(TB_GLUE) $(SSC_SV)
 ICAFLAGS       = -g2012 -DVPROC_BYTE_ENABLE $(addprefix -Ptb.,$(TB_PARAMS)) $(ICADUMP) -s tb \
-                 $(foreach g,$(ICA_GLUE),-s $(g) $(if $(filter 1,$(DUMP)),-P$(g).DUMP=1)) -c $(ICA_FILES) $(USRSIMFLAGS)
+                 $(foreach g,$(ICA_GLUE),-s $(g) $(if $(filter 1,$(DUMP)),-P$(g).DUMP=1) $(if $(filter 1,$(SSC)),-P$(g).SSC=1)) -c $(ICA_FILES) $(USRSIMFLAGS)
 
 # =============================================================================
 # TARGETS
@@ -773,9 +809,9 @@ endif
 FORCE:
 
 ifeq ($(SIM),verilator)
-SIM_CMD        = $(SIMEXE) $(SIM_ARGS) $(INIT_ARGS)
+SIM_CMD        = $(SIMEXE) $(SIM_ARGS) $(INIT_ARGS) $(SSC_ARGS)
 else ifeq ($(SIM),icarus)
-SIM_CMD        = $(VVP) -n -M $(OBJDIR) -m VProc $(SIMEXE) $(VVPDUMP)
+SIM_CMD        = $(VVP) -n -M $(OBJDIR) -m VProc $(SIMEXE) $(VVPDUMP) $(SSC_ARGS)
 else
 # DUMP=1: JanusHDL's own --fst, every signal
 # --xprop merge: an if or a case on X runs every branch and merges the
@@ -783,7 +819,7 @@ else
 # forbids is an error, also where its meaning is clear (without it: a
 # warning, simulated as written)
 SIM_CMD        = $(JHDL) --top tb --xprop merge --strict +define+VPROC_BYTE_ENABLE $(addprefix -g,$(TB_PARAMS)) -f $(ICA_FILES) \
-                 --sv-lib $(VPROC_SO) $(if $(filter 1,$(DUMP)),--fst $(WCX_FST)) $(USRSIMFLAGS)
+                 --sv-lib $(VPROC_SO) $(if $(filter 1,$(DUMP)),--fst $(WCX_FST)) $(USRSIMFLAGS) $(SSC_ARGS)
 endif
 
 # vusermain.cfg into another directory (>): its ISS ELF path (-t) made absolute
@@ -850,6 +886,7 @@ help:
 	@echo "make EP=rtl LOCK_TO=1 USRSIMFLAGS=-GRUN_SIM_US=40000 run   the RC's TS1s broken for 24 ms: our EP must go to Configuration, LinkUp held (#46)"
 	@echo "make EP=rtl NO_SKP=1 run           the RC stops its SKP Ordered Sets: our EP must go to Recovery by itself (#48)"
 	@echo "make EP=rtl IDLE_TO=1 run          the RC withholds Idle data in Recovery.Idle: our EP must time out to RcvrLock (#34)"
+	@echo "make EP=rtl IFACE=serial SSC=1 run a spread-spectrum REFCLK, common clock (SSC_PPM, SSC_KHZ): the SerDes PLL must not slip (#82)"
 	@echo "make regress SEEDS=N               the tester over seeds 1 to N (default 10), in REGRESS_DIR/<seed>/ (default obj/regress)"
 	@echo "make mutants                       the checker against broken EP models: each must fail its rule"
 	@echo "    REGRESS_JOBS=J                 J seeds side by side (default 1); REGRESS_QUIET=0 keeps the packet display"

@@ -6,8 +6,9 @@
 // openCologne-PCIE * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   tb_dma_tags: dma_tags against a host model. Random read requests,
-//   8-byte aligned, 2 to 128 DWs. The host answers each in CplDs split at
+//   tb_dma_tags: dma_tags against a host model. MRRS 128, 256 or 512 by
+//   seed (seed % 3), so 8, 8 or 4 slots. Random read requests, 8-byte
+//   aligned, 2 DWs to MRRS. The host answers each in CplDs split at
 //   its RCB (64 or 128 bytes, by request), the CplDs of different tags
 //   interleaved, with gaps between beats. Some requests fail:
 //     - Unsupported Request, Completer Abort or a poisoned CplD, at once or
@@ -24,7 +25,7 @@
 //   timeout while to_en is 0, and one once it is 1; a read sent, then Bus
 //   Master Enable cleared: it times out (U5, Base 2.8); reads held in the
 //   TX queue while it is 0: no timeout, until sent; one the TL drops then
-//   (sent_drop) times out. Transactions Pending (pend, 7.8.5) only from send
+//   (sent_drop) fails at once. Transactions Pending (pend, 7.8.5) only from send
 //   to Completion or timeout: not for a read held or dropped, nor for data
 //   the Reader has not taken. Random back-pressure on
 //   the MRd and on the data out. Every beat out is checked against host
@@ -49,6 +50,7 @@ module tb_dma_tags
   localparam pcie_id_t REQ_ID = '{bus: 8'h05, device: 5'd3, func: 3'd0};
 
   int unsigned seed = 1;
+  logic [12:0] mrrs = 13'd512;  // by seed
   int          n_reqs = 2000;
 
   logic        clk = 1'b0;
@@ -115,6 +117,7 @@ module tb_dma_tags
       .clk       (clk),
       .rst_n     (rst_n),
       .id        (REQ_ID),
+      .mrrs_bytes (mrrs),
       .to_en     (to_en),
       .sent      (sent),
       .sent_drop (sent_drop),
@@ -149,6 +152,7 @@ module tb_dma_tags
     how_e        how;  // how the host answers it
     int          at;   // the clock it went out, -1 until sent
     int          tag;
+    bit          drop;  // the TL dropped it: it fails at once
   } req_t;
 
   req_t exp_q[$];  // in request order, for the checker
@@ -180,6 +184,9 @@ module tb_dma_tags
   int   n_slow_ok = 0;
   int   n_cpl = 0;
   int   max_live = 0;
+  int   max_q = 0;  // the DUT's reads out, at most: its slots
+
+  always @(posedge clk) if (rst_n && int'(dut.q_cnt) > max_q) max_q = int'(dut.q_cnt);
   bit   all_lost = 0;  // the end: no answer to any request
   bit   all_ok = 0;  // ... then every request answered in full
   bit   out_hold = 0;  // ... and no data taken
@@ -196,7 +203,10 @@ module tb_dma_tags
       if (drop_rd && !bme && held.size() != 0) begin  // never on the link: the host never sees it
         automatic job_t j = held.pop_front();
         foreach (exp_q[i]) begin
-          if (exp_q[i].tag == j.tag && exp_q[i].at < 0) exp_q[i].at = now;
+          if (exp_q[i].tag == j.tag && exp_q[i].at < 0) begin
+            exp_q[i].at   = now;
+            exp_q[i].drop = 1;
+          end
         end
         sent      <= 1'b1;
         sent_drop <= 1'b1;
@@ -236,6 +246,7 @@ module tb_dma_tags
         r.addr = 32'(mrd_addr);
         r.dw   = mrd_dw;
         r.at   = -1;
+        r.drop = 0;
         r.tag  = int'(mrd_tag);
         r.how  = all_ok ? M_OK : (all_lost || d < 2) ? M_LOST : (d < 4) ? M_SLOW : (d < 9) ? M_UR : (d < 12) ? M_CA : (d < 15) ? M_EP : M_OK;
         exp_q.push_back(r);
@@ -245,7 +256,7 @@ module tb_dma_tags
         j.dw    = mrd_dw;
         j.sent  = 0;
         j.stop  = (urnd() % 2) ? 0 : urnd() % int'(mrd_dw);
-        j.rcb   = 64 << (urnd() % 3);  // 256: several RCBs in a CplD, Max_Payload_Size 256
+        j.rcb   = 64 << (urnd() % (int'(PCIE_MPS_SZ) + 2));  // up to ours: several RCBs in a CplD
         j.how   = r.how;
         j.go_at = 0;  // set when sent
         j.late  = 0;
@@ -256,7 +267,7 @@ module tb_dma_tags
         if (issued + (req_vld && req_rdy) < n_reqs && (urnd() % 3) != 0) begin
           req_vld  <= 1'b1;
           req_addr <= dma_addr_t'({urnd() % 32'h1_0000} & ~32'h7);
-          req_dw   <= CW'(2 * (1 + urnd() % (MAX_DW / 2)));
+          req_dw   <= CW'(2 * (1 + urnd() % (int'(mrrs) / 8)));
         end
         else begin
           req_vld <= 1'b0;
@@ -457,7 +468,7 @@ module tb_dma_tags
               $error("request 0x%08h (%0d DW, %s): an error, last %0d", r.addr, r.dw, r.how.name(), out_last);
               errors++;
             end
-            if ((r.how == M_LOST || r.how == M_SLOW) && now - r.at < TO_MIN) begin
+            if ((r.how == M_LOST || r.how == M_SLOW) && !r.drop && now - r.at < TO_MIN) begin
               $error("request 0x%08h timed out after %0d clocks, at least %0d expected", r.addr, now - r.at, TO_MIN);
               errors++;
             end
@@ -505,6 +516,7 @@ module tb_dma_tags
     end
     if ($value$plusargs("reqs=%d", n_reqs)) begin
     end
+    mrrs = 13'(128 << (seed % 3));
     repeat (5) @(posedge clk);
     rst_n <= 1'b1;
     fork
@@ -571,7 +583,7 @@ module tb_dma_tags
     end
     while (jobs.size() != 0) @(posedge clk);
     // (d) a read the TL drops without Bus Master Enable: never on the link,
-    // so not pending (7.8.5); it times out all the same
+    // so not pending (7.8.5); it fails at once, no timeout
     bme     = 1'b0;
     drop_rd = 1;
     n_reqs  = n_reqs + 1;
@@ -581,9 +593,9 @@ module tb_dma_tags
       $error("(d) a read dropped: pending");
       errors++;
     end
-    repeat (TO_MAX + 200) @(posedge clk);
+    repeat (200) @(posedge clk);
     if (checked != n_reqs || pend) begin
-      $error("(d) a read dropped: no Completion Timeout (%0d of %0d checked, pending %0d)", checked, n_reqs, pend);
+      $error("(d) a read dropped: not failed at once (%0d of %0d checked, pending %0d)", checked, n_reqs, pend);
       errors++;
     end
     drop_rd = 0;
@@ -619,7 +631,12 @@ module tb_dma_tags
              n_how[M_SLOW], n_late, n_wrong);
       errors++;
     end
-    $display("tb_dma_tags: seed %0d, %0d reads, %0d CplDs, up to %0d tags in use", seed, checked, n_cpl, max_live);
+    if (max_q != ((DMA_RD_BUF_DW / (int'(mrrs) / 4) > TAGS) ? TAGS : DMA_RD_BUF_DW / (int'(mrrs) / 4))) begin
+      $error("up to %0d reads out: not the slots at MRRS %0d", max_q, mrrs);
+      errors++;
+    end
+    $display("tb_dma_tags: seed %0d, MRRS %0d, %0d reads, %0d CplDs, up to %0d tags in use", seed, mrrs,
+             checked, n_cpl, max_q);
     $display("tb_dma_tags: failed: %0d UR, %0d CA, %0d poisoned, %0d lost; %0d slow, %0d of them completed", n_ur,
              n_ca, n_ep, n_how[M_LOST], n_how[M_SLOW], n_slow_ok);
     $display("tb_dma_tags: unexpected: %0d, of them %0d late and %0d wrong", n_unexp_seen, n_late, n_wrong);

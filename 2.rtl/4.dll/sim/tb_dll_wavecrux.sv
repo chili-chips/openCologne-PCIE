@@ -81,7 +81,7 @@ axis_if #(.USER_W(1)) dll_rx ();  // ... from it: tuser ok
     assign mac.rx.kcode = phy_rx_data_k;
     assign mac.skp_due = 1'b0;  // no MAC, no SKP Ordered Sets
     assign mac.rx_err = 1'b0;  // the symbols as sent: no PHY, no Receiver Error
-    assign tl.mps_256 = 1'b0;  // Max_Payload_Size 128
+    assign tl.mps = dll_pkg::DLL_MPS_128;
     assign tl.ext_synch = 1'b0;
     assign tl_tx.tdata = tl_tx_data;
     assign tl_tx.tvalid = tl_tx_tlp_valid;

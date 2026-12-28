@@ -23,7 +23,9 @@
 
 // ctrl: reset (no effect), scratch (0x12345678 at reset), bus_errors
 // (the Reader's: [7:0] Completion Timeouts, [15:8] failed Completions, [23:16]
-// Unexpected Completions; any write clears it)
+// Unexpected Completions; any write clears it); ours, not LiteX's: bme_drops
+// (requests the TL dropped at Bus Master Enable 0: [7:0] MemWr, [15:8] MRd;
+// any write clears it)
 #define CSR_CTRL_BASE (CSR_BASE + 0x8000L)
 #define CSR_CTRL_RESET_ADDR (CSR_BASE + 0x8000L)
 #define CSR_CTRL_RESET_SIZE 1
@@ -31,6 +33,8 @@
 #define CSR_CTRL_SCRATCH_SIZE 1
 #define CSR_CTRL_BUS_ERRORS_ADDR (CSR_BASE + 0x8008L)
 #define CSR_CTRL_BUS_ERRORS_SIZE 1
+#define CSR_CTRL_BME_DROPS_ADDR (CSR_BASE + 0x800cL)
+#define CSR_CTRL_BME_DROPS_SIZE 1
 
 // pcie_phy: link up (rate, width, LTSSM read 0: 2.5 GT/s, x1), MSI and Bus
 // Master Enable, MRRS and MPS in bytes as the DMA uses them

@@ -56,7 +56,7 @@ nextpnr does not time the `CC_SERDES` ports. So the TX inputs (data, K flags, di
 
 **The CC_SERDES clock correction cannot do PCIe.** It adds or drops whole datapath words, removes only when two correction words come in a row, and inserts by repeating the word before. PCIe sends one SKP ordered set every 1180-1538 symbols, at any offset in the word, and needs single SKP symbols added or dropped. So turning `RX_CLKCOR_USE` on would not help, at 16, 32 or 64 bits. Separate reference clocks would need a soft FIFO in the fabric, on the recovered clock (`RX_CLK_O`). We don't need one: the clocks are synchronous ([#26](https://github.com/chili-chips/openCologne-PCIE/issues/26), closed).
 
-**Board requirement:** the SerDes reference is the connector's 100 MHz REFCLK (slot, M.2, OCuLink), not a local oscillator. Still to check on the board: its HCSL level and coupling into `CC_SERDES`, and that the PLL and CDR follow a host's spread spectrum (up to -5000 ppm at 30-33 kHz), with SSC on and off.
+**Board requirement:** the SerDes reference is the connector's 100 MHz REFCLK (slot, M.2, OCuLink), not a local oscillator. Still to check on the board: its HCSL level and coupling into `CC_SERDES`. Spread spectrum (up to -5000 ppm at 30-33 kHz): with `PLL_CI = 1` the A7RC backplane's SSC REFCLK run had link errors and retrains; with 4, 34 minutes ran clean, so 4 is the default (one run each way, A/B test pending) ([#82](https://github.com/chili-chips/openCologne-PCIE/issues/82), [6.test](../../6.test/README.md#interoperability-with-artix7-rc)). Still to confirm: SSC off, and the CM5 and PC hosts.
 
 --------------------
 ## Lane polarity: the P and N swaps

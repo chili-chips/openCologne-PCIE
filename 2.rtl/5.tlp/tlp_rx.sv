@@ -217,7 +217,7 @@ module tlp_rx
     q_word.hit <= pio_hit_t'({bar1, bar2});
     q_word.dma_csr <= dma_csr;
     q_word.is_cpl <= (ctx.fc_class == FC_CPL);
-    q_word.credits <= ctx.credits[4:0];
+    q_word.credits <= tl_rxq_cred_t'(ctx.credits);
   end
 
   // ---- The verdict, a clock after the DLL's ------------------------------------------------

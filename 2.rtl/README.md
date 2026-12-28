@@ -234,7 +234,7 @@ The user side of the TL: 64-bit TLP beats on two `axis_if` streams, the handshak
 | Burst PIO (hardware) | ✅ | `PLUS_BAR2_BURSTPIO`: BAR2 is 4 KB of block RAM (`BAR2_RAM_KB`) aliased over its 64 KB (`BAR2_SIZE_BITS`), served by a [`hw_pio`](5.tlp/hw_pio.sv) at one 64-bit beat a PCLK, no CPU; MemRd up to Max_Read_Request_Size, CplDs of up to Max_Payload_Size |
 | DMA | ✅ | `PLUS_DMA`, LitePCIe's DMA, off by default ([below](#dma-the-ep-moves-the-data), [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39)) |
 | Max_Payload_Size | ✅ | 128 and 256 bytes, as the host sets it ([how to check, and why 256](8.dma/README.md#max_payload_size-128-or-256-bytes)) |
-| Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 512-byte buffer per tag) |
+| Max_Read_Request_Size | ✅ | the DMA splits its MRd at the MRRS the host sets: 128, 256 or 512 bytes (`dma_tags`: a 2 KB buffer, one slot of MRRS a read; reads of 256 at most with `PLUS_MPS512B`) |
 | BARs | ✅ | BAR0 (and BAR1 with `PLUS_BAR1_PIO`): 32-bit, non-prefetchable. BAR2 with `PLUS_BAR2_BURSTPIO`: 64-bit and prefetchable when it is only RAM (`BAR2_PF`; a prefetchable BAR must be 64-bit, 7.5.2.1), else 32-bit, non-prefetchable ([prefetchable BAR2](5.tlp/README.md#hw_pio-pio-in-hardware)) |
 | PIO accesses | ✅ | 4 bytes, 8 bytes, and bursts up to a full TLP (Max_Payload_Size). This is data width; a BAR's 32 or 64 bits is address width ([the difference](8.dma/README.md#8-byte-accesses-and-32-bit-bars-data-width-is-not-address-width)) |
 | Memory request headers | ✅ | 3 DW and 4 DW. A 4-DW one must have Address[63:32] = 0 to hit a 32-bit BAR, and equal to BAR3 to hit a 64-bit BAR2 |
@@ -256,7 +256,7 @@ The TL's `config_space` answers the host's CfgRd0/CfgWr0 in hardware, as AMD's `
 | Type 0 header | ✅ | BAR0, and BAR2 with `PLUS_BAR2_BURSTPIO`: `2^BAR0_SIZE_BITS` and `2^BAR2_SIZE_BITS` bytes; BAR0 32-bit, non-prefetchable; BAR2 64-bit prefetchable (BAR3 its upper half) with `BAR2_PF`, else as BAR0 |
 | PCI Power Management | ✅ | D0 and D3hot |
 | PCI Express | ✅ | version 2, Endpoint; Max_Payload_Size Supported 256 bytes; 2.5 GT/s, x1; no ASPM (ASPM Support 00b, as in Base 3.0: the MAC has no L0s or L1, [#11](https://github.com/chili-chips/openCologne-PCIE/issues/11)) |
-| MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
+| MSI | ✅ | one vector, 64-bit address; the TL sends the MWr (`cfg_if.int_req`, firmware `msi_send()`, `trn_compat` `cfg_interrupt`), after the TLPs sent before it. Not after data dropped at Bus Master Enable 0: that source's MSI is dropped too ([5.tlp](5.tlp/README.md#configuration-space)). Checked in the co-simulation by openPCIE_BFM's `Msi()` stage (`TL.MSI`, `CFG.MSI-CAP`). No INTx, no MSI-X |
 | Vendor-Specific | ✅ | five 16-bit [link counters](../6.test/README.md#the-a0h-register-block) that wrap: 8b/10b errors, Naks received, Recoveries, replay timeouts, link downs. [`link_counters`](link_counters.sv), reset by PERST# only, so after a link drop they tell what led to it |
 | 🎁 AER | ✅ | at 100h, the only extended capability ([5.tlp](5.tlp/README.md#aer-capability-100h)) |
 | Other extended capabilities | ❌ | |
@@ -314,7 +314,7 @@ This is the default. The endpoint is then pure hardware: no eduBOS5, no SOC RAM,
 |---|---|
 | BAR0: 4 KB PIO memory, aliased over the 64 KB BAR | the same: a `hw_pio` with 4 KB of block RAM (`BAR0_RAM_KB`), MemWr with Byte Enables, MemRd with CplDs |
 | CplDs split at the 128-byte RCB | split at Max_Payload_Size blocks (128 or 256 bytes), as BAR2: also legal (2.3.1.1) |
-| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out. If Bus Master Enable or MSI Enable is cleared meanwhile, the MSI is dropped; with Bus Master Enable, the marker too if not yet sent |
+| MSI doorbell: a 1-DW MemWr to BAR0 `0xF80`-`0xFFF`, with MSI and Bus Master Enable on, writes that DW to the host at `0x0020_0000`, then one MSI | the same, the next request held until the MSI is out. If Bus Master Enable is cleared meanwhile, a marker not yet sent is dropped, and its MSI with it; after the marker, the MSI waits in the TL until Bus Master Enable is set again. If MSI Enable is cleared, the MSI is dropped |
 | PASS (`fw_pass`) after the first MemRd | the same |
 | Completions: none expected | dropped |
 

@@ -614,14 +614,14 @@ module tb_tlp_rx
   initial begin
     if (!$value$plusargs("seed=%d", seed)) seed = 1;
     if (!$value$plusargs("tlps=%d", n_tlps)) n_tlps = 20_000;
-    mps                             = (seed % 2 == 1) ? 256 : 128;
+    mps                             = (seed % 2 == 1) ? PCIE_MPS_BYTES : 128;
     cfg                             = '0;
     cfg.memory_enable               = (seed % 5 != 0);
     cfg.bar0_base                   = BAR0_AT;
     cfg.bar1_base                   = '0;
     cfg.bar2_base                   = BAR2_AT;
     cfg.bar2_ubase                  = BAR2_HI;
-    cfg.dev_control.max_payload     = (mps == 256) ? SZ_256B : SZ_128B;
+    cfg.dev_control.max_payload     = (mps == 128) ? SZ_128B : PCIE_MPS_SZ;
     repeat (5) @(posedge clk);
     rst_n = 1'b1;
     for (int i = 0; i < n_tlps; i++) begin

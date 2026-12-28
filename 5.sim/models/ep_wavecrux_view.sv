@@ -53,6 +53,8 @@ module ep_wavecrux_view
 
            pipe_if.mac    pipe,
            dll_if.tl      dll,
+           axis_if.slave  tl_dll,
+           axis_if.slave  dll_tl,
            axis_if.slave  tl_tx,
            axis_if.master tl_rx,
            axis_if.slave  s_axis_tx,
@@ -198,8 +200,8 @@ module ep_wavecrux_view
   end
 
   //------------------------------------------------------------------------
-  // DLL <-> TL (dll_if): WaveCrux Pro PCIe TLP decoder, generic, Data Width
-  // 64. A beat moves on every clock with valid high (no ready on dll_if)
+  // DLL <-> TL (axis_if dll_tl, tl_dll): WaveCrux Pro PCIe TLP decoder,
+  // generic, Data Width 64
   //------------------------------------------------------------------------
   logic        dll_clk;
   logic        dll_rst_n;
@@ -213,18 +215,38 @@ module ep_wavecrux_view
   logic        dll_peer_valid;
   logic [ 7:0] dll_peer_keep;
 
+  // The first beat after tlast starts a TLP. RX beats move with tvalid
+  // (no ready); TX: tready gates only the first beat (dll_top)
+  bit dll_rx_mid;
+  bit dll_tx_mid;
+
+  always_ff @(posedge pipe.pclk or negedge rst_n) begin
+    if (!rst_n) begin
+      dll_rx_mid <= 1'b0;
+      dll_tx_mid <= 1'b0;
+    end
+    else begin
+      if (dll_tlp_valid) begin
+        dll_rx_mid <= !dll_tl.tlast;
+      end
+      if (dll_peer_valid) begin
+        dll_tx_mid <= !tl_dll.tlast;
+      end
+    end
+  end
+
   always_comb begin
     dll_clk        = pipe.pclk;
     dll_rst_n      = rst_n;
-    dll_tlp_data   = wire_byte_swap(dll.rx_tlp.data);
-    dll_tlp_sop    = dll.rx_tlp.first;
-    dll_tlp_eop    = dll.rx_tlp.last;
-    dll_tlp_valid  = dll.rx_tlp.valid;
-    dll_peer_data  = wire_byte_swap(dll.tx_tlp.data);
-    dll_peer_sop   = dll.tx_tlp.first;
-    dll_peer_eop   = dll.tx_tlp.last;
-    dll_peer_valid = dll.tx_tlp.valid;
-    dll_peer_keep  = dll.tx_tlp.last && dll.tx_tlp.half ? 8'h0F : 8'hFF;
+    dll_tlp_data   = wire_byte_swap(dll_tl.tdata);
+    dll_tlp_sop    = !dll_rx_mid;
+    dll_tlp_eop    = dll_tl.tlast;
+    dll_tlp_valid  = dll_tl.tvalid;
+    dll_peer_data  = wire_byte_swap(tl_dll.tdata);
+    dll_peer_sop   = !dll_tx_mid;
+    dll_peer_eop   = tl_dll.tlast;
+    dll_peer_valid = tl_dll.tvalid && (tl_dll.tready || dll_tx_mid);
+    dll_peer_keep  = tl_dll.tlast && keep_to_half(tl_dll.tkeep) ? 8'h0F : 8'hFF;
   end
 
   //------------------------------------------------------------------------
@@ -374,6 +396,8 @@ bind pcie_core ep_wavecrux_view wavecrux (
     .rst_n       (core_rst_n),
     .pipe        (pipe),
     .dll         (dll),
+    .tl_dll      (tl_dll),
+    .dll_tl      (dll_tl),
     .tl_tx       (tl_tx),
     .tl_rx       (tl_rx),
     .s_axis_tx   (s_axis_tx),

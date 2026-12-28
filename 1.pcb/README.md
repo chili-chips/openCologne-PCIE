@@ -143,6 +143,19 @@ The reference endpoint under load for 10 s (click to play): link status, error c
 
 
 ---
+## CM4 module: ULX5M-GS
+
+Goran's third GateMate card is a Raspberry Pi CM4-format module. Its SerDes lane and REFCLK go to the CM4 PCIe pins, so a carrier with a card edge, such as the ULX4M-PCIe-IO above, makes it an EP.
+
+**Pins:** [`4.build/hw_build/top.GS.ccf`](../4.build/hw_build/top.GS.ccf) (`BOARD=gs`), from the v005 KiCad PCB. Before use:
+- Take off X2. It drives the same SerDes clock net as the host's REFCLK, and our core needs the host's common clock.
+- Set VDD_CORE to 1.1 V. It ships at 0.9 V ([4.build](../4.build/README.md#core-voltage)).
+- PERST# and CLKREQ# (CM4 `PCIe_nRST`, `PCIe_CLK_nREQ`) end at the module's connector, not at the GateMate. BTN1 stands in for PERST#.
+
+Sources: https://github.com/intergalaktik/ulx5m-gs
+
+
+---
 ### Form factors and hosts
 
 The project delivers two GateMate cards: **(i) PCIE "Slot"** and **(ii) M.2**.

@@ -11,7 +11,9 @@
 #   minutes, the Icarus run's own time (12 with JOBS=1). 100 random seeds (with
 #   PHY_REGRESS=1 also 20 with the EP model behind our PHY: on occasion, e.g. a
 #   PHY change), Verilator against Icarus on the serial
-#   line, our EP against the tester and with the real PHY, our EP behind the
+#   line, our EP against the tester and with the real PHY, also on a
+#   spread-spectrum REFCLK (rtl-ssc; rtl-ssc-ci1, the model's PLL_CI
+#   sensitivity), our EP behind the
 #   real Artix-7 PCIE_2_1 hard macro (openPCIE beside this checkout, XSIM),
 #   and the block benches
 #   of the PHY, DLL, TL, BAR2 PIO and SOC, and cocotbext-pcie's Root Complex
@@ -144,6 +146,16 @@ do_run() {  # name, make variables: make run in obj/regression/<name>/
     result $n $((SECONDS - t0)) $ok "make $*" "${r:-no result}"
 }
 
+do_slip() {  # name, make variables: make run as do_run; passes when the SSC check sees the SerDes PLL slip
+    local n=$1 t0=$SECONDS r ok=0
+    shift
+    rm -rf $LOG/$n
+    make run DMA=0 RUN_DIR=$LOG/$n "$@" > $LOG/$n.log 2>&1
+    r=$(grep -a -m1 -o 'SSC CHECK: FAIL.*' $LOG/$n.log)
+    [ -n "$r" ] && ok=1
+    result $n $((SECONDS - t0)) $ok "make $* (must slip)" "${r:-no PLL slip}"
+}
+
 do_cpu() {  # name, make variables: make run as do_run, in the copy with the CPU and BAR2 (CPU_DIR)
     local n=$1 t0=$SECONDS r ok=0
     shift
@@ -274,6 +286,7 @@ check() {  # command...: in list order, once the jobs above it have ended
 }
 objdir() { make -s --no-print-directory objdir "$@"; }
 run()     { job "$(objdir DMA=0 "${@:2}")" $1 do_run "$@"; }
+slip()    { job "$(objdir DMA=0 "${@:2}")" $1 do_slip "$@"; }
 cpu()     { job "cpu$(objdir DMA=0 "${@:2}")" $1 do_cpu "$@"; }
 bar3()    { job "3bar$(objdir DMA=0 "${@:2}")" $1 do_3bar "$@"; }
 inj()     { job "inj$(objdir DMA=0 "${@:2}")" $1 do_inj "$@"; }
@@ -374,6 +387,13 @@ rtl_runs() {
 # the copy with the CPU and BAR2, made here, before any job runs
 CPU_DIR=$(bash top-copy.sh regress-cpu PLUS_EDUBOS5=1 PLUS_BAR2_BURSTPIO=1 PLUS_DMA=0) || exit 1
 rtl_runs run "" "$(dirname "$HERE")" "$@"
+# A spread-spectrum REFCLK, common clock (SSC=1: 5000 ppm down, 31.5 kHz): the
+# SerDes BFM's PLL loop at our PLL_CI 4 must follow it, no cycle slip (#82).
+# Then the loop at PLL_CI 1 must slip: only a check that the model reacts to
+# PLL_CI (its gain scale is assumed, fitted to one board run), not a proof of
+# the board's fault
+run  rtl-ssc       EP=rtl IFACE=serial A7RC=1 SSC=1 "$@"
+slip rtl-ssc-ci1   EP=rtl IFACE=serial A7RC=1 SSC=1 SIM_ARGS=+serdes_pll_ci=1 "$@"
 rtl_runs cpu cpu- "$CPU_DIR" "$@"
 # BAR2 there is 64-bit and prefetchable (top_pkg BAR2_PF): the host places it
 # above 4 GB, so the tester's requests to it have 4-DW headers

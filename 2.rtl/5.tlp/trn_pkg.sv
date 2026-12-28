@@ -22,7 +22,7 @@ package trn_pkg;
   typedef logic [TRN_DATA_W-1:0] trn_dat_t;
 
   // The TL's TX buffer: 2^TRN_TX_ADDR_W - 1 beats (511). Its word (tl_txq_t,
-  // 79 bits) takes one 40K block RAM in SDP mode (512 x 80) at any depth up
+  // 80 bits) takes one 40K block RAM in SDP mode (512 x 80) at any depth up
   // to 512, so 9 costs no more than less.
   localparam int TRN_TX_ADDR_W     = 9;
 
@@ -55,9 +55,13 @@ package trn_pkg;
     bar_hit_t bar_hit;  // [6:0] a request's BAR (UG477 rx_bar_hit); 0 for a Completion
   } core_rx_user_t;
 
-  // tuser of the TX stream below the TL: not read. The TL has no TX
-  // qualifier (trn_compat).
-  localparam int CORE_TX_USER_W = 1;
+  // tuser of the TX stream below the TL, on all beats of a TLP. The TL keeps
+  // the source with the TLP: a drop at Bus Master Enable 0 says whose (cfg_if
+  // wr_drop). It has no UG477 TX qualifier (trn_compat).
+  typedef struct packed {
+    logic dma;  // [0]   the DMA's MRd or MemWr (dma_tx); 0 for all others
+  } core_tx_user_t;
+  localparam int CORE_TX_USER_W = $bits(core_tx_user_t);
 
   // BARs above BAR0 that the TL marks for a hw_pio (tl_rxq_t, tl_app_user_t):
   // [0] BAR2, [1] BAR1 only with PLUS_BAR1_PIO (a wider queue RAM). Neither:

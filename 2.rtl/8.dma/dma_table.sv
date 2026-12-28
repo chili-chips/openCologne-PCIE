@@ -24,9 +24,13 @@
 //
 //   Pieces: the head goes to the engine in pieces of at most max_bytes (the
 //   Writer's MPS or the Reader's MRRS, as dma_top clamps them), each with
-//   its address, length and a last flag. The head leaves with its last
-//   piece. Addresses count over all bits kept (32, or 60 with 64-bit
-//   addresses): a descriptor may cross 4 GB.
+//   its address, length and a last flag. Each piece ends at the next
+//   multiple of max_bytes: a descriptor that starts off that boundary gets
+//   a short first piece, and every later one is aligned and whole. So no
+//   piece crosses a 4 KB page (Base 2.1, 2.2.7), and a read of N DWs comes
+//   back in N / 16 CplDs at most, at an RCB of 64 bytes (tl_pkg). The head
+//   leaves with its last piece. Addresses count over all bits kept (32, or
+//   60 with 64-bit addresses): a descriptor may cross 4 GB.
 //
 //   Loop status: updated when the engine retires a descriptor.
 //   - Loop mode, first descriptor: index 0 and count + 1 (not on the first
@@ -37,12 +41,8 @@
 //   table_reset: writing 1 empties the table and clears the loop status. The
 //   next piece starts at the head's offset 0.
 //
-//   The driver's rules, not checked in hardware (as in LitePCIe); a_desc and
-//   a_4k flag them in simulation:
-//   - No request may cross a 4 KB boundary (Base 2.1, 2.2.7). Pieces are cut
-//     at max_bytes from the descriptor's address, so they stay inside a page
-//     when that address is a multiple of max_bytes. The driver's buffers are
-//     page-aligned.
+//   The driver's rule, not checked in hardware (as in LitePCIe); a_desc flags
+//   it in simulation:
 //   - A descriptor's address and length are multiples of 8 bytes. The
 //     engines move whole 64-bit words, so the table keeps both in words.
 //     Bytes past the last whole word are not moved.
@@ -199,12 +199,18 @@ module dma_table
   // subtraction ahead of the piece's words and last (#15), no mux after the
   // FIFO's slow output. Into an empty table, a descriptor's first piece
   // comes a clock after it is in the FIFO's output.
+  // The first piece runs to the next boundary (room0, set at the load);
+  // every later one is max_w long.
   logic [ 9:0] max_w;  // max_bytes in 64-bit words
   logic [20:0] left;
+  logic        first_pc;  // the next piece is cur's first
+  logic [ 9:0] room0;  // ... its words, up to the boundary
+  logic [ 9:0] room;  // the next piece's words, if cur has as many left
 
   assign max_w            = max_bytes[12:3];
-  assign pc.last          = (left <= 21'(max_w));
-  assign pc.words         = pc.last ? 10'(left) : max_w;
+  assign room             = first_pc ? room0 : max_w;
+  assign pc.last          = (left <= 21'(room));
+  assign pc.words         = pc.last ? 10'(left) : room;
   assign pc.irq_dis       = cur.irq_dis;
   assign pc.first         = cur.first;
 
@@ -217,19 +223,25 @@ module dma_table
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      loaded <= 1'b0;
-      left   <= '0;
+      loaded   <= 1'b0;
+      left     <= '0;
+      first_pc <= 1'b0;
+      room0    <= '0;
     end
     else if (ctl.reset_stb) begin
       loaded <= 1'b0;
     end
     else if (load) begin
-      loaded <= 1'b1;
-      left   <= head.len;
+      loaded   <= 1'b1;
+      left     <= head.len;
+      first_pc <= 1'b1;
+      // max_w is a power of 2: the words from the address to the boundary
+      room0    <= max_w - (10'(head.addr) & (max_w - 10'd1));
     end
     else if (m_axis_pc.tvalid && m_axis_pc.tready) begin
-      loaded <= ~pc.last;
-      left   <= left - 21'(max_w);
+      loaded   <= ~pc.last;
+      left     <= left - 21'(room);
+      first_pc <= 1'b0;
     end
   end
 
@@ -239,7 +251,7 @@ module dma_table
       addr <= head.addr;
     end
     else if (m_axis_pc.tvalid && m_axis_pc.tready) begin
-      addr <= addr + AW'(max_w);
+      addr <= addr + AW'(room);
     end
   end
 

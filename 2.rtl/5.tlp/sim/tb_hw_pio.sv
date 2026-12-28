@@ -77,9 +77,9 @@ module tb_hw_pio
       .clk    (clk)
   );
 
-  pcie_size_e max_payload = SZ_128B;  // then 256
+  pcie_size_e max_payload = SZ_128B;  // then up to ours (PCIE_MPS_SZ)
   int         mps_dw;
-  assign mps_dw = (max_payload == SZ_256B) ? 64 : 32;
+  assign mps_dw = 32 << max_payload;
 
   hw_pio #(
       .ON            (1'b1),  // on, whatever top_pkg says
@@ -516,8 +516,8 @@ module tb_hw_pio
         fail($sformatf("soc_if byte order: byte 0 %h, expected a1", smem[RAM_DWS+5][7:0]));
     end
 
-    for (int m = 0; m < 2; m++) begin
-      max_payload = (m == 0) ? SZ_128B : SZ_256B;
+    for (int m = 0; m <= int'(PCIE_MPS_SZ); m++) begin
+      max_payload = pcie_size_e'(m);
       @(posedge clk);
       #1ns;
       $display("=== %0d random requests, SOC TLPs alongside (seed %0d), MPS %0d ===", n_ops, seed, 4 * mps_dw);

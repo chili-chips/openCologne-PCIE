@@ -52,6 +52,7 @@ module tb_dma_split
   assign cfg.cto_dis  = 1'b0;
   assign cfg.rd_sent  = 1'b0;
   assign cfg.rd_drop  = 1'b0;
+  assign cfg.wr_drop  = '0;
   assign cfg.rd_tag   = '0;
   assign cfg.fc_nph   = 8'h7F;
   assign cfg.nph_in   = 1'b0;
@@ -76,7 +77,7 @@ module tb_dma_split
       .rst_n      (rst_n),
       .cfg        (cfg),
       .link_up    (1'b1),
-      .msi_req    (  /*LINT:OK*/),
+      .msi        (  /*LINT:OK*/),
       .cpl_err    (  /*LINT:OK*/),
       .rd_pend    (  /*LINT:OK*/),
       .link_cnt   ('0),

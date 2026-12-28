@@ -17,9 +17,9 @@
 //       SerDes gives it, just after the rising edge, and the MAC takes it at the next
 //       one: pipe_top's falling-edge flops add no latency
 //     - the receiver kept listening: the EQA reset 8 us after the signal comes, once,
-//       again only after 2 us of electrical idle; COM looked for again after 4 words
-//       with errors in 16 clocks, not after fewer; the CDR reset every 131 us with a
-//       signal and no symbol lock
+//       again only after 2 us of electrical idle, none with symbol lock by then; COM
+//       looked for again after 4 words with errors in 16 clocks, not after fewer; the
+//       CDR reset every 131 us with a signal and no symbol lock
 //==========================================================================
 
 module tb_pipe
@@ -318,12 +318,15 @@ module tb_pipe
     sick = 1'b0;
     wait_valid("it helps at last", 10, 120);
 
-    // the equaliser starts again 8 us after the signal comes (electrical idle since reset)
+    // the equaliser starts again 8 us after the signal comes (electrical idle since reset),
+    // without symbol lock by then
     is("no EQA reset without a signal", n_eqa, 0);
+    aligned   = 1'b0;
     elec_idle = 1'b0;
     wait_eqa("the signal comes", 255, 265);
     clocks(20);
     is("EQA reset, 8 clocks", len_eqa, 8);
+    aligned = 1'b1;
     clocks(1000);
     is("EQA reset once", n_eqa, 1);
     elec_idle = 1'b1;
@@ -332,10 +335,21 @@ module tb_pipe
     clocks(400);
     is("no EQA reset after a short idle", n_eqa, 1);
     elec_idle = 1'b1;
+    aligned   = 1'b0;
     clocks(100);
     elec_idle = 1'b0;
     wait_eqa("after a long idle", 255, 265);
     clocks(20);
+    aligned = 1'b1;
+    // symbol lock back within the 8 us: no EQA reset, it would drop the lock
+    elec_idle = 1'b1;
+    aligned   = 1'b0;
+    clocks(100);
+    elec_idle = 1'b0;
+    clocks(200);
+    aligned = 1'b1;
+    clocks(400);
+    is("no EQA reset with symbol lock", n_eqa, 2);
 
     // COM looked for again after an error burst, for 1024 clocks
     is("aligned: no look for COM", int'(rx_align), 0);

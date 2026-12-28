@@ -44,7 +44,8 @@ module tlp_tx
 
     output logic     rd_sent,            // a user's non-posted request went out ...
     output logic     rd_drop,            // ... or was dropped, never on the link
-    output tlp_tag_t rd_tag              // ... with this Tag: its Completion Timeout starts
+    output tlp_tag_t rd_tag,             // ... with this Tag: its Completion Timeout starts
+    output tx_src_t  wr_drop             // a user's posted request was dropped: whose
 );
 
   typedef enum logic {
@@ -237,7 +238,9 @@ module tlp_tx
   // Bus Master Enable 0 forbids Memory Requests (7.5.1.1). A user's request
   // at the head is dropped word by word, posted or not. A held one would hold
   // the TLPs behind it, and with them every Completion (D2a). A dropped read
-  // counts as sent (rd_sent): its requester's Completion Timeout ends it.
+  // is flagged (rd_sent with rd_drop): its requester fails it at once. A
+  // dropped MemWr is flagged too (wr_drop), with its source: the user can
+  // count it, and cpl_gen drops that source's next MSI.
   logic drop_go;  // its first word is at the head: dropping from the next clock
   logic drop_take;
   assign drop_go   = ~dropping
@@ -507,9 +510,11 @@ module tlp_tx
 
   // A user's non-posted request goes out: its Completion Timeout starts now
   // (2.8, "when the Request is transmitted"), not while it waits here for
-  // credits. A read dropped without Bus Master Enable counts as sent: it
-  // never gets its Completion. rd_drop marks it: it never reached the link,
-  // so it is not pending (7.8.5). The first word holds DW1 with the Tag (2.2.6.2).
+  // credits. A read dropped without Bus Master Enable is flagged too: rd_drop.
+  // It never reached the link, so it gets no Completion and is not pending
+  // (7.8.5): its requester fails it at once. The first word holds DW1 with the
+  // Tag (2.2.6.2). wr_drop: the same for a posted request, a MemWr, by
+  // source (the queue's dma bit).
   hdr_dw01_t a_dw01;
   assign a_dw01 = hdr_dw01_t'(a_head.data);
 
@@ -518,12 +523,15 @@ module tlp_tx
       rd_sent <= 1'b0;
       rd_drop <= 1'b0;
       rd_tag  <= '0;
+      wr_drop <= '0;
     end
     else begin
       rd_sent <= ((src_take & (cur == SRC_APP) & a_head.user.first & a_head.user.req) | drop_go)
               & (a_head.user.fc_class  == FC_NP);
       rd_drop <= drop_go & (a_head.user.fc_class == FC_NP);
       rd_tag <= a_dw01.dw1.req.tag;
+      wr_drop.dma <= drop_go & (a_head.user.fc_class == FC_P) & a_head.user.dma;
+      wr_drop.soc <= drop_go & (a_head.user.fc_class == FC_P) & ~a_head.user.dma;
     end
   end
 

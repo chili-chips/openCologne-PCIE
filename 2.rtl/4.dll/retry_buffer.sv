@@ -32,7 +32,7 @@ module retry_buffer
     input  logic        reset,
     input  dl_state_e   dl_state,
     input  logic        l0,               // the LTSSM in L0, a PCLK late
-    input  logic        mps_256,          // Max_Payload_Size 256, not 128
+    input  dll_mps_e    mps,              // Max_Payload_Size in use
 
     axis_if.slave       s_axis_tlp,       // from the TL: tready gates a TLP's first beat (dll_top)
 
@@ -66,6 +66,18 @@ module retry_buffer
   localparam int SLOT_WORDS = (3 + 16 + PCIE_MPS_BYTES + 4 + 5 + 7) / 8;
   localparam int SLOTS      = DEPTH / SLOT_WORDS;
   localparam int SLOT_W     = $clog2(SLOTS);
+
+  // a slow host's Acks need as many TLPs in flight (top_pkg)
+  if (SLOTS < RETRY_MIN_TLPS) begin : g_slots_check
+    $fatal(
+        1,
+        "retry_buffer: %0d TLPs of %0d bytes, %0d needed: raise RETRY_ADDR_WIDTH",
+        SLOTS,
+        PCIE_MPS_BYTES,
+        RETRY_MIN_TLPS
+    );
+  end
+
   typedef logic [ADDR_W-1:0] addr_t;
   typedef logic [SLOT_W-1:0] slot_t;
 
@@ -300,20 +312,31 @@ module retry_buffer
 
   // ---- When to replay ------------------------------------------------------------------
   // REPLAY_TIMER (Table 3-4, x1, 2.5 GT/s) counts from a TLP's last Symbol.
-  // It is 711 Symbol Times at Max_Payload_Size 128, 1248 at 256, -0%/+100%.
-  // We take nearly twice that, so a host with slow Acks (a Raspberry Pi CM5:
-  // about 1000) causes no replays. It runs in L0 only, while a TLP sent is
-  // not Acked; a replay or an Ack that frees a TLP restarts it.
+  // It is 711 Symbol Times at Max_Payload_Size 128, 1248 at 256, 1677 at
+  // 512, -0%/+100%. We take nearly twice that, so a host with slow Acks (a
+  // Raspberry Pi CM5: about 1000) causes no replays. It runs in L0 only,
+  // while a TLP sent is not Acked; a replay or an Ack that frees a TLP
+  // restarts it.
   localparam int TIMER_128 = 1400 / DATA_BYTES;
   localparam int TIMER_256 = 2480 / DATA_BYTES;
-  localparam int TIMER_W   = $clog2(TIMER_256 + 1);
+  localparam int TIMER_512 = 3340 / DATA_BYTES;
+  localparam int TIMER_W   = $clog2(TIMER_512 + 1);
   logic [TIMER_W-1:0] timer;
+  logic [TIMER_W-1:0] timer_last;  // its last count at this Max_Payload_Size
   logic               timer_end;
   logic [        1:0] replay_num;  // REPLAY_NUM: replays with nothing Acked in between
   logic               wait_l0;  // a replay waits for L0
   logic               replay;  // a pulse: go back to the oldest TLP kept
 
-  assign timer_end = (timer == (mps_256 ? TIMER_W'(TIMER_256 - 1) : TIMER_W'(TIMER_128 - 1)));
+  always_comb begin
+    unique case (mps)
+      DLL_MPS_256: timer_last = TIMER_W'(TIMER_256 - 1);
+      DLL_MPS_512: timer_last = TIMER_W'(TIMER_512 - 1);
+      default:     timer_last = TIMER_W'(TIMER_128 - 1);
+    endcase
+  end
+
+  assign timer_end = (timer == timer_last);
 
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin

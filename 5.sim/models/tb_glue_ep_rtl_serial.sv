@@ -15,7 +15,8 @@
 //==========================================================================
 
 module tb_glue_ep_rtl_serial #(
-    parameter bit DUMP = 1'b0  // tb's
+    parameter bit DUMP = 1'b0,  // tb's
+    parameter bit SSC  = 1'b0   // tb's
 ) ();
 
   // the core reset, for tb.sv's $asserton
@@ -48,6 +49,36 @@ module tb_glue_ep_rtl_serial #(
   assign tb.ser_up                      = tb.g_ep_rtl_serial.dut.ser_txp;
   assign tb.ser_up_n                    = tb.g_ep_rtl_serial.dut.ser_txn;
 
+  // SSC (make SSC=1): the SerDes PLL must follow the spread REFCLK (#82).
+  // A cycle slip, the PLL's phase off by a whole REFCLK period, fails the
+  // run at once. The end gives the phase range against REFCLK (+ late)
+  if (SSC) begin : g_ssc_check
+    real ph_lo = 0.0;
+    real ph_hi = 0.0;
+
+    always @(tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_phase_err) begin
+      if (tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_phase_err < ph_lo) begin
+        ph_lo = tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_phase_err;
+      end
+      if (tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_phase_err > ph_hi) begin
+        ph_hi = tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_phase_err;
+      end
+    end
+
+    always @(tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_slips) begin
+      if (tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_slips != 0) begin
+        $fatal(1, "SSC CHECK: FAIL, the SerDes PLL slipped a cycle against REFCLK (PLL_CI %0d, phase %.2f to %.2f ns)",
+               tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_ci, ph_lo, ph_hi);
+      end
+    end
+
+    final begin
+      $display("SSC CHECK: PLL_CI %0d, %0d PLL cycle slips, phase %.2f to %.2f ns",
+               tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_ci,
+               tb.g_ep_rtl_serial.dut.u_phy_top.u_serdes.pll_slips, ph_lo, ph_hi);
+    end
+  end : g_ssc_check
+
   if (DUMP) begin : g_dump
     initial begin
       $dumpfile("tb_rtl_serial.fst");
@@ -60,7 +91,7 @@ module tb_glue_ep_rtl_serial #(
 
 endmodule : tb_glue_ep_rtl_serial
 
-bind tb tb_glue_ep_rtl_serial #(.DUMP(DUMP)) u_glue ();
+bind tb tb_glue_ep_rtl_serial #(.DUMP(DUMP), .SSC(SSC)) u_glue ();
 
 // -----------------------------------------------------------------------------
 // Project:     openCologne-PCIE

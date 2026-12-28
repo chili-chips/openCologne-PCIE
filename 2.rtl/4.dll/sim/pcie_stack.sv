@@ -98,7 +98,7 @@ assign pipe.reset_n = pipe_reset_n;
       .m_axis_tlp (dll_rx)
 
 );
-   assign dll2tl.mps_256 = 1'b0;  // Max_Payload_Size 128
+   assign dll2tl.mps = dll_pkg::DLL_MPS_128;
    assign dll2tl.ext_synch = 1'b0;
    // error injection (top_pkg PLUS_ERR_INJ): off; tb_dll_phy sets the EP's
    dll_pkg::err_inj_t err_inj = '0;

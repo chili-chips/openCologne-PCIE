@@ -18,7 +18,7 @@
 
 package tl_pkg;
 
-  import top_pkg::*;  // PLUS_DMA, DMA_TAGS, DMA_MAX_DW: the receive queues' depth
+  import top_pkg::*;  // PLUS_DMA, DMA_TAGS, DMA_RD_BUF_DW, DMA_RD_MAX_DW: the receive queues' depth
   import dll_pkg::*;  // dl_state_e, dllp_type_e, fc_class_e
   import trn_pkg::*;  // TRN_DATA_W
 
@@ -424,21 +424,26 @@ package tl_pkg;
     return be[3] ? 2'd0 : be[2] ? 2'd1 : be[1] ? 2'd2 : 2'd3;
   endfunction
 
+  // a TLP's data credits in the receive queues: at most PCIE_MPS_BYTES / 16
+  typedef logic [$clog2(PCIE_MPS_BYTES / 16 + 1)-1:0] tl_rxq_cred_t;
+
   // A word in the receive queues; a block RAM's has 80 bits. All but last and
-  // data is the TLP's, in its first word
+  // data is the TLP's, in its first word. Bits at MPS 256 without
+  // PLUS_BAR1_PIO; each of PLUS_BAR1_PIO and PLUS_MPS512B adds one
   typedef struct packed {
-    logic                  last;     // [75]   (one up with PLUS_BAR1_PIO)
-    tl_act_e               act;      // [74:72] (one up with PLUS_BAR1_PIO)
+    logic                  last;     // [75]
+    tl_act_e               act;      // [74:72]
     pio_hit_t              hit;      // [71]   it is for BAR2 ([0]) or BAR1 ([1])
     logic                  dma_csr;  // [70]   it is for LitePCIe's registers (8.dma)
     logic                  is_cpl;   // [69]   a Completion: infinite credits
-    logic [4:0]            credits;  // [68:64] data credits, at most 16
+    tl_rxq_cred_t          credits;  // [68:64] data credits
     logic [TRN_DATA_W-1:0] data;     // [63:0]
   } tl_rxq_t;
 
   // ... and in the transmit queue: the beat of its stream to tlp_tx (tuser,
-  // tlast, tdata). fc_class to credits is the TLP's, in its first word
+  // tlast, tdata). dma to credits is the TLP's, in its first word
   typedef struct packed {
+    logic       dma;       // [14]   the DMA's (core_tx_user_t): whose a drop is
     fc_class_e  fc_class;  // [13:12]
     logic       req;       // [11]   a request: it waits for Bus Master Enable
     logic       half;      // [10]   its last word has one DW
@@ -447,13 +452,28 @@ package tl_pkg;
   } tl_txq_user_t;
 
   typedef struct packed {
-    tl_txq_user_t          user;  // [78:65]
+    tl_txq_user_t          user;  // [79:65]
     logic                  last;  // [64]
     logic [TRN_DATA_W-1:0] data;  // [63:0]
   } tl_txq_t;
 
   // a count of TLPs in the transmit queue: each has a word at least
   typedef logic [TRN_TX_ADDR_W-1:0] p_cnt_t;
+
+  // The user's posted TLPs by source: whose a drop at Bus Master Enable 0
+  // is (cfg_if wr_drop). The DMA's are the Writer's MemWr.
+  typedef struct packed {
+    logic dma;  // [1]   the DMA's (dma_tx)
+    logic soc;  // [0]   the rest: the SOC, msi_doorbell, a hw_pio
+  } tx_src_t;
+
+  // Who asks for the MSI on cfg_if int_req (cpl_gen), by the data it reports
+  typedef struct packed {
+    logic rd;          // [3]   the DMA Reader: no posted data of its own
+    logic wr;          // [2]   the DMA Writer: after its MemWr (tx_src_t dma)
+    logic wr_restart;  // [1]   a pulse: the Writer stopped or started, no request
+    logic soc;         // [0]   the SOC or msi_doorbell (tx_src_t soc)
+  } msi_src_t;
 
   typedef struct packed {
     logic      valid;     // [14]
@@ -543,10 +563,28 @@ package tl_pkg;
     return (sz > SZ_4096B) ? 13'd4096 : 13'd128 << sz;
   endfunction
 
-  // CplDs and TLPs up to 256 bytes: Max_Payload_Size above 128, and the
-  // buffers (PCIE_MPS_BYTES) hold 256
-  function automatic logic pcie_mps_256(input pcie_size_e max_payload);
-    return (PCIE_MPS_BYTES == 256) & (max_payload != SZ_128B);
+  // Max_Payload_Size Supported (DevCap): PCIE_MPS_BYTES, 128 to 512
+  localparam pcie_size_e PCIE_MPS_SZ = pcie_size_e'($clog2(PCIE_MPS_BYTES / 128));
+
+  // The host's Max_Payload_Size, at most ours. The config space caps it too
+  // (dev_ctl_use); this keeps a block safe on its own
+  function automatic pcie_size_e pcie_mps_cap(input pcie_size_e max_payload);
+    return (max_payload > PCIE_MPS_SZ) ? PCIE_MPS_SZ : max_payload;
+  endfunction
+
+  // ... for the DLL's REPLAY_TIMER
+  function automatic dll_mps_e pcie_mps_dll(input pcie_size_e max_payload);
+    dll_mps_e mps;
+    if ((max_payload == SZ_128B) || (PCIE_MPS_SZ == SZ_128B)) begin
+      mps = DLL_MPS_128;
+    end
+    else if ((max_payload == SZ_256B) || (PCIE_MPS_SZ == SZ_256B)) begin
+      mps = DLL_MPS_256;
+    end
+    else begin
+      mps = DLL_MPS_512;
+    end
+    return mps;
   endfunction
 
   typedef struct packed {
@@ -918,15 +956,38 @@ package tl_pkg;
   //   data credits (4 DWs each) take (6 xH + 4 xD) / 2 words.
   // - NP: our credits (dll_pkg INIT_NPH, INIT_NPD).
   // - P: our credits (INIT_PH, INIT_PD), plus the Completions (infinite
-  //   credits): all DMA_TAGS reads of DMA_MAX_DW (top_pkg) at once, in CplDs
-  //   ended at the RCB (64 bytes or more), DMA_MAX_DW / 16 + 1 of 3 header
-  //   DWs and a pad each; and a reserve for the other requesters on TRN (the
-  //   SOC, the user; 5.tlp/README.md). At least 9 bits: 7 to 9 take one block
-  //   RAM. Default, 4 tags of 512 bytes: 508 of 511 words; 8 tags: 10 bits.
-  localparam int TL_P_CREDIT_WORDS = (6 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
+  //   credits): all the Reader's slots at once (dma_tags: one read each, of
+  //   MRRS), at the MRRS that needs most. A read of N DWs ends on an N-DW
+  //   boundary (dma_table), so at an RCB of 64 bytes it comes in N / 16
+  //   CplDs at most, of 3 header DWs and a pad each. Then a reserve for the
+  //   other requesters on TRN (the SOC, the user; 5.tlp/README.md). At least
+  //   9 bits: 7 to 9 take one block RAM. Default, 2 KB of slots: 152 + 320 +
+  //   28 = 500 of 511 words (8 of 256 bytes or 4 of 512: 320).
+  localparam int TL_P_CREDIT_WORDS  = (6 * int'(INIT_PH) + 4 * int'(INIT_PD)) / 2;
   localparam int TL_NP_CREDIT_WORDS = (6 * int'(INIT_NPH) + 4 * int'(INIT_NPD)) / 2;
-  localparam int TL_DMA_READ_WORDS = (4 * (DMA_MAX_DW / 16 + 1) + DMA_MAX_DW) / 2;  // a read's
-  localparam int TL_DMA_CPL_WORDS = PLUS_DMA ? DMA_TAGS * TL_DMA_READ_WORDS : 0;
+
+  // all slots' CplDs at an MRRS of n DWs (32 to DMA_RD_MAX_DW)
+  function automatic int tl_dma_cpl_words(input int n);
+    int slots;
+    slots = DMA_RD_BUF_DW / n;
+    if (slots > DMA_TAGS) begin
+      slots = DMA_TAGS;
+    end
+    return slots * (4 * (n / 16) + n) / 2;
+  endfunction
+
+  function automatic int tl_dma_cpl_max();
+    int w;
+    w = 0;
+    for (int n = 32; n <= DMA_RD_MAX_DW; n = n * 2) begin
+      if (tl_dma_cpl_words(n) > w) begin
+        w = tl_dma_cpl_words(n);
+      end
+    end
+    return w;
+  endfunction
+
+  localparam int TL_DMA_CPL_WORDS = PLUS_DMA ? tl_dma_cpl_max() : 0;
   localparam int TL_RD_RESERVE_WORDS = 28;  // e.g. nine 1-DW reads (3 words a CplD)
   localparam int TL_P_NEED_WORDS = TL_P_CREDIT_WORDS + TL_DMA_CPL_WORDS + TL_RD_RESERVE_WORDS;
   localparam int TL_P_ADDR_W = ($clog2(TL_P_NEED_WORDS + 1) > 9) ? $clog2(TL_P_NEED_WORDS + 1) : 9;
