@@ -73,12 +73,21 @@ module tlp_rx_dispatch
   hdr_dw23_t           dw23;
   logic         [31:0] dw4;
 
-  // the user's beat on m_axis_app (below)
-  logic                app_valid;
-  logic                app_ready;
-  logic                app_last;
-  tl_app_user_t        app_user;
-  logic         [63:0] app_data;
+  // the user's beat on m_axis_app, and its skid register (below)
+  typedef struct packed {
+    logic         last;  // [67]
+    tl_app_user_t user;  // [66:64]
+    logic [63:0]  data;  // [63:0]
+  } app_beat_t;
+
+  app_beat_t app_in;
+  app_beat_t app_q;
+  app_beat_t sk_q;
+  logic      app_valid;
+  logic      app_ready;
+  logic      sk_valid;
+  logic      app_room;  // a beat can go: the skid register is free
+  logic      app_busy;  // a beat is still on its way to the user
 
   // ---- Which TLP next ---------------------------------------------------------------------
   // A non-posted TLP waits for the posted ones before it (2.4.1); a posted
@@ -124,8 +133,8 @@ module tlp_rx_dispatch
   always_comb begin
     for (int q = 0; q < 2; q++) begin
       can[q] = q_valid[q]
-             & ((q_head[q].act != A_APP) | app_ready)
-             & (~needs_cpl(q_head[q].act) | ~app_valid)
+             & ((q_head[q].act != A_APP) | app_room)
+             & (~needs_cpl(q_head[q].act) | ~app_busy)
              & (~needs_cpl(q_head[q].act) | cpl_ready);
     end
   end
@@ -150,7 +159,7 @@ module tlp_rx_dispatch
   assign word      = q_head[np].data;
   assign word_last = q_head[np].last;
   assign to_app    = (state == XFER) & (act == A_APP);
-  assign take      = (state == XFER) & ((act != A_APP) | ~app_valid | app_ready);
+  assign take      = (state == XFER) & ((act != A_APP) | app_room);
   assign last      = take & word_last;
   assign q_pop     = {take & np, take & ~np};
   assign p_gone    = last & ~np & ~is_cpl;
@@ -158,32 +167,47 @@ module tlp_rx_dispatch
 
   // The user's beat comes from flops: the RAM word passes the queue mux, and
   // the DMA checks a Completion's tag in the clock it arrives. One beat a
-  // clock, while the register is free or taken.
-  // A Request the TL answers waits until it is empty, so no read passes a
-  // write still on its way to the user (2.4.1). A posted TLP the TL takes
+  // clock.
+  // Skid register: it takes the beat that comes while the user holds one.
+  // So the queue side sees only flops, not the user's tready, which comes
+  // through dma_top, msi_doorbell and hw_pio (timing).
+  // A Request the TL answers waits until both are empty, so no read passes
+  // a write still on its way to the user (2.4.1). A posted TLP the TL takes
   // need not wait: only a read would show the order.
+  always_comb begin
+    app_in.last         = to_app & word_last;
+    app_in.user.hit     = hit;
+    app_in.user.cpl     = is_cpl;
+    app_in.user.dma_csr = dma_csr;
+    app_in.data         = word;
+  end
+
+  assign app_room = ~sk_valid;
+  assign app_busy = app_valid | sk_valid;
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       app_valid <= 1'b0;
-      app_last  <= 1'b0;
-      app_user  <= '0;
-      app_data  <= '0;
+      app_q     <= '0;
+      sk_valid  <= 1'b0;
+      sk_q      <= '0;
     end
-    else if (~app_valid | app_ready) begin
-      app_valid        <= to_app;
-      app_last         <= to_app & word_last;
-      app_user.hit     <= hit;
-      app_user.cpl     <= is_cpl;
-      app_user.dma_csr <= dma_csr;
-      app_data         <= word;
+    else if (~app_valid | app_ready) begin  // the skid's beat first: to_app waits for it
+      app_valid <= sk_valid | to_app;
+      app_q     <= sk_valid ? sk_q : app_in;
+      sk_valid  <= 1'b0;
+    end
+    else if (to_app && app_room) begin  // the user holds its beat
+      sk_valid <= 1'b1;
+      sk_q     <= app_in;
     end
   end
 
   assign m_axis_app.tvalid = app_valid;
-  assign m_axis_app.tlast  = app_last;
+  assign m_axis_app.tlast  = app_q.last;
   assign m_axis_app.tkeep  = TLP_KEEP_ALL;
-  assign m_axis_app.tuser  = app_user;
-  assign m_axis_app.tdata  = app_data;
+  assign m_axis_app.tuser  = app_q.user;
+  assign m_axis_app.tdata  = app_q.data;
   assign app_ready         = m_axis_app.tready;
 
   always_ff @(posedge clk or negedge rst_n) begin

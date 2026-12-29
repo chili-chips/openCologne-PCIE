@@ -191,10 +191,7 @@ module dma_tags
   slot_t             c_tag;
   cnt_t              c_ptr;  // where its next DW goes in the tag's buffer
   logic       [ 4:0] c_la;  // ... its Lower Address [6:2]
-  logic              busy;  // DW2's tag has a request waiting for data
-  logic              mine;  // ... and the Completion is for it
-  logic              part;  // ... and is the part due next
-  logic              hit;
+  logic              hit;  // DW2's tag waits, the Completion is for it, the part due next
   slot_t             h_tag;
   cnt_t              c_left;  // the DWs due after it, by its Byte Count
 
@@ -221,13 +218,33 @@ module dma_tags
   assign b_dw1 = dw1_cpl_t'(beat[63:32]);
   assign b_dw2 = dw2_cpl_t'(beat[31:0]);
   assign h_tag = slot_t'(b_dw2.tag);
-  assign c_ok = c_sc & ~c_ep;
-  assign busy = live[h_tag] & ~done[h_tag];
-  assign mine = busy & (b_dw2.tag == tlp_tag_t'({gen[h_tag], h_tag})) & (b_dw2.requester_id == id);
-  assign part = c_fit
-              & (c_bc == 12'({left[h_tag], 2'b00}))
-              & (b_dw2.lower_addr == {la[h_tag], 2'b00});
-  assign hit = mine & (c_sc ? part : (c_ur | c_ca));
+  assign c_ok  = c_sc & ~c_ep;
+
+  // DW2 checks every tag at once, then the tag picks one (timing).
+  // t_hit is one-hot: the Tag's low bits are the slot
+  logic [TAGS-1:0] t_sel;  // DW2's tag
+  logic [TAGS-1:0] t_busy;  // a request waits for data
+  logic [TAGS-1:0] t_hit;  // ... and the Completion is for it, the part due next
+  logic [TAGS-1:0] t_room;  // got < len: its next DW is data
+  logic [TAGS-1:0] t_end;  // got + 1 >= len: one more DW ends it
+
+  always_comb begin
+    for (int t = 0; t < TAGS; t++) begin
+      t_sel[t] = (h_tag == slot_t'(t));
+      t_busy[t] = live[t] & ~done[t];
+      t_hit[t]  = t_busy[t]
+                & (b_dw2.tag == tlp_tag_t'({gen[t], TW'(t)}))
+                & (b_dw2.requester_id == id)
+                & (c_sc ? c_fit
+                        & (c_bc == 12'({left[t], 2'b00}))
+                        & (b_dw2.lower_addr == {la[t], 2'b00})
+                        : (c_ur | c_ca));
+      t_room[t] = (got[t] < len[t]);
+      t_end[t] = (got[t] + cnt_t'(1) >= len[t]);
+    end
+  end
+
+  assign hit = (t_hit != '0);
 
   // The DWs this beat writes: a at p, b at p+1 (a row: a DW pair)
   logic         wa;
@@ -248,7 +265,7 @@ module dma_tags
       unique case (c_st)
         C_H2: begin
           // before the checks (timing): past got, a DW is not data yet
-          wa = busy & c_ok & (got[h_tag] < len[h_tag]);
+          wa = c_ok & ((t_sel & t_busy & t_room) != '0);
           da = beat[63:32];
           wt = h_tag;
           p  = got[h_tag];
@@ -478,14 +495,18 @@ module dma_tags
               cpl_err.ur       <= c_ur;
               cpl_err.ca       <= c_ca;
               cpl_err.poisoned <= c_sc;
-              err[h_tag]       <= 1'b1;
-              done[h_tag]      <= 1'b1;
             end
-            else if (b_last) begin  // its only DW
-              got[h_tag]  <= got[h_tag] + cnt_t'(1);
-              la[h_tag]   <= la[h_tag] + 5'd1;
-              left[h_tag] <= c_left;
-              done[h_tag] <= (got[h_tag] + cnt_t'(1) >= len[h_tag]);
+            for (int t = 0; t < TAGS; t++) begin
+              if (t_hit[t] && !c_ok) begin
+                err[t]  <= 1'b1;
+                done[t] <= 1'b1;
+              end
+              else if (t_hit[t] && b_last) begin  // its only DW
+                got[t]  <= got[t] + cnt_t'(1);
+                la[t]   <= la[t] + 5'd1;
+                left[t] <= c_left;
+                done[t] <= t_end[t];
+              end
             end
             c_ptr <= got[h_tag] + cnt_t'(1);
             c_la  <= la[h_tag] + 5'd1;

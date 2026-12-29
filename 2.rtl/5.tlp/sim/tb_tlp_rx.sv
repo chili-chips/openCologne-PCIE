@@ -160,13 +160,14 @@ module tb_tlp_rx
   bit       pois_app = 1'b0;  // ev_poisoned at the dispatcher's last word of a user TLP: its
                               // output register shows that word a clock later
   bit [13:0] id_got = '0;  // captured since the last TLP was done
+  // a user TLP is taken in order as its first word leaves the queue; its
+  // words may wait in the output and skid registers meanwhile
+  tlp_t app_q[$];
   always @(posedge clk) if (rst_n) begin : check
     if (app.valid && app_ready) begin
       if (!in_app) begin
-        // which one? by its serial number, in the Requester ID
-        if (nq.size() != 0 && nq[0].what == W_APP && app.data[63:48] == nq[0].dw[1][31:16] && app.data[31:0] == nq[0].dw[0]) take(1, cur);
-        else take(0, cur);
-        if (cur.what != W_APP) fail($sformatf("%s %0d went to the user", cur.name, cur.no));
+        if (app_q.size() == 0) fail("a TLP to the user from nowhere");
+        else cur = app_q.pop_front();
         ow     = 0;
         in_app = 1;
       end
@@ -183,6 +184,12 @@ module tb_tlp_rx
     end
     else if (ev_poisoned && !u_dp.done && !(u_dp.last && u_dp.to_app)) fail("Poisoned TLP for nothing");
     if (u_dp.last && u_dp.to_app) pois_app <= ev_poisoned;
+    if (u_dp.take && u_dp.to_app && u_dp.n == 2'd0) begin
+      automatic tlp_t t;
+      take(u_dp.np, t);
+      if (t.what != W_APP) fail($sformatf("%s %0d went to the user", t.name, t.no));
+      app_q.push_back(t);
+    end
     if (u_dp.done) begin
       take(u_dp.np, curd);
       if (curd.what == W_APP) fail($sformatf("%s %0d did not go to the user", curd.name, curd.no));
