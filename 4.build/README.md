@@ -65,7 +65,7 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | gmpack | OSS CAD Suite 2026-12-17 (or Project Peppercorn `2531c15`, with the nextpnr build) | bitstream (`run-pnr.sh`, after a P&R that meets timing) | runs |
 | OSS CAD Suite | 2026-12-17 | Cologne Chip's toolchain package ([UG1002](../0.doc/0.Cologne-Chip/ug1002-GateMate-toolchain.May2026.pdf)): Yosys, nextpnr-himbaechel and gmpack, all the build needs. Its Yosys runs the CI lint (`yosys -m slang`) | runs |
 | openFPGALoader | 1.2.0 (the lab: 1.1.1) | loading the bitstream over JTAG ([below](#load-the-bitstream)) | |
-| WaveCrux Pro | 1.2.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
+| WaveCrux Pro | 2.0.0 | waveforms; PIPE, DLL and serial-line decoding (wcx-pcie 0.3.0), TLP decoding (Pro, and [our plugin](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp), pcie-tlp 0.1.1), RISC-V (Windows) | runs |
 | Python | 3.14 | build scripts, `run-format.sh` | runs |
 
 ## nextpnr, built from master
