@@ -120,8 +120,8 @@ host → DMA Reader → pcie.source → LiteDRAMFIFO (SDRAM, 8 MB ring) → pcie
 
   | Bank machines | `sys`, seeds 1 / 2 / 3 | PCLK, seeds 1 / 2 / 3 |
   |---|---|---|
-  | 4 | 34.62 / 31.08 (fails) / 34.23 MHz | 32.51 / 37.75 / 36.00 MHz |
-  | 2 (default) | 40.97 / 42.41 / 44.07 MHz | 33.07 / 33.60 / 35.93 MHz |
+  | 4 | 32.50 / 33.19 / 34.91 MHz | 39.90 / 33.30 / 35.80 MHz |
+  | 2 (default) | 43.83 / 45.27 / 46.27 MHz | 39.54 / 37.99 / 40.31 MHz |
 
 - **Core voltage:** `--speed-mode speed` (default) is for VDD 1.1 V, `economy` 1.0 V, `lowpower` 0.9 V. It sets both nextpnr's delays and the PLL's mode, and must match the board ([4.build](../4.build/README.md#core-voltage)).
 
