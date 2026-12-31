@@ -8,6 +8,7 @@
 [![WaveCrux:YES](https://badgen.net/badge/WaveCrux/YES/green)](2.rtl/4.dll/README.md#viewing-the-dll-in-wavecrux)
 [![JanusHDL:YES](https://badgen.net/badge/JanusHDL/YES/green)](https://que.no/janushdl/)
 [![cocotb:YES](https://badgen.net/badge/cocotb/YES/green)](https://www.cocotb.org)
+[![fCAPZ:Planned](https://badgen.net/badge/fCAPZ/UART%2C%20then%20SPI/grey)](https://github.com/lcapossio/fpgacapZero/issues/89)
 [![Lint](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/run-lint?label=Lint)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/lint.yml)
 [![Verible](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/verible?label=Verible)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/verible.yml)
 [![Firmware](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/firmware.yml)
@@ -631,7 +632,7 @@ This project was funded through the NGI0 Commons Fund, a fund established by NLn
   <a href="https://www.envox.eu"><img width="25%" alt="EEZ / Envox logo: openPCIE backplane" src="0.doc/artwork/EEZ-web-logo.png"></a>
 </div>
 
-**KiCad** turns an electrical idea into a board. **PrjPeppercorn**, with **Yosys** at its core, turns RTL into an FPGA bitfile. **PeakRDL** turns our SystemRDL file into CSR RTL, headers and register docs. **WaveCrux** makes waveforms readable. **QEMU** runs real Linux drivers on our RTL. **cocotb** runs a second Root Complex model, in Python, on our TL. And that's not all: thank you all for these wonderful open-source tools.
+**KiCad** turns an electrical idea into a board. **PrjPeppercorn**, with **Yosys** at its core, turns RTL into an FPGA bitfile. **PeakRDL** turns our SystemRDL file into CSR RTL, headers and register docs. **WaveCrux** makes waveforms readable. **QEMU** runs real Linux drivers on our RTL. **cocotb** runs a second Root Complex model, in Python, on our TL. **fpgacapZero** will be our on-chip logic analyzer, over UART first, then SPI. And that's not all: thank you all for these wonderful open-source tools.
 
 <div align="center">
    <a href="https://oshwa.org"><img width="20%" alt="Open Source Hardware Association logo" src="0.doc/artwork/oshw-logo-filled-black.png"></a>
@@ -646,6 +647,7 @@ This project was funded through the NGI0 Commons Fund, a fund established by NLn
   <a href="https://www.veripool.org/verilator"><img width="20%" alt="Verilator logo" src="0.doc/artwork/Verilator.logo.png"></a>
   <a href="https://que.no/janushdl/"><img width="20%" alt="JanusHDL logo" src="0.doc/artwork/JanusHDL.logo.png"></a>
   <a href="https://www.cocotb.org"><img width="15%" alt="cocotb logo" src="0.doc/artwork/cocotb.logo.png"></a>
+  <a href="https://github.com/lcapossio/fpgacapZero"><img width="12%" alt="fpgacapZero logo" src="0.doc/artwork/fcapz.logo.png"></a>
   <a href="https://github.com/yosyshq"><img width="20%" alt="Yosys logo" src="0.doc/artwork/Yosys.logo.png"></a>
   <a href="https://github.com/YosysHQ/prjpeppercorn"><img width="20%" alt="prjpeppercorn logo: nextpnr for GateMate" src="0.doc/artwork/prjpeppercorn.logo.png"></a>
   <a href="https://wiki.qemu.org/Main_Page"><img width="20%" alt="QEMU logo" src="0.doc/artwork/QEMU.logo.png"></a>
