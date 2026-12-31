@@ -199,8 +199,11 @@ package top_pkg;
   localparam logic [4:0] PHY_BISC_CP_MIN       = 5'h8;
 
   // The CC_SERDES PLL's integral gain (PLL_CI). 4: clean with the -0.5 %
-  // spread-spectrum REFCLK of openPCIE's backplane; 1 had link errors (#82,
-  // 6.test/2.a7rc-tests/README.md)
+  // spread-spectrum REFCLK of openPCIE's backplane; 1 had link errors. SSC:
+  // https://github.com/chili-chips/openCologne-PCIE/issues/82 (the sweep:
+  // 6.test/2.a7rc-tests/README.md#phy-settings). Separate spread REFCLKs
+  // need SKP clock correction, which CC_SERDES lacks:
+  // https://github.com/chili-chips/openCologne-PCIE/issues/26
   localparam logic [4:0] PHY_PLL_CI            = 5'h4;
 
   // ---- MAC --------------------------------------------------------------------------
