@@ -60,13 +60,12 @@ fails=0
 #   rtl-tester, rtl-serial-tester pass since #13 (2026-11-29); fixed before:
 #   #4 (back to back), #3 (REPLAY_TIMER, Receiver Error), #29 (EDB), #9
 #   mutants passes since 2026-12-03 (openPCIE_BFM issue 87, dl-ack-lat, not hit)
+#   perf, rtl-bar-dma-128 pass since #67 (2026-12-24)
 declare -A KNOWN=(
     [fault-nocpl]="by design"                  # SIM_FAULT=nocpl: the request is never completed
     [rtl-txrace-bug]="by design"             # TX_RACE=1: pci_eerie's race planted, the cfg race must catch it
     [rtl-dmarace-bug]="by design"            # ... and the config reads during DMA must catch it too
     [rtl-msipass-bug]="by design"            # MSI_PASS=1: an MSI ahead of its data, the LitePCIe stage must catch it
-    [perf]="#67"                             # the CPU build: BAR0 writes held over 10 us at MPS 128
-    [rtl-bar-dma-128]="#67"                  # ... and with the DMA running
 )
 # ... and what the log of each must show: another failure is not the known one
 declare -A KNOWN_SIG=(
@@ -74,8 +73,6 @@ declare -A KNOWN_SIG=(
     [rtl-txrace-bug]="cfg race: the endpoint went silent"
     [rtl-dmarace-bug]="the endpoint answers no more"
     [rtl-msipass-bug]="RX buffer(s) in memory, "
-    [perf]="perf: 1 failed (MPS 128: FC.RETURN-10US)"
-    [rtl-bar-dma-128]="CHECK FC.RETURN-10US"
 )
 # ... and design assertions a known issue explains, tagged with another
 # issue's SVA (an ERE on the message); none now
