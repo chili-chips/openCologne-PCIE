@@ -129,9 +129,10 @@ python3 1.interop-test/rc-interop.py --rc-bit top.bit --ep-bit ep.bit --rounds 3
 
 Each PC has the cable of one FPGA only. What is made on the first is seen on the second.
 
-```
-first PC --JTAG--> Artix-7 RC --PCIe--> GateMate EP --SPI (Pico)--> second PC
-```
+<div align="center">
+  <img alt="The demo setup: the first PC drives the Artix-7 RC over a Xilinx Platform Cable USB; the RC's CPU makes the picture in its memory; the GateMate endpoint's DMA reads it over PCIe Gen1 x1 in the openPCIE backplane, the only path between the two; a Raspberry Pi Pico reads it out of the GateMate's JTAG pins as SPI, and the second PC shows it full screen" width="90%" src="../../0.doc/6.test/a7rc-demos.drawio.png">
+  <br><em>The demos, from the first PC to the second (<a href="../../0.doc/6.test/a7rc-demos.drawio">draw.io source</a>)</em>
+</div>
 
 **Does it really go over PCIe?** It has no other way. Each JTAG cable ends in its own FPGA, and on the backplane the slots' own JTAG pins are not connected. PCIe is the only data path between the two cards. With the link down, nothing arrives.
 
