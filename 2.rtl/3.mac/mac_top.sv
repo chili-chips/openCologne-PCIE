@@ -38,6 +38,7 @@ module mac_top
   logic    descramble;
   logic    sent;
   logic    eios_sent;
+  logic    ltssm_eidle;  // the LTSSM's TxElecIdle
 
   assign descramble = ~dis_scr;
 
@@ -67,7 +68,7 @@ module mac_top
       .rx_valid     (pipe.rx_valid),
       .power_down   (pipe.power_down),
       .tx_detect_rx (pipe.tx_detect_rx),
-      .tx_elec_idle (pipe.tx_elec_idle),
+      .tx_elec_idle (ltssm_eidle),
       .rx_polarity  (pipe.rx_polarity),
       .os           (os),
       .idle         (idle),
@@ -120,6 +121,24 @@ module mac_top
       else if (drain != 2'd0) begin
         drain <= drain - 2'd1;
       end
+    end
+  end
+
+  // TxElecIdle: the LTSSM's, held until the first word that starts with COM.
+  // mac_tx's words come a PCLK after the LTSSM's state. Without the hold,
+  // one word of Idle data left electrical idle ahead of the first TS1 (4.2.4)
+  logic eidle_q;  // TxElecIdle last PCLK
+  logic com_first;  // this word's symbol 0 is COM
+
+  assign com_first         = pipe.tx.kcode[0] & (pipe.tx.data[7:0] == K_COM);
+  assign pipe.tx_elec_idle = ltssm_eidle | (eidle_q & ~com_first);
+
+  always_ff @(posedge pipe.pclk or negedge rst_n) begin
+    if (!rst_n) begin
+      eidle_q <= 1'b1;
+    end
+    else begin
+      eidle_q <= pipe.tx_elec_idle;
     end
   end
 

@@ -99,6 +99,8 @@ path = [
   # Intergalaktik's and Cologne Chip's among ours
   "2.rtl/8.dma/test/dma_frame_logo_pkg.sv",
   "6.test/1.sw/host/dma_frame_logos.h",
+  # ... and a frame of them, read back from the RC's memory
+  "0.doc/1.pcb/test-results/Artix-7-RC---2026-12-24/frame-from-RC-memory.png",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "Respective owners, as identified in each document"

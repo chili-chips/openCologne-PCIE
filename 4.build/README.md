@@ -74,7 +74,7 @@ Optional. Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework 
 
 ```sh
 # needs cmake, a C++ compiler, Boost, Eigen 3 and Python 3 (Ubuntu: libboost-all-dev libeigen3-dev python3-dev)
-D=$HOME/opt/nextpnr-gatemate                       # run-pnr.sh looks here first
+D=$PWD/gatemate-pnr                                # the install prefix; then put $D/bin first on PATH
 git clone https://github.com/YosysHQ/prjpeppercorn && git -C prjpeppercorn checkout 2531c15
 git clone https://github.com/YosysHQ/nextpnr       && git -C nextpnr checkout 2b23279
 git -C prjpeppercorn submodule update --init --recursive
@@ -88,7 +88,7 @@ cmake -S prjpeppercorn/libgm -B prjpeppercorn/libgm/build -DCMAKE_BUILD_TYPE=Rel
 make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 ```
 
-`run-pnr.sh` takes nextpnr and gmpack from `~/opt/nextpnr-gatemate` if they are there, else from PATH, and prints the version it runs. Elsewhere: `NEXTPNR=... GMPACK=... bash run-pnr.sh`.
+`run-pnr.sh` takes nextpnr-himbaechel and gmpack from PATH and prints the version it runs. Others: `NEXTPNR=... GMPACK=... bash run-pnr.sh`.
 
 ## Core voltage
 

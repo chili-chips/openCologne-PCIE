@@ -208,8 +208,8 @@ package dma_frame_pkg;
     logic   [7:0] t2;
     logic   [5:0] tx;  // the logos' bounce
     logic   [5:0] ty;
-    coord_t [4:0] lx;  // logo_x, logo_y: iverilog#1895
-    coord_t [4:0] ly;
+    coord_t [4:0] lx;  // logo_x: iverilog#1895
+    coord_t [4:0] ly;  // logo_y: iverilog#1895
     anim_t        a;
     t1         = t + {t[7:0], 1'b0};  // 3t
     t2         = {t[6:0], 1'b0};  // 2t
@@ -405,8 +405,8 @@ package dma_frame_pkg;
     logic   [ 2:0] h;
     logic   [ 7:0] e;
     logic   [ 1:0] v;
-    logic   [31:0] spr;  // bird_spr and pipe_out: iverilog#1895
-    logic   [ 7:0] po;
+    logic   [31:0] spr;  // bird_spr: iverilog#1895
+    logic   [ 7:0] po;  // pipe_out: iverilog#1895
     coord_t        sx;
     sx  = {sx0[11:2], i};
     h   = sx[2:0] ^ sy[2:0];

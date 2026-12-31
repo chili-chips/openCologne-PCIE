@@ -564,7 +564,7 @@ package tl_pkg;
   endfunction
 
   // Max_Payload_Size Supported (DevCap): PCIE_MPS_BYTES, 128 to 512. Enum
-  // members, not a cast: Icarus drops the enum type of a cast parameter
+  // members, not a cast (iverilog#2288)
   localparam pcie_size_e PCIE_MPS_SZ = (PCIE_MPS_BYTES == 512) ? SZ_512B :
                                        (PCIE_MPS_BYTES == 256) ? SZ_256B : SZ_128B;
 
