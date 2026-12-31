@@ -1,41 +1,53 @@
 # Lab Test
 
-Tests of our EndPoint on a board, run from the Linux host it plugs into (a Raspberry Pi CM5, a PC). The simulation counterpart is [5.sim](../5.sim/README.md).
+Tests of our EndPoint on a board. Its host is either a Linux machine it plugs into (a Raspberry Pi CM5, a PC), which runs the test itself, or openPCIE's [Artix-7 Root Complex](#interoperability-with-artix7-rc), run from a PC over JTAG. The simulation counterpart is [5.sim](../5.sim/README.md).
 
 | File | What it does |
 |---|---|
 | [`1.sw/host/ep-link-test.c`](1.sw/host/ep-link-test.c) | the link and data-link test below; `-b 2` runs it in BAR2, `-c` prints the EP's [link counters](#link-counters) and [AER](#aer) status |
 | [`1.sw/host/test-ep-link-test.sh`](1.sw/host/test-ep-link-test.sh) | `ep-link-test` against a mock sysfs tree, no board needed: each fault (a dead EP, a retrain, an uncorrectable error, ...) must fail it |
 | [`1.sw/host/dma-frame-test.c`](1.sw/host/dma-frame-test.c) | the [DMA test](#dma-test-plus_dma_test): frames both ways over LitePCIe's DMA, every pixel checked; a live picture for ffplay |
+| [`2.a7rc-tests`](2.a7rc-tests/README.md) | everything with the [Artix-7 RC](#interoperability-with-artix7-rc): the interoperability test in one command, the demos in the videos below, and the build of our bitstream for them |
 
 ## Interoperability with Artix7-RC
 
-Two open-source PCIe cores now talk to each other on a board, with no vendor IP on either side. The Root Complex is [openPCIE](https://github.com/chili-chips/openpcie) on its Artix-7 card (A7RC); the EndPoint is ours, on Goran Mahovlic's ULX5M-M2 GateMate card. Both plug into the openPCIE backplane, and the link runs at Gen1 x1. Anes built the test and ran it; what follows is his report.
+Two open-source PCIe cores now talk to each other on a board. The Root Complex is [openPCIE](https://github.com/chili-chips/openpcie) on its Artix-7 card (A7RC); the EndPoint is ours, on Goran Mahovlic's ULX5M-M2 GateMate card. Both plug into the openPCIE backplane, and the link runs at Gen1 x1. The only closed parts are the chips' hard macros: the SerDes on both, and the Artix-7's `PCIE_2_1`. Anes built the test and ran it.
 
-| Access | Both directions | Notes |
-|---|---|---|
-| Singular PIO | ✅ | |
-| Burst PIO | ✅ | |
-| DMA | ✅ | about 220 MB/s |
-| Stress test, 34 min | ✅ | 355.5 GB, 4.2 million pictures: no wrong data, no link errors, no link drop |
+| Access | Both directions | Write, MB/s | Read, MB/s |
+|---|---|---|---|
+| Singular PIO, 4 bytes a TLP | ✅ | 3.84 | 0.53 |
+| Burst PIO, 128 bytes a TLP | ✅ | 13.56 | 5.15 |
+| DMA, 256 bytes a TLP | ✅ | **219.2** | **222.3** |
+
+**Stress test, 34 minutes:** ✅ 355.5 GB, 4.2 million pictures: no wrong data, no link errors, no link drop.
+
+PIO: the RC writes and reads our EP. DMA: our EP writes and reads the RC's memory, at 95 % of what the line can carry. MB/s are 10^6 bytes of data a second.
+
+This is the Direct link, card to card.
+
+**Setup, bitstreams, commands, and how each part works: [2.a7rc-tests](2.a7rc-tests/README.md).**
 
 ### The demo
+
+A laptop connects only to the Artix-7 (JTAG), a PC only to the GateMate (through a Pico). The only data path between the two boards is PCIe. There is one program on each side.
 
 https://github.com/user-attachments/assets/f797f828-c7e3-4fb3-9055-e3a540eb5fa5
 
 <div align="center"><em>A picture sent from a laptop to a PC over PCIe, then the time the transfer took</em></div>
 
+**A picture.** Choose one on the laptop, choose DMA, Burst PIO or Singular PIO, and press Send. The picture shows up on the PC, and the laptop shows the time the PCIe transfer took. For one photo of 82 KB that was 0.49 ms by DMA, 6.42 ms by Burst PIO, and 29.2 ms by Singular PIO ([more](2.a7rc-tests/README.md#a-picture-from-one-pc-to-another)).
+
 https://github.com/user-attachments/assets/585f892f-5c29-4923-8574-7efc91bda52b
 
 <div align="center"><em>Drawn on the laptop, shown on the PC as it is drawn</em></div>
+
+**A drawing page.** The laptop sends the RC only the small pieces that the pen touched. The RC puts them together, our DMA fetches them over PCIe, and they show up on the PC, over the same background.
 
 https://github.com/user-attachments/assets/85978007-eaf3-4217-bedc-adbfc52175f3
 
 <div align="center"><em>A small game played on the laptop, every frame sent to the PC over PCIe</em></div>
 
-- The laptop connects only to the Artix-7 (JTAG), the PC only to the GateMate (through a Pico). The only data path between the two boards is PCIe.
-- There is one program on each side. A double-click loads the FPGA and brings up the link.
-- On the laptop you choose a picture, choose DMA, Burst PIO or Singular PIO, and press Send. The picture shows up on the PC, with the time the PCIe transfer took.
+**A game.** The laptop runs the game, and tells the RC only where the bird and the pipes are now. The RISC-V in the RC draws the whole picture from that, 640x360, and our DMA fetches it over PCIe: 41 to 50 pictures a second, about 0.02 ms each on the link ([how both work](2.a7rc-tests/README.md#a-game-and-a-drawing-page)).
 
 ### The stress test
 
@@ -46,20 +58,9 @@ The demo is for show. The 34-minute run is a separate test that loops by itself:
 3. Five counters watch the link itself: code errors, Naks, Recoveries, replay timeouts and link drops.
 4. At the end the Artix-7 flips one bit on purpose, and the comparator must find exactly that one. That proves the check works.
 
-JTAG only starts the test and reads the results at the end.
+JTAG only starts the test and reads the results at the end ([command and details](2.a7rc-tests/README.md#the-34-minute-run)).
 
-**Spread spectrum ([#82](https://github.com/chili-chips/openCologne-PCIE/issues/82)).** An earlier 31-minute run had 1,025 link errors: some packets were replayed, and the link retrained 4 times. It never went down, and no data arrived wrong. The backplane's REFCLK had spread spectrum on (pin `SS_SEL_TRI` of its [clock generator](https://github.com/chili-chips/openPCIE/blob/main/1.pcb/1.datasheets/ClkGen--PI6CG18801.pdf): -0.5 %, triangular, 30-33 kHz, within the PCIe spec). With `PLL_CI` raised from 1 to 4, every counter stayed at zero for the whole 34 minutes. That points to the SerDes PLL not tracking the sweep at CI 1, but it is one run each way: an A/B test on the board is to confirm it.
-
-**Why CI, a classic control problem.** The SerDes PLL is all-digital: it measures the phase error, filters it, and steers its oscillator ([4.build](../4.build/README.md)). The filter is a PI controller:
-
-| Term | Acts on | Role |
-|---|---|---|
-| CP, proportional | the phase error now | quick correction of each step |
-| CI, integral | the error summed over time | pulls the frequency onto the reference, and follows it when it moves |
-
-Spread spectrum sweeps the REFCLK down by up to 5000 ppm and back, about 31,500 times a second: a moving target. If the integral path is too weak, the phase error piles up until bits land wrong; the board result points to that at CI 1, and CI 4 ran clean. The price is the usual one: a stronger integral term filters less of the reference's own jitter and, set too high, overshoots and rings. Cologne Chip's default is 3; how CI scales is not in the datasheet, so 4 is a measured value, not a computed one (asked on #82).
-
-**In simulation.** `make EP=rtl IFACE=serial SSC=1 run` ([5.sim](../5.sim/README.md#make-options)) drives both link ends from one spread clock, 5000 ppm at 31.5 kHz, with the SerDes model's PLL loop on. At CI 4 the PLL stays within 0.01 ns of REFCLK and the link runs clean. The loop's gain scale is an assumption, fitted to this one board run, so simulation does not yet confirm CI 1 as the cause. At CI 1 the model's PLL slips, yet its RX buffer may still deliver correct data.
+**Spread spectrum ([#82](https://github.com/chili-chips/openCologne-PCIE/issues/82)).** The backplane's REFCLK has it on, -0.5 %, within the PCIe spec. With the integral gain of our SerDes PLL (`PHY_PLL_CI`) at 1, the link had errors, which replays repaired; no data arrived wrong. At 4, the default now, 10 of 10 loads and the 34 minutes ran without one. The sweep of settings, why CI matters, and what is still to be tested with the spread off: [PHY settings](2.a7rc-tests/README.md#phy-settings).
 
 ## Test and debug features
 
@@ -70,9 +71,10 @@ What finds a fault, and what proves there is none. ✅ done, 🟠 partly, ⬜ pl
 | Feature | For | Turn it on | It proves | Status |
 |---|---|---|---|---|
 | [Link counters](#link-counters), [AER](#aer) | the EP's view of the link: five 16-bit counters at A0h, and its AER status at 100h | always in: Vendor-Specific Capability (`CAP_VNDR`), revision 4 (5 with error injection). `ep-link-test -c` prints both; every run reads them each second | which side fails: the host → EP signal, the EP → host signal, or our logic | ✅ |
-| [Bit error rate](#bit-error-rate) | the line against the spec's 1e-12 | `ep-link-test -i 1200 -t 60` (20 min of link time) | host → EP from our counters; EP → host from the root port's errors, once error injection shows it counts them | ✅ host → EP, both cards below 1e-12; 🟠 EP → host |
+| [Bit error rate](#bit-error-rate) | the line against the spec's 1e-12 | `ep-link-test -i 1200 -t 60` (20 min of link time) | host → EP from our counters; EP → host from the root port's errors, once error injection shows it counts them | ✅ host → EP, both cards below 1e-12, also with the Artix-7 RC; 🟠 EP → host |
 | [Error injection](#error-injection) | errors on purpose, EP → host | build with `PLUS_ERR_INJ = 1` ([`top_pkg`](../2.rtl/top_pkg.sv)); run `ep-link-test -e MODE[:N]` | the root port Naks and counts each corrupted TLP, so its count can be trusted | ✅ simulated, and on a Raspberry Pi CM5 (2026-12-21) |
 | [DMA test](#dma-test-plus_dma_test) | a frame generator and checker in the EP, both ways over the DMA: a picture sliding top to bottom, then left to right in negative | build with `PLUS_DMA = 1`, `PLUS_DMA_TEST = 1`; run `dma-frame-test` | the DMA path end to end, every pixel, seen on a screen | ✅ simulated, and on a Raspberry Pi CM5 (2026-12-21); built from @goran-mahovlic's seed ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
+| [Artix-7 RC](2.a7rc-tests/README.md#interoperability-test) | our EP against an open Root Complex: PIO, bursts, DMA, the link counters | run `rc-interop.py`, on two boards in the openPCIE backplane | that both ends work together | ✅ Direct (2026-12-24) |
 | [Eye scan](#eye-scan-jitter-and-protocol-analysis) | the eye at the SerDes receiver, and the jitter behind it | JTAG only, any build: SerDes register file, instructions `0x25`/`0x26` | why a setting gives clean loads, not only that it does | ⬜ planned, with Goran Mahovlic and Cologne Chip ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)) |
 
 **In simulation**
@@ -204,6 +206,7 @@ On the board so far, by Goran Mahovlic. He divides 3.69 by the bits: the upper l
 | | the same, the loads with errors | 1e-10 to 3.6e-9 |
 | | PLL calibration floor at 8 ([1.phy](../2.rtl/1.phy/README.md)) | < 9.8e-13 on each of 3 loads of 1501 s; < 9.8e-14 on one load of 4.2 h |
 | ULX5M-M2 on the v005 GS board | not yet in a CM5 with the latest build | < 1e-12 |
+| ULX5M-M2 with [openPCIE's Artix-7 RC](2.a7rc-tests/README.md#the-34-minute-run), REFCLK with -0.5 % spread | one load of 34 minutes, 4.2e12 bits under DMA, by Anes, 2026-12-25 | < 7.2e-13 (3.0 over the bits) |
 
 Both cards meet the spec, both with VDD_CORE at 1.1 V ([4.build](../4.build/README.md#core-voltage)). A bound from clean loads falls with the bits counted, so the two bounds rank the link time, not the cards ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
@@ -273,10 +276,9 @@ BAR2 is 4 KB of block RAM, aliased over its 64 KB, that the EP answers in hardwa
 
 openPCIE's RC firmware already sends bursts. `pcie_burst_test()` writes 32 DW in one MemWr and reads them back in one MemRd; `pcie_perf_test()` times 1-DW requests against one burst. With `PIO_BURST=1`, `RC-direct` runs both in BAR0, then again in BAR2 ([openPCIE 3.sw](https://github.com/chili-chips/openPCIE/blob/main/3.sw/README.md#3-self-test--debug-codes)).
 
-1. Build our bitstream with `PLUS_BAR2_BURSTPIO = 1` in [`top_pkg`](../2.rtl/top_pkg.sv): BAR2 is off by default.
-2. Build openPCIE's firmware with bursts (`make PIO_BURST=1` in its `4.build/sw_build`) and load it on the Artix-7 board.
-3. Plug our card in and power up. BAR0 lands at `0x8000_0000`. BAR2 is 64-bit and prefetchable when it is only RAM (`BAR2_PF` in [`top_pkg`](../2.rtl/top_pkg.sv)), and the RC's enumeration decides where it lands; with `BAR2_PREFETCH = 0` it is a 32-bit BAR at `0x8001_0000`.
-4. Read the result on the RC board. The PASS LED (`0x0000_FACE`) means every burst came back as written, in both BARs; `0xBAD0_0004` means a burst, or the throughput test, did not.
+✅ On the board (2026-12-24): bursts write 13.56 MB/s and read 5.15, in BAR0 and in BAR2 alike. Both boards' builds, the run and the result are one test with the DMA's: [2.a7rc-tests](2.a7rc-tests/README.md#interoperability-test).
+
+BAR0 lands at `0x8000_0000`. BAR2 is 64-bit and prefetchable when it is only RAM (`BAR2_PF` in [`top_pkg`](../2.rtl/top_pkg.sv)), and the RC's enumeration decides where it lands; with `BAR2_PREFETCH = 0` it is a 32-bit BAR at `0x8001_0000`. The RC's PASS (`0x0000_FACE`) means every burst came back as written, in both BARs; `0xBAD0_0004` means a burst, or the throughput test, did not.
 
 ### With a Linux host
 
@@ -405,7 +407,7 @@ Expressed in user-visible MByte/s of data. Each way in/out keeps its speed withi
 - **4, 8 and 64 B:** one load or store of a Linux CPU (64 is write-combined: on BAR2 from user space, on BAR0 with a kernel driver). **128 and 256 B:** full packets, from host hardware (bursts) or the DMA.
 - **– :** no such access. The firmware answers bursts only for reads: about 90 µs for a 512-byte read.
 - **Small differences:** without the CPU, BAR2 writes 4 B at 41.3. `PLUS_DMA_ADDR64` costs the DMA loop 1.9 % at 256 B and 3.7 % at 128: its headers are longer ([64-bit addresses](../2.rtl/8.dma/README.md#64-bit-addresses)).
-- **eduBOS5 as the *host*** (openPCIE's Root Complex, not measured here): 3.8 / 0.8 MB/s with 4 bytes, 13.5 / 6.1 with 128.
+- **eduBOS5 as the *host*** (openPCIE's Root Complex), writing / reading: 3.84 / 0.53 MB/s with 4 bytes, 13.56 / 5.15 with 128, [on the board](2.a7rc-tests/README.md#run-it). The charts have openPCIE's simulation: 3.8 / 0.8 and 13.5 / 6.1.
 
 Measured 2026-12-18 in co-simulation, our RTL against openPCIE_BFM's Root Complex with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits), Gen1 x1 ([`5.sim/run-perf.sh`](../5.sim/run-perf.sh)), Linux CPU at Max_Payload_Size 256, DMA with an MSI every 64 buffers (`MSI_EVERY`). These are our core's own rates; a real host takes some away ([below](#with-a-real-host)). Size per build: [Build options](../README.md#build-options-size-and-utilization).
 
@@ -419,6 +421,7 @@ The same RTL behind a model of a host ([host profiles](../5.sim/vip/openPCIE_BFM
 <tr><td><sub>Raspberry Pi CM5 (<code>cm5_rpi</code>, 2026-12-22)</sub></td><td><sub>215.0</sub></td><td><sub>223.1</sub></td><td><sub>204.7 / 221.3</sub></td><td><sub>206.2 / 205.6</sub></td></tr>
 <tr><td><sub>x86 desktop (<code>linux_pc</code>, estimated)</sub></td><td><sub>215.0</sub></td><td><sub>178.5</sub></td><td><sub>203.7 / 180.2</sub></td><td><sub>181.3 / 181.2</sub></td></tr>
 <tr><td><sub><b>The CM5 board</b> (<code>PLUS_DMA_TEST</code>, 2026-12-24)</sub></td><td><sub>219.1</sub></td><td><sub>224.3</sub></td><td><sub>206.0 / 216.9</sub></td><td><sub>–</sub></td></tr>
+<tr><td><sub><b>openPCIE's Artix-7 RC, on the board</b> (<a href="2.a7rc-tests/README.md#run-it">2026-12-24</a>)</sub></td><td><sub>219.2</sub></td><td><sub>222.3</sub></td><td><sub>–</sub></td><td><sub>–</sub></td></tr>
 </table>
 
 The board matches `cm5_rpi` within 2 % each way alone. Both at once, the board ran the RTL before the 8 read slots: 206.0 / 216.9, where `cm5_rpi` gives 204.0 / 211.0 for that RTL (204.7 / 221.3 now) ([Rates](../README.md#rates), [fit](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).

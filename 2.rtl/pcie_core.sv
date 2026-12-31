@@ -292,6 +292,7 @@ module pcie_core
     dma_top u_dma (
         .clk        (pclk),
         .rst_n      (core_rst_n),
+        .mac_rst_n  (mac_rst_n),
         .cfg        (cfg_tl),
         .link_up    (dll_up),
         .msi        (dma_msi),

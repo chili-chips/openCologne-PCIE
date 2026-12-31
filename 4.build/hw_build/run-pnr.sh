@@ -92,6 +92,11 @@ if [ $rc -ne 0 ]; then
   grep -E 'ERROR' nextpnr.log | head -20 >&2
   exit $rc
 fi
+if grep -q 'matched no objects' nextpnr.log; then
+  echo "run-pnr: a constraint of $SDC names nothing in the netlist, so its clock was not timed:" >&2
+  grep 'matched no objects' nextpnr.log >&2
+  exit 1
+fi
 grep -E 'Max frequency for clock|Device utilisation' -A0 nextpnr.log | sed 's/^Info: //'
 "$GMPACK" --reset top.txt top.bit || { echo "run-pnr: gmpack failed" >&2; exit 1; }
 board_setup

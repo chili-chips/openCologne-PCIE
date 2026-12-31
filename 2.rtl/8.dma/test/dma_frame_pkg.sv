@@ -143,10 +143,16 @@ package dma_frame_pkg;
     if (c.demo == '0) begin
       sc = c.scene;
     end
-    else begin
-      sc = turn[0] ? SC_LOGOS : scene_e'({1'b0, turn[2:1]});
+    else if (turn[0]) begin
+      sc = SC_LOGOS;
     end
-    return (sc > SC_LOGOS) ? SC_LOGOS : sc;
+    else begin
+      sc = scene_e'({1'b0, turn[2:1]});
+    end
+    if (sc > SC_LOGOS) begin
+      sc = SC_LOGOS;
+    end
+    return sc;
   endfunction
 
   // k steps after a frame whose seq has its low 'pace' bits all ones
@@ -194,11 +200,13 @@ package dma_frame_pkg;
   endfunction
 
   function automatic anim_t anim(input logic [8:0] t);
-    logic  [8:0] t1;
-    logic  [7:0] t2;
-    logic  [5:0] tx;  // the logos' bounce
-    logic  [5:0] ty;
-    anim_t       a;
+    logic   [8:0] t1;
+    logic   [7:0] t2;
+    logic   [5:0] tx;  // the logos' bounce
+    logic   [5:0] ty;
+    coord_t [4:0] lx;
+    coord_t [4:0] ly;
+    anim_t        a;
     t1         = t + {t[7:0], 1'b0};  // 3t
     t2         = {t[6:0], 1'b0};  // 2t
     a.ball_cx  = t1[8] ? ~t1[7:0] : t1[7:0];
@@ -207,11 +215,13 @@ package dma_frame_pkg;
     a.wing     = t[3:2];
     a.pipe_off = {t[7:0], 2'b00};
     for (int i = 0; i < 5; i++) begin  // each its own phase, x and y at different speeds
-      tx          = tri64(t[6:0] + 7'(26 * i));
-      ty          = tri64({t[5:0], 1'b0} + 7'(51 * i));
-      a.logo_x[i] = 12'(3 * tx) & 12'hFFC;  // 0 .. 188
-      a.logo_y[i] = 12'(3 * ty);  // 0 .. 189
+      tx    = tri64(t[6:0] + 7'(26 * i));
+      ty    = tri64({t[5:0], 1'b0} + 7'(51 * i));
+      lx[i] = 12'(3 * tx) & 12'hFFC;  // 0 .. 188
+      ly[i] = 12'(3 * ty);  // 0 .. 189
     end
+    a.logo_x = lx;
+    a.logo_y = ly;
     return a;
   endfunction
 
@@ -354,6 +364,7 @@ package dma_frame_pkg;
     logic   [6:0] ady;
     logic   [4:0] hw;
     coord_t       br;  // the row in the bird's sprite
+    logic   [7:0] po;
     row_t         r;
     dy         = sy[6:0] - a.ball_cy;
     ady        = dy[6] ? -dy : dy;
@@ -367,9 +378,10 @@ package dma_frame_pkg;
     r.bird_spr = bird_row(a.wing, br[3:0]);
     q          = 9'((sy - 12'd24) >> 3);
     for (int j = 0; j < 8; j++) begin
-      g             = 9'(j ^ (j >> 1));
-      r.pipe_out[j] = (sy < 12'd24) | (q < g) | (q > g + 9'd8);
+      g     = 9'(j ^ (j >> 1));
+      po[j] = (sy < 12'd24) | (q < g) | (q > g + 9'd8);
     end
+    r.pipe_out = po;
     return r;
   endfunction
 
@@ -389,11 +401,15 @@ package dma_frame_pkg;
     logic   [ 2:0] h;
     logic   [ 7:0] e;
     logic   [ 1:0] v;
+    logic   [31:0] spr;
+    logic   [ 7:0] po;
     coord_t        sx;
-    sx = {sx0[11:2], i};
-    h  = sx[2:0] ^ sy[2:0];
-    e  = e0 + {6'd0, i};
-    v  = r.bird_spr[{sx[3:0], 1'b0}+:2];
+    sx  = {sx0[11:2], i};
+    h   = sx[2:0] ^ sy[2:0];
+    e   = e0 + {6'd0, i};
+    spr = r.bird_spr;
+    v   = spr[{sx[3:0], 1'b0}+:2];
+    po  = r.pipe_out;
     unique case (sc)
       SC_BARS:  p = bars(sx, sy);
       SC_FOCUS: p = focus(sx, sy);
@@ -409,7 +425,7 @@ package dma_frame_pkg;
         if (r.bird_in & (sx[11:4] == 8'd4) & (v != 2'd0)) begin
           p = (v == 2'd1) ? C_YELLOW : (v == 2'd2) ? C_WHITE : C_ORANGE;
         end
-        else if ((w0[6:2] <= 5'd4) & r.pipe_out[w0[9:7]]) begin
+        else if ((w0[6:2] <= 5'd4) & po[w0[9:7]]) begin
           p = C_GREEN;  // pipe
         end
         else begin
@@ -528,12 +544,15 @@ package dma_frame_pkg;
 
   // A word with the logo put in: q is the ROM byte at l.addr
   function automatic fword_t logo_word(input fword_t base, input logo_rd_t l, input rom_byte_t q);
-    fword_t w;
-    w = base;
+    fword_t             w;
+    logic   [3:0][15:0] px;
+    w  = base;
+    px = base.pix;
     if (l.hit) begin
       for (int i = 0; i < 4; i++) begin
-        w.pix[i] = logo_pal(l.id, q[2*i+:2]) ^ {16{l.inv}};
+        px[i] = logo_pal(l.id, q[2*i+:2]) ^ {16{l.inv}};
       end
+      w.pix = px;
     end
     return w;
   endfunction

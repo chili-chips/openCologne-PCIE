@@ -12,7 +12,7 @@
 #==========================================================================
 
 create_clock -period 100 [get_ports clk_brd]
-create_clock -period 32 [get_nets pipe_mac.pclk]
+create_clock -period 32 [get_nets bar0_soc.clk]
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

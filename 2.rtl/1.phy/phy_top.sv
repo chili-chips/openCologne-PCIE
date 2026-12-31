@@ -31,7 +31,8 @@ module phy_top
   import pipe_pkg::*;
 #(
     // the charge-pump floor, in steps of 8 (top_pkg PHY_BISC_CP_MIN tells why)
-    parameter logic [4:0] PLL_BISC_CP_MIN = PHY_BISC_CP_MIN
+    parameter logic [4:0] PLL_BISC_CP_MIN = PHY_BISC_CP_MIN,
+    parameter logic [4:0] PLL_CI          = PHY_PLL_CI
 ) (
     input  logic clk_ref,     // 100 MHz PCIE REFCLK, the model's reference
     input  logic clk_reg,     // the board clock: the SerDes register file's
@@ -130,8 +131,7 @@ module phy_top
       .PLL_EN_ADPLL_CTRL    (1'b1),
       .PLL_CONFIG_SEL       (1'b1),
       .PLL_REF_SEL          (1'b1),                // PLL: Goran's recipe
-      // CI 4: clean with a spread-spectrum REFCLK; CI 1 had link errors (#82)
-      .PLL_CI               (5'h4),
+      .PLL_CI               (PLL_CI),
       .PLL_CP               (10'h50),
       .PLL_BISC_MODE        (3'h5),
       // START no longer matters while MIN = MAX: the calibration has one

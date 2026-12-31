@@ -569,7 +569,7 @@ package tl_pkg;
   // The host's Max_Payload_Size, at most ours. The config space caps it too
   // (dev_ctl_use); this keeps a block safe on its own
   function automatic pcie_size_e pcie_mps_cap(input pcie_size_e max_payload);
-    return (max_payload > PCIE_MPS_SZ) ? PCIE_MPS_SZ : max_payload;
+    return pcie_size_e'((max_payload > PCIE_MPS_SZ) ? 3'(PCIE_MPS_SZ) : 3'(max_payload));
   endfunction
 
   // ... for the DLL's REPLAY_TIMER

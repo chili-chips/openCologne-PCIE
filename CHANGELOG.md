@@ -15,6 +15,8 @@ What changed for users, release by release. Issues: `#N` in this repo.
 - **Link counters** in a Vendor-Specific capability: errors, retrains, replays (#27); five 16-bit counters that wrap (revision 4), and `ep-link-test` fails when one grows and prints a bound of the EP's receive BER (#66).
 - **Hot Reset and Disabled** from the host.
 - **DLL retry buffer** for several TLPs: EP to host 3 times faster (#42).
+- **Artix-7 RC test**: one command loads our EP and openPCIE's Root Complex, runs PIO, Burst PIO and DMA between them, and says PASS or FAIL ([6.test/2.a7rc-tests](6.test/2.a7rc-tests/README.md)).
+- **Demos between two PCs**: a picture, a game, or a page to draw on, made on the Root Complex's PC and shown on the endpoint's, with only PCIe between them ([demos](6.test/2.a7rc-tests/README.md#demos)). `PLUS_DMA_SPI` reads the bytes out of the GateMate on its JTAG pins.
 
 ### Changed
 
@@ -39,6 +41,7 @@ Link and protocol fixes found by the host model and its checker: replay timer an
 ### On the board
 
 - Raspberry Pi CM5 host, ULX5-PCIe-1x card on the host's REFCLK: PIO, BAR2 write-combined and DMA traffic, 59 loads, no data corruption (#58, open for line errors). 64-bit DMA (`PLUS_DMA_ADDR64`) runs without the 32-bit overlay.
+- openPCIE's Artix-7 Root Complex, ULX5M-M2 card, Direct, Gen1 x1: PIO, Burst PIO and DMA (219.2 MB/s to the host, 222.3 from it), 34 minutes without a link error, and the three demos ([6.test](6.test/README.md#interoperability-with-artix7-rc)). New in `top_pkg`: `PHY_PLL_CI`, the SerDes PLL's integral gain, 4 by default for a REFCLK with spread spectrum (#82).
 
 ## v0.1 (2026-11-14)
 

@@ -50,6 +50,7 @@ module dma_top
 (
     input  logic       clk,
     input  logic       rst_n,
+    input  logic       mac_rst_n,
 
     // the TL's sideband: our ID, enables, MPS and MRRS, the reads sent, NP credits
     cfg_if.mon         cfg,
@@ -154,7 +155,7 @@ module dma_top
   assign       wr_drop = cfg.wr_drop.dma | cfg.wr_drop.soc;
   logic        ft_we;  // the DMA test's registers
   logic [8:0]  ft_waddr, ft_raddr;
-  logic [31:0] ft_wdata, ft_rdata;
+  logic [31:0] ft_wdata, ft_rdata, test_rdata, tap_rdata;
 
   dma_csr u_csr (
       .clk        (clk),
@@ -308,7 +309,7 @@ module dma_top
         .waddr      (ft_waddr),
         .wdata      (ft_wdata),
         .raddr      (ft_raddr),
-        .rdata      (ft_rdata),
+        .rdata      (test_rdata),
         .gen_on     (gen_on),
         .m_axis_gen (gen),
         .chk_on     (chk_on),
@@ -321,7 +322,7 @@ module dma_top
     logic unused;  // the bank's writes: nothing there
     assign unused       = ^{ft_we, ft_waddr, ft_wdata, ft_raddr, gen.tready, chk.tvalid, chk.tdata,
                             chk.tkeep, chk.tuser, chk.tlast, link_cnt};
-    assign ft_rdata = '0;
+    assign test_rdata = '0;
     assign gen_on = 1'b0;
     assign gen.tvalid = 1'b0;
     assign gen.tdata = '0;
@@ -331,6 +332,35 @@ module dma_top
     assign chk_on = 1'b0;
     assign chk.tready = 1'b1;
   end
+
+  logic  tap_vld;
+  logic  tap_rdy;
+  assign tap_vld = rd_out.tvalid & wr_in.tready & loopback & ~gen_on & ~chk_on;
+
+  if (PLUS_DMA_SPI) begin : g_tap
+    dma_spi_tap u_tap (
+        .clk       (clk),
+        .rst_n     (rst_n),
+        .spi_rst_n (mac_rst_n),
+        .link_up   (link_up),
+        .vld       (tap_vld),
+        .dat       (rd_out.tdata),
+        .rdy       (tap_rdy),
+        .we        (ft_we),
+        .waddr     (ft_waddr),
+        .wdata     (ft_wdata),
+        .raddr     (ft_raddr),
+        .rdata     (tap_rdata)
+    );
+  end
+  else begin : g_no_tap
+    logic  unused;
+    assign unused    = tap_vld & mac_rst_n;
+    assign tap_rdy   = 1'b1;
+    assign tap_rdata = '0;
+  end
+
+  assign ft_rdata       = test_rdata | tap_rdata;
 
   // The Writer's stream: the generator, while it is on (it waits while the
   // Writer is off, which would drop its words), else the loopback, else the
@@ -349,7 +379,7 @@ module dma_top
       wr_in.tdata  = gen.tdata;
     end
     else if (loopback) begin
-      wr_in.tvalid = rd_out.tvalid;
+      wr_in.tvalid = rd_out.tvalid & tap_rdy;
       wr_in.tdata  = rd_out.tdata;
     end
     else begin
@@ -381,7 +411,7 @@ module dma_top
       rd_out.tready = chk.tready;
     end
     else if (loopback && !gen_on) begin
-      rd_out.tready = wr_in.tready;
+      rd_out.tready = wr_in.tready & tap_rdy;
     end
     else if (loopback) begin
       rd_out.tready = 1'b1;  // the generator feeds the Writer: dropped
