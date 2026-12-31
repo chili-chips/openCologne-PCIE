@@ -74,7 +74,7 @@ Optional. Our timing needs a nextpnr of 2026-11-30 or later: its router2 rework 
 
 ```sh
 # needs cmake, a C++ compiler, Boost, Eigen 3 and Python 3 (Ubuntu: libboost-all-dev libeigen3-dev python3-dev)
-D=$HOME/opt/nextpnr-gatemate                       # run-pnr.sh looks here first
+D=$PWD/gatemate-pnr                                # the install prefix; then put $D/bin first on PATH
 git clone https://github.com/YosysHQ/prjpeppercorn && git -C prjpeppercorn checkout 2531c15
 git clone https://github.com/YosysHQ/nextpnr       && git -C nextpnr checkout 2b23279
 git -C prjpeppercorn submodule update --init --recursive
@@ -88,7 +88,7 @@ cmake -S prjpeppercorn/libgm -B prjpeppercorn/libgm/build -DCMAKE_BUILD_TYPE=Rel
 make -C prjpeppercorn/libgm/build -j$(nproc) install    # gmpack
 ```
 
-`run-pnr.sh` takes nextpnr and gmpack from `~/opt/nextpnr-gatemate` if they are there, else from PATH, and prints the version it runs. Elsewhere: `NEXTPNR=... GMPACK=... bash run-pnr.sh`.
+`run-pnr.sh` takes nextpnr-himbaechel and gmpack from PATH and prints the version it runs. Others: `NEXTPNR=... GMPACK=... bash run-pnr.sh`.
 
 ## Core voltage
 
@@ -124,7 +124,7 @@ What the lab found (Goran Mahovlic, ULX5-PCIe-1x card in a Raspberry Pi CM5, 2.5
 | 4 | 32 | 32 to 57 on the bad loads (4 of 11 at exactly 32 after link-up); 66 to 73 on the clean ones | 5 of 27 |
 | 8 (default) | 64 | 64 on most loads, 64 to 75 on the rest | 35 of 35; per load under DMA, BER < 9.8e-14 on one 4.2 h load |
 
-The ULX5M-M2 was proven with 4; 8 is untested there. The floor depends on the board (`PHY_BISC_CP_MIN` in [`top_pkg`](../2.rtl/top_pkg.sv)). The supply is not the cause on this card: every load with floor 8 ran at 5.11 to 5.13 V, with no under-voltage flag on the CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
+The ULX5M-M2 was proven with 4 on a CM5, and ran clean with 8 against openPCIE's Artix-7 RC. There, on a REFCLK with spread spectrum, the link was clean only with a higher integral gain of the PLL: `PHY_PLL_CI` 4, the default now ([measured](../6.test/2.a7rc-tests/README.md#phy-settings)). The floor depends on the board (`PHY_BISC_CP_MIN` in [`top_pkg`](../2.rtl/top_pkg.sv)). The supply is not the cause on this card: every load with floor 8 ran at 5.11 to 5.13 V, with no under-voltage flag on the CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 
 ## Load the bitstream
 
@@ -173,6 +173,7 @@ Then the host tests: [6.test](../6.test/README.md).
 <tr><td><sub><code>PLUS_DMA_ADDR64</code></sub></td><td align="right"><sub>+200</sub></td><td align="right"><sub>+233</sub></td><td align="right"><sub>0</sub></td><td><sub>80-bit descriptors: one block a table</sub></td></tr>
 <tr><td><sub><code>PLUS_DMA_TEST</code></sub></td><td align="right"><sub><b>+15,055</b></sub></td><td align="right"><sub>+3,105</sub></td><td align="right"><sub>+4</sub></td><td><sub>generator and checker; the logos ROM is the 4</sub></td></tr>
 <tr><td><sub>&nbsp;&nbsp;with <code>DMA_TEST_LOGOS</code> 0</sub></td><td align="right"><sub>+11,702</sub></td><td align="right"><sub>+2,825</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
+<tr><td><sub><code>PLUS_DMA_SPI</code></sub></td><td align="right"><sub>+1,873</sub></td><td align="right"><sub>+372</sub></td><td align="right"><sub>+16</sub></td><td><sub>on top of <code>PLUS_DMA_TEST</code>; a 32 KB FIFO is the 16. It takes the JTAG pins</sub></td></tr>
 <tr><td><sub><code>PLUS_ERR_INJ</code></sub></td><td align="right"><sub>+172</sub></td><td align="right"><sub>+89</sub></td><td align="right"><sub>0</sub></td><td></td></tr>
 <tr><td><sub><code>PLUS_MPS512B</code></sub></td><td align="right"><sub>+138</sub></td><td align="right"><sub>−19</sub></td><td align="right"><sub>+2</sub></td><td><sub>Max_Payload_Size 512; the retry buffer doubles (<code>RETRY_ADDR_WIDTH</code> 10), reads of 256 at most. Measured with <code>PLUS_DMA_TEST</code>; PCLK 31.7 to 34.3 MHz, seeds 1-3</sub></td></tr>
 <tr><td><sub><code>PLUS_CC_FIFO_HM</code> 0</sub></td><td align="right"><sub>+564</sub></td><td align="right"><sub>+393</sub></td><td align="right"><sub>0</sub></td><td><sub>FIFO logic in the fabric</sub></td></tr>

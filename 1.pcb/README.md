@@ -119,7 +119,7 @@ Ver2 of the slot card is in the works.
 > We validate our endpoint against several link partners, not one:
 > - a **Raspberry Pi** CM5 (BCM2712) as Root Complex: this part. Our endpoint has since run PIO and DMA on it ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 > - a **Linux PC**: planned
-> - the **Artix-7 Root Complex** of [openPCIE](https://github.com/chili-chips/openPCIE): planned
+> - the **Artix-7 Root Complex** of [openPCIE](https://github.com/chili-chips/openPCIE), direct: done, [part 2](#interoperability-test-part-2-artix-7-root-complex-2026-12-24)
 > - our **[openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb)**, through its **ASM1184e PCIe switch**: planned
 
 Here, a second open-source endpoint served as a reference on the same host: [pci_eerie](https://github.com/regymm/pci_eerie) on the ECP5 of the ULX4M-PCIe-IO board, through an M.2-to-slot adapter, with a Raspberry Pi Pico as JTAG probe. Its Gen1 link to the CM5 was stable. Ours was not, that day. The cause was untimed SerDes TX inputs, fixed later ([#35](https://github.com/chili-chips/openCologne-PCIE/issues/35)).
@@ -141,6 +141,21 @@ The reference endpoint under load for 10 s (click to play): link status, error c
   </a>
 </div>
 
+
+---
+#### Interoperability test, part 2: Artix-7 Root Complex, 2026-12-24
+
+The ULX5M-M2 v0.2 card against [openPCIE](https://github.com/chili-chips/openPCIE)'s Root Complex on an Artix-7, straight across the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb): Gen1 x1, open-source designs on both ends.
+
+- **It works:** enumeration, PIO, Burst PIO, and our DMA into the RC's memory and back at 219.2 and 222.3 MB/s, every pixel of its pictures checked.
+- **It repeats:** one command loads both boards, runs everything and says PASS or FAIL.
+- **Videos and results:** [6.test](../6.test/README.md#interoperability-with-artix7-rc). **Setup, all rates, and the PHY settings:** [2.a7rc-tests](../6.test/2.a7rc-tests/README.md).
+
+<div align="center">
+  <img alt="The ULX5M-M2 v0.2 card and its JTAG probe, a Raspberry Pi Pico" width="30%" src="../0.doc/1.pcb/test-results/Artix-7-RC---2026-12-24/ULX5M-M2-with-Pico-JTAG.jpg">
+  <img alt="A frame our DMA wrote into the RC's memory, read out over JTAG" width="45%" src="../0.doc/1.pcb/test-results/Artix-7-RC---2026-12-24/frame-from-RC-memory.png">
+  <br><em>The endpoint card with its JTAG probe; a frame its DMA wrote into the RC's memory, read out over JTAG</em>
+</div>
 
 ---
 ## CM4 module: ULX5M-GS

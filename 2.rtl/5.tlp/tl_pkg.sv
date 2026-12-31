@@ -563,13 +563,18 @@ package tl_pkg;
     return (sz > SZ_4096B) ? 13'd4096 : 13'd128 << sz;
   endfunction
 
-  // Max_Payload_Size Supported (DevCap): PCIE_MPS_BYTES, 128 to 512
-  localparam pcie_size_e PCIE_MPS_SZ = pcie_size_e'($clog2(PCIE_MPS_BYTES / 128));
+  // Max_Payload_Size Supported (DevCap): PCIE_MPS_BYTES, 128 to 512. Enum
+  // members, not a cast (iverilog#2288)
+  localparam pcie_size_e PCIE_MPS_SZ = (PCIE_MPS_BYTES == 512) ? SZ_512B :
+                                       (PCIE_MPS_BYTES == 256) ? SZ_256B : SZ_128B;
 
   // The host's Max_Payload_Size, at most ours. The config space caps it too
-  // (dev_ctl_use); this keeps a block safe on its own
+  // (dev_ctl_use); this keeps a block safe on its own. if, not ?: (iverilog#1048)
   function automatic pcie_size_e pcie_mps_cap(input pcie_size_e max_payload);
-    return (max_payload > PCIE_MPS_SZ) ? PCIE_MPS_SZ : max_payload;
+    if (max_payload > PCIE_MPS_SZ) begin
+      return PCIE_MPS_SZ;
+    end
+    return max_payload;
   endfunction
 
   // ... for the DLL's REPLAY_TIMER

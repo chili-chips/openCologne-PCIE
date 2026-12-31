@@ -57,7 +57,7 @@ One "Getting Started" example per kind of host:
 3) **Hard embedded, hosted**: a Raspberry Pi
 
 ## 1) Artix-7 FPGA as the RootPort for our EndPoint
-Planned. Steps with openPCIE's RC firmware: [6.test, With openPCIE's RC](../6.test/README.md#with-openpcies-rc).
+Done, Direct: PIO, Burst PIO and DMA, with openPCIE's RC firmware. Results: [6.test](../6.test/README.md#interoperability-with-artix7-rc). Setup and steps: [2.a7rc-tests](../6.test/2.a7rc-tests/README.md).
 
 ## 2) Linux PC as the RootPort for our EndPoint
 Planned. Same host tools as on the Raspberry Pi: [6.test](../6.test/README.md).

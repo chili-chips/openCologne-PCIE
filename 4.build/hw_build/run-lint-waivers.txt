@@ -136,7 +136,7 @@ checkrtl ^2\.rtl/1\.phy/phy_top\.sv:[0-9]+: 'u_phy_top\.rx_polarity' clkedge/bot
 # (PLL_RESET_I, phy_top), and PCLK is that PLL's clock, which runs only once
 # the PLL has locked after the release (DS1001 2.5.3; clk_rst_gen.sv; the
 # openSERDES_BFM: PLL_CLK_O runs only when locked): no PCLK edge meets it
-checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.state \[0\]' rstsync/unsynchronized: asynchronous reset \{perst_n, u_pcie_top\.u_clk_rst_gen\.usr_rstn\} is generated in clock clk_brd and resets [0-9]+ flip-flop bits of clock pipe_mac\.pclk
+checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.state \[0\]' rstsync/unsynchronized: asynchronous reset \{perst_n, u_pcie_top\.u_clk_rst_gen\.usr_rstn\} is generated in clock clk_brd and resets [0-9]+ flip-flop bits of clock pclk
 # checkrtl rule rstglitch: mac_rst_n's synchronizer is reset by phy_rdy AND
 # rst_pipe_n, two active-low resets: the AND is low only while one of them is
 checkrtl ^2\.rtl/clk_rst_gen\.sv:[0-9]+: 'u_pcie_top\.u_clk_rst_gen\.mac_rst_meta' rstglitch/computed:
@@ -176,3 +176,9 @@ strobe ^2\.rtl/5\.tlp/(aer_cap|config_space)\.sv:[0-9]+: '([a-z0-9]+_)*ce(_[a-z0
 # and dmem_strobe are decoded from the instruction in EXECUTE, not flopped.
 # Timing is met; accepted by the maintainer 2026-12-22
 strobe ^2\.rtl/7\.soc/CPU\.eduBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce|dmem_strobe)' (clock enable|tick or strobe): driven by
+
+# ---- dma_spi_tap (PLUS_DMA_SPI) ----
+# Its pads, CC_IBUF.I, are placed by PIN_NAME, so no net of the design is on them
+verilator ^%Warning-PINCONNECTEMPTY: 2\.rtl/8\.dma/test/dma_spi_tap\.sv:[0-9]+:[0-9]+: Instance pin connected by name with empty reference: 'I'
+bench ^%Warning-PINCONNECTEMPTY: 2\.rtl/8\.dma/test/dma_spi_tap\.sv:[0-9]+:[0-9]+: Instance pin connected by name with empty reference: 'I'
+slang ^2\.rtl/8\.dma/test/dma_spi_tap\.sv:[0-9]+:[0-9]+: warning: input port 'I' is explicitly connected to nothing

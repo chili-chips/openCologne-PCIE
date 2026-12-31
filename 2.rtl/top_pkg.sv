@@ -46,6 +46,11 @@ package top_pkg;
   // shared by generator and checker. 0: the plain test, no ROM
   localparam bit DMA_TEST_LOGOS = 1'b1;
 
+  // SPI tap, with PLUS_DMA: a copy of the DMA loopback's data, out on the
+  // JTAG pins as SPI, for the demos (8.dma/test/README.md). It takes the JTAG
+  // pins until the next power-up. 0: no logic
+  localparam bit PLUS_DMA_SPI = 1'b0;
+
   // FIFOs in GateMate's block RAM FIFO controller (CC_FIFO_40K, DS1001
   // 2.4.9), no fabric logic for pointers and flags. 0: the FIFO logic in the
   // fabric, around a plain block RAM. 1 is tried on hardware (#58); 0 only
@@ -192,6 +197,11 @@ package top_pkg;
   // 75). ULX5M-M2 was proven with 4 (8 untested); a GateMate pair did better
   // with 4
   localparam logic [4:0] PHY_BISC_CP_MIN       = 5'h8;
+
+  // The CC_SERDES PLL's integral gain (PLL_CI). 4: clean with the -0.5 %
+  // spread-spectrum REFCLK of openPCIE's backplane; 1 had link errors (#82,
+  // 6.test/2.a7rc-tests/README.md)
+  localparam logic [4:0] PHY_PLL_CI            = 5'h4;
 
   // ---- MAC --------------------------------------------------------------------------
 

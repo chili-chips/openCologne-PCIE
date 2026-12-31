@@ -44,8 +44,8 @@
 
 #### 🧪 Lab-tested for interoperability
 - A Raspberry Pi CM5 host ran PIO and DMA over 15 loads, then 44 more. No data was corrupted, even through line errors ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), [board campaign](6.test/README.md#board-campaign-2026-12-10)).
-- The bit error rate meets the spec (1e-12): below 9.8e-14 on one 4.2 h load under DMA. Card to host, 327 GB of DMA frames arrived with 0 bad ([more](6.test/README.md#bit-error-rate)).
-- openPCIE's AMD/Xilinx Artix-7 Root Complex, direct on the backplane: PIO and DMA both ways, DMA at about 220 MB/s, and 355.5 GB in 34 minutes with no errors ([videos and stress test](6.test/README.md#interoperability-with-artix7-rc)).
+- On the CM5, the bit error rate meets the spec (1e-12): below 9.8e-14 on one 4.2 h load under DMA. Card to host, 327 GB of DMA frames arrived with 0 bad ([more](6.test/README.md#bit-error-rate)).
+- openPCIE's AMD/Xilinx Artix-7 Root Complex, direct on the backplane: PIO and DMA both ways, DMA at 219.2 MB/s to the host and 222.3 from it, and 355.5 GB in 34 minutes with no errors ([videos and stress test](6.test/README.md#interoperability-with-artix7-rc), [one command](6.test/2.a7rc-tests/README.md)). A picture, a game and a drawing page go from one PC to another over the link.
 - Next: a Linux PC, and behind a PCIE Gen2.1 Switch (ASM1184e).
 
 #### 🧩 LiteX integration
@@ -206,8 +206,8 @@ The original scope was a minimal EndPoint with PIO. Everything below goes beyond
 
 <table>
 <tr><th><sub>Bonus</sub></th><th><sub>What it gives</sub></th><th><sub>Status</sub></th></tr>
-<tr><td><sub><a href="2.rtl/README.md#burst-pio-bar2-in-hardware">Burst PIO</a></sub></td><td><sub>BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU</sub></td><td><sub>✅ simulation and Raspberry Pi CM5; openPCIE RC to come</sub></td></tr>
-<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 206 MB/s each way in simulation with no host limit; on a Raspberry Pi CM5, 219.1 EP to host and 224.3 host to EP</sub></td><td><sub>✅ simulation and Raspberry Pi CM5</sub></td></tr>
+<tr><td><sub><a href="2.rtl/README.md#burst-pio-bar2-in-hardware">Burst PIO</a></sub></td><td><sub>BAR2 in hardware, up to 256 bytes a TLP: 220/197 MB/s, no CPU</sub></td><td><sub>✅ simulation, Raspberry Pi CM5 and openPCIE's Artix-7 RC</sub></td></tr>
+<tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 206 MB/s each way in simulation with no host limit; on a Raspberry Pi CM5, 219.1 EP to host and 224.3 host to EP; on openPCIE's Artix-7 RC, 219.2 and 222.3</sub></td><td><sub>✅ simulation, Raspberry Pi CM5 and openPCIE's Artix-7 RC</sub></td></tr>
 <tr><td><sub>Singular PIO in hardware (<a href="2.rtl/README.md#without-the-cpu-plus_edubos5--0"><code>hw_pio</code></a>)</sub></td><td><sub>BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub>Spec extras</sub></td><td><sub>MSI (one vector, 64-bit) ✅, requests only with Bus Master Enable ✅, Messages 🟠, Completion Timeout 🟠, Power Management 🟠: details in the <a href="#feature-matrix">Feature Matrix</a></sub></td><td><sub>✅ / 🟠</sub></td></tr>
 <tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>LitePCIe for GateMate: our core with a thin gasket</sub></td><td><sub>✅ merged (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/73">PR #73</a>); next: BAR0 to LiteX's bus</sub></td></tr>
@@ -399,6 +399,7 @@ Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has 
 | `PLUS_DMA` | LitePCIe's DMA | 0 |
 | `PLUS_DMA_ADDR64` | 64-bit host addresses for the DMA, for hosts with RAM above 4 GB, such as a Raspberry Pi CM5 ([the cost](2.rtl/8.dma/README.md#64-bit-addresses)) | 0 |
 | `PLUS_DMA_TEST` | the [DMA test](6.test/README.md#dma-test-plus_dma_test): a picture generator and checker on the DMA, with `PLUS_DMA` ([the cost](2.rtl/8.dma/test/README.md#size)) | 0 |
+| `PLUS_DMA_SPI` | the DMA loopback's data out on the JTAG pins as SPI ([`dma_spi_tap`](2.rtl/8.dma/test/README.md#dma_spi_tap-the-loopbacks-data-on-the-jtag-pins)), for the [demos between two PCs](6.test/2.a7rc-tests/README.md#demos), with `PLUS_DMA`. No JTAG then until the next power-up | 0 |
 
 A `hw_pio` can also hand the rest of its BAR to user logic on soc_if, and BAR1 can have one too (`PLUS_BAR1_PIO`): [the options](2.rtl/5.tlp/README.md#hw_pio-pio-in-hardware).
 
@@ -434,7 +435,7 @@ We test against four hosts, in this order:
 
 1. **Raspberry Pi:** a CM5, with the ULX5-PCIe-1x card on its common REFCLK. Done: PIO and DMA ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), still open for its line errors).
 2. **Linux PC:** enumeration, PIO and DMA. Next.
-3. **Artix-7, Direct:** the ULX5M-M2 card in an M.2 slot of the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), with the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 as RC: link up, enumeration, PIO write-read-validate. Planned.
+3. **Artix-7, Direct:** the ULX5M-M2 card in an M.2 slot of the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), with the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 as RC. Done: link up, enumeration, PIO, Burst PIO and DMA, [in one command](6.test/2.a7rc-tests/README.md).
 4. **Artix-7, Behind Switch:** the same, through the backplane's PCIE switch. Planned.
 
 > Why both Artix-7 topologies? The EP learns its bus and device number from the Type 0 configuration writes. It must return them in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes it passes Direct and fails Behind Switch.
@@ -565,12 +566,12 @@ See [7.litex/README.md](7.litex/README.md)
 >   3. 🟠 openPCIE's RC: Direct, then behind the switch
 > - ✅ Line errors on the CM5: our TX went to electrical idle before the EIOS was out (fixed in `0919ae0`). The rest went away with a PLL calibration floor of 64: 35 of 35 loads clean ([1.phy](2.rtl/1.phy/README.md); [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 
-- 🎁 🟠 [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2 in hardware, up to 256 bytes a TLP
+- 🎁 ✅ [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2 in hardware, up to 256 bytes a TLP
 > - ✅ Simulation: block bench and co-simulation
 > - ✅ Board test on a Raspberry Pi CM5: BAR2 64-bit prefetchable, `resource2_wc` from user space ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
-> - ⬜ Board test with openPCIE's RC
+> - ✅ Board test with openPCIE's RC: 13.56 MB/s writing, 5.15 reading ([6.test](6.test/README.md#with-openpcies-rc))
 
-- 🎁 🟠 [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible: its Linux driver and `dma_test` run unchanged
+- 🎁 ✅ [DMA](2.rtl/8.dma/README.md), LitePCIe-compatible: its Linux driver and `dma_test` run unchanged
 > - 🎁 ✅ MSI; Bus Master Enable; 🎁 MPS and MRRS to the core
 > - ✅ Tags and Completion reassembly
 > - ✅ Reader, Writer, descriptor tables, LitePCIe registers in BAR0
@@ -714,6 +715,8 @@ A sampler of relevant posts:
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9448">verilator#9448</a></sub></td><td><sub>UNUSEDSIGNAL's "In instance" note names the wrong one of two instances that differ by parameters (<code>tb_dll_phy</code>; <a href="https://github.com/chili-chips/openCologne-PCIE/issues/40">#40</a>)</sub></td><td><sub>closed (fixed 2026-12-02; in our Verilator since 2026-12-04)</sub></td></tr>
 <tr><td><sub>Verilator</sub></td><td><sub><a href="https://github.com/verilator/verilator/issues/9519">verilator#9519</a></sub></td><td><sub>no <code>ENUMVALUE</code> when an integral output port drives an enum (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>closed (fixed, <a href="https://github.com/verilator/verilator/pull/9536">verilator#9536</a>)</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1969">iverilog#1969</a></sub></td><td><sub>a member of a struct parameter is rejected, then ivl aborts (<code>net_scope.cc:516</code>) (<code>tlp_rx</code> now takes <code>INIT_HDR</code>/<code>INIT_DATA</code>)</sub></td><td><sub>closed (fixed 2026-12-20)</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1895">iverilog#1895</a></sub></td><td><sub>a variable index into a packed struct member (<code>dma_frame_pkg</code> copies the member to a local first)</sub></td><td><sub>open</sub></td></tr>
+<tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/2288">iverilog#2288</a></sub></td><td><sub>an enum parameter set by a cast of an expression loses its enum type (<code>tl_pkg</code>'s <code>PCIE_MPS_SZ</code> names the members)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1970">iverilog#1970</a></sub></td><td><sub>an interface port passed on to an instance: its members can no longer be read (<code>pcie_core</code>, <code>pcie_top</code>, <code>trn_top</code> read them into signals first)</sub></td><td><sub>open</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1961">iverilog#1961</a></sub></td><td><sub>an integral output port drives an enum without an error (XSIM rejects it; <code>phy_vproc_rc.sv</code> now casts)</sub></td><td><sub>closed (fixed 2026-12-13; in our Icarus since 2026-12-18)</sub></td></tr>
 <tr><td><sub>Icarus Verilog</sub></td><td><sub><a href="https://github.com/steveicarus/iverilog/issues/1957">iverilog#1957</a></sub></td><td><sub>an instance in a generate block takes no interface instance of its module (<code>hw_pio</code> in <code>pcie_core</code>; now instantiated always, our EP RTL runs on Icarus)</sub></td><td><sub>open</sub></td></tr>

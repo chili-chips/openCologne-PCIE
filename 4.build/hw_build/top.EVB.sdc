@@ -12,7 +12,8 @@
 #==========================================================================
 
 create_clock -period 100 [get_ports clk_brd]
-create_clock -period 32 [get_nets pipe_mac.pclk]
+# PCLK, 31.25 MHz: top's pclk, kept by name in top.sv
+create_clock -period 32 [get_nets pclk]
 
 # -----------------------------------------------------------------------------
 # Project:     openCologne-PCIE

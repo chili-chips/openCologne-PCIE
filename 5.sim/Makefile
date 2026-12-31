@@ -477,6 +477,10 @@ ifeq ($(TL),1)
 else ifneq ($(TL),0)
   $(error TL must be 0 or 1 (got "$(TL)"))
 endif
+# tb.sv's bar0_soc is a soc_if; EP=model without the TL reads no RTL list that has it
+ifeq ($(EP)$(TL),model0)
+  EP_LISTS    += ../2.rtl/7.soc/soc_if.filelist
+endif
 HOST_DEFS      = -DRC_GEN=2 -DA7RC_LITERAL=$(A7RC) $(A7RC_EXPECT) $(if $(filter serial phy,$(IFACE)),-DSIM_SERIAL) \
                  $(if $(filter 0,$(DMA)),-DA7RC_NO_DMA) $(if $(filter 1,$(BAR_HI)),-DA7RC_BAR64_HI) $(if $(filter 1,$(LITEPCIE)),-DEP_LITEPCIE_CSR=$(LITEPCIE_CSR)u) $(IFACE_DEFS) \
                  $(if $(filter 11,$(LITEPCIE)$(call TOP_OPT,PLUS_DMA_TEST)),-DA7RC_EP_CASES='"a7rc_dma_test.h"') \

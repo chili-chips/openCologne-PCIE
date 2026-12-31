@@ -22,9 +22,9 @@
 #   usage:  bash run-synth.sh && bash run-pnr.sh
 #           BOARD=evb bash run-pnr.sh
 #
-#   nextpnr: ~/opt/nextpnr-gatemate if it is there (the version and how to build
-#   it: 4.build/README.md, "nextpnr"), else nextpnr-himbaechel and gmpack on PATH.
-#   NEXTPNR and GMPACK override both, SEED the placer seed (default 1).
+#   nextpnr: nextpnr-himbaechel and gmpack on PATH, e.g. the OSS CAD Suite's
+#   (version: 4.build/README.md, "nextpnr"). NEXTPNR and GMPACK override them,
+#   SEED the placer seed (default 1).
 #   SPEED_MODE the core supply the timing assumes: speed (default, VDD 1.1 V),
 #   economy (1.0 V) or lowpower (0.9 V). It must match the board's VDD: see
 #   4.build/README.md, "Core voltage".
@@ -40,9 +40,6 @@
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-PNR_HOME=$HOME/opt/nextpnr-gatemate/bin
-[ -x "$PNR_HOME/nextpnr-himbaechel" ] && NEXTPNR=${NEXTPNR:-$PNR_HOME/nextpnr-himbaechel}
-[ -x "$PNR_HOME/gmpack" ] && GMPACK=${GMPACK:-$PNR_HOME/gmpack}
 NEXTPNR=${NEXTPNR:-nextpnr-himbaechel}
 GMPACK=${GMPACK:-gmpack}
 SEED=${SEED:-1}
@@ -91,6 +88,12 @@ if [ $rc -ne 0 ]; then
   echo "run-pnr: nextpnr failed, see $W/nextpnr.log" >&2
   grep -E 'ERROR' nextpnr.log | head -20 >&2
   exit $rc
+fi
+# A clock on a net name the netlist lacks is not timed at all: stop
+if grep -q 'matched no objects' nextpnr.log; then
+  echo "run-pnr: a constraint of $SDC names nothing in the netlist, so its clock was not timed:" >&2
+  grep 'matched no objects' nextpnr.log >&2
+  exit 1
 fi
 grep -E 'Max frequency for clock|Device utilisation' -A0 nextpnr.log | sed 's/^Info: //'
 "$GMPACK" --reset top.txt top.bit || { echo "run-pnr: gmpack failed" >&2; exit 1; }

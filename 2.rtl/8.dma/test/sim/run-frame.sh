@@ -66,7 +66,7 @@ case "$MUTANT" in
   2) swap 8.dma/test/dma_frame_gen.sv "s/s2 <= s2 + s1;/s2 <= s2;/" ;;  # the generator's sum
   3) swap 8.dma/test/dma_frame_chk.sv "s/s1st.seq_err = ~hunt \& (w.h0.seq != e);/s1st.seq_err = 1'b0;/" ;;  # no seq errors
   4) swap 8.dma/test/dma_frame_chk.sv "s/(d3.kind == K_PIX) \& (d3.dat != d3.exp)/(d3.kind == K_PIX) \& (d3.dat[47:0] != d3.exp[47:0])/" ;;  # a pixel unchecked
-  5) swap 8.dma/test/dma_frame_pkg.sv "s/sc = turn\[0\] ? SC_LOGOS/sc = turn[1] ? SC_LOGOS/" ;;  # the demo's turns
+  5) swap 8.dma/test/dma_frame_pkg.sv "s/else if (turn\[0\]) begin/else if (turn[1]) begin/" ;;  # the demo's turns
   6) swap 8.dma/test/dma_frame_pkg.sv "s/return u\[6\] ? ~u\[5:0\] : u\[5:0\];/return u[5:0];/" ;;  # the logos' bounce
   7) swap 8.dma/test/dma_frame_gen.sv "s/load  = ~o_vld & ~a_vld & ~hold;/load  = ~o_vld \& ~hold;/" ;;  # the trailer before the sums are in
   8) swap 8.dma/test/dma_frame_chk.sv "s/            ld_k = 1'b1;/            ld_k = 1'b0;/" ;;  # a resync keeps the old k

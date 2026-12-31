@@ -75,6 +75,7 @@ module tb_dma_split
   dma_top dut (
       .clk        (clk),
       .rst_n      (rst_n),
+      .mac_rst_n  (rst_n),
       .cfg        (cfg),
       .link_up    (1'b1),
       .msi        (  /*LINT:OK*/),

@@ -55,6 +55,37 @@ BAR0 `0xC800` (LitePCIe offset `0x4800`), bank 9 of [`dma_csr`](../dma_csr.sv):
 
 [`dma_top`](../dma_top.sv) puts the generator in front of the Writer while it is on, in place of the loopback. It waits while the Writer is off, which would drop its words. The checker takes the Reader's stream while it is on. With `PLUS_DMA_TEST = 0` the logic is the same as before.
 
+## `dma_spi_tap`: the loopback's data on the JTAG pins
+
+What the host sent, read from outside over the card's JTAG cable, for the [demos between two PCs](../../../6.test/2.a7rc-tests/README.md#demos). [`dma_spi_tap`](dma_spi_tap.sv) (`PLUS_DMA_SPI` in [`top_pkg`](../../top_pkg.sv)) takes a copy of the DMA loopback's stream, or the DWs the host writes to its registers, and holds them in a 32 KB FIFO.
+
+GateMate has no user JTAG, but its JTAG pins are `IO_WA` pins that a design may take after the configuration (DS1001, 3.4), the same four as Cologne Chip's ILA (UG1005). **With them the chip's JTAG is gone until the next power-up.**
+
+| JTAG pin | Package pin | SPI |
+|---|---|---|
+| TCK | `IO_WA_A5` | SCK, up to PCLK / 12 |
+| TDI | `IO_WA_A4` | MOSI |
+| TDO | `IO_WA_B3` | MISO |
+| TMS | `IO_WA_B4` | SS# |
+
+**A frame,** SPI mode 0, MSB first:
+
+| Line | What goes over it |
+|---|---|
+| MOSI | the key, `0x4F43_5031` ("OCP1"), then anything |
+| MISO | high-Z up to the key's last bit, then a 64-bit status, then the words waiting, host byte A first; after them, 0 |
+| status | [63:48] ID `0x5031`, [47] link up, [46:32] words waiting, [31:0] words taken since the link came up |
+
+The key turns the tap on for about 2 s, and each word read for 2 s more. While it is on, the loopback waits when the FIFO is full, so no word is lost. Off, the FIFO is empty and the loopback runs as without the tap.
+
+| BAR0 | | Register |
+|---|---|---|
+| `0xCC00` | RO | [31:16] ID, [15] on, [14:0] words waiting |
+| `0xCC04` | RO | words taken since the link came up |
+| `0xCE00`-`0xCFFF` | WO | each DW the same: the next 4 bytes, for PIO. Two make a word. Nothing waits here: with the tap off, or the FIFO full, they are lost, and `0xCC04` shows it |
+
+The MISO buffer carries `(* keep *)`: no net leaves it, so synthesis would drop it, and the tap with it. [`build-ep.sh`](../../../6.test/2.a7rc-tests/build-ep.sh) checks that it is still there.
+
 ## Size
 
 What the test adds to the build, and how it meets timing:
@@ -70,6 +101,7 @@ What the test adds to the build, and how it meets timing:
 
 | Bench | What |
 |---|---|
+| [`run-spi-tap.sh`](sim/run-spi-tap.sh) | [`dma_spi_tap`](dma_spi_tap.sv) (`PLUS_DMA_SPI`), the loopback's copy on the JTAG pins: a random stream and PIO writes in, an SPI master at PCLK / 12 to PCLK / 40 out. Every word once and in order; the stream waits on a full FIFO, 32 KB of PIO writes fit without a stop; a wrong key stays high-Z; off by itself after 2 s without a reader |
 | [`run-frame.sh`](sim/run-frame.sh) | generator and checker against the host's own model, [`dma_frame.h`](../../../6.test/1.sw/host/dma_frame.h), through DPI: random sizes, scenes, pace, demo and text; the Writer taking words in random gaps, the Reader giving them in random gaps. Every generator word as the model's; the model's checker finds each fault the generator plants; the EP checker's registers equal the model's on the same words. Each fault kind both ways. Buffers of random sizes, words on or off; stale phases (every 2nd or 3rd buffer a copy of the one before): bseq counts each, both ways. The record as the model's, with the time and link counters of its clock; stop phases halt both sides at it. `--nologos`: without the ROM |
 
 Mutants caught (`--mutant N`, 16 of 16): the source word's wrap off by one, the generator's sum, no seq errors, a pixel unchecked, the demo's turns, the logos' bounce, the trailer before its sums, a resync that keeps the old step; the buffer number off by one, the Writer's buffer a word long, the Reader's buffer ends missed, the record's sum halves swapped, no halt, a slow microsecond, the time word not the header's, no link counters.
