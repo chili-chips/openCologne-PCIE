@@ -28,11 +28,13 @@ HOPS = ("The other PC", "JTAG", "Artix-7\nRoot Complex", "PCIe", "GateMate\nEndp
 DAMAGED = "A part came damaged and was dropped. If no picture follows, send it again"
 
 
+# The GateMate's side: the probe, the tap, and what comes out of it
 class Receiver:
     def __init__(self, args):
         self.args = args
         self.probe = None
 
+    # Finds the tap; loads --ep-bit only when none answers
     def connect(self, say):
         args = self.args
         say("Looking for the GateMate...")
@@ -55,6 +57,9 @@ class Receiver:
             raise SetupError(why or "the GateMate is loaded but does not answer: turn the boards off and on, try again")
         return tap
 
+    # Reads the tap for ever; yields each whole picture as (number, bytes, seconds).
+    # Calls back on a link change, a part, a damaged part, and live scenes.
+    # 20 reads without an answer, about 1 s, end it
     def pictures(self, tap, state, part=lambda n, size: None, damaged=lambda: None, moving=lambda packets: None):
         parser = ep_tap.Parser()
         link, silent, t0, bad, last = None, 0, 0.0, 0, 0.0
@@ -70,7 +75,7 @@ class Receiver:
             if tap.link != link:
                 link = tap.link
                 state(link)
-            if not piece:
+            if not piece:  # nothing waits: ask again soon, sooner while scenes come
                 time.sleep(0.001 if time.time() - last < 1 else 0.01)
                 continue
             if parser.number is None and not parser.buf:
@@ -98,6 +103,7 @@ def waiting(link):
         "rc-send on the other PC"
 
 
+# The full-screen window: a picture, or the game's and the drawing's scenes
 class ReceiveWindow(rc_loop.Window):
     hops = HOPS
     full = True
@@ -146,6 +152,8 @@ class ReceiveWindow(rc_loop.Window):
         elif self.drawing and self.left.stale:
             self.draw_live(None)
 
+    # Live scenes: each drawing piece goes into the page; the last scene is shown.
+    # A gap in the numbers counts as lost; a jump of 1000 or more is a new run
     def show_live(self, packets):
         now = time.time()
         for number, kind, size, data in packets:
@@ -183,6 +191,7 @@ class ReceiveWindow(rc_loop.Window):
         self.show_path(range(1, len(HOPS)))
         self.say("Coming in: {:,} of {:,} bytes".format(n, size))
 
+    # A whole JPEG: shown, and kept as the drawing page's background
     def show_picture(self, data, took):
         self.count += 1
         try:

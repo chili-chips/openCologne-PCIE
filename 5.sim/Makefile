@@ -477,6 +477,7 @@ ifeq ($(TL),1)
 else ifneq ($(TL),0)
   $(error TL must be 0 or 1 (got "$(TL)"))
 endif
+# tb.sv's bar0_soc is a soc_if; EP=model without the TL reads no RTL list that has it
 ifeq ($(EP)$(TL),model0)
   EP_LISTS    += ../2.rtl/7.soc/soc_if.filelist
 endif

@@ -32,6 +32,7 @@ module phy_top
 #(
     // the charge-pump floor, in steps of 8 (top_pkg PHY_BISC_CP_MIN tells why)
     parameter logic [4:0] PLL_BISC_CP_MIN = PHY_BISC_CP_MIN,
+    // the PLL's integral gain (top_pkg PHY_PLL_CI tells why)
     parameter logic [4:0] PLL_CI          = PHY_PLL_CI
 ) (
     input  logic clk_ref,     // 100 MHz PCIE REFCLK, the model's reference

@@ -104,6 +104,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "Respective owners, as identified in each document"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Document"
 
+# Our photos of the boards under test (Artix-7 RC)
+[[annotations]]
+path = ["0.doc/1.pcb/test-results/Artix-7-RC---2026-12-24/*.jpg"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
 # Pictures of the Intergalaktik / Radiona.org boards, from https://github.com/intergalaktik/ulx5m-m2
 [[annotations]]
 path = ["0.doc/1.pcb/Intergalaktik-ULX5M.png", "0.doc/1.pcb/ULX4M-PCIe-IO.*.png", "0.doc/1.pcb/ulx5m-m2.*.jpg"]

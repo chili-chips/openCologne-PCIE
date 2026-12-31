@@ -31,19 +31,22 @@ _loader = importlib.machinery.SourceFileLoader("rc_send", os.path.join(rc_loop.H
 rc_send = importlib.util.module_from_spec(importlib.util.spec_from_loader("rc_send", _loader))
 _loader.exec_module(rc_send)
 
-GO = 0xF2000000
+GO = 0xF2000000  # live mode: draw the scene and send it; [12:8] KB to sum, [7:0] a number
 REPORT = rc_loop.REPORT + 4 * rc_loop.REP_PIC
 
 
+# Scenes into the RC's memory, only the halfwords that changed
 class Live:
     def __init__(self, rc):
         self.rc = rc
-        self.there = None
-        self.wait = 40
+        self.there = None  # the scene the RC holds, as halfwords; None: not known
+        self.wait = 40  # status reads in the scan, for the RC to draw and send
         self.words = self.sent = 0
         self.dma = 0.0
         self.link = []
 
+    # Sends a scene; the RC sums its first 'kb' KB, all of it when more changed.
+    # Errors: 1 stalled, 2 no loopback, 0x20 too large. Returns True while the tap is on
     def send(self, scene, kb):
         rc, scene = self.rc, bytes(scene)
         for _ in range(3):
@@ -70,6 +73,8 @@ class Live:
         self.link = [(e - s) & 0xFFFF for e, s in zip(now, rc.cnt0)]
         return bool(r[13] & rc_loop.TAP_ON)
 
+    # One scan: the changed halfwords, the command, some status reads, then the report.
+    # The reads adapt, 4 to 200, so the report is mostly ready when it is read
     def _go(self, scene, kb):
         rc, n = self.rc, len(scene) // 2
         new = struct.unpack("<%dH" % n, scene)
@@ -94,6 +99,8 @@ class Live:
         return r
 
 
+# The bird, 52x44, as rows of colours 0 to 6 (0 clear). Drawn 8 times larger,
+# then each pixel takes the colour that covers most of it
 def bird(wing, tilt, left=False):
     dark, yellow, cream, orange, white, red = range(1, 7)
     w, h, n = 52, 44, 8
@@ -134,17 +141,20 @@ def bird(wing, tilt, left=False):
     return [best[w * y:w * y + w] for y in range(h)]
 
 
+# The game: a bird through pipes. Idle, it flies about by itself
 class Game:
     kb = live.Shapes.KB
+    # 16 colours: 1 to 6 the bird's, then the pipes' and the game-over background
     COLORS = [(46, 62, 142), (40, 26, 30), (250, 196, 50), (255, 238, 170), (244, 120, 40), (255, 255, 255),
               (226, 70, 50), (0, 200, 0), (150, 250, 150), (0, 110, 0), (0, 230, 0)] + [(0, 0, 0)] * 5
     BLUE, WHITE, GREEN, LIGHT, DARK, OVER = 0, 5, 7, 8, 9, 10
-    R, X = 16, 160
-    TILTS = (18, 0, -25, -55)
-    WIDE, GAP, APART = 54, 140, 240
-    PULL, FLAP = 1100.0, -350.0
-    DIGITS = (0x77, 0x24, 0x5D, 0x6D, 0x2E, 0x6B, 0x7B, 0x25, 0x7F, 0x6F)
+    R, X = 16, 160  # the bird's radius; its x while playing
+    TILTS = (18, 0, -25, -55)  # degrees, from rising to falling fast
+    WIDE, GAP, APART = 54, 140, 240  # pipe width, the hole, pipe to pipe
+    PULL, FLAP = 1100.0, -350.0  # gravity, pixels/s^2; a jump's speed, pixels/s
+    DIGITS = (0x77, 0x24, 0x5D, 0x6D, 0x2E, 0x6B, 0x7B, 0x25, 0x7F, 0x6F)  # seven segments, 0 to 9
 
+    # 15 bird figures: 4 tilts x 3 wings facing right, 3 wings facing left
     def __init__(self, seed=None):
         self.random = random.Random(seed)
         figures, self.first = {}, {}
@@ -176,6 +186,7 @@ class Game:
     def hole(self):
         return self.random.randrange(36, live.H - self.GAP - 36)
 
+    # Moves the game on to time 'now', 50 ms a step at most
     def step(self, now):
         dt = 0.0 if self.now is None else min(0.05, now - self.now)
         self.now = now
@@ -211,6 +222,7 @@ class Game:
         if self.pipes[0][0] < -self.WIDE:
             self.pipes = self.pipes[1:] + [[self.pipes[-1][0] + self.APART, self.hole(), False]]
 
+    # True when the bird's circle, 3 pixels in, touches pipe p
     def hits(self, p):
         for y0, y1 in ((-1000, p[1]), (p[1] + self.GAP, live.H + 1000)):
             dx = self.x - min(max(self.x, p[0]), p[0] + self.WIDE)
@@ -219,6 +231,7 @@ class Game:
                 return True
         return False
 
+    # The number n as rectangles, centred, at row y
     def digits(self, n, y, size, color):
         w, t = 5 * size, size
         out, x = [], live.W // 2 - (len(str(n)) * (w + 2 * t) - 2 * t) // 2
@@ -230,6 +243,7 @@ class Game:
             x += w + 2 * t
         return out
 
+    # The scene now: pipes and the score as rectangles, the bird as its figure
     def scene(self):
         if self.mode == "over":
             return self.shapes.make(self.OVER, self.digits(self.score, 110, 16, self.WHITE))
@@ -248,6 +262,7 @@ class Game:
         top = min(live.H - self.shapes.rows[name], max(0, round(self.y) + self.first[name]))
         return self.shapes.make(self.BLUE, rects, name, min(live.W - 52, max(0, round(self.x) - 26)), top)
 
+    # Our window's picture: the RC's, made the same way here
     def picture(self, size):
         return live.picture(live.encode(self.scene())[live.HEAD.size:])
 
@@ -255,9 +270,10 @@ class Game:
         pass
 
 
+# The drawing page. The pen marks cells dirty; a scene carries up to 32 pieces
 class Drawing:
     kb = live.Pieces.KB
-    SIZES = (3, 6, 12, 24)
+    SIZES = (3, 6, 12, 24)  # pen widths in pixels; the eraser's are 3 times
 
     def __init__(self):
         self.page, self.made = live.Page(), live.Pieces()
@@ -272,6 +288,8 @@ class Drawing:
     def width(self):
         return self.SIZES[self.size] * (1 if self.color else 3)
 
+    # A line from the last point to x, y, drawn 4 times larger for smooth edges;
+    # each cell whose ink changed is marked
     def pen(self, x, y, down=False):
         with self.lock:
             a = (x, y) if down or self.last is None else self.last
@@ -320,6 +338,8 @@ class Drawing:
     def step(self, now):
         self.now = now
 
+    # The next scene, or None. With nothing new, every 0.25 s up to 16 used
+    # cells go again, in turn, so a lost scene heals
     def scene(self):
         with self.lock:
             if not self.dirty:
@@ -338,11 +358,13 @@ class Drawing:
                 del self.dirty[i]
             return self.made.make(pieces)[:1024 * self.kb]
 
+    # Every cell again: the other PC has a new background, or just started reading
     def all(self):
         with self.lock:
             self.dirty = dict.fromkeys(self.used + list(range(live.COLS * live.ROWS)), True)
 
 
+# The default background: a sunset, a vertical blend
 def night(size=(1280, 720)):
     stops = [(0, (18, 20, 58)), (0.45, (92, 44, 108)), (0.75, (222, 96, 84)), (1, (250, 176, 92))]
     line = Image.new("RGB", (1, 256))
@@ -353,6 +375,8 @@ def night(size=(1280, 720)):
     return line.resize(size, Image.BICUBIC)
 
 
+# The window: the game with its keys, or the page with pens, sizes and the eraser.
+# It draws every 10 ms; the boards run in loop()'s thread
 class LiveWindow(rc_loop.Window):
     hops = rc_send.HOPS
     full = True
@@ -444,6 +468,7 @@ class LiveWindow(rc_loop.Window):
             self.draw_page()
         self.root.after(10, self.tick)
 
+    # The page's changed boxes, and the pen's tip drawn over it for this frame only
     def draw_page(self):
         app, page, size = self.app, self.app.page, self.page_size()
         with app.lock:
@@ -502,12 +527,15 @@ class LiveWindow(rc_loop.Window):
         super().quit()
 
 
+# A background picture, 960x540
 def background(name):
     from PIL import ImageOps
     img = ImageOps.exif_transpose(Image.open(name)).convert("RGB")
     return live.cover(img, (960, 540))
 
 
+# The loop, until stop(): a scene when it changed, or every 0.5 s.
+# Once the other PC reads, the background goes as a JPEG, then the whole page
 def run(rc, app, behind, tell, stop):
     out, pictures = Live(rc), rc_send.Sender(rc)
     reads, back, last, said, sent = False, None, None, 0.0, []
@@ -561,6 +589,8 @@ def main():
         rc = boards.connect()
         print("PCIe link up, " + rc.link)
         end = time.time() + args.seconds
+
+        # --seconds: the game plays idle; the pen draws a figure, its colour changing each second
         def stop():
             now = time.time()
             app.step(now)

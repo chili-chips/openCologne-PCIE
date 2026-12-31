@@ -136,7 +136,7 @@ checkrtl ^2\.rtl/1\.phy/phy_top\.sv:[0-9]+: 'u_phy_top\.rx_polarity' clkedge/bot
 # (PLL_RESET_I, phy_top), and PCLK is that PLL's clock, which runs only once
 # the PLL has locked after the release (DS1001 2.5.3; clk_rst_gen.sv; the
 # openSERDES_BFM: PLL_CLK_O runs only when locked): no PCLK edge meets it
-checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.state \[0\]' rstsync/unsynchronized: asynchronous reset \{perst_n, u_pcie_top\.u_clk_rst_gen\.usr_rstn\} is generated in clock clk_brd and resets [0-9]+ flip-flop bits of clock bar0_soc\.clk
+checkrtl ^2\.rtl/2\.pipe/pipe_top\.sv:[0-9]+: 'u_phy_top\.u_pipe\.state \[0\]' rstsync/unsynchronized: asynchronous reset \{perst_n, u_pcie_top\.u_clk_rst_gen\.usr_rstn\} is generated in clock clk_brd and resets [0-9]+ flip-flop bits of clock pclk
 # checkrtl rule rstglitch: mac_rst_n's synchronizer is reset by phy_rdy AND
 # rst_pipe_n, two active-low resets: the AND is low only while one of them is
 checkrtl ^2\.rtl/clk_rst_gen\.sv:[0-9]+: 'u_pcie_top\.u_clk_rst_gen\.mac_rst_meta' rstglitch/computed:

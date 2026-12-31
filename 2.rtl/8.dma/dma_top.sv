@@ -50,6 +50,7 @@ module dma_top
 (
     input  logic       clk,
     input  logic       rst_n,
+    // the SPI tap's SPI side, which lives through a link down
     input  logic       mac_rst_n,
 
     // the TL's sideband: our ID, enables, MPS and MRRS, the reads sent, NP credits
@@ -333,6 +334,9 @@ module dma_top
     assign chk.tready = 1'b1;
   end
 
+  // The SPI tap (PLUS_DMA_SPI): a copy of each word the loopback moves. Its
+  // rdy holds the loopback while its FIFO is full. Its registers sit in the
+  // test's bank, above the test's: ft_rdata is the OR of both
   logic  tap_vld;
   logic  tap_rdy;
   assign tap_vld = rd_out.tvalid & wr_in.tready & loopback & ~gen_on & ~chk_on;

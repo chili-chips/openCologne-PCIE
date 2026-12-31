@@ -87,6 +87,7 @@ PASS: 1 of 1
 | `--rounds N` | 100 | DMA rounds at each packet size: 100 take 0.6 s, 200,000 about 20 minutes, for a BER |
 | `--out DIR` | `rc-interop.<time>` | `results.json` with every number, Vivado's log, the picture |
 | `--picture` | | save a frame from the RC's memory |
+| `--no-bar2` | | an endpoint without BAR2: PIO in BAR0 only. Otherwise a run without BAR2's PIO fails |
 | `--ep-cable`, `--ep-freq` | `dirtyJtag`, 250000 | openFPGALoader's cable and its clock |
 
 `VIVADO` and `OPENFPGALOADER` name the tools when they are not on `PATH`. The exit code is 0 for PASS, 1 for FAIL, 2 when the test could not run, so a script can call it. Python 3.8 or newer, no packages.
@@ -100,7 +101,7 @@ PASS: 1 of 1
 5. **Control:** the RC flips one bit in its memory. The checker must find exactly that one, or a clean count would prove nothing.
 6. **Report:** the script reads the results, and our [link counters](../README.md#link-counters), out of the RC's memory over JTAG.
 
-**PASS** needs every check above, and none of our five link counters moved from the first PIO to the last DMA. A replay repairs a bad TLP, so the data alone would hide a poor signal. A load with a single code error therefore fails, though every byte arrived right.
+**PASS** needs every check above, all `--rounds` done, and none of our five link counters moved from the first PIO to the last DMA. A replay repairs a bad TLP, so the data alone would hide a poor signal. A load with a single code error therefore fails, though every byte arrived right.
 
 <div align="center">
   <img alt="A frame our DMA wrote into the RC's memory, read out over JTAG: the logo scene, frame number 5 in its top line" width="40%" src="../../0.doc/1.pcb/test-results/Artix-7-RC---2026-12-24/frame-from-RC-memory.png">

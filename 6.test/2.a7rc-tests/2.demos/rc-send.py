@@ -24,10 +24,11 @@ import rc_loop
 from rc_loop import ACCENT, BAD, BG, DIM, GOOD, INK, LINE, PANEL, SetupError
 
 HOPS = ("This PC", "JTAG", "Artix-7\nRoot Complex", "PCIe", "GateMate\nEndpoint", "SPI", "The other PC")
-BUFS = 4
+BUFS = 4  # 8 KB buffers a part: 32 KB, the GateMate's FIFO
 NAMES = {"dma": "DMA", "burst": "Burst PIO", "pio": "Singular PIO"}
 
 
+# A picture file, on white, fitted into box
 def load_picture(name, box):
     img = ImageOps.exif_transpose(Image.open(name)).convert("RGBA")
     img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("RGB")
@@ -35,6 +36,7 @@ def load_picture(name, box):
     return img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.LANCZOS)
 
 
+# The default picture: colour bars, a grey ramp, a ring
 def test_card(box):
     img = Image.new("RGB", box)
     d = ImageDraw.Draw(img)
@@ -55,11 +57,15 @@ def jpeg(img, quality):
     return f.getvalue()
 
 
+# Sends pictures part by part. The numbers start at random, so the receiver
+# hardly ever mixes a new picture with parts of an old run's
 class Sender:
     def __init__(self, rc):
         self.rc = rc
         self.number = random.randrange(1 << 32)
 
+    # Returns the seconds in all, the seconds on PCIe, the bytes, the link counters.
+    # Each part checks the tap is there and on: someone reads the GateMate
     def send(self, data, by="dma", sent=lambda n: None):
         self.number = (self.number + 1) & 0xFFFFFFFF
         t0, pcie, link, done = time.time(), 0.0, [], 0
@@ -88,6 +94,7 @@ def result(by, res):
         NAMES[by], res[2], ms(res[1]), rate(res), res[0], rc_loop.link_text(res[3]))
 
 
+# The window: the picture, Send, Choose picture, and the way with its last time and rate
 class SendWindow(rc_loop.Window):
     hops = HOPS
 

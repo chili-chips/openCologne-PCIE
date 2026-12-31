@@ -7,6 +7,10 @@
 //--------------------------------------------------------------------------
 // Description:
 //   tb_dma_spi_tap: dma_spi_tap between a random stream and an SPI master
+//
+//   In: a stream with random gaps, and PIO writes at 0xCE00 (waddr 384).
+//   Out: an SPI master at PCLK / 12 to PCLK / 40. Every word must come
+//   out once and in order. HOLD_W 17: the tap goes off after 4 ms, not 2 s
 //==========================================================================
 
 module tb_dma_spi_tap
@@ -57,17 +61,19 @@ module tb_dma_spi_tap
     end
   endtask
 
-  int        gap = 0;
-  logic      go = 1'b0;
+  // ---- The model: what the tap must give, in order --------------------------------
+  int        gap = 0;  // the stream: percent of clocks without a word
+  logic      go = 1'b0;  // the stream runs
   int        taken = 0;
-  int        halted = 0;
+  int        halted = 0;  // clocks the stream waited
   dma_word_t want[$];
 
   logic      p_hi = 1'b0;
   logic      p_new = 1'b0;
   dma_word_t p_w = '0;
-  int        p_lost = 0;
+  int        p_lost = 0;  // PIO words on a full FIFO
 
+  // PIO: two DWs make a word, low half first. With 4096 words held, it is lost
   always @(posedge clk) begin
     p_new <= 1'b0;
     if (we && waddr >= 9'd384 && dut.on) begin
@@ -85,6 +91,7 @@ module tb_dma_spi_tap
         p_lost++;
       end
     end
+    // the stream: a word taken while the tap is on goes out too
     if (vld && rdy) begin
       if (dut.on) begin
         want.push_back(dat);
@@ -100,6 +107,8 @@ module tb_dma_spi_tap
     end
   end
 
+  // ---- The SPI master, mode 0, MSB first --------------------------------------------
+  // The pads have no net: the bench drives the input buffers' outputs
   logic sck = 1'b0;
   logic mosi = 1'b0;
   logic ss_n = 1'b1;
@@ -109,8 +118,9 @@ module tb_dma_spi_tap
     force dut.ss_n_i = ss_n;
   end
 
-  realtime half = 6 * T;
+  realtime half = 6 * T;  // half an SCK period: 6 T is PCLK / 12
 
+  // bits out on MOSI, and MISO's bits in, 0 while it is high-Z
   task automatic xfer(input int bits, input logic [63:0] out, output logic [63:0] in);
     in = '0;
     for (int i = bits - 1; i >= 0; i--) begin
@@ -123,8 +133,9 @@ module tb_dma_spi_tap
     end
   endtask
 
-  int words = 0;
+  int words = 0;  // words read and checked
 
+  // n PIO DWs, back to back or up to 'gaps' clocks apart
   task automatic pio(input int n, input int gaps);
     for (int i = 0; i < n; i++) begin
       @(posedge clk);
@@ -142,12 +153,15 @@ module tb_dma_spi_tap
     repeat (3) @(posedge clk);
   endtask
 
+  // a register at raddr: 256 is 0xCC00, 257 0xCC04
   task automatic reg_is(input logic [8:0] a, input logic [31:0] v);
     raddr = a;
     #1ns;
     check($sformatf("register %0d: %h, not %h", a, rdata, v), rdata == v);
   endtask
 
+  // One SPI frame: the key, the status, then n words; n < 0: those waiting,
+  // at most 512. Words past the status's count must be 0
   task automatic frame(input int n, output logic [63:0] st);
     logic [63:0] w;
     dma_word_t   exp;
@@ -177,6 +191,7 @@ module tb_dma_spi_tap
     #(4 * half + T);
   endtask
 
+  // frames until the FIFO is empty
   task automatic drain();
     logic [63:0] s;
     do frame(-1, s); while (s[46:32] > 512);
@@ -187,7 +202,9 @@ module tb_dma_spi_tap
   int          h0;
   int          t0;
 
+  // ---- The test ----------------------------------------------------------------
   initial begin
+    // the SPI side first: it answers while the link is down
     #(10.3 * T);
     spi_rst_n = 1'b1;
     #(10 * T);
@@ -197,6 +214,7 @@ module tb_dma_spi_tap
     link_up = 1'b1;
     repeat (20) @(posedge clk);
 
+    // off: no wait, nothing taken
     go = 1'b1;
     repeat (3000) @(posedge clk);
     pio(6, 0);
@@ -204,6 +222,7 @@ module tb_dma_spi_tap
     reg_is(9'd256, 32'h5031_0000);
     reg_is(9'd257, '0);
 
+    // a wrong key: high-Z until SS# rises, even for the right key after it
     ss_n = 1'b0;
     #(half);
     xfer(32, 64'(KEY ^ 32'h100), w);
@@ -214,6 +233,7 @@ module tb_dma_spi_tap
     #(half * 4);
     check("wrong KEY: still off", !dut.on);
 
+    // 24 frames at random SCK rates, the stream at three paces; some read 3
     for (int k = 0; k < 24; k++) begin
       half = (6 + $urandom_range(14)) * T + $urandom_range(31) * 1ns;
       gap  = (k % 3 == 0) ? 0 : (k % 3 == 1) ? 90 : 99;
@@ -233,6 +253,7 @@ module tb_dma_spi_tap
     check("empty", st[46:32] == '0 && want.size() == 0);
     check("all words", words == taken && st[31:0] == taken);
 
+    // PIO alone: 32 KB fit, 4 words more are lost
     reg_is(9'd256, 32'h5031_8000);
     pio(600, 5);
     reg_is(9'd256, 32'h5031_8000 + 32'd300);
@@ -247,6 +268,7 @@ module tb_dma_spi_tap
     frame(-1, st);
     check("PIO words", words == taken && want.size() == 0);
 
+    // PIO and the stream at once
     go  = 1'b1;
     gap = 50;
     pio(1000, 3);
@@ -256,6 +278,8 @@ module tb_dma_spi_tap
     frame(-1, st);
     check("mixed words", words == taken && want.size() == 0);
 
+    // no reader: full, the stream waits; after 2^HOLD_W clocks the tap is off
+    // and the stream free. The next key gets only the words after it
     gap = 0;
     go  = 1'b1;
     repeat (4500) @(posedge clk);

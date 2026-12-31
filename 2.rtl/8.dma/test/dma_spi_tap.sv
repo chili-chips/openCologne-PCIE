@@ -7,24 +7,35 @@
 //--------------------------------------------------------------------------
 // Description:
 //   dma_spi_tap: the DMA loopback's data, out on the JTAG pins as SPI (README.md)
+//
+//   In: a copy of each word the loopback moves, or two PIO DWs at BAR0
+//   0xCE00. They wait in a 32 KB FIFO.
+//   Out: an SPI slave, mode 0, on the four JTAG pins. The master sends KEY;
+//   MISO then gives a 64-bit status and the words waiting.
+//   Resets: the FIFO side runs on rst_n (core_rst_n, low while the link is
+//   down). The SPI side runs on spi_rst_n (mac_rst_n), so it still answers
+//   with the link down, and its status says so.
 //==========================================================================
 
 module dma_spi_tap
   import top_pkg::*;
   import dma_pkg::*;
 #(
-    parameter logic [31:0] KEY    = 32'h4F43_5031,
-    parameter int          HOLD_W = 26
+    parameter logic [31:0] KEY    = 32'h4F43_5031,  // "OCP1": opens a frame
+    parameter int          HOLD_W = 26              // on for 2^26 PCLK, about 2 s
 ) (
-    input  logic             clk,
-    input  logic             rst_n,
-    input  logic             spi_rst_n,
+    input  logic             clk,        // PCLK
+    input  logic             rst_n,      // the FIFO side: core_rst_n
+    input  logic             spi_rst_n,  // the SPI side: mac_rst_n
     input  logic             link_up,
 
+    // the loopback's word, taken when vld & rdy; rdy low only while on
     input  logic             vld,
     input  dma_word_t        dat,
     output logic             rdy,
 
+    // dma_csr bank 9 (BAR0 0xC800), DW addresses: writes 0x180-0x1FF, reads
+    // 0x100-0x101
     input  logic             we,
     input  logic      [ 8:0] waddr,
     input  logic      [31:0] wdata,
@@ -32,11 +43,17 @@ module dma_spi_tap
     output logic      [31:0] rdata
 );
 
+  // ID: in the status and at 0xCC00. The FIFO: N dma_fifo of BLOCK words in
+  // a row, a block RAM each: 4096 words, 32 KB
   localparam logic [15:0] ID    = 16'h5031;
   localparam int          BLOCK = 512;
   localparam int          N     = 8;
   localparam int          LW    = $clog2(N * BLOCK + 1);
 
+  // ---- The pins ------------------------------------------------------------------
+  // JTAG's pins after the configuration (DS1001 3.4): TCK is SCK, TDI MOSI,
+  // TMS SS#, TDO MISO. PIN_NAME places each buffer, so its pad has no net
+  // here. With them, the chip has no JTAG until the next power-up
   logic sck_i, mosi_i, ss_n_i;
   logic miso;
   logic miso_z;
@@ -62,6 +79,8 @@ module dma_spi_tap
       .I (),
       .Y (ss_n_i)
   );
+  // No net leaves MISO's buffer: keep stops synthesis dropping it, and the
+  // tap with it (build-ep.sh checks)
   (* keep *)
   CC_TOBUF #(
       .PIN_NAME ("IO_WA_B3")
@@ -71,6 +90,9 @@ module dma_spi_tap
       .O (  /*LINT:OK*/)
   );
 
+  // ---- SPI in: synchronizers and edges -------------------------------------------
+  // Two flops each against metastability; SCK has a third for its edges.
+  // So SCK may run up to PCLK / 12
   logic [2:0] sck_q;
   logic [1:0] mosi_q;
   logic [1:0] ss_n_q;
@@ -88,6 +110,7 @@ module dma_spi_tap
     end
   end
 
+  // Mode 0: MOSI is sampled at a rise, MISO changes at a fall
   logic  sel;
   logic  rise;
   logic  fall;
@@ -95,10 +118,12 @@ module dma_spi_tap
   assign rise = sel & sck_q[1] & ~sck_q[2];
   assign fall = sel & ~sck_q[1] & sck_q[2];
 
+  // ---- PIO in: two DWs at 0xCE00-0xCFFF make a word ------------------------------
+  // The first DW is the word's low half. A word with the tap off is lost
   logic      on;
   logic      off;
   logic      p_we;
-  logic      p_hi;
+  logic      p_hi;  // the low half is in
   logic      p_vld;
   dma_word_t p_dat;
 
@@ -122,6 +147,11 @@ module dma_spi_tap
     end
   end
 
+  // ---- The FIFO: N dma_fifo in a row ---------------------------------------------
+  // A PIO word goes first and never waits: with the FIFO full it is lost,
+  // and taken shows it. The loopback waits instead, while the tap is on.
+  // Off, the FIFO is cleared and the loopback runs as without the tap.
+  // c_*[i]: into FIFO i; c_*[N]: out of the last. level: the words held
   logic      [   N:0] c_vld;
   logic      [   N:0] c_rdy;
   dma_word_t          c_dat [N+1];
@@ -177,24 +207,32 @@ module dma_spi_tap
     end
   end
 
-  logic [    30:0] key_sr;
-  logic [     4:0] key_n;
-  logic            talk;
-  logic            deaf;
-  logic [     5:0] bit_n;
-  logic            stat;
+  // ---- SPI out: the frame --------------------------------------------------------
+  // Key: 32 bits on MOSI after SS# falls. Another key leaves the tap deaf,
+  // MISO high-Z, until SS# rises.
+  // Then MISO: the status, then the 'left' words waiting at the key, then 0.
+  // Status: [63:48] ID, [47] link up, [46:32] level, [31:0] taken
+  logic [    30:0] key_sr;  // MOSI's last 31 bits
+  logic [     4:0] key_n;  // key bits in; while talking, 1 after the first fall
+  logic            talk;  // the key came: MISO drives
+  logic            deaf;  // 32 bits came, not the key
+  logic [     5:0] bit_n;  // the bit of out_sr on MISO, 0 = MSB
+  logic            stat;  // out_sr holds the status
   logic [    63:0] out_sr;
-  logic [  LW-1:0] left;
-  logic [HOLD_W:0] hold;
-  logic [    31:0] taken;
+  logic [  LW-1:0] left;  // words still to send in this frame
+  logic [HOLD_W:0] hold;  // on while [HOLD_W] is set
+  logic [    31:0] taken;  // words into the FIFO since the link came up
 
   logic [ 31:0] key_now;
   logic         key_hit;
   assign        key_now = {key_sr, mosi_q[1]};
   assign        key_hit = rise & ~talk & ~deaf & (key_n == 5'd31) & (key_now == KEY);
 
+  // A word leaves the FIFO at the rise of its first bit: out_sr has it since
+  // the fall before
   assign pop     = rise & talk & ~stat & (bit_n == 6'd0) & (left != '0);
 
+  // host byte A, the lowest, first on MISO
   function automatic dma_word_t bytes_of(input dma_word_t w);
     for (int i = 0; i < 8; i++) begin
       bytes_of[8*i+:8] = w[8*(7-i)+:8];
@@ -206,6 +244,7 @@ module dma_spi_tap
   assign on     = hold[HOLD_W];
   assign off    = ~on;
 
+  // On: the key or a word read turns the tap on for 2^HOLD_W clocks more
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       hold  <= '0;
@@ -224,6 +263,8 @@ module dma_spi_tap
     end
   end
 
+  // The frame, on spi_rst_n. A core reset empties the FIFO but not 'left':
+  // the rest of that frame is stale words. The reader's sums drop them
   always_ff @(posedge clk or negedge spi_rst_n) begin
     if (!spi_rst_n) begin
       key_sr <= '0;
@@ -248,6 +289,7 @@ module dma_spi_tap
         key_sr <= key_now[30:0];
         key_n  <= key_n + 5'd1;
         if (key_hit) begin
+          // the status on MISO at once; the fall after the key does not shift
           talk   <= 1'b1;
           stat   <= 1'b1;
           bit_n  <= 6'd63;
@@ -270,6 +312,7 @@ module dma_spi_tap
           out_sr <= {out_sr[62:0], 1'b0};
         end
         else if (key_n != 5'd0) begin
+          // a word out: the next one, or 0 once 'left' are sent
           stat   <= 1'b0;
           out_sr <= (left != '0) ? bytes_of(c_dat[N]) : '0;
         end
@@ -277,6 +320,7 @@ module dma_spi_tap
     end
   end
 
+  // 0xCC00: [31:16] ID, [15] on, [14:0] level. 0xCC04: taken
   always_comb begin
     unique case (raddr)
       9'd256:  rdata = {ID, on, 15'(level)};

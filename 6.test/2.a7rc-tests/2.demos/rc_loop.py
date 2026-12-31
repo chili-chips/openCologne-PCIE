@@ -22,6 +22,7 @@ import time
 from itertools import accumulate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# rc-interop.py, beside us or in 1.interop-test: its report and tool search
 INTEROP = os.path.join(HERE, "rc-interop.py")
 if not os.path.isfile(INTEROP):
     INTEROP = os.path.join(HERE, "..", "1.interop-test", "rc-interop.py")
@@ -30,21 +31,30 @@ interop = importlib.util.module_from_spec(importlib.util.spec_from_loader("rc_in
 _loader.exec_module(interop)
 SetupError, COUNTERS = interop.SetupError, interop.COUNTERS
 
+# The RC's JTAG registers. ID reads 0x494F in [15:0]; DATA, the host memory word
+# at ADDR; STATUS, [5:0] the LTSSM state, [6] link up; ARG, the firmware's HM_ARG.
+# ADDR [31] holds the RC in reset
 EIO_ID, EIO_DATA, EIO_STATUS, EIO_ADDR, EIO_ARG = 0x8000, 0x8010, 0x8018, 0x8100, 0x8104
 RC_RESET = 0x80000000
+# The report in the last 4 KB of the host memory: its words, as openPCIE's interop.h
 REPORT = 0x3F000
 REP_STAGE, REP_CPU_KHZ, REP_LINK, REP_CNT_START, REP_PIC = 2, 4, 6, 11, 80
 PIC_WORDS = 15
 STAGE_PICTURE = 5
+# Words to ARG: picture mode, and send ([14:13] by, [12:8] buffers, [7:0] number)
 PIC_IDLE, PIC_GO = 0xF0000000, 0xF1000000
 BY = {"dma": 0, "pio": 1, "burst": 2}
+# The tap's BAR0 0xCC00 register, in the report: [31:16] ID, [15] on
 TAP_ID, TAP_ON = 0x5031, 0x8000
 NOBODY = "nobody reads the GateMate: start ep-receive on the other PC first"
-BUF = 8192
-PART = 15 * BUF
-SCANS = 4096
+BUF = 8192  # a DMA buffer
+PART = 15 * BUF  # the most a send moves: 120 KB, halfword addresses below 0xF000
+SCANS = 4096  # register writes in one JTAG scan
 
 
+# xsdb running rc-loop.tcl, over a local socket.
+# Commands: "program {file}", "clock HZ", "scan N CAP" with N 7-byte shifts.
+# Answers: "ok LEN" and LEN bytes, or "error WHY"
 class Jtag:
     def __init__(self, xsdb, logdir):
         srv = socket.socket()
@@ -88,6 +98,7 @@ class Jtag:
         self.sock.sendall(b"clock %d\n" % hz)
         return int(self._answer())
 
+    # Shifts, 7 bytes each; with capture, returns what came out, 7 bytes a shift
     def scan(self, data, capture):
         self.sock.sendall(b"scan %d %d\n" % (len(data) // 7, capture) + data)
         return self._answer()
@@ -101,6 +112,8 @@ class Jtag:
         self.log.close()
 
 
+# One 49-bit shift: [31:0] data, [47:32] register, [48] write.
+# A read's value comes out in the shift after it
 def wr(addr, data):
     return struct.pack("<IHB", data, addr, 1)
 
@@ -109,14 +122,18 @@ def rd(addr):
     return struct.pack("<IHB", 0, addr, 0)
 
 
+# Shifts that read n words of host memory from 'off': set ADDR, then read DATA
+# and set the next ADDR, in turn
 def rd_memory(off, n):
     return wr(EIO_ADDR, off) + b"".join(rd(EIO_DATA) + wr(EIO_ADDR, off + 4 * i) for i in range(1, n + 1))
 
 
+# The n words that rd_memory's shifts, from shift 'at' on, brought out
 def memory_of(out, at, n):
     return b"".join(out[7 * k:7 * k + 4] for k in range(at + 2, at + 2 * n + 1, 2))
 
 
+# The RC's firmware in picture mode, over JTAG
 class Rc:
     def __init__(self, jtag):
         self.jtag = jtag
@@ -137,6 +154,8 @@ class Rc:
     def words(self, off, n):
         return struct.unpack("<%dI" % n, self.memory(off, n))
 
+    # Resets the RC with picture mode asked for, and waits up to 5 s until the
+    # firmware is in it: link up and enumerated. Keeps the link counters of the start
     def start(self):
         if self.read(EIO_ID) & 0xFFFF != 0x494F:
             raise SetupError("no openPCIE interop build in the Artix-7: load it, --rc-bit")
@@ -162,6 +181,8 @@ class Rc:
         self.cnt0 = interop.Report._counters(w[REP_CNT_START:REP_CNT_START + 3])
         self.seq = 0
 
+    # data into our copy of the RC's source, as halfwords to send. Bytes past the
+    # data go too, as 0, up to whole buffers, until the RC is known to hold them
     def _put(self, data):
         bufs = (len(data) + BUF - 1) // BUF
         end = len(data) + len(data) % 2
@@ -171,10 +192,14 @@ class Rc:
         self.src[:end] = data + bytes(end - len(data))
         return struct.unpack("<%dH" % (end // 2), self.src[:end]), bufs
 
+    # The send command, with a new number 1 to 255; halfword 0 goes once more before it
     def _go(self, bufs, by="dma"):
         self.seq = self.seq % 255 + 1
         return wr(EIO_ARG, struct.unpack_from("<H", self.src)[0]) + wr(EIO_ARG, PIC_GO | BY[by] << 13 | bufs << 8 | self.seq)
 
+    # The report's REP_PIC words, once REP_G_SEQ shows our command done (12 s at most).
+    # r: 0 number, 1 errors, 2 bytes, 3-4 sums, 5 clocks, 6-7 DWs read and written,
+    # 8 stray requests, 9 bus errors, 10-12 link counters, 13 the tap, 14 how
     def _done(self, r=None):
         t0 = time.time()
         while r is None or r[0] != self.seq:
@@ -183,6 +208,7 @@ class Rc:
             r = self.words(REPORT + 4 * REP_PIC, PIC_WORDS)
         return r
 
+    # True when the RC's sums match ours: JTAG lost no word. Else all goes again
     def _arrived(self, r, bufs):
         w = struct.unpack("<%dI" % (bufs * BUF // 4), self.src[:bufs * BUF])
         if (r[3], r[4]) == (sum(w) & 0xFFFFFFFF, sum(accumulate(w)) & 0xFFFFFFFF):
@@ -191,6 +217,8 @@ class Rc:
         self.retries += 1
         return False
 
+    # Judges a send. Errors: 1 stalled, 2 no loopback, 4 tap off, 8 words lost.
+    # By DMA, every DW must go both ways. Returns the seconds on PCIe and the link counters
     def _check(self, r, bufs, by="dma"):
         n = bufs * BUF // 4 if by == "dma" else 0
         if by != "dma" and r[14] != BY[by] + 1:
@@ -207,6 +235,8 @@ class Rc:
         now = interop.Report._counters(r[10:13])
         return r[5] / self.khz / 1e3, [(e - s) & 0xFFFF for e, s in zip(now, self.cnt0)]
 
+    # Sends data, up to 120 KB, through the RC and over PCIe; 3 tries.
+    # A word to ARG: [31:16] the halfword's address, [15:0] its value
     def push(self, data, sent=lambda n: None, by="dma"):
         for _ in range(3):
             hw, bufs = self._put(data)
@@ -239,6 +269,7 @@ def box_of(ap, size):
     ap.error("--size as 480x360, 16 to 2048 each")
 
 
+# The Artix-7 side: finds xsdb, loads the bitstream, brings the link up
 class Boards:
     def __init__(self, args):
         if args.rc_bit and not os.path.isfile(args.rc_bit):
@@ -272,6 +303,7 @@ BG, PANEL, LINE, INK, DIM = "#12161c", "#1b212a", "#2e3846", "#eef2f6", "#8b98a8
 ACCENT, GOOD, BAD = "#f2a33a", "#4cc38a", "#ff6b5e"
 
 
+# Windows only: draws (image, box) parts straight into the canvas, faster than Tk
 def blit(canvas, parts):
     import ctypes
     from PIL import ImageWin
@@ -287,10 +319,13 @@ def blit(canvas, parts):
         user32.ReleaseDC(window, dc)
 
 
+# The window of each demo: a title, a picture panel, buttons, the path of the
+# bytes, a status line. The boards run in a thread; it hands work to Tk through
+# a queue, read every 15 ms
 class Window:
-    hops = ()
+    hops = ()  # the path's boxes and arrows, in turn
     wide = 640
-    full = False
+    full = False  # full screen, the picture over the whole window
 
     def __init__(self, connect, box, title, left):
         import tkinter as tk
@@ -388,6 +423,7 @@ class Window:
         canvas.create_image((self.view[0] - size[0]) // 2 + 1, (self.view[1] - size[1]) // 2 + 1,
                             image=canvas.photo, anchor="nw")
 
+    # As draw, for a picture a frame: on Windows past Tk
     def draw_now(self, canvas, img):
         canvas.img = img
         if os.name != "nt":
@@ -404,6 +440,7 @@ class Window:
         x, y = (self.view[0] - w) // 2 + 1, (self.view[1] - h) // 2 + 1
         blit(canvas, [(img, (x, y, x + w, y + h))])
 
+    # Only the boxes of img that changed; all of it after the window was covered
     def draw_boxes(self, canvas, img, boxes):
         canvas.img = img
         if os.name != "nt":
@@ -426,6 +463,7 @@ class Window:
         canvas.bar.delete("all")
         canvas.bar.create_rectangle(0, 0, round(self.view[0] * part), 99, fill=color, width=0)
 
+    # The path of the bytes, the hops in 'on' lit
     def show_path(self, on, color=ACCENT):
         c, k = self.path, self.k
         c.delete("all")
@@ -448,6 +486,7 @@ class Window:
     def say(self, text, color=DIM):
         self.status.configure(text=text, fg=color)
 
+    # job in a thread; an error shows in the status line
     def run(self, job):
         def body():
             try:
@@ -458,6 +497,7 @@ class Window:
                 self.ui(self.failed, "%s: %s" % (type(e).__name__, e))
         threading.Thread(target=body, daemon=True).start()
 
+    # From the thread: what(*args), run by Tk
     def ui(self, what, *args):
         self.q.put((what, args))
 

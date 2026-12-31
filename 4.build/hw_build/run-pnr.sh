@@ -92,6 +92,7 @@ if [ $rc -ne 0 ]; then
   grep -E 'ERROR' nextpnr.log | head -20 >&2
   exit $rc
 fi
+# A clock on a net name the netlist lacks is not timed at all: stop
 if grep -q 'matched no objects' nextpnr.log; then
   echo "run-pnr: a constraint of $SDC names nothing in the netlist, so its clock was not timed:" >&2
   grep 'matched no objects' nextpnr.log >&2

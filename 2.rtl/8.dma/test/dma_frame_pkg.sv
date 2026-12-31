@@ -18,6 +18,10 @@
 //   Every pixel is a function of the frame's header and x, y. So the
 //   generator and the checker work it out; no picture is stored, but for
 //   the five logos (dma_frame_rom, top_pkg DMA_TEST_LOGOS).
+//
+//   For Icarus (5.sim README): a struct member with a variable index is
+//   copied to a local first (iverilog#1895), and ?: between enum values is
+//   an if (iverilog#1048).
 //==========================================================================
 
 package dma_frame_pkg;
@@ -204,7 +208,7 @@ package dma_frame_pkg;
     logic   [7:0] t2;
     logic   [5:0] tx;  // the logos' bounce
     logic   [5:0] ty;
-    coord_t [4:0] lx;
+    coord_t [4:0] lx;  // logo_x, logo_y: iverilog#1895
     coord_t [4:0] ly;
     anim_t        a;
     t1         = t + {t[7:0], 1'b0};  // 3t
@@ -364,7 +368,7 @@ package dma_frame_pkg;
     logic   [6:0] ady;
     logic   [4:0] hw;
     coord_t       br;  // the row in the bird's sprite
-    logic   [7:0] po;
+    logic   [7:0] po;  // pipe_out: iverilog#1895
     row_t         r;
     dy         = sy[6:0] - a.ball_cy;
     ady        = dy[6] ? -dy : dy;
@@ -401,7 +405,7 @@ package dma_frame_pkg;
     logic   [ 2:0] h;
     logic   [ 7:0] e;
     logic   [ 1:0] v;
-    logic   [31:0] spr;
+    logic   [31:0] spr;  // bird_spr and pipe_out: iverilog#1895
     logic   [ 7:0] po;
     coord_t        sx;
     sx  = {sx0[11:2], i};
@@ -545,7 +549,7 @@ package dma_frame_pkg;
   // A word with the logo put in: q is the ROM byte at l.addr
   function automatic fword_t logo_word(input fword_t base, input logo_rd_t l, input rom_byte_t q);
     fword_t             w;
-    logic   [3:0][15:0] px;
+    logic   [3:0][15:0] px;  // pix: iverilog#1895
     w  = base;
     px = base.pix;
     if (l.hit) begin

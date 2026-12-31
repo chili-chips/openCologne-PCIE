@@ -25,8 +25,11 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+# The RC firmware's report, its first 80 words at 0x3F000 of its memory (openPCIE
+# 3.sw/common/interop.h: REP_*). It starts with "RCP1"
 MAGIC = 0x52435031
-PASS = 0x0000FACE
+PASS = 0x0000FACE  # fw_result: the self-test passed
+# fw_result codes from openPCIE's RC firmware
 RESULTS = {
     0xBAD00000: "no device answered at bus 1",
     0xBAD00002: "a configuration request failed",
@@ -35,16 +38,21 @@ RESULTS = {
     0xBAD00005: "the RC's transmit side stayed busy",
     0xBAD00006: "the interop test failed",
 }
+# our EP's five link counters, 16 bits each (6.test README, Link counters)
 COUNTERS = ("code errors", "Naks received", "Recoveries", "replay timeouts", "link downs")
+# A DMA test frame: 7 header words, 4 pixels of RGB565 a word, 1 trailer word.
+# Each 8 KB buffer (1024 words) starts with one word of its own
 FRAME_W, FRAME_H = 160, 120
 FRAME_WORDS = 7 + FRAME_W * FRAME_H // 4 + 1
 BUF_WORDS = 1024
 
 
+# The test could not run: exit code 2, not a FAIL
 class SetupError(Exception):
     pass
 
 
+# A tool from its variable, PATH, or the newest version under one of places
 def find_tool(name, env, places):
     if os.environ.get(env):
         return os.environ[env]
@@ -61,6 +69,8 @@ def find_tool(name, env, places):
     raise SetupError("%s not found: put it on PATH, or set %s" % (name, env))
 
 
+# The RC over JTAG: Vivado runs rc-interop.tcl, which connects back to our
+# socket. One command a line; each answer is "ok ..." or "error <message>"
 class Rc:
     def __init__(self, vivado, logdir):
         srv = socket.socket()
@@ -101,9 +111,14 @@ class Rc:
     def program(self, bit):
         return self.cmd("program {%s}" % os.path.abspath(bit).replace("\\", "/"), 180)[0]
 
-    def run(self, rounds, seconds):
+    # Reset the RC, let its firmware test for up to 'seconds', read the report.
+    # Answer: fw_result, the status word, milliseconds, 80 report words
+    def run(self, rounds, seconds, bar2):
         a = self.cmd("run %d %d" % (rounds, seconds * 1000), seconds + 60)
-        return Report(int(a[0], 16), int(a[1], 16), int(a[2]) / 1000, [int(x, 16) for x in a[3:]])
+        return Report(int(a[0], 16), int(a[1], 16), int(a[2]) / 1000, [int(x, 16) for x in a[3:]],
+                      rounds, bar2)
+
+    # 'words' DWs of the RC's memory from byte 'offset'
 
     def dump(self, offset, words):
         return [int(x, 16) for x in self.cmd("dump %d %d" % (offset, words), 300)]
@@ -116,34 +131,47 @@ class Rc:
             self.proc.kill()
 
 
+# One run's report, and why it fails: an empty list is a PASS.
+# Words: [0] magic, [2] stage, [4] CPU kHz, [5] the EP's vendor and device ID, [6] link
+# width and speed, [7] DMA rounds, [8:11] the link counters at the end,
+# [11:14] at the start, [14:22] PIO in BAR0, [22:30] in BAR2, [32:56] DMA at
+# MPS 128, [56:80] at 256
 class Report:
-    def __init__(self, result, status, seconds, words):
+    def __init__(self, result, status, seconds, words, rounds, bar2):
         self.result, self.status, self.seconds, self.w = result, status, seconds, words
+        self.want_rounds, self.want_pio = rounds, 2 if bar2 else 1
         w = words
         self.whole = w[0] == MAGIC and result != 0
         self.khz = w[4]
         self.ep_id = "%04x:%04x" % (w[5] & 0xFFFF, w[5] >> 16)
         self.gen, self.width = (w[6] >> 16) & 0xF, (w[6] >> 20) & 0x3F
         self.rounds = w[7]
+        # a PIO block counts when its BAR ([7]) is set; a DMA block when its MPS is
         self.pio = [self._pio(w[14 + 8 * b:22 + 8 * b]) for b in range(2) if w[21 + 8 * b]]
         self.dma = [self._dma(w[32 + 24 * m:56 + 24 * m]) for m in range(2) if w[32 + 24 * m]]
         ends, starts = self._counters(w[8:11]), self._counters(w[11:14])
-        self.link = [(e - s) & 0xFFFF for e, s in zip(ends, starts)]
+        self.link = [(e - s) & 0xFFFF for e, s in zip(ends, starts)]  # 16-bit counters wrap
         self.why = self._why()
 
+    # three words: code errors | Naks, Recoveries | replay timeouts, link downs
     @staticmethod
     def _counters(w):
         return w[0] & 0xFFFF, w[0] >> 16, w[1] & 0xFFFF, w[1] >> 16, w[2] & 0xFFFF
 
+    # MB/s from bytes and CPU clocks
     def _mb(self, count, clocks):
         return count * self.khz / clocks / 1000 if clocks else 0.0
 
+    # A PIO block: [0] runs, [1:5] CPU clocks for write and read, a DW a TLP
+    # and 32 DWs in one, [6] bad runs, [7] the BAR. 128 bytes a run each way
     def _pio(self, p):
         n = p[0] * 128
         return {"bar": p[7], "runs": p[0], "bad": p[6],
                 "write 1 DW": self._mb(n, p[1]), "read 1 DW": self._mb(n, p[3]),
                 "write 32 DW": self._mb(n, p[2]), "read 32 DW": self._mb(n, p[4])}
 
+    # A DMA block, openPCIE interop.h REP_D_*: 64-bit DW and clock counts
+    # each way, then the checker's counts, the control (1 pixel, 1 sum)
     def _dma(self, d):
         u64 = lambda i: d[i] | d[i + 1] << 32
         return {"mps": d[0], "rounds": d[1], "bytes": d[1] * d[19],
@@ -163,6 +191,11 @@ class Report:
             return why + ["no whole report"]
         if (self.gen, self.width) != (1, 1):
             why.append("link Gen%d x%d, not Gen1 x1" % (self.gen, self.width))
+        if self.rounds != self.want_rounds:
+            why.append("%d DMA rounds in the report, not %d" % (self.rounds, self.want_rounds))
+        if len(self.pio) != self.want_pio:
+            why.append("PIO in %d BAR(s), not %d (BAR2: PLUS_BAR2_BURSTPIO; --no-bar2 without it)"
+                       % (len(self.pio), self.want_pio))
         for p in self.pio:
             if p["bad"] or not p["runs"]:
                 why.append("PIO at %08x: %d bad runs" % (p["bar"], p["bad"]))
@@ -188,6 +221,7 @@ class Report:
                 "report": ["%08x" % x for x in self.w]}
 
 
+# openFPGALoader, up to 3 tries: the Pico's DirtyJTAG fails now and then
 def load_ep(tool, args):
     cmd = [tool, "-c", args.ep_cable, "--freq", str(args.ep_freq), args.ep_bit]
     for _ in range(3):
@@ -198,6 +232,7 @@ def load_ep(tool, args):
     raise SetupError("openFPGALoader: " + p.stdout.decode(errors="replace").strip()[-300:])
 
 
+# A plain RGB PNG, each pixel scale x scale: zlib and struct only, no packages
 def write_png(name, w, h, rgb, scale=4):
     rows = b""
     for y in range(h):
@@ -209,13 +244,15 @@ def write_png(name, w, h, rgb, scale=4):
                 + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
+# Frame 'number' out of the RC's memory, as a PNG. Its words are spread over
+# buffers whose first word is the buffer's own: pos() skips those
 def save_frame(rc, name, number):
     first = number * FRAME_WORDS
     pos = lambda i: i + i // (BUF_WORDS - 1) + 1
     lo, hi = pos(first), pos(first + FRAME_WORDS - 1)
     dws = rc.dump(8 * lo, 2 * (hi - lo + 1))
     word = lambda i: dws[2 * (pos(first + i) - lo)] | dws[2 * (pos(first + i) - lo) + 1] << 32
-    if word(0) & 0xFFFFFFFF != 0x4650434F:
+    if word(0) & 0xFFFFFFFF != 0x4650434F:  # "OCPF", dma_frame_pkg FT_MAGIC
         raise SetupError("no frame in the RC's memory (%016x)" % word(0))
     rgb = []
     for i in range(FRAME_W * FRAME_H // 4):
@@ -226,6 +263,7 @@ def save_frame(rc, name, number):
     write_png(name, FRAME_W, FRAME_H, rgb)
 
 
+# The rates, the mean over the good runs
 def table(reports):
     mean = lambda f: sum(f(r) for r in reports) / len(reports)
     rows = [("Singular PIO", "4", mean(lambda r: r.pio[0]["write 1 DW"]), mean(lambda r: r.pio[0]["read 1 DW"])),
@@ -253,6 +291,7 @@ def main():
     ap.add_argument("--picture", action="store_true", help="save a frame from the RC's memory as frame.png")
     ap.add_argument("--ep-cable", default="dirtyJtag", help="openFPGALoader's cable (dirtyJtag)")
     ap.add_argument("--ep-freq", type=int, default=250000, help="... and its clock, Hz (250000)")
+    ap.add_argument("--no-bar2", action="store_true", help="an endpoint without BAR2: PIO in BAR0 only")
     args = ap.parse_args()
     if args.loads < 1 or not 1 <= args.rounds < 1 << 24:
         ap.error("--loads from 1, --rounds from 1 to 16777215")
@@ -274,11 +313,12 @@ def main():
             print("RC: %s loaded into the %s" % (os.path.basename(args.rc_bit), rc.program(args.rc_bit)))
         if args.ep_bit:
             print("EP: %s" % os.path.basename(args.ep_bit))
+        # the time a run may take: 10 s, and 6 s for each 250 rounds
         limit = 10 + args.rounds * 6 // 250
         for n in range(1, args.loads + 1):
             if args.ep_bit:
                 load_ep(loader, args)
-            r = rc.run(args.rounds, limit)
+            r = rc.run(args.rounds, limit, not args.no_bar2)
             reports.append(r)
             what = ""
             if r.whole:
@@ -301,6 +341,7 @@ def main():
         moved = 2 * sum(d["bytes"] for r in good for d in r.dma)
         print("data:  %.1f GB by DMA, %d frames checked pixel by pixel" % (moved / 1e9, checked))
         print("link:  " + ", ".join("%d %s" % (sum(r.link[i] for r in good), c) for i, c in enumerate(COUNTERS)))
+        # no code error: a bound of the RC-to-EP BER, 3 / bits at 95 %, at 2.5 Gb/s
         if not sum(r.link[0] for r in good):
             bits = 2.5e9 * sum(d["clocks"] / r.khz / 1e3 for r in good for d in r.dma)
             print("       RC to EP: %.1e bits while the DMA ran, 0 errors: BER < %.0e (95 %%)" % (bits, 3 / bits))

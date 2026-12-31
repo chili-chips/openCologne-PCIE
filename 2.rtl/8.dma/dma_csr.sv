@@ -181,7 +181,7 @@ module dma_csr
           default: v = 32'h0;
         endcase
       end
-      4'd9: begin  // the DMA test, at ft_raddr = off[10:2]
+      4'd9: begin  // the DMA test and the SPI tap, at ft_raddr = off[10:2]
         if (PLUS_DMA_TEST || PLUS_DMA_SPI) begin
           v = ft_rdata;
         end
@@ -273,6 +273,8 @@ module dma_csr
     c_dw2.lower_addr = {q_off[6:2], c_first ? c_lo : 2'd0};
   end
 
+  // always_comb, not assign: rd_reg reads registers that are not its
+  // argument, and an assign would follow only q_off (IEEE 1800 9.2.2.2.1)
   always_comb begin
     rd = dw_byte_swap(rd_reg(q_off));
   end

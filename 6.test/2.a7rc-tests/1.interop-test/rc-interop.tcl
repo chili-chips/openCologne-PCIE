@@ -7,11 +7,24 @@
 #--------------------------------------------------------------------------
 # Description:
 #   rc-interop.py: the RC over JTAG, in Vivado
+#
+#   Line protocol on a TCP socket from rc-interop.py, one command a line:
+#     program BIT      load the Artix-7; answers its device name
+#     run ROUNDS MS    reset the RC, wait up to MS for its result; answers
+#                      result, status, milliseconds, then the 80-word report
+#     dump OFF N       N DWs of the RC's memory from byte OFF
+#   Each answer is "ok ..." or "error <message>".
 #==========================================================================
 
+# fpgacapZero's EIO in the RC build (openPCIE RC_opensource.sv). Ins: +0x10
+# dbg_data, +0x14 fw_result, +0x18 {fw_pass, link up, LTSSM}. Outs: +0x100
+# [23:0] dbg_addr, [31] dbg_rst; +0x104 dbg_arg
 set EIO     0x8000
+# the report in the RC's memory: 256 KB less 4 KB (openPCIE interop.h REPORT_OFF)
 set REPORT  0x3F000
 
+# One 49-bit DR scan: [48] write, [47:32] address, [31:0] data. It returns
+# the data of the scan before: a read needs two
 proc dr {w a d} {
   set v [expr {(wide($w) << 48) | (wide($a) << 32) | (wide($d) & 0xFFFFFFFF)}]
   return [expr {"0x[scan_dr_hw_jtag 49 -tdi [format %013llx $v]]" & 0xFFFFFFFF}]
@@ -19,6 +32,7 @@ proc dr {w a d} {
 proc rd {a}   { dr 0 $a 0; return [dr 0 $a 0] }
 proc wr {a d} { dr 1 $a $d }
 
+# the JTAG core: BSCANE2 USER1, IR 0x02
 proc jtag_open {} {
   open_hw_target -jtag_mode on
   run_state_hw_jtag RESET
@@ -26,6 +40,7 @@ proc jtag_open {} {
   scan_ir_hw_jtag 6 -tdi 02
 }
 
+# the EIO's ID, "IO" in its low half: the right RC build is loaded
 proc eio_check {} {
   global EIO
   set v [rd $EIO]
@@ -34,6 +49,8 @@ proc eio_check {} {
   }
 }
 
+# n DWs of the RC's memory from byte off: dbg_addr picks the DW, dbg_data
+# shows it. Each scan reads one and sets the next address
 proc mem {off n} {
   global EIO
   set l {}
@@ -45,6 +62,7 @@ proc mem {off n} {
   return $l
 }
 
+# load the bitstream, then open the JTAG core again
 proc cmd_program {bit} {
   catch { close_hw_target }
   open_hw_target
@@ -58,6 +76,9 @@ proc cmd_program {bit} {
   return $dev
 }
 
+# The test: the rounds into dbg_arg, then 100 ms of dbg_rst. That resets the
+# RC: link training, enumeration, its firmware's test. Then poll fw_result,
+# 0 while it runs
 proc cmd_run {rounds ms} {
   global EIO REPORT
   eio_check
@@ -76,6 +97,7 @@ proc cmd_run {rounds ms} {
   return [concat [format "%08x %08x" $res $st] [expr {[clock milliseconds] - $t0}] [mem $REPORT 80]]
 }
 
+# ---- The server: rc-interop.py listens, we connect to its port -------------------
 set s [socket 127.0.0.1 [lindex $argv 0]]
 fconfigure $s -buffering line -translation lf
 if { [catch {

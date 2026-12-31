@@ -76,7 +76,10 @@ module top
   assign unused_dma_user = ^{dma_src.tdata, dma_src.tkeep, dma_src.tuser, dma_src.tlast,
                              dma_src.tvalid, dma_snk.tready};
 
-  logic pclk;  // PCLK from pcie_top, for bar0_soc
+  // PCLK from pcie_top, for bar0_soc. keep: the SDC files time PCLK by this
+  // name, so synthesis may not pick another one for the net
+  (* keep *)
+  logic pclk;
   logic core_rst_n;  // the core's reset, PCLK: bar0_soc's reset
 
   // The user's logic behind BAR0's hw_pio (BAR0_SOC_IF 1). Here a tie-off:
