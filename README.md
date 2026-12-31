@@ -563,7 +563,7 @@ See [7.litex/README.md](7.litex/README.md)
 > - 🟠 Debug and bringup:
 >   1. ✅ Raspberry Pi CM5 ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 >   2. 🟠 Linux PC
->   3. 🟠 openPCIE's RC: Direct, then behind the switch
+>   3. ✅ openPCIE's RC: Direct, then behind the switch
 > - ✅ Line errors on the CM5: our TX went to electrical idle before the EIOS was out (fixed in `0919ae0`). The rest went away with a PLL calibration floor of 64: 35 of 35 loads clean ([1.phy](2.rtl/1.phy/README.md); [#58](https://github.com/chili-chips/openCologne-PCIE/issues/58))
 
 - 🎁 ✅ [Burst PIO](2.rtl/README.md#burst-pio-bar2-in-hardware): BAR2 in hardware, up to 256 bytes a TLP
