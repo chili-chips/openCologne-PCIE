@@ -42,8 +42,8 @@ SIM           ?= verilator
 #               EPPIPEx1__pcieVHost_DUT at the PIPE, PcieVhostSerial on the line
 #   EP=rtl      the EP RTL + firmware: pcie_top (../2.rtl/pcie_top.filelist,
 #               and ep_rtl.f, the test bench's additions); the firmware is copied
-#               in for the run. Icarus 14 reads eduBOS5 from the copies below
-#               (ICA_SED, ICA_CPU_SED)
+#               in for the run. Icarus 14 reads eduBOS5 through sv2v (ICA_CPU,
+#               below)
 #   IFACE=pipe  (default) the host at the PIPE; with EP=rtl in the phy_top
 #               socket (models/phy_vproc_rc.sv)
 #   IFACE=serial the host on the serial line, 8b/10b and scrambling on. It adds
@@ -562,6 +562,7 @@ HOST_AR       ?= ar
 VERILATOR     ?= verilator
 IVERILOG      ?= iverilog
 VVP           ?= vvp
+SV2V          ?= sv2v
 JHDL          ?= jhdl
 
 CPPSTD         = -std=c++20
@@ -668,9 +669,13 @@ VLTFLAGS       = --cc --exe --build -j $(VLT_J) -sv --timing --timescale 1ns/10p
 # uniqueness)
 ICA_FILES      = $(OBJDIR)/tb.icarus.f
 ICA_SED        = -e 's/\<\(unique0\?\|priority\) if\>/if/g' -e '/^bind /d'
-# Nor ?: between values of one enum (iverilog#1703, #18): our RTL uses if/else;
-# eduBOS5, a copy of its own repo, keeps its ?: and its copy here gets a cast
-ICA_CPU_SED    = -e "s/^\( *state *<= *\)\([^;]*?[^;]*\);/\1state_t'(\2);/"
+# Nor ?: between values of one enum (iverilog#1703, #18): our RTL uses if/else.
+# eduBOS5, a copy of its own repo, keeps its ?: and its inside (iverilog#1092).
+# So Icarus reads the core through sv2v, as in the eduBOS5 repo: one .v in
+# ica-src. soc_top imports the package for its types: it gets a copy without
+# the functions (only the core calls them)
+ICA_CPU        = /CPU\.eduBOS5/edubos5\(_pkg\|_alu\|_rf\)\?\.sv$$
+ICA_PKG_SED    = -e '/^  function /,/^  endfunction/d'
 # Nor bind: tb.sv's glue (models/tb_glue_*.sv, which names all by tb.) is a top of its own
 ICA_GLUE       = $(basename $(notdir $(strip $(TB_GLUE))))
 ICA_DEFS       = $(if $(filter serial phy,$(IFACE)),+define+CDR_MODEL=$(CDR))
@@ -796,10 +801,15 @@ $(ICA_FILES): $(HDL_F) FORCE | $(OBJDIR)
 	  $(if $(EP_CELLS),echo $(EP_CELLS);) } > $@
 ifeq ($(SIM),icarus)
 	@mkdir -p $(OBJDIR)/ica-src; \
+	cpu=$$(grep '$(ICA_CPU)' $@); \
+	if [ -n "$$cpu" ]; then \
+	  v=$(OBJDIR)/ica-src/edubos5.v; p=$$(grep '/edubos5_pkg\.sv$$' $@); c=$(OBJDIR)/ica-src/edubos5_pkg.sv; \
+	  $(SV2V) $(filter -D%,$(USRSIMFLAGS)) $$cpu > $$v || exit 1; sed $(ICA_PKG_SED) $$p > $$c; \
+	  sed -i -e "s#^$$p\$$#$$c#" -e "s#^.*/edubos5\.sv\$$#$$v#" -e '\#/edubos5_\(alu\|rf\)\.sv$$#d' $@; \
+	fi; \
 	for f in $$(grep -E '\.s?v$$' $@); do \
 	  if grep -q -E '\<(unique0?|priority) if\>|^bind ' $$f; then \
 	    c=$(OBJDIR)/ica-src/$$(basename $$f); sed $(ICA_SED) $$f > $$c; sed -i "s#^$$f\$$#$$c#" $@; \
-	    if [ $$(basename $$f) = edubos5.sv ]; then sed -i $(ICA_CPU_SED) $$c; fi; \
 	  fi; \
 	done
 endif
