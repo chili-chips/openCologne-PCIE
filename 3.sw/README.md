@@ -24,7 +24,7 @@ What to take from it:
 - **One TLP at a time, nothing lost.** The SOC's RX ring queues every incoming TLP, header first. The oldest shows in `rx_payload`, and `rx.valid` reads 1 while it is there. The firmware writes 1 to free it once it has answered. The link is held off only while the ring is full.
 - **A Completion routes back by the request's IDs.** Requester ID, Tag, TC and Attr come from the request. The Completer ID is our own Bus/Device/Function, from `status.cfg_id`. The host's configuration writes set it, and it differs between a direct link and one behind a switch. So it is never hard-coded.
 - **Byte enables matter.** A MemWr updates only the enabled bytes of its first and last DWORD. A MemRd's Byte Count and Lower Address follow from its First and Last DW Byte Enables (Base 2.1, Tables 2-31 and 2-32). Each Completion carries the bytes left from its own first byte on. On TRN, payload byte 0 travels in bits [31:24].
-- **The CPU sets the speed.** eduBOS5 here is the 3-stage core, register file in block RAM, at PCLK (31.25 MHz). Every DWORD costs CPU clocks. So only a MemWr's first and last DWORD go through their Byte Enables; the rest are copied whole, 4 at a time. A read's data goes straight from PIO memory into `tx_payload`. Time per request in `run-soc.sh cpl`, from RX head to freed:
+- **The CPU sets the speed.** eduBOS5 here is the 3-state core, register file in block RAM, at PCLK (31.25 MHz). Every DWORD costs CPU clocks. So only a MemWr's first and last DWORD go through their Byte Enables; the rest are copied whole, 4 at a time. A read's data goes straight from PIO memory into `tx_payload`. Time per request in `run-soc.sh cpl`, from RX head to freed:
 
   | Request | Time |
   |---|---|

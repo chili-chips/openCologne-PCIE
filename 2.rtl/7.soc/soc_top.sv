@@ -109,15 +109,20 @@ module soc_top
 `else
   // eduBOS5 is Harvard. It fetches through a second, read-only RAM port
   // (below), which answers in one cycle. Its data side is the bus.
-  // Stores are one-cycle requests that do not wait for rdy (STORE_WAITS_RDY
-  // 0). A store's rdy, one cycle later, must not reach eduBOS5: it would
-  // take it for the data of the next load. Only a waiting load gets rdy.
+  // eduBOS5 holds a store until its rdy. Answers:
+  //   load:        the rdy of a waiting load (load_wait) only
+  //   RAM store:   in its request cycle; the RAM writes at that edge
+  //   CSR store:   the CSR's rdy, one cycle later (in the same one with
+  //                SOC_CSR_RD_COMB)
+  // The RAM's rdy for a store, one cycle later, must not reach eduBOS5: it
+  // would take it for the data of the next load.
   cpu_pc_t          imem_addr;
   logic      [18:0] NC_imem_addr_hi;  // the RAM decodes [12:2]
   logic      [31:0] imem_rdat;
   cpu_addr_t        dmem_addr;  // a byte address; the bus takes the word
   logic      [ 1:0] NC_dmem_addr;  // the byte offset: dmem_we has it
   logic             load_wait;
+  logic             store_rdy;  // a store's answer
   logic             edubos5_rdy;
 
   // NC_imem_addr_hi is only for lint. Without it, Verilator reports
@@ -135,28 +140,32 @@ module soc_top
     end
   end
 
+  assign store_rdy = bus.vld & (bus.we != '0) & (~addr.bridge | csr_bus.rdy);
+
   generate
     if (CSR_RD_FLOP == 1'b1) begin : g_rdy_flop
-      assign edubos5_rdy = bus.rdy & load_wait;
+      assign edubos5_rdy = bus.rdy & load_wait | store_rdy;
     end
     else begin : g_rdy_comb
       // the CSR answers in the load's request cycle, the RAM one cycle later
-      assign edubos5_rdy = bus.rdy & (load_wait | bus.vld & bus.we == '0);
+      assign edubos5_rdy = bus.rdy & (load_wait | bus.vld & bus.we == '0) | store_rdy;
     end
   endgenerate
 
-  // GateMate has no LUT RAM, so the 3-stage core: its register file reads on
-  // a clock and maps to block RAM. top_pkg SOC_CPU_2STAGE gives the 2-stage
-  // core, register file in flip-flops (the build before 2026-11-24).
-  localparam int EDUBOS5_WAIT4REGS = SOC_CPU_2STAGE ? 0 : 1;  // 2- or 3-stage pipeline
-  localparam bit EDUBOS5_RF_SYNC = ~SOC_CPU_2STAGE;  // register file: block RAM, or flip-flops
+  // GateMate has no LUT RAM, so the 3-state core: its register file reads on
+  // a clock and maps to block RAM. top_pkg SOC_CPU_2STAGE gives the 2-state
+  // core, register file in flip-flops.
+  localparam int EDUBOS5_3STG = SOC_CPU_2STAGE ? 0 : 1;  // 2- or 3-state core
+  localparam bit EDUBOS5_BRAMRF = ~SOC_CPU_2STAGE;  // register file: block RAM, or flip-flops
 
   edubos5 #(
-      .EN_WAIT4REGS (EDUBOS5_WAIT4REGS),
-      .RF_SYNC_READ (EDUBOS5_RF_SYNC)
+      .PLUS_3STG  (EDUBOS5_3STG),
+      .USE_BRAMRF (EDUBOS5_BRAMRF)
   ) cpu (
       .clk           (clk),
       .arst_n        (resetn),
+      .irq_timer     (1'b0),                 // PLUS_IRQ 0: no interrupts
+      .irq_ext       (1'b0),
 `ifdef RISCV_FORMAL
       .rvfi_valid     (rvfi.rvfi_valid),      // KEEPME
       .rvfi_order     (rvfi.rvfi_order),      // KEEPME
@@ -181,8 +190,9 @@ module soc_top
       .rvfi_mem_wdata (rvfi.rvfi_mem_wdata),  // KEEPME
 `endif
       .imem_addr     (imem_addr),
+      .imem_half     (  /*LINT:OK*/),        // PLUS_RVC 0: words only
       .imem_rdat     (imem_rdat),
-      .imem_rdy      (1'b1),
+      .imem_rdy      (1'b1),                 // the RAM answers every fetch in one cycle
       .imem_vld      (  /*LINT:OK*/),        // the RAM read port needs no request
       .dmem_addr     (dmem_addr),
       .dmem_we       (bus.we),
@@ -192,7 +202,9 @@ module soc_top
       .dmem_rdy      (edubos5_rdy),
       .dmem_vld      (bus.vld),
       .halt          (1'b0),                 // only the CPU writes the RAM: nothing to stop it for
-      .halted        (  /*LINT:OK*/)         // halt is never requested
+      .halted        (  /*LINT:OK*/),        // halt is never requested
+      .cfu_req       (  /*LINT:OK*/),        // PLUS_CFU 0: no custom instructions
+      .cfu_rsp       ('0)
   );
 
 `ifndef RISCV_FORMAL

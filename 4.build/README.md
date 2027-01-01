@@ -200,12 +200,12 @@ Blocks: hierarchical synthesis (`read_slang --best-effort-hierarchy`, `synth_gat
 
 | FPGA, read | The memory | Logic besides |
 |---|---|---|
-| **GateMate, on a clock** (`RF_SYNC_READ`, our build) | 2 `CC_BRAM_20K`, a full copy per read port | 1 LUT |
+| **GateMate, on a clock** (`USE_BRAMRF`, our build) | 2 `CC_BRAM_20K`, a full copy per read port | 1 LUT |
 | GateMate, asynchronous | 1,024 `CC_DFF` | 640 `CC_MX4`, 64 `CC_MX2`, 36 `CC_L2T4` |
 | Gowin (LUT4), asynchronous | 32 `RAM16SDP4`, 16x4 each | 64 LUT3 |
 | Artix-7 (LUT6), asynchronous | 12 `RAM32M`, 48 LUTs | none |
 
-**Why block RAM wins on GateMate.** Each 1,024-bit copy fills only 5 % of its 20K half, yet the flip-flop form costs far more: on the base build with the CPU, +2,147 `CPE_LT` and +994 `CPE_FF` for 2 `RAM_HALF` saved (`SOC_CPU_2STAGE`, [Core budget](#core-budget)). The price is the registered read: eduBOS5 runs as its 3-stage core, 1 clock more an instruction and 2 more a jump ([CPU.eduBOS5](../2.rtl/7.soc/CPU.eduBOS5/README.md)).
+**Why block RAM wins on GateMate.** Each 1,024-bit copy fills only 5 % of its 20K half, yet the flip-flop form costs far more: on the base build with the CPU, +2,147 `CPE_LT` and +994 `CPE_FF` for 2 `RAM_HALF` saved (`SOC_CPU_2STAGE`, [Core budget](#core-budget)). The price is the registered read: eduBOS5 runs as its 3-state core, 1 clock more an instruction and 2 more a jump ([CPU.eduBOS5](../2.rtl/7.soc/CPU.eduBOS5/README.md)).
 
 **How we size memories.** RAM goes by width, not depth ([Core budget](#core-budget)), so a memory may as well fill its block. The DMA's descriptor tables hold 511 entries and the Writer's FIFO 512 words (`DMA_TABLE_DEPTH`, `DMA_FIFO_DEPTH` in [`top_pkg`](../2.rtl/top_pkg.sv)): one `CC_FIFO_40K` each. LiteX keeps its FIFOs small, in LUT RAM ([8.dma](../2.rtl/8.dma/README.md)). [`run-lint.sh ram`](#block-ram-without-read-first) checks how each block RAM maps.
 

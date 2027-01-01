@@ -371,7 +371,7 @@ run_reset() {
     { failed reset "netlist check failed"; return; }
   # eduBOS5 alone with the options no SoC build sets: RV32M (in RTL) and the
   # counters
-  "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+  "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G PLUS_HW_MUL=1 -G PLUS_COUNTERS=1 \
       $(echo $EDUBOS5_SV); hierarchy -check -top edubos5; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
       write_json reset.cpu.json" >/dev/null 2>&1
   rc=$?
@@ -459,7 +459,7 @@ run_strobe() {
         write_json reset.json" >/dev/null 2>&1
     rc=$?
     [ $rc -eq 0 ] && [ -s reset.json ] || { failed strobe "exit $rc, no netlist"; return; }
-    "$YOSYS" $YOSYS_ARGS -q -l strobe.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+    "$YOSYS" $YOSYS_ARGS -q -l strobe.cpu.log -p "read_slang --top edubos5 -G PLUS_HW_MUL=1 -G PLUS_COUNTERS=1 \
         $(echo $EDUBOS5_SV); hierarchy -check -top edubos5; proc; flatten; opt_expr; opt_clean; opt_dff; \
         opt_clean; write_json reset.cpu.json" >/dev/null 2>&1
     rc=$?

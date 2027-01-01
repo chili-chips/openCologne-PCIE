@@ -24,7 +24,7 @@ What changed for users, release by release. Issues: `#N` in this repo.
 - **Timing met** on every build: the full build at 39.7 MHz, the mean of seeds 1-5, all pass (target 31.25; [4.build](4.build/README.md#timing-closure-difficulties), #15).
 - **ULX5M-M2** is the default board (`top.M2.ccf`).
 - **PHY**: SerDes TX inputs from falling-edge flops (TX_NEG, #35); full TX swing in idle and Detect; electrical idle after the last word (no cut EIOS); an RxElecIdle synchronizer.
-- **eduBOS5**: the 3-stage core, register file in block RAM (#41); its bus is eduBOS5's `soc_if`.
+- **eduBOS5** `81ff25e`: the 3-state core, register file in block RAM (#41), no multicycle paths; stores wait for their `rdy`; its bus is eduBOS5's `soc_if`.
 - **One source list**, `2.rtl/top.filelist`, for every flow.
 
 ### Fixed

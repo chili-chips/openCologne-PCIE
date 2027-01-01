@@ -101,8 +101,8 @@ package top_pkg;
 
   // ---- SOC --------------------------------------------------------------------------
 
-  // eduBOS5 pipeline. 0: 3-stage, register file in block RAM (GateMate has
-  // no LUT RAM, #41). 1: 2-stage, register file in flops: +1,026 CC_DFF, +640
+  // eduBOS5 core. 0: 3-state, register file in block RAM (GateMate has
+  // no LUT RAM, #41). 1: 2-state, register file in flops: +1,026 CC_DFF, +640
   // CC_MX4 (+7.8% cells, 2026-12-02), firmware PIO ~30% faster: MemWr 32 DW
   // 29 -> 21 us, MemRd 1 DW 16 -> 11 us (run-soc.sh cpl)
   localparam bit SOC_CPU_2STAGE = 1'b0;

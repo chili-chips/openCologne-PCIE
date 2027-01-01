@@ -9,12 +9,11 @@
 //   eduBOS5 ALU: RV32I (ADD, SUB, COMPARISONS, SHIFTS)
 //   1 cycle to output - outputs are flopped
 //==========================================================================
-
 module edubos5_alu
   import edubos5_pkg::*;
 #(
-    // 1: the shift is computed before its register, like add/sub (3-stage
-    // pipeline: its inputs have 2 cycles). 0: after it, from registered inputs
+    // 1: the shift is computed before its register, like add/sub (3-state
+    // core: its inputs have 2 cycles). 0: after it, from registered inputs
     parameter bit SHIFT_PRE_REG = 1'b0
 ) (
     input  logic              clk,

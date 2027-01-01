@@ -13,7 +13,7 @@
 
 ### CPU
 
-- **eduBOS5** (only with `PLUS_EDUBOS5` = 1; the default build has no CPU): Chili.CHIPS' RV32I core, copied into [`CPU.eduBOS5`](CPU.eduBOS5). The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5); before major work here, update the copy ([how](CPU.eduBOS5/README.md)). We build the 3-stage core with its register file in block RAM; `SOC_CPU_2STAGE` in [`top_pkg`](../top_pkg.sv) picks the 2-stage one. The data port is the bus master: the byte address goes out as a word address, the byte lanes in `we`. Instructions come from a second RAM port.
+- **eduBOS5** (only with `PLUS_EDUBOS5` = 1; the default build has no CPU): Chili.CHIPS' RV32I core, copied into [`CPU.eduBOS5`](CPU.eduBOS5). The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5); before major work here, update the copy ([how](CPU.eduBOS5/README.md)). We build the 3-state core with its register file in block RAM; `SOC_CPU_2STAGE` in [`top_pkg`](../top_pkg.sv) picks the 2-state one. The data port is the bus master: the byte address goes out as a word address, the byte lanes in `we`. Instructions come from a second RAM port.
 - **VProc** (`` `define SOC_CPU_VPROC ``, co-simulation only): native C/C++ or the rv32 ISS drives the same bus, see [5.sim](../../5.sim).
 
 ### Address map

@@ -50,6 +50,20 @@ lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/5.tlp/tl_top.sv" -match "Bits of sign
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/dll_rx.sv" -match "Bits of signal are not used: 'dllp'*"
 lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/4.dll/dll_tx.sv" -match "Bits of signal are not used: 'fc_update'*"
 
+// eduBOS5 (the copy follows eduBOS5 master, whose waivers these are): its
+// RAM styles are read in an attribute, which Verilator does not count as a use
+lint_off -rule UNUSEDPARAM -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_rf.sv" -match "*'RAM_STYLE'*"
+lint_off -rule UNUSEDPARAM -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_rf.sv" -match "*'GW_STYLE'*"
+// PLUS_RVC's immediate functions take their whole 16-bit format, as the ISA
+// draws it, and read only the immediate's fields
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'ci'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'cb'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'ciw'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'cl'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'cs'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'css'*"
+lint_off -rule UNUSEDSIGNAL -file "*/2.rtl/7.soc/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: 'cj'*"
+
 // PeakRDL regblock output (generated)
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'decoded_err'"
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_addr'"
