@@ -244,8 +244,7 @@ module config_space
   end
 
   always_comb begin
-    rdata = 32'h0000_0000;
-    unique0 case (acc.regnum)
+    unique case (acc.regnum)
       R_ID:        rdata = {DEVICE_ID, VENDOR_ID};
       R_CMD:       rdata = cmd;
       R_CLASS:     rdata = {CLASS_CODE, REVISION_ID};
@@ -273,6 +272,7 @@ module config_space
       R_CNT0:      rdata = cnt_dw[0];
       R_CNT1:      rdata = cnt_dw[1];
       R_CNT2:      rdata = cnt_dw[2];
+      default:     rdata = 32'h0000_0000;  // AER, BAR1, BAR3, INJ_CTL: below
     endcase
     if (aer_hit) begin
       rdata = aer_rdata;

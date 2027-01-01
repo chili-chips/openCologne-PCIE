@@ -188,8 +188,7 @@ module aer_cap
   assign hit = (acc.regnum >= R_AER) & (acc.regnum <= R_AER_END);
 
   always_comb begin
-    rdata = '0;
-    unique0 case (acc.regnum)
+    unique case (acc.regnum)
       R_AER:      rdata = AER_HDR;
       R_AER_UE:   rdata = ue_sta;
       R_AER_UE_M: rdata = UE_MASK;
@@ -197,6 +196,7 @@ module aer_cap
       R_AER_CE:   rdata = ce_sta;
       R_AER_CE_M: rdata = CE_MASK;
       R_AER_CTL:  rdata = {27'd0, fep};
+      default:    rdata = '0;  // not an AER register
     endcase
   end
 

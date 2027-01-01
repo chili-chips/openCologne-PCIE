@@ -553,7 +553,7 @@ module soc_top
       $error("SOC_TX_CHECK: payload of %0d DWORDs, over 32 (128 bytes, the smallest MPS)",
              tlp_length_dw(f_dw0));
     end
-    assert (!(resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))))
+    assert (!(resetn && (f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > TX_DW)))
     else begin
       $error("SOC_TX_CHECK: the batch runs past tx_payload (%0d entries)", TX_DW);
     end

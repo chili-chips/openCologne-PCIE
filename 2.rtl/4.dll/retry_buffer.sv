@@ -624,7 +624,7 @@ module retry_buffer
       else begin
         $error("retry_buffer: a TLP's last word not counted as written");
       end
-      assert (!(tlp_begin && (seq_num_t'(store_seq - rel_seq) >= seq_num_t'(SLOTS))))
+      assert (!(tlp_begin && ((store_seq - rel_seq) >= seq_num_t'(SLOTS))))
       else begin
         $error("retry_buffer: TLP %0d has no slot", store_seq);
       end

@@ -367,7 +367,7 @@ package tl_pkg;
   );
     tl_act_e act;
     act = A_UR_CPL;  // if/else: Icarus takes no ?: of enum values (#18)
-    unique0 case (kind)
+    unique case (kind)
       K_MRD: begin
         if (hit) begin
           act = A_APP;
@@ -411,6 +411,7 @@ package tl_pkg;
           act = A_SSPL;
         end
       end
+      default:       act = A_UR_CPL;  // MRdLk, IO, CfgRd1/CfgWr1, AtomicOp, unknown
     endcase
     return act;
   endfunction
