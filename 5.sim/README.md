@@ -234,7 +234,7 @@ make EP=rtl CPU=vproc A7RC=1 run  # the same, the firmware compiled for the host
 - Block benches build in `~/.cache/opencologne-pcie/bench-<checkout hash>/`.
 - A run that fails on an open issue is reported as known (`KNOWN` in the script); only an unexpected result fails the script.
 - `PHY_REGRESS=1` adds 20 seeds with the EP model behind our PHY, for a PHY change.
-- `cocotb` runs cocotbext-pcie's Root Complex on our TL, from the openPCIE_BFM submodule. It needs Python with cocotb 2.x and cocotbext-pcie, and fails without them.
+- `cocotb` runs cocotbext-pcie's Root Complex from the openPCIE_BFM submodule: on our TL, and at the PIPE on our MAC, DLL and TL, with line faults, Hot Reset, Link Disable, Retrain and random traffic. It needs Python with cocotb 2.x, and fails without it; cocotbext-pcie comes with the submodule, as its copy cocotbext-openpcie.
 - `hm-ocp` puts our EP behind the real Artix-7 `PCIE_2_1` hard macro, in openPCIE's XSIM bench. It needs an [openPCIE](https://github.com/chili-chips/openPCIE) checkout beside this one (or `OPENPCIE_DIR`) and Vivado; without the checkout it prints "not run".
 
 What it runs:
@@ -281,7 +281,7 @@ make SIM_FAULT=crs run; make SIM_FAULT=late run; make SIM_FAULT=nocpl run  # the
 (cd ../2.rtl/3.mac/sim && bash run-ltssm.sh && bash run-mac.sh)
 (cd ../2.rtl/5.tlp/sim && bash run-tl.sh && bash run-tlp-rx.sh && bash run-tlp-tx.sh && bash run-pio.sh && bash run-cnt.sh && bash run-rst.sh)
 (cd ../2.rtl/7.soc/sim && bash run-soc.sh tx && bash run-soc.sh rx && bash run-soc.sh cpl)  # TX batch; RX ring in a loopback; EP split CplDs
-make -C vip/openPCIE_BFM/5.sim-regression cocotb OC_RTL=$PWD/..   # cocotbext-pcie's RC on our TL
+make -C vip/openPCIE_BFM/5.sim-regression cocotb OC_RTL=$PWD/..   # cocotbext-pcie's RC on our TL, and at the PIPE
 (cd $OPENPCIE_DIR && source 4.build/set-env.sh && make -C 5.sim run EP=ocp OCP_DIR=<this checkout>)  # XSIM, the hard macro
 ```
 
