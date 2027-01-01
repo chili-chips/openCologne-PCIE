@@ -106,3 +106,6 @@ _autosave-*
 /4.build/lintcrux_build/generated/
 # run-lintcrux.sh copies run-lint.verible here for Verible
 /2.rtl/.rules.verible_lint
+
+# qa-kit outputs (run-fw-qa.sh, its default OUT)
+/build/qa/

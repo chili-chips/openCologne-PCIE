@@ -105,7 +105,7 @@ make EP=rtl A7RC=1 run    # our EP RTL, the default build
 bash run-sanity.sh        # ten runs, about 5 minutes
 cd ../4.build/hw_build
 bash run-lint.sh && bash run-format.sh --check
-bash ../sw_build/run-fw-qa.sh          # firmware QA: cppcheck, clang-tidy, -Os/-O1/-O2 builds, size
+bash ../sw_build/run-fw-qa.sh          # firmware QA (a report: non-zero until its findings are cleared)
 bash ../../qa-kit/hygiene/run-hygiene.sh   # reuse, line endings, local paths, AI credits
 bash run-synth.sh && bash run-pnr.sh   # the bitstream, ~/.cache/opencologne-pcie/synth/top.bit
 ```

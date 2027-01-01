@@ -4,8 +4,9 @@
 #
 # Firmware QA, qa-kit's lite level (4.build/sw_build/run-fw-qa.sh):
 # clang-format (report), cppcheck, clang-tidy, the EP firmware at -Os, -O1,
-# -O2, size, reuse. Report-only until its findings are cleared (FW_QA_GATE).
-# Repo hygiene, the kit's self-test and the CI pins: hygiene.yml.
+# -O2, size, reuse. Report-only until its findings are cleared
+# (FW_GATE_STEPS). Repo hygiene, the kit's self-test and the CI pins:
+# hygiene.yml.
 
 name: fw-lite
 
@@ -15,7 +16,7 @@ on:
     paths-ignore: ['**.md']   # no C check reads them
   pull_request:
     paths-ignore: ['**.md']
-  workflow_dispatch:   # gitlab-mr-import.yml starts it on an imported branch
+  workflow_dispatch:
 
 concurrency:
   group: fw-lite-${{ github.ref }}
@@ -32,8 +33,9 @@ env:
   CLANG_FORMAT_VERSION: 21.1.8
   CLANG_TIDY_VERSION: 21.1.6
   REUSE_VERSION: 6.2.0
-  # report-only until the findings are cleared; '1' makes it a gate
-  FW_QA_GATE: '0'
+  # the steps that fail the job: none (report only) until the findings are
+  # cleared, then e.g. 'build size reuse', then 'lite'
+  FW_GATE_STEPS: none
 
 jobs:
   lite:
@@ -90,6 +92,5 @@ jobs:
       - name: cppcheck on PATH
         run: echo "$HOME/cppcheck/bin" >> "$GITHUB_PATH"
 
-      - name: Firmware QA, lite (report-only while FW_QA_GATE is 0)
-        continue-on-error: ${{ env.FW_QA_GATE != '1' }}
+      - name: Firmware QA, lite (FW_GATE_STEPS fail, the rest report)
         run: OUT="$RUNNER_TEMP/qa" bash 4.build/sw_build/run-fw-qa.sh lite
