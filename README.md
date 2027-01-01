@@ -439,7 +439,7 @@ We test against four hosts, in this order:
 1. **Raspberry Pi:** a CM5, with the ULX5-PCIe-1x card on its common REFCLK. Done: PIO and DMA ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), still open for its line errors).
 2. **Linux PC:** enumeration, PIO and DMA. Next.
 3. **Artix-7, Direct:** the ULX5M-M2 card in an M.2 slot of the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), with the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 as RC. Done: link up, enumeration, PIO, Burst PIO and DMA, [in one command](6.test/2.a7rc-tests/README.md).
-4. **Artix-7, Behind Switch:** the same, through the backplane's PCIE switch. Planned.
+4. **Artix-7, Behind Switch:** the same, through the backplane's PCIE switch.
 
 > Why both Artix-7 topologies? The EP learns its bus and device number from the Type 0 configuration writes. It must return them in the Completer ID of every Completion. Direct, the bus number is often 1; behind the switch it is higher. A TL that hard-codes it passes Direct and fails Behind Switch.
 
@@ -463,6 +463,11 @@ The cards: [1.pcb](1.pcb/README.md). The lab test from the host, what it measure
 </div>
 
 How the lab loads and qualifies a bitstream, and the board campaign of 2026-12-10: [6.test](6.test/README.md#how-the-lab-loads-and-qualifies-a-bitstream). Loading alone: [4.build](4.build/README.md#load-the-bitstream).
+
+<div align="center">
+  <img width="90%" alt="The demo setup: the first PC drives openPCIE's Artix-7 RC (Acorn CLE-215+) over a Xilinx Platform Cable USB and fCAPZ's EIO; the RC's CPU, eduBOS5, makes the picture in its host memory; our GateMate endpoint on the ULX5M-M2 fetches it by DMA over PCIe Gen1 x1 in the openPCIE backplane, the only path between the two; a Raspberry Pi Pico reads it out of the GateMate's JTAG pins as SPI, and the second PC shows it" src="0.doc/6.test/a7rc-demos.drawio.png">
+  <br><em>The interop jig at work: a picture from one PC to another, over PCIe only. More: <a href="6.test/2.a7rc-tests/README.md#interoperability-test">the interoperability test</a> and <a href="6.test/2.a7rc-tests/README.md#demos">the demos</a></em>
+</div>
 
 ### References
 
