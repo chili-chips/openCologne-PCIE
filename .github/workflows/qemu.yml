@@ -38,6 +38,7 @@ env:
   VERILATOR_SHA: 929d7281
   OSS_CAD_SUITE_VERSION: '2026-12-17'
   GUEST_KVER: 6.12.118+deb13            # the guest image's kernel (qemu-PCIe-AI rtl/chili/guest_litepcie.sh)
+  GUEST_SNAPSHOT: 20261123T000000Z      # snapshot.debian.org: trixie-security with GUEST_KVER
 
 jobs:
   qemu:
@@ -134,23 +135,24 @@ jobs:
           fi
 
       # The guest's kernel headers: guest_litepcie.sh uses apt-get download,
-      # which finds Debian packages only on a Debian host. Here from
-      # trixie-security, signature and hashes checked as deps.sh does
+      # which finds Debian packages only on a Debian host. Here from a
+      # trixie-security snapshot (GUEST_SNAPSHOT): security.debian.org keeps
+      # only the newest kernel. Signature and hashes checked as deps.sh does
       - name: Guest kernel headers, litepcie.ko, ep-link-test
         if: env.FULL == 'true'
         run: |
           W=$QP/.deps/guest-kmod; mkdir -p "$W/dl" "$W/root"; cd "$W/dl"
-          S=https://security.debian.org/debian-security
-          curl -sSfo InRelease $S/dists/trixie-security/InRelease
+          S=https://snapshot.debian.org/archive/debian-security/$GUEST_SNAPSHOT
+          curl -sSfLo InRelease $S/dists/trixie-security/InRelease
           gpgv --keyring "$DEBIAN_KEYRING" --output InRelease.ok InRelease
           h=$(awk '/^SHA256:/{s=1;next} /^[A-Za-z]/{s=0} s&&$3=="main/binary-amd64/Packages.xz"{print $1}' InRelease.ok)
-          curl -sSfo Packages.xz "$S/dists/trixie-security/main/binary-amd64/by-hash/SHA256/$h"
+          curl -sSfLo Packages.xz "$S/dists/trixie-security/main/binary-amd64/Packages.xz"
           echo "$h  Packages.xz" | sha256sum -c --strict; xz -dc Packages.xz > Packages
           for p in linux-headers-$GUEST_KVER-amd64 linux-headers-$GUEST_KVER-common linux-kbuild-$GUEST_KVER; do
             f=$(awk -v P="$p" '$1=="Package:"{x=($2==P)} x&&$1=="Filename:"{print $2;exit}' Packages)
             h=$(awk -v P="$p" '$1=="Package:"{x=($2==P)} x&&$1=="SHA256:"{print $2;exit}' Packages)
-            [ -n "$f" ] && [ -n "$h" ] || { echo "::error::$p not in trixie-security"; exit 1; }
-            curl -sSfO "$S/$f"; echo "$h  $(basename "$f")" | sha256sum -c --strict
+            [ -n "$f" ] && [ -n "$h" ] || { echo "::error::$p not in trixie-security at $GUEST_SNAPSHOT"; exit 1; }
+            curl -sSfLO "$S/$f"; echo "$h  $(basename "$f")" | sha256sum -c --strict
             dpkg-deb -x "$(basename "$f")" ../root
           done
           R=$(cd "$QP/rtl/chili" && pwd)/run
