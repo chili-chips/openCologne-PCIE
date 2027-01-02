@@ -199,7 +199,7 @@ A PCIE 2.1 EndPoint, Gen1 x1. ✅ yes, 🟠 partly, ❌ no, ⬜ planned. 🎁 **
 | Data | 🎁 [SPI access port for PCIE DMA](2.rtl/8.dma/test/README.md#dma_spi_tap-the-loopbacks-data-on-the-jtag-pins): what the host sends by DMA, out over SPI on the JTAG pins | ✅ | no word lost: the DMA waits while the 32 KB FIFO is full; `PLUS_DMA_SPI`; simulated, and on the boards with openPCIE's RC ([demos](6.test/2.a7rc-tests/README.md#demos)) |
 | Test | 🎁 [QEMU](#-qemu-for-driver-development-and-ci): real Linux drivers on our RTL | ✅ | a QEMU Linux guest sees our EP as a PCIe card; `lspci`, `litepcie.ko`, DMA and MSI run on the RTL under Verilator; in CI ([qemu.yml](.github/workflows/qemu.yml)); emulator by Goran Mahovlic / [Intergalaktik](https://intergalaktik.eu), CI by Milan Mitch Jelicanin / [Fractas Labs](https://www.fractas.com) |
 | Test | 🎁 [IBERT in ngscopeclient](6.test/README.md#eye-scan-jitter-and-protocol-analysis): the SerDes eye scan | ⬜ | a 2-D eye at the receiver, swept over JTAG on a live link, no logic in the FPGA |
-| SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe for GateMate, our core with a thin gasket | ✅ | merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)); next: BAR0 to LiteX's bus |
+| SoC | 🎁 [LiteX](7.litex/README.md): LitePCIe for GateMate, our core with a thin gasket | ✅ | merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)); [status](7.litex/README.md) |
 | SoC | 🎁 Artix-7 `PCIE_2_1` HM compatibility wrapper ([`trn_compat`](2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source)) | ✅ | user logic written for the AMD hard macro's TRN runs on our core; the gaps are listed |
 
 --------------------
@@ -214,7 +214,7 @@ The original scope was a minimal EndPoint with PIO. Everything below goes beyond
 <tr><td><sub><a href="2.rtl/8.dma/README.md">DMA</a>, LitePCIe-compatible</sub></td><td><sub>LitePCIe's Linux driver and <code>dma_test</code>, unchanged; 32- and 64-bit host addresses; 206 MB/s each way in simulation with no host limit; on a Raspberry Pi CM5, 219.1 EP to host and 224.3 host to EP; on openPCIE's Artix-7 RC, 219.2 and 222.3</sub></td><td><sub>✅ simulation, Raspberry Pi CM5 and openPCIE's Artix-7 RC</sub></td></tr>
 <tr><td><sub>Singular PIO in hardware (<a href="2.rtl/README.md#without-the-cpu-plus_edubos5--0"><code>hw_pio</code></a>)</sub></td><td><sub>BAR0 answered with no CPU: the default build, 40.6/3.2 MB/s with 4 bytes</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub>Spec extras</sub></td><td><sub>MSI (one vector, 64-bit) ✅, requests only with Bus Master Enable ✅, Messages 🟠, Completion Timeout 🟠, Power Management 🟠: details in the <a href="#feature-matrix">Feature Matrix</a></sub></td><td><sub>✅ / 🟠</sub></td></tr>
-<tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>LitePCIe for GateMate: our core with a thin gasket</sub></td><td><sub>✅ merged (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/73">PR #73</a>); next: BAR0 to LiteX's bus</sub></td></tr>
+<tr><td><sub><a href="7.litex/README.md">LiteX integration</a></sub></td><td><sub>LitePCIe for GateMate: our core with a thin gasket</sub></td><td><sub>✅ merged (<a href="https://github.com/chili-chips/openCologne-PCIE/pull/73">PR #73</a>); <a href="7.litex/README.md">status</a></sub></td></tr>
 <tr><td><sub><a href="2.rtl/README.md#compatibility-goal-an-artix-7-endpoint-in-open-source">Artix-7 compatibility</a></sub></td><td><sub>the TL's user interface is TRN, as the Artix-7 <code>PCIE_2_1</code> hard macro; <code>trn_compat</code> maps it back for logic written for it</sub></td><td><sub>✅</sub></td></tr>
 <tr><td><sub><a href="2.rtl/1.phy/README.md">Spread Spectrum Clocking (SSC)</a></sub></td><td><sub>a spread REFCLK (down to -5000 ppm at 30-33 kHz, common clock): the SerDes PLL tracks it with <code>PLL_CI</code> 4; <code>make SSC=1</code> checks it never slips</sub></td><td><sub>✅ simulation and Artix7-RC backplane (<a href="https://github.com/chili-chips/openCologne-PCIE/issues/82">#82</a>)</sub></td></tr>
 <tr><td><sub><a href="2.rtl/3.mac/README.md#a-disturbed-link-back-without-going-down">Extended Synch</a></sub></td><td><sub>with Link Control bit 7 set, Recovery sends at least 1024 TS1, so a protocol analyzer can lock</sub></td><td><sub>✅ simulation</sub></td></tr>
@@ -360,7 +360,7 @@ ep-link-test                                                      our top-level 
   <tr><td>A CI run of the whole chain, from <code>lspci</code> to DMA with MSI</td><td>Our config space as is: the guest sees card_vfu's header and capabilities (IDs, class, BAR sizes are ours). No FLR or hot reset</td></tr>
 </table>
 
-Latest run, on our current RTL: 24 of 24 checks PASS. `lspci` finds `1397:cc00`. ep-link-test passes on BAR0 and BAR2. `dma_test` moves 12001 buffers both ways with 0 errors and 758 MSIs. The spec checker reports 114 rules, 0 violations.
+The last full run passed 24 of 24 checks. `lspci` finds `1397:cc00`. ep-link-test passes on BAR0 and BAR2. `dma_test` moves 12001 buffers both ways with 0 errors and 758 MSIs. The spec checker reports 0 violations.
 
 <div align="center">
   <img alt="Console of the QEMU guest: lspci -vvv shows our EP as 1397:cc00 with BAR0 and BAR2 of 64 KB, PM, MSI and PCI Express capabilities, Gen1 x1" src="0.doc/5.sim/qemu-chili-lspci.png" width="80%">
@@ -395,7 +395,7 @@ See [4.build/README.md](4.build/README.md)
 
 ### Build options: size and utilization
 
-Five options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has none**: it is the smallest, with BAR0 already at hardware speed.
+Six options in [`top_pkg`](2.rtl/top_pkg.sv) pick the build. **The default has none**: it is the smallest, with BAR0 already at hardware speed.
 
 | Option | What it adds | Default |
 |---|---|---|
@@ -438,7 +438,7 @@ Smaller FIFOs, tables or retry buffer free no RAM: a 64-bit queue takes a whole 
 
 We test against four hosts, in this order:
 
-1. **Raspberry Pi:** a CM5, with the ULX5-PCIe-1x card on its common REFCLK. Done: PIO and DMA ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58), still open for its line errors).
+1. **Raspberry Pi:** a CM5, with the ULX5-PCIe-1x card on its common REFCLK. Done: PIO and DMA, and its line errors fixed ([#58](https://github.com/chili-chips/openCologne-PCIE/issues/58)).
 2. **Linux PC:** enumeration, PIO and DMA. Next.
 3. **Artix-7, Direct:** the ULX5M-M2 card in an M.2 slot of the [openPCIE backplane](https://github.com/chili-chips/openPCIE/tree/main/1.pcb) ([more info](https://www.chili-chips.xyz/openpcie-backplane-put-your-fpga-in-control)), with the [openPCIE](https://github.com/chili-chips/openPCIE) Artix-7 as RC. Done: link up, enumeration, PIO, Burst PIO and DMA, [in one command](6.test/2.a7rc-tests/README.md).
 4. **Artix-7, Behind Switch:** the same, through the backplane's PCIE switch.
@@ -533,9 +533,7 @@ Throughput and latency of each way in (Firmware PIO, Burst PIO, DMA), with no ho
 
 Our core is LitePCIe for GateMate: LiteX gets PCIE on GateMate with no LitePCIe endpoint or DMA of its own. LitePCIe's DMA already lives in the core (`PLUS_DMA`), so its Linux driver and tools work unchanged; they have run on a Raspberry Pi CM5. A thin gasket, [`litepcie_gatemate.py`](7.litex/litepcie_gatemate.py), puts the core in a LiteX SoC: the DMA's streams cross to `sys`, and every `top_pkg` setting is a LiteX option.
 
-Next ([#80](https://github.com/chili-chips/openCologne-PCIE/pull/80)): BAR0 to LiteX's bus, then two example SoCs on the ULX5M-M2: host DMA to SDRAM, and eduBOS5 in charge.
-
-See [7.litex/README.md](7.litex/README.md)
+Where it stands and what comes next: [7.litex/README.md](7.litex/README.md).
 
 --------------------
 
@@ -603,7 +601,7 @@ See [7.litex/README.md](7.litex/README.md)
 
 - 🎁 ✅ Robust error handling: no data lost at a bit error rate of 3.6e-9 on a board ([board campaign](6.test/README.md#board-campaign-2026-12-10)); [AER and link counters](#-aer-and-link-counters)
 
-- 🎁 ✅ Port to LiteX: LitePCIe for GateMate, our core with a thin gasket; part 1 merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)); next: BAR0 to LiteX's bus
+- 🎁 ✅ Port to LiteX: LitePCIe for GateMate, our core with a thin gasket; part 1 merged ([PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)); [status](7.litex/README.md)
 
 - ⬜ Present project challenges and achievements at (minimum) two trade fairs or conferences ([Community Outreach](#community-outreach))
 
@@ -780,7 +778,7 @@ Need help? Ask ===> [![issues](https://badgen.net/github/open-issues/chili-chips
 
 👍 In already: Burst PIO (`PLUS_BAR2_BURSTPIO`), MSI, [LitePCIe](https://github.com/enjoy-digital/litepcie)'s DMA (`PLUS_DMA`), and a pure hardware endpoint, the default build ([2.rtl](2.rtl/README.md#without-the-cpu-plus_edubos5--0)).
 
-Next: BAR0 to LiteX's bus and two example LiteX SoCs ([#39](https://github.com/chili-chips/openCologne-PCIE/issues/39); part 1 merged, [PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)), then board tests with a Linux PC and openPCIE's RC. Gen2 waits until the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
+Next: two example LiteX SoCs ([7.litex](7.litex/README.md), [#39](https://github.com/chili-chips/openCologne-PCIE/issues/39); part 1 merged, [PR #73](https://github.com/chili-chips/openCologne-PCIE/pull/73)), then board tests with a Linux PC and openPCIE's RC. Gen2 waits until the SerDes runs at 5 Gbps ([Future Development](2.rtl/README.md#future-development)).
 
 Beyond that, and ports to other FPGA families and ASICs, we are considering:
 
