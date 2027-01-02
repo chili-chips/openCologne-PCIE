@@ -218,6 +218,8 @@ module dma_csr
   logic             wr_en;
   logic      [14:0] wr_off;
   logic      [31:0] wr_val;
+  logic      [ 3:0] wr_be;  // its byte enables: First DW BE, 1111, Last DW BE
+  logic             wr_any;  // ... a byte of it: a zero-length write changes nothing
   logic             take;
 
   assign beat   = rx.tdata;
@@ -298,12 +300,14 @@ module dma_csr
     wr_en  = 1'b0;
     wr_off = q_off;
     wr_val = dw_byte_swap(beat[63:32]);
+    wr_be  = (q_left == 11'd1) ? q_dw1.last_be : 4'hF;
     if (rx.tvalid) begin
       unique case (st)
         Q_H2: begin
           wr_en  = tlp_has_data(q_dw0) & ~tlp_4dw(q_dw0);  // not a 4-DW header's DW2
           wr_off = b_off;
           wr_val = dw_byte_swap(beat[63:32]);
+          wr_be  = q_dw1.first_be;
         end
         Q_WR: begin
           wr_en  = (q_left != '0);
@@ -313,6 +317,7 @@ module dma_csr
       endcase
     end
   end
+  assign wr_any = wr_en & (wr_be != 4'h0);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -426,6 +431,21 @@ module dma_csr
   end
 
   // ---- Register writes -------------------------------------------------------
+  // A register takes the bytes enabled; a bit, its byte's enable. A strobe
+  // (table_we, the clears) goes with any byte, as LiteX's CSR write does.
+  // Byte Enables 0000 (a zero-length write, 2.2.5) change nothing.
+  function automatic logic [31:0] be_merge(
+      input logic [31:0] old,
+      input logic [31:0] val,
+      input logic [3:0]  be
+  );
+    for (int k = 0; k < 4; k++) begin
+      if (be[k]) begin
+        old[8*k+:8] = val[8*k+:8];
+      end
+    end
+    return old;
+  endfunction
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -442,46 +462,46 @@ module dma_csr
       w_ctl.reset_stb <= 1'b0;
       r_ctl.we_stb    <= 1'b0;
       r_ctl.reset_stb <= 1'b0;
-      if (wr_en) begin
+      if (wr_any) begin
         unique case (wr_off[14:11])
           4'd0: begin
             if (wr_off[10:2] == 9'd1) begin
-              scratch <= wr_val;
+              scratch <= be_merge(scratch, wr_val, wr_be);
             end
           end
           4'd3: begin
-            if (wr_off[10:2] == 9'd0) begin
+            if ((wr_off[10:2] == 9'd0) && wr_be[0]) begin
               msi_enable <= wr_val[1:0];
             end
-            if (wr_off[10:2] == 9'd1) begin
+            if ((wr_off[10:2] == 9'd1) && wr_be[0]) begin
               clear_pulse <= wr_val[1:0];
             end
           end
           4'd8: begin
             unique case (wr_off[10:2])
-              9'd0:    w_ctl.enable <= wr_val[0];
-              9'd1:    w_ctl.value_hi <= wr_val;
-              9'd2:    w_ctl.value_lo <= wr_val;
+              9'd0:    w_ctl.enable <= wr_be[0] ? wr_val[0] : w_ctl.enable;
+              9'd1:    w_ctl.value_hi <= be_merge(w_ctl.value_hi, wr_val, wr_be);
+              9'd2:    w_ctl.value_lo <= be_merge(w_ctl.value_lo, wr_val, wr_be);
               9'd3: begin
                 w_ctl.we_stb <= 1'b1;
                 if (PLUS_DMA_ADDR64) begin  // its value: address [63:32]
-                  w_ctl.addr_msb <= wr_val;
+                  w_ctl.addr_msb <= be_merge(w_ctl.addr_msb, wr_val, wr_be);
                 end
               end
-              9'd4:    w_ctl.loop_prog_n <= wr_val[0];
-              9'd7:    w_ctl.reset_stb <= wr_val[0];
-              9'd8:    r_ctl.enable <= wr_val[0];
-              9'd9:    r_ctl.value_hi <= wr_val;
-              9'd10:   r_ctl.value_lo <= wr_val;
+              9'd4:    w_ctl.loop_prog_n <= wr_be[0] ? wr_val[0] : w_ctl.loop_prog_n;
+              9'd7:    w_ctl.reset_stb <= wr_be[0] & wr_val[0];
+              9'd8:    r_ctl.enable <= wr_be[0] ? wr_val[0] : r_ctl.enable;
+              9'd9:    r_ctl.value_hi <= be_merge(r_ctl.value_hi, wr_val, wr_be);
+              9'd10:   r_ctl.value_lo <= be_merge(r_ctl.value_lo, wr_val, wr_be);
               9'd11: begin
                 r_ctl.we_stb <= 1'b1;
                 if (PLUS_DMA_ADDR64) begin  // its value: address [63:32]
-                  r_ctl.addr_msb <= wr_val;
+                  r_ctl.addr_msb <= be_merge(r_ctl.addr_msb, wr_val, wr_be);
                 end
               end
-              9'd12:   r_ctl.loop_prog_n <= wr_val[0];
-              9'd15:   r_ctl.reset_stb <= wr_val[0];
-              9'd16:   loopback <= wr_val[0];
+              9'd12:   r_ctl.loop_prog_n <= wr_be[0] ? wr_val[0] : r_ctl.loop_prog_n;
+              9'd15:   r_ctl.reset_stb <= wr_be[0] & wr_val[0];
+              9'd16:   loopback <= wr_be[0] ? wr_val[0] : loopback;
               default: ;
             endcase
           end
@@ -493,7 +513,7 @@ module dma_csr
 
   // ---- The DMA test's bank --------------------------------------------------------
 
-  assign ft_we    = wr_en & (wr_off[14:11] == 4'd9);
+  assign ft_we    = wr_any & (wr_be == 4'hF) & (wr_off[14:11] == 4'd9);  // whole DWs only
   assign ft_waddr = wr_off[10:2];
   assign ft_wdata = wr_val;
   assign ft_raddr = q_off[10:2];
@@ -501,7 +521,7 @@ module dma_csr
   // ---- bus_errors --------------------------------------------------------------
 
   logic  err_clr;
-  assign err_clr = wr_en & (wr_off[14:11] == 4'd0) & (wr_off[10:2] == 9'd2);
+  assign err_clr = wr_any & (wr_off[14:11] == 4'd0) & (wr_off[10:2] == 9'd2);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -530,7 +550,7 @@ module dma_csr
   // ---- bme_drops ---------------------------------------------------------------
 
   logic  drop_clr;
-  assign drop_clr = wr_en & (wr_off[14:11] == 4'd0) & (wr_off[10:2] == 9'd3);
+  assign drop_clr = wr_any & (wr_off[14:11] == 4'd0) & (wr_off[10:2] == 9'd3);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin

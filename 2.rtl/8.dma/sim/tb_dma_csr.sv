@@ -16,7 +16,8 @@
 //   LitePCIeMSI (vector, enable, clear, one MSI held until taken) and
 //   bme_drops. Random back-pressure on the CplDs. table_we: with PLUS_DMA_ADDR64 (top_pkg;
 //   run-csr.sh --addr64) its value is address [63:32], beside the push
-//   strobe and read back; without, it is ignored and reads 0.
+//   strobe and read back; without, it is ignored and reads 0. Writes take
+//   only the bytes enabled; a zero-length write changes nothing.
 //==========================================================================
 
 module tb_dma_csr
@@ -124,6 +125,24 @@ module tb_dma_csr
     foreach (v[k]) d.push_back(dw_byte_swap(v[k]));
     send(d);
     repeat (v.size() + 1) @(posedge clk);  // the writes land
+  endtask
+
+  // one DW, with its First DW BE (0000: a zero-length write)
+  task automatic wr1_be(input logic [15:0] off, input logic [31:0] v, input logic [3:0] fbe);
+    automatic logic [31:0] d[$];
+    automatic dw0_t        h0 = '0;
+    automatic dw1_req_t    h1 = '0;
+    h0.fmt          = TLP_FMT_3DW_DATA;
+    h0.tlp_type     = TLP_TYPE_MEM;
+    h0.length       = tlp_len_t'(1);
+    h1.requester_id = RC_ID;
+    h1.first_be     = fbe;
+    d.push_back(h0);
+    d.push_back(h1);
+    d.push_back(BAR0 | 32'(off));
+    d.push_back(dw_byte_swap(v));
+    send(d);
+    repeat (2) @(posedge clk);
   endtask
 
   task automatic wr1(input logic [15:0] off, input logic [31:0] v);
@@ -424,6 +443,20 @@ module tb_dma_csr
     check("msix_enable, 3 DWs, BE 1110/0011", v[2], 32'h0);
     mem_rd_be(16'h9008, 2, 4'b1000, 4'b0001, v);
     mem_rd_be(16'hB87C, 2, 4'b0100, 4'b0010, v);  // across 128 bytes: one CplD or two
+
+    // Byte Enables on writes: only the bytes enabled; none, no change (2.2.5)
+    wr1_be(16'h8004, 32'h1111_2222, 4'b0000);
+    mem_rd(16'h8004, 1, v);
+    check("scratch, a zero-length write", v[0], 32'hCAFE_F00D);
+    wr1_be(16'h8004, 32'h1111_2222, 4'b0010);
+    mem_rd(16'h8004, 1, v);
+    check("scratch, a write with BE 0010", v[0], 32'hCAFE_220D);
+    begin : we_zero
+      automatic int n = n_we_w;
+      wr1_be(16'hC00C, 32'h0, 4'b0000);
+      check("table_we, a zero-length write: no push", 32'(n_we_w - n), 32'd0);
+    end
+    wr1(16'h8004, 32'hCAFE_F00D);
 
     // no 4-DW header comes here: tlp_rx sends only 3-DW requests to dma_csr
     // (its SVA a_3dw)
