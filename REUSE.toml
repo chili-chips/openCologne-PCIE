@@ -33,6 +33,17 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
+# Photos, renders and videos of the boards and jigs: CC-BY-SA-4.0, as the
+# hardware (CONTRIBUTING.md). Third-party pictures among them: section 3.
+[[annotations]]
+path = [
+  "0.doc/1.pcb/**.png", "0.doc/1.pcb/**.jpg", "0.doc/1.pcb/**.JPG", "0.doc/1.pcb/**.mp4",
+  "2.rtl/1.phy/1.serdes-test.STANDALONE/*.png", "2.rtl/1.phy/1.serdes-test.STANDALONE/*.jpg",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
 # =============================================================================
 # 2. Third-party code (redistributable under its own license)
 # =============================================================================
@@ -65,6 +76,9 @@ path = [
   "0.doc/2.rtl/ug477_*.pdf",
   "0.doc/0.Cologne-Chip/**",
   "0.doc/artwork/Cologne-Chip.logo.png",
+  "0.doc/artwork/EEZ-web-logo.png",
+  "0.doc/artwork/ngscopeclient.logo.png",
+  "0.doc/artwork/prjpeppercorn.logo.png",
   "0.doc/artwork/GateMate.png",
   "0.doc/artwork/ChipsAlliance-SV-Tools.logo.png",
   "0.doc/artwork/Icarus-Verilog.logo.png",
@@ -92,6 +106,11 @@ path = [
   "0.doc/artwork/openEMS.logo*",
   "0.doc/artwork/oshw-logo-*",
   "0.doc/artwork/wyvernSemi-logo-rounded.png",
+  # a LinkedIn post, as a screenshot
+  "0.doc/artwork/wavecrux-testimonial.linkedin.png",
+  # vendor pictures: RHS Research's NiteFury card, Cologne Chip's SerDes jig
+  "0.doc/1.pcb/NiteFury-PCIE-M2.JPG",
+  "0.doc/1.pcb/CologneChip-Serdes-Characterization-Jig.png",
   "2.rtl/1.phy/0.doc/Intel.*.pdf",
   "2.rtl/1.phy/0.doc/SerDes-BlockDiagram.png",
   "2.rtl/3.mac/0.doc/MAC_LTSSM_full.png",
@@ -107,16 +126,20 @@ precedence = "override"
 SPDX-FileCopyrightText = "Respective owners, as identified in each document"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Document"
 
-# Our photos of the boards under test (Artix-7 RC)
+# Intergalaktik's test reports: their photos, videos and screenshots of
+# our EP in their lab
 [[annotations]]
-path = ["0.doc/1.pcb/test-results/Artix-7-RC---2026-12-24/*.jpg"]
+path = [
+  "0.doc/1.pcb/test-results/Intergalaktik---*/**",
+  "0.doc/1.pcb/test-results/serdes-test-jig---2026-09-26.jpg",
+]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
-SPDX-License-Identifier = "CC-BY-SA-4.0"
+SPDX-FileCopyrightText = "Intergalaktik"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Document"
 
 # Pictures of the Intergalaktik / Radiona.org boards, from https://github.com/intergalaktik/ulx5m-m2
 [[annotations]]
-path = ["0.doc/1.pcb/Intergalaktik-ULX5M.png", "0.doc/1.pcb/ULX4M-PCIe-IO.*.png", "0.doc/1.pcb/ulx5m-m2.*.jpg"]
+path = ["0.doc/1.pcb/Intergalaktik-ULX5M.png", "0.doc/1.pcb/ULX4M-PCIe-IO.*.png", "0.doc/1.pcb/ulx5m-m2.*.jpg", "0.doc/1.pcb/ulx5m-m2-v2--*.jpg"]
 precedence = "override"
 SPDX-FileCopyrightText = ["Intergalaktik", "Radiona.org"]
 SPDX-License-Identifier = "CC-BY-SA-4.0"
