@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 CHILI.CHIPS.LLC
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
@@ -12,7 +12,7 @@
 version = 1
 
 # =============================================================================
-# 1. Project defaults (CHILI.CHIPS.LLC)
+# 1. Project defaults (Chili.CHIPS)
 # =============================================================================
 
 # Everything not listed below: RTL (DLL included), firmware, build/sim scripts,
@@ -20,7 +20,7 @@ version = 1
 [[annotations]]
 path = ["**"]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
+SPDX-FileCopyrightText = "2026 Chili.CHIPS"
 SPDX-License-Identifier = "BSD-3-Clause"
 
 # Hardware notes. The boards themselves (ULX5M M.2 card, ULX4M edge card) are
@@ -30,7 +30,7 @@ SPDX-License-Identifier = "BSD-3-Clause"
 [[annotations]]
 path = ["1.pcb/**"]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
+SPDX-FileCopyrightText = "2026 Chili.CHIPS"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
 # Photos, renders and videos of the boards and jigs: CC-BY-SA-4.0, as the
@@ -41,7 +41,7 @@ path = [
   "2.rtl/1.phy/1.serdes-test.STANDALONE/*.png", "2.rtl/1.phy/1.serdes-test.STANDALONE/*.jpg",
 ]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
+SPDX-FileCopyrightText = "2026 Chili.CHIPS"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
 # =============================================================================
@@ -61,7 +61,7 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 [[annotations]]
 path = ["5.sim/vip/README.md"]
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 CHILI.CHIPS.LLC"
+SPDX-FileCopyrightText = "2026 Chili.CHIPS"
 SPDX-License-Identifier = "BSD-3-Clause"
 
 # =============================================================================
