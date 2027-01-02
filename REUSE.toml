@@ -144,3 +144,43 @@ precedence = "override"
 SPDX-FileCopyrightText = ["Intergalaktik", "Radiona.org"]
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
+# Intergalaktik doo's pictures: the PCIe boards and adapters, the CM4 and
+# RPi5 set-ups and the SerDes test jig with its results
+[[annotations]]
+path = [
+  "0.doc/1.pcb/CM4-IO-with-PCIE-M2.jpg",
+  "0.doc/1.pcb/CM4-IO-with-PCIE-Slot.jpg",
+  "0.doc/1.pcb/CM4-to-PCIE-adapter.png",
+  "0.doc/1.pcb/M2-Ver1--Messy-Test-Setup.jpg",
+  "0.doc/1.pcb/PCIE-M2.Rev2.2.jpg",
+  "0.doc/1.pcb/PCIE-M2.Rev2.2.png",
+  "0.doc/1.pcb/PCIE-M2.Rev2.3.jpg",
+  "0.doc/1.pcb/PCIE-M2.Rev2.4.jpg",
+  "0.doc/1.pcb/PCIE-M2.Rev2.png",
+  "0.doc/1.pcb/PCIE-Slot-Connector.JPG",
+  "0.doc/1.pcb/PCIE-Slot-to-M.2--DirectBackplane.png",
+  "0.doc/1.pcb/PCIE-Slot-to-M2-adapter.JPG",
+  "0.doc/1.pcb/PCIE-Slot.Rev1.1.png",
+  "0.doc/1.pcb/PCIE-Slot.Rev1.2.png",
+  "0.doc/1.pcb/PCIE-Slot.Rev2.In-Backplane.jpg",
+  "0.doc/1.pcb/PCIE-interop-with-RPI5.FlatCable.png",
+  "0.doc/1.pcb/PCIE-interop-with-RPI5.png",
+  "0.doc/1.pcb/PCIe_1X.png",
+  "0.doc/1.pcb/test-results/serdes-test-jig---2026-11-24.jpg",
+  "0.doc/1.pcb/test-results/serdes-test-jig--2026-12-01--ECP5-on-Baseboard--GateMate-on-PCIE.jpg",
+  "0.doc/1.pcb/test-results/serdes-test-results---2026-10-18.settings.png",
+  "0.doc/1.pcb/test-results/serdes-test-results---2026-10-18.settings2.png",
+  "0.doc/1.pcb/test-results/serdes-test-results---2026-10-26--with-extra-filters.png",
+  "0.doc/1.pcb/test-results/serdes-test-results---2026-11-05--with-extra-filters.png",
+  "0.doc/1.pcb/test-results/serdes-test-results---2026-11-05.settings.png",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Intergalaktik doo"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# ... and its SerDes test report
+[[annotations]]
+path = "0.doc/1.pcb/test-results/serdes-test-results---2026-10-18.pdf"
+precedence = "override"
+SPDX-FileCopyrightText = "Intergalaktik doo"
+SPDX-License-Identifier = "BSD-3-Clause"
