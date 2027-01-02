@@ -413,7 +413,7 @@ Measured 2026-12-18 in co-simulation, our RTL against openPCIE_BFM's Root Comple
 
 ### With a real host
 
-The same RTL behind a model of a host ([host profiles](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. `cm5_rpi` answers our reads in MPS-sized Completions, fitted to the board, so host to EP runs as fast as with no host. `linux_pc` assumes 64-byte ones (its RCB), so host to EP stops near 178 there. Their memory latency (0.5-1 µs) costs nothing: our 2 KB of reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
+The same RTL behind a model of a host ([host profiles](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)), MPS 256, MB/s. `cm5_rpi` answers our reads in MPS-sized Completions, fitted to the board, so host to EP runs as fast as with no host. `linux_pc` assumes 64-byte ones (its RCB), so host to EP stops near 178 there. Their memory latency (0.5-1 µs) costs nothing: our 2 KB of reads in flight hide it up to about 5 µs. The loop asks for an MSI every 32 buffers, as LitePCIe's driver; `max_perf` every 64.
 
 <table>
 <tr><th><sub>Host</sub></th><th><sub>DMA EP → host</sub></th><th><sub>DMA host → EP</sub></th><th><sub>Both at once</sub></th><th><sub><code>dma_test</code> loop</sub></th></tr>
@@ -424,7 +424,7 @@ The same RTL behind a model of a host ([host profiles](../5.sim/vip/openPCIE_BFM
 <tr><td><sub><b>openPCIE's Artix-7 RC, on the board</b> (<a href="2.a7rc-tests/README.md#run-it">2026-12-24</a>)</sub></td><td><sub>219.2</sub></td><td><sub>222.3</sub></td><td><sub>–</sub></td><td><sub>–</sub></td></tr>
 </table>
 
-The board matches `cm5_rpi` within 2 % each way alone. Both at once, the board ran the RTL before the 8 read slots: 206.0 / 216.9, where `cm5_rpi` gives 204.0 / 211.0 for that RTL (204.7 / 221.3 now) ([Rates](../README.md#rates), [fit](../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
+The board matches `cm5_rpi` within 2 % each way alone. Both at once, the board ran the RTL before the 8 read slots: 206.0 / 216.9, where `cm5_rpi` gives 204.0 / 211.0 for that RTL (204.7 / 221.3 now) ([Rates](../README.md#rates), [fit](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#cm5_rpi-against-the-board)).
 
 The CM5's CPU, build +BAR2 +DMA, on BAR2:
 

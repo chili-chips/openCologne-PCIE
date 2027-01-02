@@ -182,7 +182,7 @@ What Firmware PIO, Burst PIO and DMA are, and which one to use: [Access Types](.
 ### How it was measured
 Co-simulation of our RTL against the RC model with no host limit (`max_perf`: no read latency, MPS-sized Completions, infinite credits): [`run-perf.sh`](../../5.sim/run-perf.sh), 2026-12-18. These are our core's own rates. The Linux CPU rows come from its run at 256 bytes; at 128 they differ by 2% at most. Gen1 x1, Max_Payload_Size 128 or 256 as the table says, Max_Read_Request_Size 512. MB/s count data only, without overhead. Board results: [README](../../README.md#rates).
 
-- **Simulated host and real host.** `max_perf` shows what our core can do. A real host takes some away: its memory answers later, and in smaller Completions. Both are set by the RC model's host profiles (`RC_HOST`, [openPCIE_BFM](../../5.sim/vip/openPCIE_BFM/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)):
+- **Simulated host and real host.** `max_perf` shows what our core can do. A real host takes some away: its memory answers later, and in smaller Completions. Both are set by the RC model's host profiles (`RC_HOST`, [openPCIE_BFM](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#host-profiles-the-host-behind-the-rc)):
 
   | `RC_HOST`, MPS 256 | EP → host alone | Host → EP alone | Both at once | Loop |
   |---|---|---|---|---|
