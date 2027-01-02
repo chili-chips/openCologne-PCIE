@@ -320,6 +320,32 @@ module tlp_rx
       end
     end
   end
+
+  // A TLP's commit comes before the next TLP's first word in its queue:
+  // that word (q_start) takes back what is not committed. The DLL leaves 2
+  // clocks between TLPs, so one is to spare. q_open: a TLP begun, its last
+  // word not yet written.
+  logic [1:0] q_open;
+  always @(posedge clk or negedge rst_n) begin : a_commit
+    if (!rst_n) begin
+      q_open <= '0;
+    end
+    else begin
+      for (int i = 0; i < 2; i++) begin
+        assert (!(q_commit[i] && q_we[i] && q_start))
+        else begin
+          $error("tlp_rx: a commit with the next TLP's first word");
+        end
+        assert (!(q_commit[i] && q_open[i] && !(q_we[i] && q_word.last)))
+        else begin
+          $error("tlp_rx: a commit after the next TLP's first word");
+        end
+        if (q_we[i]) begin
+          q_open[i] <= ~q_word.last;
+        end
+      end
+    end
+  end
 `endif
 
 endmodule : tlp_rx
