@@ -120,8 +120,8 @@ module retry_buffer
   logic       [23:0] carry;
   logic       [55:0] tail_bytes;  // the TLP bytes of the word the LCRC starts in
 
-  // Every beat is taken (tready, dll_top). A TLP's first beat is the one
-  // after tlast: in_tlp low. Of tkeep, the RAM keeps one bit (dll_pkg).
+  // Every beat is taken, not only with tready (the contract: dll_top). A
+  // TLP's first beat is the one after tlast: in_tlp low. Of tkeep, the RAM keeps one bit (dll_pkg).
   assign tlp_beat          = s_axis_tlp.tvalid;
   assign tlp_begin         = tlp_beat & ~in_tlp;
   assign tlp_end           = tlp_beat & s_axis_tlp.tlast;
@@ -612,6 +612,10 @@ module retry_buffer
       assert (!(tlp_begin && s_axis_tlp.tlast))
       else begin
         $error("retry_buffer: a TLP of one beat: first and last");
+      end
+      assert (!(tlp_begin && !tlp_ready))
+      else begin
+        $error("retry_buffer: a TLP begins while tready is low");
       end
       assert (!(tlp_begin && tail0))
       else begin

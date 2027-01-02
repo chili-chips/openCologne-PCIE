@@ -17,6 +17,11 @@
 //   TLPs, TL -> DLL (s_axis_tlp): tready is the gate for a TLP's first beat
 //   only, as it comes from a flop. It drops for the TLP's other beats: the
 //   retry buffer has room for a whole TLP, and takes a beat every clock.
+//   So the source keeps to this, not to AXI-Stream: a TLP of two beats or
+//   more; inside it, every beat with tvalid is taken, whatever tready says;
+//   its first beat only with tready, and not in the clock after a tlast
+//   (the LCRC goes in). tlp_tx keeps to it (its output flop); retry_buffer
+//   checks it in simulation (a_store).
 //
 //   TLPs, DLL -> TL (m_axis_tlp): each word as it comes, no buffer, so no
 //   back-pressure: tready is not read, the TL ties it to 1. tuser[0] is ok,
