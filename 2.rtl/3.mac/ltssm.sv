@@ -389,6 +389,11 @@ module ltssm
   end
 
   // ---- What we send, in each state -------------------------------------------------------
+  // Disabled and Hot Reset: their TS1 are done (os_done). Never on the first
+  // clock: to_send and the timer still hold the state before's counts then
+  logic  os_done;
+  assign os_done = ~fresh & ((state == DISABLED) ? all_sent : timeout);
+
   always_comb begin
     unique case (state)
       POLLING_ACTIVE, CONFIG_LINKWIDTH_START, CONFIG_LINKWIDTH_ACCEPT, CONFIG_LANENUM_ACCEPT,
@@ -398,7 +403,7 @@ module ltssm
       L0: tx_sel = TX_DATA;
       // TS1 with Hot Reset; at the timeout an EIOS (4.2.6.11, 4.2.4.2)
       HOT_RESET: begin
-        if (!timeout) begin
+        if (!os_done) begin
           tx_sel = TX_TS1;
         end
         else begin
@@ -407,7 +412,7 @@ module ltssm
       end
       // 16 to 32 TS1 with Disable Link, an EIOS, electrical idle (4.2.6.9)
       DISABLED: begin
-        if (!all_sent) begin
+        if (!os_done) begin
           tx_sel = TX_TS1;
         end
         else if (!eidle) begin
@@ -590,7 +595,7 @@ module ltssm
         // Not directed (4.2.6.11): held while the host's TS1 with Hot Reset come,
         // then 2 ms; Detect once our EIOS went
         HOT_RESET:
-        if (timeout & eidle) begin
+        if (os_done & eidle) begin
           next = DETECT_QUIET;
         end
         // 4.2.6.9, for a Downstream component (us). An EIOS sent and received:

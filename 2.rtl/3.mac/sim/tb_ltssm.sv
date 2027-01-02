@@ -19,7 +19,9 @@
 //     7. Extended Synch: 1024 TS1 sent in Recovery.RcvrLock
 //     8. Disabled: two TS1 with Disable Link, from Configuration and Recovery.Idle;
 //        16 to 32 TS1, an EIOS, idle; Detect on idle exit after the host's EIOS,
-//        or 2 ms after entry without one
+//        or 2 ms after entry without one; TS1 first also with the Idle data sent
+//     9. Hot Reset: TS1 while the host's come, 2 ms, an EIOS, Detect; TS1 first
+//        also when it starts on Recovery.Idle's timeout
 //==========================================================================
 
 module tb_ltssm
@@ -59,10 +61,12 @@ module tb_ltssm
   // mac_tx: a TS takes two clocks, a word of Idle data one
   logic half = 1'b0, sending = 1'b1;
   int   n_sent = 0;  // since the test set it to 0
+  int   n_ts1 = 0;  // ... the TS1 of them on the line, out of electrical idle
   always @(posedge clk) begin
     half <= ((sel == TX_TS1) || (sel == TX_TS2)) & ~half;
     sent <= sending & (half | (sel == TX_IDLE));
     if (sent) n_sent++;
+    if (sending && half && (sel == TX_TS1) && !tx_idle) n_ts1++;
   end
 
   // PIPE 7.1, 8.7: TxDetectRx is low in the clock before the power state changes,
@@ -105,9 +109,9 @@ module tb_ltssm
   endtask
 
   // An Ordered Set from the host: TS1 (1), TS2 (2), inverted (-1), another (0).
-  // dis: Disable Scrambling, dl: Disable Link
+  // dis: Disable Scrambling, dl: Disable Link, hr: Hot Reset
   function automatic rx_os_t ts_os(input int ts, input logic [7:0] link, input logic [7:0] lane, input logic dis = 1'b0,
-                                   input logic dl = 1'b0);
+                                   input logic dl = 1'b0, input logic hr = 1'b0);
     rx_os_t o;
     o          = '{default: '0};
     o.valid    = 1'b1;
@@ -115,6 +119,7 @@ module tb_ltssm
     o.ts2      = (ts == 2);
     o.inv      = (ts == -1);
     o.dis_link = dl;
+    o.hot_reset = hr;
     o.dis_scr  = dis;
     o.link     = link;
     o.lane     = lane;
@@ -123,9 +128,9 @@ module tb_ltssm
 
   // n Ordered Sets from the host, one every two clocks
   task automatic put(input int n, input int ts, input logic [7:0] link, input logic [7:0] lane, input logic dis = 1'b0,
-                     input logic dl = 1'b0);
+                     input logic dl = 1'b0, input logic hr = 1'b0);
     repeat (n) begin
-      os = ts_os(ts, link, lane, dis, dl);
+      os = ts_os(ts, link, lane, dis, dl, hr);
       @(negedge clk);
       os.valid = 1'b0;
       os.ts1   = 1'b0;
@@ -248,6 +253,19 @@ module tb_ltssm
     clocks(1);
     is_st("retrain", RECOVERY_RCVRLOCK);
     retrain = 1'b0;
+  endtask
+
+  // from Detect to Recovery.Idle, through L0 and a new Configuration
+  task automatic to_ridle();
+    reset();
+    to_l0();
+    to_rlock();
+    clocks(2);
+    put(8, 1, 8'h12, 8'h00);
+    clocks(60);
+    put(8, 2, 8'h12, 8'h00);
+    wait_st("to Recovery.Idle", RECOVERY_IDLE, 0, 60);
+    clocks(2);
   endtask
 
   // back to Detect, for the next test
@@ -778,6 +796,57 @@ module tb_ltssm
     is_st("Recovery.Idle, two TS1 with Disable Link", DISABLED);
     clocks(1);
     is_1("LinkUp ends", link_up, 1'b0);
+
+    // From Recovery.Idle with its Idle data sent: to_send is 0 as Disabled
+    // starts, and the TS1 with Disable Link still go out before the EIOS
+    to_ridle();
+    put(1, 1, 8'h12, K_PAD);  // one TS1 with Lane PAD: seen, no got_bad
+    clocks(8);  // the Idle data go out
+    is_st("Recovery.Idle, its Idle data sent", RECOVERY_IDLE);
+    if (dut.to_send != '0) fail("Recovery.Idle: Idle data still to send");
+    n_ts1 = 0;
+    put(2, 1, 8'h12, 8'h00, 1'b0, 1'b1);
+    is_st("Recovery.Idle, Idle data sent, two TS1 with Disable Link", DISABLED);
+    wait_sel("TS1 with Disable Link, Idle data sent", TX_EIOS, 1000);
+    if (n_ts1 < 16 || n_ts1 > 32) fail($sformatf("Disabled after Idle data: %0d TS1 on the line, 16 to 32 expected", n_ts1));
+
+    //---- 9. Hot Reset (4.2.6.11) ----
+    // From Recovery.Idle: TS1 with Hot Reset while the host's come, then 2 ms,
+    // an EIOS, Detect
+    to_ridle();
+    n_ts1 = 0;
+    put(2, 1, 8'h12, 8'h00, 1'b0, 1'b0, 1'b1);
+    is_st("Recovery.Idle, two TS1 with Hot Reset", HOT_RESET);
+    is_1("TS1 with Hot Reset", (sel == TX_TS1) && num.hot_reset, 1'b1);
+    is_1("LinkUp ends", link_up, 1'b0);
+    put(20, 1, 8'h12, 8'h00, 1'b0, 1'b0, 1'b1);  // the host's go on: 2 ms from the last
+    begin : hr_eios
+      int n;
+      n = 0;
+      while (sel != TX_EIOS && n <= 62_500 + 10) begin
+        @(negedge clk);
+        n++;
+      end
+      if (n < 62_500 - 4 || n > 62_500 + 4) fail($sformatf("Hot Reset: EIOS %0d clocks after the host's last TS1, 62500 expected", n));
+    end : hr_eios
+    if (n_ts1 < 20) fail($sformatf("Hot Reset: %0d TS1 on the line", n_ts1));
+    wait_sel("then electrical idle", TX_IDLE, 3);
+    wait_st("Hot Reset over", DETECT_QUIET, 0, 3);
+
+    // The host's second TS1 with Hot Reset on the clock Recovery.Idle times
+    // out: the timer holds Recovery.Idle's timeout as Hot Reset starts
+    to_ridle();
+    put(1, 1, 8'h12, 8'h00, 1'b0, 1'b0, 1'b1);
+    while (!dut.timeout) @(negedge clk);
+    n_ts1 = 0;
+    os = ts_os(1, 8'h12, 8'h00, 1'b0, 1'b0, 1'b1);
+    @(negedge clk);
+    os = '0;
+    is_st("Hot Reset on Recovery.Idle's timeout", HOT_RESET);
+    is_1("TS1 first, not an EIOS", sel == TX_TS1, 1'b1);
+    wait_sel("Hot Reset from the timeout clock: TS1, then an EIOS", TX_EIOS, 62_500 + 10);
+    if (n_ts1 == 0) fail("Hot Reset from the timeout clock: no TS1 on the line");
+    wait_st("Hot Reset from the timeout clock over", DETECT_QUIET, 0, 4);
 
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;

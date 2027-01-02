@@ -27,7 +27,7 @@ cd "${BUILD}"
 # the sources: tb_ltssm.filelist, rendered (4.build/hw_build/filelist.sh)
 bash "${RTL}/../4.build/hw_build/filelist.sh" "${HERE}/tb_ltssm.filelist" > sources.f
 ${VERILATOR} --binary --timing -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
-    --top-module tb_ltssm -Mdir obj -o tb_ltssm \
+    --assert --top-module tb_ltssm -Mdir obj -o tb_ltssm \
     -f sources.f > verilator.log 2>&1 || { cat verilator.log; exit 1; }
 
 . "${HERE}/../../init-seed.sh"

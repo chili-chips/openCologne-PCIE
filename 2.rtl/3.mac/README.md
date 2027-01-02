@@ -75,7 +75,7 @@ The heart of the MAC. Its top-level states, as an endpoint goes through them:
 | States | 11: Detect, Polling, Configuration, L0, L0s, L1, L2, Recovery, Disabled, Loopback, Hot Reset | 7: Detect, Polling, Configuration, L0, Recovery, Disabled, Hot Reset |
 | PIPE power states | P0, P0s, P1, P2 | P1 in Detect, P0 elsewhere |
 | Low power | L0s, L1, L2 | none |
-| Link control | Disabled, Loopback, Hot Reset | Hot Reset and Disabled, as an Upstream Port, when the host asks. Hot Reset: two TS1 with the bit in Recovery.Idle; TS1 with it back until 2 ms after the host's last, then an EIOS (4.2.4.2) and Detect. LinkUp drops, so DL_Down resets the DLL, the TL and the configuration space (4.2.6.11, 2.9.1). Disabled: two TS1 with Disable Link in Configuration.Linkwidth.Start or Recovery.Idle; 17 TS1 with the bit, EIOS, electrical idle, then Detect when the host leaves electrical idle, or 2 ms after entry with no EIOS from the host (4.2.6.9). No Loopback |
+| Link control | Disabled, Loopback, Hot Reset | Hot Reset and Disabled, as an Upstream Port, when the host asks. Hot Reset: two TS1 with the bit in Recovery.Idle; TS1 with it back until 2 ms after the host's last, then an EIOS (4.2.4.2) and Detect. LinkUp drops, so DL_Down resets the DLL, the TL and the configuration space (4.2.6.11, 2.9.1). Disabled: two TS1 with Disable Link in Configuration.Linkwidth.Start or Recovery.Idle; 17 TS1 with the bit, EIOS, electrical idle (the counts of the state before never count: os_done), then Detect when the host leaves electrical idle, or 2 ms after entry with no EIOS from the host (4.2.6.9). No Loopback |
 | Speed change | Recovery.Speed | none: Gen1 only |
 
 ### State and transition table
@@ -122,7 +122,7 @@ A script reads this table from the RTL, so it cannot drift: the states from `lts
 | | | | | `CONFIG_LINKWIDTH_START` | `got_bad` |
 | | | | | `DETECT_QUIET` | `timeout & idle_to_rlock` (timeout: 2 ms) |
 | | | | | `RECOVERY_RCVRLOCK` | `timeout` (timeout: 2 ms) |
-| `HOT_RESET` | Hot Reset (4.2.6.11) | the host resets us: TS1 with Hot Reset back, then EIOS | TS1, EIOS | `DETECT_QUIET` | `timeout & eidle` (timeout: 2 ms) |
+| `HOT_RESET` | Hot Reset (4.2.6.11) | the host resets us: TS1 with Hot Reset back, then EIOS | TS1, EIOS | `DETECT_QUIET` | `os_done & eidle` (os_done: the 2 ms timeout, never on the first clock) |
 | `DISABLED` | Disabled (4.2.6.9) | the host turns the link off: TS1 with Disable Link, EIOS, electrical idle | TS1, EIOS, electrical idle | `DETECT_QUIET` | `(eios_rcvd & rx_quiet & ~rx_elec_idle) \| (timeout & ~eios_rcvd)` (timeout: 2 ms) |
 
 | Signal | Means |
@@ -255,7 +255,7 @@ If the host is heard again, the link is back in a few microseconds and nothing i
 | Bench | Checks |
 |---|---|
 | [`sim/tb_mac.sv`](sim/tb_mac.sv), `bash run-mac.sh` | `mac_rx` and `mac_tx` against a model that goes symbol by symbol through the spec: random Ordered Sets (EIOS among them), whole and broken, at every place of a word, packets, Idle data; RxValid low now and then, so that word comes with `rx_err`; random orders from the LTSSM |
-| [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv), `bash run-ltssm.sh` | `ltssm`: each count with one less and with enough, each timeout to the clock, each way out of each state. Disabled: from Configuration and Recovery.Idle; Detect after the host's EIOS and idle exit, or 2 ms after entry without one |
+| [`sim/tb_ltssm.sv`](sim/tb_ltssm.sv), `bash run-ltssm.sh` | `ltssm`: each count with one less and with enough, each timeout to the clock, each way out of each state. Disabled: from Configuration and Recovery.Idle, also with its Idle data sent, 16 to 32 TS1 on the line before the EIOS; Detect after the host's EIOS and idle exit, or 2 ms after entry without one. Hot Reset: TS1 until 2 ms after the host's last, then an EIOS and Detect, also when it starts on Recovery.Idle's timeout |
 | [`../4.dll/sim`](../4.dll/sim/README.md), `bash run-dll-phy.sh` | two of these MACs, with DLLs and SerDes models, against each other |
 | [5.sim](../../5.sim/README.md), `make EP=rtl run` | the whole endpoint against the host model |
 
