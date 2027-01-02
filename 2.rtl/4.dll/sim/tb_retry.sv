@@ -20,7 +20,8 @@
 //        the middle of packets, also when the DLL asks for it.
 //     3. No Ack or Nak arrives at all for a while: REPLAY_TIMER replays three
 //        times, then REPLAY_NUM rolls over and the DLL asks for a retraining.
-//        Once more, with one Ack in between: REPLAY_NUM starts over.
+//        Once more, with one Ack in between: REPLAY_NUM starts over. Its
+//        length: Table 3-4, -0%/+100%.
 //     4. As 2, and the link drops now and then: both sides start over.
 //   Between the Acks come old ones, which change nothing, and some for a TLP never
 //   sent: a Data Link Protocol Error, and ignored (3.5.2.1). REPLAY_TIMER stands
@@ -220,6 +221,14 @@ module tb_retry;
   longint   t_first = -1, t_last = -1;
   int       n_clean = 0;
   int       n_rx = 0, n_dup = 0, n_nak = 0, n_bad = 0, n_lost = 0, n_retrain = 0, n_drop = 0, n_timeout = 0, n_roll = 0;
+  longint   t_to = -1;  // the last REPLAY_TIMER expiry in L0, no Ack since
+  int       n_to_len = 0;  // REPLAY_TIMER lengths measured
+
+  // REPLAY_TIMER's limit in Symbols (Table 3-4, x1, 2.5 GT/s; -0%/+100%). A
+  // clock is 8 Symbols; 3 clocks more between two: the replay restarts it
+  function automatic int to_sym();
+    return (tl.mps == DLL_MPS_512) ? 1677 : (tl.mps == DLL_MPS_256) ? 1248 : 711;
+  endfunction
   int       max_flight = 0;
   int       n_stale = 0;
   longint   nak_when = -1;  // a Nak reached the DLL: the TLP after it must come again
@@ -327,6 +336,15 @@ module tb_retry;
       automatic int f = int'(unacked);
       if (f > max_flight) max_flight = f;
       n_timeout += int'(dl_err.replay_timeout);
+      if (dut.u_retry.released || !l0) t_to = -1;
+      if (dl_err.replay_timeout) begin
+        if (t_to >= 0) begin
+          n_to_len++;
+          if (now - t_to < (to_sym() + 7) / 8 || now - t_to > 2 * to_sym() / 8 + 3)
+            fail($sformatf("REPLAY_TIMER of %0d clocks, Table 3-4: %0d Symbols", now - t_to, to_sym()));
+        end
+        t_to = now;
+      end
       n_roll    += int'(dl_err.replay_rollover);
       n_asked   += int'(retrain);
       n_proto += int'(dl_err.protocol);
@@ -623,6 +641,7 @@ module tb_retry;
     $display("          %0d Naks, %0d timeouts, %0d REPLAY_NUM rollovers, %0d retrainings, up to %0d in flight", n_nak, n_timeout,
              n_roll, n_retrain, max_flight);
     if (n_proto > n_future || n_proto < n_future - n_drop) fail($sformatf("%0d Data Link Protocol Errors, %0d Acks for a TLP never sent", n_proto, n_future));
+    if (n_to_len < 2) fail("REPLAY_TIMER not measured");
     if (n_timeout <= 4 || n_nak == 0 || n_dup == 0 || n_drop == 0 || n_fc == 0 || n_old == 0 || n_future == 0) fail("a case was not reached");
     $display("%s", (errors == 0) ? "TEST PASSED" : $sformatf("TEST FAILED: %0d error(s)", errors));
     $finish;
