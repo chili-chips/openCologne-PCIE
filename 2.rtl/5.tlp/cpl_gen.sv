@@ -275,19 +275,28 @@ module cpl_gen
   // leave. The DMA's IRQ comes after its MemWr's first word is in.
   // A newer request takes a new count: the queue keeps order, so it covers
   // the older one too (a pending MSI, below).
+  // A source that joins a waiting request takes a new count too. Its posted
+  // TLPs came after the first source's, and the shared int_rdy clears it.
   p_cnt_t p_queued, msi_ahead;
-  logic msi_armed;  // msi_ahead is the waiting request's
+  logic     msi_armed;  // msi_ahead is the waiting request's
+  msi_src_t asked;  // the sources asking last clock
+  msi_src_t joined;  // a source asking from now on
+  logic  req_now;  // a request, or a source joining one: count now
+  assign joined  = int_src & ~asked;
+  assign req_now = int_req & (~msi_armed | (joined != '0));  // a recount is always safe
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       p_queued  <= '0;
       msi_ahead <= '0;
       msi_armed <= 1'b0;
+      asked     <= '0;
     end
     else begin
       p_queued  <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
       msi_armed <= int_req & ~int_rdy;
-      if (int_req && !msi_armed) begin
+      asked     <= int_src;
+      if (req_now) begin
         msi_ahead <= p_queued + p_cnt_t'(app_p_in) - p_cnt_t'(app_p_out);
       end
       else if (app_p_out && (msi_ahead != '0)) begin
@@ -296,8 +305,8 @@ module cpl_gen
     end
   end
 
-  // A request's count is ready a clock after it comes
-  assign msi_clear = (~int_req | msi_armed) & ((msi_ahead == '0) | SIM_MSI_PASS);
+  // A count is ready a clock after it is taken
+  assign msi_clear = ~req_now & ((msi_ahead == '0) | SIM_MSI_PASS);
 
   // ---- The pending MSI (6.1.4) -----------------------------------------------
   // Bus Master Enable 0 with MSI Enable 1: the MSI is not lost. It waits as
@@ -310,10 +319,10 @@ module cpl_gen
   // - A posted TLP ahead of it dropped: the MSI must follow that data
   //   (2.4.1), and it never reached the host. bme_drops counts it (dma_csr).
   // app_p_drop comes with that TLP's app_p_out, so msi_ahead still holds it.
-  // A request coming now has it ahead too: it is in the queue.
+  // A request coming now (req_now) has it ahead too: it is in the queue.
   logic  msi_lost;
   logic  p_ahead;  // a TLP leaving now is ahead of a request
-  assign p_ahead  = (msi_ahead != '0) | (int_req & ~msi_armed);
+  assign p_ahead  = (msi_ahead != '0) | req_now;
   assign msi_lost = (app_p_drop.dma | app_p_drop.soc) & p_ahead;
 
   always_ff @(posedge clk or negedge rst_n) begin

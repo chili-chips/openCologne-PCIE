@@ -544,6 +544,7 @@ bench pio     ../2.rtl/5.tlp/sim   "run-pio.sh"        'TEST PASSED'  # hw_pio: 
 bench cnt     ../2.rtl/5.tlp/sim   "run-cnt.sh"        'TEST PASSED'  # link counters (#27)
 bench rst     ../2.rtl/5.tlp/sim   "run-rst.sh"        'TEST PASSED'  # clk_rst_gen: PERST# and phy_rdy each reset the MAC
 bench db      ../2.rtl/5.tlp/sim   "run-db.sh"         'TEST PASSED'  # msi_doorbell: which writes ring it
+bench cg      ../2.rtl/5.tlp/sim   "run-cg.sh"         'TEST PASSED'  # cpl_gen: the MSI behind the posted TLPs of every request it serves
 bench dma-tags  ../2.rtl/8.dma/sim "run-tags.sh"       'TEST PASSED'  # DMA: tags, Completions, timeout (#45)
 bench dma-split ../2.rtl/8.dma/sim "run-split.sh"      'TEST PASSED'  # ... requests down, dn_req on reads only
 bench dma-loop  ../2.rtl/8.dma/sim "run-loop.sh"       'TEST PASSED'  # ... Reader and Writer, failed reads

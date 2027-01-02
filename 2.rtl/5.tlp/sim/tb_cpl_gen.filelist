@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The cpl_gen bench (run-cg.sh): the whole EP list for the packages and
+// interfaces, then the bench.
+
+-F ../../pcie_top.filelist
+tb_cpl_gen.sv
