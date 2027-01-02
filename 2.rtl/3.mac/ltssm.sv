@@ -449,15 +449,8 @@ module ltssm
     tx_num.dis_link  = (state == DISABLED);  // 4.2.6.9
   end
 
-  // The host sends packets as soon as it is in L0, maybe before we are. So the
-  // Idle states take them (#37). Recovery.RcvrLock takes what was on its way
-  // when we left L0 (4.2.6.4.1, note b)
-  always_comb begin
-    unique case (state)
-      L0, CONFIG_IDLE, RECOVERY_IDLE, RECOVERY_RCVRLOCK: pkt_en = 1'b1;
-      default:                                           pkt_en = 1'b0;
-    endcase
-  end
+  // Packets may come in L0, the Idle states and Recovery.RcvrLock (mac_pkg)
+  assign pkt_en = pkt_state(state);
 
   // ---- The states ---------------------------------------------------------------------------
   // Upstream lanes of a x1 link at 2.5 GT/s (4.2.6). Left out, for a minimal

@@ -44,14 +44,17 @@ module dll_top
   // MAC drops its own (back to Detect).
   logic linkup;
   logic l0;
+  logic pkt_en;  // packets may come (mac_pkg pkt_state): a TLP under way ends without it
   always_ff @(posedge phy_clk or posedge phy_reset) begin
     if (phy_reset) begin
       linkup <= 1'b0;
       l0     <= 1'b0;
+      pkt_en <= 1'b0;
     end
     else begin
       linkup <= mac.link_up & (linkup | (mac.ltssm_state == L0));
       l0     <= (mac.ltssm_state == L0);
+      pkt_en <= pkt_state(mac.ltssm_state);
     end
   end
 
@@ -129,6 +132,7 @@ module dll_top
       .rx_err        (mac.rx_err),
       .link_active   (link_active),
       .link_inactive (link_inactive),
+      .pkt_en        (pkt_en),
 
       .m_axis_tlp (m_axis_tlp),
       .rx_dllp    (tl.rx_dllp),

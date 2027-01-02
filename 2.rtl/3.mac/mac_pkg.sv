@@ -34,6 +34,14 @@ package mac_pkg;
     DISABLED                = 4'd15   // the host's Disable Link (4.2.6.9)
   } ltssm_state_e;
 
+  // The states in which packets may come (ltssm pkt_en; dll_top). The host
+  // sends packets as soon as it is in L0, maybe before we are. So the Idle
+  // states take them (#37). Recovery.RcvrLock takes what was on its way when
+  // we left L0 (4.2.6.4.1, note b)
+  function automatic logic pkt_state(input ltssm_state_e s);
+    return (s == L0) | (s == CONFIG_IDLE) | (s == RECOVERY_IDLE) | (s == RECOVERY_RCVRLOCK);
+  endfunction
+
   // ---- TS1 and TS2 (PCIe 2.1, Tables 4-2, 4-3) ---------------------------------------
   // The identifiers (symbols 6 to 15), and as seen with inverted polarity
   localparam logic [7:0] TS1_ID       = 8'h4A;  // D10.2

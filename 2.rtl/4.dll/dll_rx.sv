@@ -29,6 +29,7 @@ module dll_rx
     input  logic      rx_err,
     input  logic      link_active,     // TLPs are taken (FC_INIT2 too, 3.3.1)
     input  logic      link_inactive,   // the sequence numbers start over
+    input  logic      pkt_en,          // the MAC passes packets (mac_pkg pkt_state)
 
     axis_if.master    m_axis_tlp,      // to the TL: tuser ok (dll_top)
     output fc_dllp_t  rx_dllp,         // a good DLLP: to the TL, and for Ack and Nak
@@ -93,15 +94,17 @@ module dll_rx
   // A TLP of any length is taken: the DLL checks only LCRC and sequence
   // number, and Acks a good one (required). One too long for its header or
   // Max_Payload_Size is Malformed, for the TL to drop (2.2.2, 2.3; tlp_rx).
-  // A TLP without END ends at the next STP or SDP, as a Bad TLP.
+  // A TLP without END ends at the next STP or SDP, as a Bad TLP. So does
+  // one under way when the MAC stops passing packets (Recovery.RcvrCfg):
+  // what comes then are TS, not its bytes.
   logic open;  // a TLP is under way
   logic tlp1;  // the word is a TLP's
   logic end1;  // ... its last
   logic cut1;  // a TLP was under way, and ends without END
 
-  assign tlp1 = link_active & (w1.stp | (open & ~w1.sdp));
+  assign tlp1 = link_active & pkt_en & (w1.stp | (open & ~w1.sdp));
   assign end1 = tlp1 & (w1.end_7 | w1.end_11);
-  assign cut1 = open & link_active & (w1.stp | w1.sdp);
+  assign cut1 = open & link_active & (w1.stp | w1.sdp | ~pkt_en);
 
   // The LCRC always takes whole words, so it needs one XOR tree. STP and END
   // count as 0 (lcrc_expect in dll_pkg).
@@ -210,8 +213,9 @@ module dll_rx
   assign accept = good3 & is_next;
 
   // END in byte 7: no TLP bytes in this word, the last ones came a clock before.
-  // A TLP cut short (no END) ends at the word before the STP or SDP (cut2): it
-  // gets its tlast too, so the TL starts the next one afresh. It never gets ok.
+  // A TLP cut short (no END) ends at the word before the STP, the SDP or the
+  // end of packets (cut2). It gets its tlast too, so the TL starts the next
+  // one afresh. It never gets ok.
   assign m_axis_tlp.tvalid = tlp3 & ~(end3 & end3_7);
   assign m_axis_tlp.tlast = (end3 & ~end3_7) | (end2 & end2_7) | cut2;
   // END in byte 11 (3 of the next word): a TLP of an odd number of DWs. Its

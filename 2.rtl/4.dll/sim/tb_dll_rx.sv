@@ -12,7 +12,8 @@
 //     - a bad LCRC; a nullified TLP (EDB, inverted LCRC), EDB with any other
 //     - a Receiver Error in a word, which may hold the end of one packet and the
 //       start of the next: both are dropped
-//     - a TLP without END, cut by the next packet, or by nothing for long
+//     - a TLP without END, cut by the next packet, by nothing for long, or by
+//       the end of packets (pkt_en, Recovery)
 //     - a symbol that does not decode: the PHY makes it EDB, at any place of a TLP
 //     - duplicates, good and bad, and TLPs out of sequence, as in a replay
 //     - DLLPs with a bad CRC
@@ -40,6 +41,7 @@ module tb_dll_rx;
   pipe_sym_t rx = '0;
   logic rx_err = 1'b0;
   logic link_active = 1'b0, link_inactive = 1'b1;
+  logic pkt_en = 1'b1;  // the MAC passes packets
   axis_if #(.USER_W(1)) rx_tlp ();  // to the TL: tuser ok
   assign rx_tlp.tready = 1'b1;
   fc_dllp_t  rx_dllp;
@@ -48,6 +50,7 @@ module tb_dll_rx;
 
   dll_rx dut (
       .clk(clk), .reset(reset), .rx(rx), .rx_err(rx_err), .link_active(link_active), .link_inactive(link_inactive),
+      .pkt_en(pkt_en),
       .m_axis_tlp(rx_tlp), .rx_dllp(rx_dllp), .tlp_seen(tlp_seen), .ack_due(ack_due), .nak_due(nak_due), .last_seq(last_seq),
       .receiver_error(receiver_error), .bad_tlp(bad_tlp), .bad_dllp(bad_dllp), .dup_tlp(dup_tlp)
   );
@@ -92,12 +95,16 @@ module tb_dll_rx;
   int          got_seen = 0, n_stp = 1;  // TLPs that start: FC_INIT2 may end with one
   int          got_bad = 0, got_dup = 0, got_bad_dllp = 0, got_rcv = 0, n_tlps = 0;
 
+  int          no_pkt_words = 0;  // words to the TL with pkt_en low for longer than the pipeline
+  int          no_pkt_for = 0;
   logic [31:0] got[$];  // the TLP coming in
   bit sop = 1;  // the next word is a TLP's first: the one after tlast, as the TL takes it
   bit got_last = 0, got_half = 0;  // half: the last word holds one DW (the TL checks Length to the DW)
   always @(posedge clk) begin
     if (!reset) begin
       if (link_inactive) sop = 1;
+      no_pkt_for = pkt_en ? 0 : no_pkt_for + 1;
+      if (rx_tlp.tvalid && no_pkt_for > 4) no_pkt_words++;
       if (rx_tlp.tvalid) begin
         if (sop) got.delete();
         got.push_back(rx_tlp.tdata[31:0]);
@@ -434,6 +441,19 @@ module tb_dll_rx;
     send_tlp(BAD_LCRC, 300);
     send_tlp(GOOD, 3);
     settle("long TLPs");
+
+    // A TLP under way when the MAC stops passing packets (Recovery.RcvrCfg):
+    // cut there, a Bad TLP and a Nak. The TS data after it never reach the TL
+    send_tlp(NO_END, 20);
+    play(1);
+    pkt_en <= 1'b0;
+    repeat (40) put(8'h4A, 0, 0);
+    play(1);
+    repeat (4) @(posedge clk);
+    pkt_en <= 1'b1;
+    send_tlp(GOOD, 3);
+    settle("cut by the end of packets");
+    if (no_pkt_words != 0) fail($sformatf("%0d words to the TL while no packets may come", no_pkt_words));
 
     for (int i = 0; i < n_pkts; i++) begin
       one();

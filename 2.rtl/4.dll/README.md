@@ -143,7 +143,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 - Every ACK and NAK carries the sequence number of the last TLP accepted.
 - One NAK until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)). The TLPs behind a bad one are out of sequence and dropped without a NAK of their own. A corrupt TLP is reported every time; one out of sequence only with its NAK.
 - An ACK goes out as soon as it is due; there is no `AckNak_LATENCY_TIMER` yet. ACKs waiting behind a TLP merge into one.
-- TLPs may come back to back, with no gap ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)). A TLP of any length with a good LCRC is Acked and handed on (3.5.3.1). If it is longer than its header says or than Max_Payload_Size, the TL drops it as Malformed (2.2.2). A TLP without END ends at the next STP or SDP: a Bad TLP, Nak. The EP never nullifies a TLP it sends.
+- TLPs may come back to back, with no gap ([#4](https://github.com/chili-chips/openCologne-PCIE/issues/4)). A TLP of any length with a good LCRC is Acked and handed on (3.5.3.1). If it is longer than its header says or than Max_Payload_Size, the TL drops it as Malformed (2.2.2). A TLP without END ends at the next STP or SDP, or when the MAC stops passing packets (Recovery.RcvrCfg): a Bad TLP, Nak. The EP never nullifies a TLP it sends.
 
 ## DLLP Handler
 
