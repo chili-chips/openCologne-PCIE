@@ -31,10 +31,11 @@ module phy_vproc_rc
 );
   assign pipe.pclk = pclk;
 
-  // pipe_phy_core's RxStatus is plain bits; the interface's an enum (a cast:
-  // XSIM takes no implicit one at a port)
-  logic [2:0] rx_status;
-  assign pipe.rx_status = rx_status_e'(rx_status);
+  // RxStatus of our one lane: pipe_phy_core's rx_status_lane, as PIPE has it
+  // per lane. Plain bits; the interface's an enum (a cast: XSIM takes no
+  // implicit one at a port)
+  logic [0:0][2:0] rx_status;
+  assign pipe.rx_status = rx_status_e'(rx_status[0]);
 
   pipe_phy_core #(
       .LANES        (1),
@@ -55,7 +56,8 @@ module phy_vproc_rc
       .tx_datak     (pipe.tx.kcode),
 
       .phy_status   (pipe.phy_status),
-      .rx_status    (rx_status),
+      .rx_status    (),                   // one for all lanes: unused
+      .rx_status_lane (rx_status),
       .rx_valid     (pipe.rx_valid),
       .rx_elec_idle (pipe.rx_elec_idle),
       .rx_data      (pipe.rx.data),
