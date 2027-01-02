@@ -131,12 +131,13 @@ $(OUT)/firmware.bin: $(OUT)/firmware.elf
 
 # ---- 3) hex for $readmemh ---------------------------------------------------
 # One 32-bit little-endian word per line, 8 hex digits, no 0x prefix -- exactly
-# what $readmemh expects.
+# what $readmemh expects. A .bin whose size is not a multiple of 4 is padded
+# with zero bytes.
 $(OUT)/firmware.hex: $(OUT)/firmware.bin
 	@echo ================================================================
 	@echo  bin to hex into firmware.hex
 	@echo ================================================================
-	$(PYTHON) -c "import struct; f=open('$<','rb'); d=f.read(); f.close(); [print('{:08x}'.format(struct.unpack('<I', d[i:i+4])[0])) for i in range(0, len(d), 4)]" > $@
+	$(PYTHON) -c "import struct; f=open('$<','rb'); d=f.read(); f.close(); d+=bytes(-len(d)%4); [print('{:08x}'.format(struct.unpack('<I', d[i:i+4])[0])) for i in range(0, len(d), 4)]" > $@
 	@echo ================================================================
 	@echo  SUCCESS -- firmware.elf, firmware.bin, firmware.hex
 	@echo ================================================================
