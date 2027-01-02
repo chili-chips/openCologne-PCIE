@@ -2,20 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-#==========================================================================
-# openCologne-PCIE * NLnet-sponsored open-source implementation
-#--------------------------------------------------------------------------
-# Description:
-#   run-format.sh step 2b.
-#   Operator-first wrap, after verible-verilog-format: an assignment that does not
-#   fit on one line (Verible wrapped it, or left it over the limit) gets one
-#   top-level operand per line, each continuation line starting with the
-#   operator, under the '=' (or '<=') of the first line. When every operand is
-#   (a OP b) with the same comparison OP, the OPs line up too.
-#     usage: run-format-wrap.py [--check] file...   (--check: print the files it would change)
-#==========================================================================
-
+#
+# run-format.sh step 2b.
+# Operator-first wrap, after verible-verilog-format: an assignment that does not
+# fit on one line (Verible wrapped it, or left it over the limit) gets one
+# top-level operand per line, each continuation line starting with the
+# operator, under the '=' (or '<=') of the first line. When every operand is
+# (a OP b) with the same comparison OP, the OPs line up too.
+#   usage: run-format-wrap.py [--check] file...   (--check: print the files it would change)
 import re, sys
 
 LIMIT = 100
@@ -160,8 +154,7 @@ for f in sys.argv[1 + check:]:
             open(f, 'w').write(n)
 
 # -----------------------------------------------------------------------------
-# Project:     openCologne-PCIE
-# Description: NLnet-sponsored open-source implementation
-# Version:     1.0
-# Date:        Oct 18, 2026
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

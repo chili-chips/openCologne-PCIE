@@ -276,7 +276,7 @@ for (int b = 0; b < 4; b++)
 
 Here, the TL queues, the DLL's retry buffer and the SOC RAM (per byte) read X on a collision. A check proves it never happens where the read is used (`a_buffer_rw`, `a_ram_rw`); in the TL queues such a word is not valid yet. Verilator turns X into a constant, so the checks catch what X would show. The SOC RX window uses `else`.
 
-**`run-lint.sh ram` checks it.** It flags every memory that Yosys maps to block RAM with read-first or transparency logic ([`run-lint-ram.py`](hw_build/run-lint-ram.py)). It also holds the size rule our other repos share: LUT RAM up to 64 words on LUT4 parts, 256 on AMD, block RAM deeper. GateMate has no LUT RAM, so block RAM is fine here ([no LUT RAM](#gatemate-has-no-lut-ram)).
+**`run-lint.sh ram` checks it.** It flags every memory that Yosys maps to block RAM with read-first or transparency logic ([`run-lint-ram.py`](../qa-kit/lint/run-lint-ram.py)). It also holds the size rule our other repos share: LUT RAM up to 64 words on LUT4 parts, 256 on AMD, block RAM deeper. GateMate has no LUT RAM, so block RAM is fine here ([no LUT RAM](#gatemate-has-no-lut-ram)).
 
 ### Gen2 on the A1
 

@@ -2,23 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-#==========================================================================
-# openCologne-PCIE * NLnet-sponsored open-source implementation
-#--------------------------------------------------------------------------
-# Description:
-#   run-format.sh step 4.
-#   && and || only in a Boolean condition: if (...), else if, while (...),
-#   wait (...) and the condition of for (...); elsewhere (assign, an assignment,
-#   return, ?:) & and |. Left alone: SVA (property ... endproperty, sequence ...
-#   endsequence, assert/assume/cover statements), case (...) expressions and
-#   `define bodies.
-#     usage: run-format-ops.py --report file...   list each && / || outside a condition
-#            run-format-ops.py --fix file...      replace them with & / |
-#   Only safe on 1-bit operands: a multi-bit one changes the meaning, so prove a
-#   --fix with an equivalence check (and Verilator WIDTH lint).
-#==========================================================================
-
+#
+# run-format.sh step 4.
+# && and || only in a Boolean condition: if (...), else if, while (...),
+# wait (...) and the condition of for (...); elsewhere (assign, an assignment,
+# return, ?:) & and |. Left alone: SVA (property ... endproperty, sequence ...
+# endsequence, assert/assume/cover statements), case (...) expressions and
+# `define bodies.
+#   usage: run-format-ops.py --report file...   list each && / || outside a condition
+#          run-format-ops.py --fix file...      replace them with & / |
+# Only safe on 1-bit operands: a multi-bit one changes the meaning, so prove a
+# --fix with an equivalence check (and Verilator WIDTH lint).
 import re, sys
 
 
@@ -91,8 +85,7 @@ if mode == '--fix':
     print('%d replaced' % total)
 
 # -----------------------------------------------------------------------------
-# Project:     openCologne-PCIE
-# Description: NLnet-sponsored open-source implementation
-# Version:     1.0
-# Date:        Oct 18, 2026
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

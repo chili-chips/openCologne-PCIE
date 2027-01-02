@@ -89,9 +89,13 @@ package tl_pkg;
 
   // TLP sizes
   typedef logic [9:0] tlp_len_t;  // the Length field: payload DWs, 0 = 1024
+
   typedef logic [10:0] tlp_dw_cnt_t;  // payload DWs, 1 .. 1024
+
   typedef logic [11:0] tlp_dws_t;  // the whole TLP in DWs: header, payload, digest
+
   typedef logic [10:0] tlp_words_t;  // the whole TLP in 64-bit words
+
   typedef logic [7:0] tlp_tag_t;  // the Tag: tells a requester's requests apart (2.2.6.2)
 
   // DW0, common to all TLPs

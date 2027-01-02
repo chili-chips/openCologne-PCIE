@@ -79,6 +79,7 @@ module retry_buffer
   end
 
   typedef logic [ADDR_W-1:0] addr_t;
+
   typedef logic [SLOT_W-1:0] slot_t;
 
   typedef struct packed {

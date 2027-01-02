@@ -2,28 +2,22 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-#==========================================================================
-# openCologne-PCIE * NLnet-sponsored open-source implementation
-#--------------------------------------------------------------------------
-# Description:
-#   The SARIF of run-lintcrux.sh, cut down to the findings the baseline does not
-#   have, for GitHub code scanning. LintCrux writes every finding into the SARIF,
-#   the baselined ones too; uploaded as they are, they would all be open
-#   alerts. Code scanning gets only the new ones, the findings the gate fails on,
-#   and the full SARIF stays a build artifact.
 #
-#   "New" is decided as the gate decides it: a finding is in the baseline when
-#   its fingerprint is, the FNV-1a 64 of "<engine>/<rule>|<file>|<message>"
-#   (file relative to the project root, which is the repository root where the
-#   SARIF paths start; whitespace in the message collapsed),
-#   LintCrux's crux-fnv1a64/1. Findings suppressed in the source are dropped too.
-#   Every run is kept, also an empty one, so that code scanning closes an alert
-#   whose finding is gone.
+# The SARIF of run-lintcrux.sh, cut down to the findings the baseline does not
+# have, for GitHub code scanning. LintCrux writes every finding into the SARIF,
+# the baselined ones too; uploaded as they are, they would all be open
+# alerts. Code scanning gets only the new ones, the findings the gate fails on,
+# and the full SARIF stays a build artifact.
 #
-#     usage: sarif-new-only.py <lintcrux.sarif> <.lintcrux-baseline.json> <out.sarif>
-#==========================================================================
-
+# "New" is decided as the gate decides it: a finding is in the baseline when
+# its fingerprint is, the FNV-1a 64 of "<engine>/<rule>|<file>|<message>"
+# (file relative to the project root, which is the repository root where the
+# SARIF paths start; whitespace in the message collapsed),
+# LintCrux's crux-fnv1a64/1. Findings suppressed in the source are dropped too.
+# Every run is kept, also an empty one, so that code scanning closes an alert
+# whose finding is gone.
+#
+#   usage: sarif-new-only.py <lintcrux.sarif> <.lintcrux-baseline.json> <out.sarif>
 import json
 import re
 import sys
@@ -70,6 +64,7 @@ json.dump(sarif, open(sarif_out, 'w'), indent=2)
 print('sarif-new-only.py: %d of %d findings are new' % (kept, total))
 
 # -----------------------------------------------------------------------------
-# Project:     openCologne-PCIE
-# Description: NLnet-sponsored open-source implementation
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

@@ -82,12 +82,16 @@ module dma_tags
 );
 
   typedef logic [TW-1:0] slot_t;  // a tag's slot: the low TW bits of its Tag
+
   typedef logic [CW-1:0] cnt_t;
+
   typedef logic [RW:0] row_t;  // 0 .. MAX_DW/2
+
   typedef logic [BW-1:0] brow_t;  // a row in the buffer
 
   // The cut: rows a slot (2^sh), and slots - 1 (the tags' wrap)
   typedef logic [$clog2(RW + 1)-1:0] sh_t;
+
   typedef struct packed {
     sh_t   sh;
     slot_t mask;

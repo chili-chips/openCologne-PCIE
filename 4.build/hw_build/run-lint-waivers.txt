@@ -194,3 +194,8 @@ strobe ^2\.rtl/7\.soc/CPU\.eduBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce|dmem_stro
 verilator ^%Warning-PINCONNECTEMPTY: 2\.rtl/8\.dma/test/dma_spi_tap\.sv:[0-9]+:[0-9]+: Instance pin connected by name with empty reference: 'I'
 bench ^%Warning-PINCONNECTEMPTY: 2\.rtl/8\.dma/test/dma_spi_tap\.sv:[0-9]+:[0-9]+: Instance pin connected by name with empty reference: 'I'
 slang ^2\.rtl/8\.dma/test/dma_spi_tap\.sv:[0-9]+:[0-9]+: warning: input port 'I' is explicitly connected to nothing
+
+# The SerDes BFM and its package are a behavioural model, not RTL: slang's
+# warnings on them are not ours (the old run-lint.sh dropped them in its
+# filter), errors still count
+slang ^2\.rtl/1\.phy/2\.openSERDES_BFM/1\.gatemate/1\.model/ccfpga_serdes(\.BFM|_pkg)\.sv:[0-9:]+ warning:

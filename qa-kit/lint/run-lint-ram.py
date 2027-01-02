@@ -2,51 +2,44 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-#==========================================================================
-# openCologne-PCIE * NLnet-sponsored open-source implementation
-#--------------------------------------------------------------------------
-# Description:
-#   The ram phase of run-lint.sh: a memory that Yosys maps to block or LUT RAM
-#   but must wrap in fabric logic to emulate read-first or transparent
-#   (write-first) behaviour the RAM primitive lacks. Such a memory, one that may
-#   read and write the same address in one clock, costs flip-flops, address
-#   compares and a data mux (72 DFF, 76 LUT for eduBOS5's 32x32 register file on
-#   GateMate, whose block RAM has neither mode). Fix: "write, else read"
-#   (openCologne-PCIE 4.build/README.md, "Block RAM without read-first").
-#   What each RAM has natively, so what can be flagged:
-#     GateMate block RAM   neither: read-first and transparency both flagged
-#     Xilinx block RAM     both (READ_FIRST, WRITE_FIRST): nothing flagged
-#     Xilinx LUT RAM       read-first only (asynchronous read, then a
-#                          register): transparency flagged. Fix: accept the
-#                          old data, or let the memory go to block RAM
-#   Only the mapping Yosys chose counts, per read port. On LUT RAM, a port whose
-#   address register Yosys took back out ("Extracted addr FF") costs nothing:
-#   that is the RTL's asynchronous read, so its emulation is not a finding. One
-#   whose data register it took out ("Extracted data FF") needs the bypass.
-#   Size (with the memory dump): every tool maps a memory the same way.
-#     1. Depth first: LUT RAM up to RAM_LUT_MAX_DEPTH_<FAMILY> words, block
-#        RAM beyond. Defaults: 64 on the LUT4 families (GOWIN, EFINIX), 256 on
-#        the LUT6 ones (XILINX). Depth as Yosys left it (unused words trimmed).
-#     2. Width second: LUT RAM takes odd and very wide words, so width alone
-#        never sends a shallow memory to block RAM.
-#   Flagged: a shallow memory in block RAM where LUT RAM was a candidate, a
-#   deep one in LUT RAM. GateMate has no LUT RAM: block RAM is fine there. Fix
-#   it in the RTL: an asynchronous read for LUT RAM, a registered read for
-#   block RAM.
-#   The same file in eduBOS5, openPCIE, wireguard-fpga, Elreg-Phase2 and
-#   openCologne (7.SerDes/3.iclink-sv); openCologne-PCIE's has its own header.
 #
-#   usage: run-lint-ram.py <memory_libmap debug log> <netlist.json> [<memories>]
-#     the log of "debug memory_libmap" (or of a synth script under debug), the
-#     JSON written just before it (for each memory's source line), and
-#     optionally "dump t:$mem_v2" written just before the mapping (each
-#     memory's size; without it, no size check). One finding per memory and
-#     check on stdout:
-#       <file>:<line>: memory <name> mapped to <cell>: emulates <what>
-#       <file>:<line>: memory <name> (<depth>x<width>) mapped to <cell>: shallow memory in block RAM: use LUT RAM
-#       <file>:<line>: memory <name> (<depth>x<width>) mapped to <cell>: deep memory in LUT RAM: use block RAM
-#==========================================================================
+# The ram phase of run-lint.sh: a memory that Yosys maps to block or LUT RAM
+# but must wrap in fabric logic to emulate read-first or transparent
+# (write-first) behaviour the RAM primitive lacks. Such a memory, one that may
+# read and write the same address in one clock, costs flip-flops, address
+# compares and a data mux (72 DFF, 76 LUT for eduBOS5's 32x32 register file on
+# GateMate, whose block RAM has neither mode). Fix: "write, else read"
+# (openCologne-PCIE 4.build/README.md, "Block RAM without read-first").
+# What each RAM has natively, so what can be flagged:
+#   GateMate block RAM   neither: read-first and transparency both flagged
+#   Xilinx block RAM     both (READ_FIRST, WRITE_FIRST): nothing flagged
+#   Xilinx LUT RAM       read-first only (asynchronous read, then a
+#                        register): transparency flagged. Fix: accept the
+#                        old data, or let the memory go to block RAM
+# Only the mapping Yosys chose counts, per read port. On LUT RAM, a port whose
+# address register Yosys took back out ("Extracted addr FF") costs nothing:
+# that is the RTL's asynchronous read, so its emulation is not a finding. One
+# whose data register it took out ("Extracted data FF") needs the bypass.
+# Size (with the memory dump): every tool maps a memory the same way.
+#   1. Depth first: LUT RAM up to RAM_LUT_MAX_DEPTH_<FAMILY> words, block
+#      RAM beyond. Defaults: 64 on the LUT4 families (GOWIN, EFINIX), 256 on
+#      the LUT6 ones (XILINX). Depth as Yosys left it (unused words trimmed).
+#   2. Width second: LUT RAM takes odd and very wide words, so width alone
+#      never sends a shallow memory to block RAM.
+# Flagged: a shallow memory in block RAM where LUT RAM was a candidate, a
+# deep one in LUT RAM. GateMate has no LUT RAM: block RAM is fine there. Fix
+# it in the RTL: an asynchronous read for LUT RAM, a registered read for
+# block RAM.
+#
+# usage: run-lint-ram.py <memory_libmap debug log> <netlist.json> [<memories>]
+#   the log of "debug memory_libmap" (or of a synth script under debug), the
+#   JSON written just before it (for each memory's source line), and
+#   optionally "dump t:$mem_v2" written just before the mapping (each
+#   memory's size; without it, no size check). One finding per memory and
+#   check on stdout:
+#     <file>:<line>: memory <name> mapped to <cell>: emulates <what>
+#     <file>:<line>: memory <name> (<depth>x<width>) mapped to <cell>: shallow memory in block RAM: use LUT RAM
+#     <file>:<line>: memory <name> (<depth>x<width>) mapped to <cell>: deep memory in LUT RAM: use block RAM
 
 import json
 import os
@@ -156,7 +149,8 @@ if mem_path:
                 if w[1] != "$mem_v2":
                     msrc = None
             elif w[0] == "parameter" and w[1] == "\\MEMID":
-                memid = w[2].strip('"').lstrip("\\")
+                # an RTLIL string: a backslash in it is written twice
+                memid = w[2].strip('"').replace("\\\\", "\\").lstrip("\\")
             elif w[0] == "parameter" and w[1] == "\\SIZE":
                 depth = num(w[2])
             elif w[0] == "parameter" and w[1] == "\\WIDTH":
@@ -187,8 +181,7 @@ if mem_path:
         print(f"{s}: memory {name} ({depth}x{width}) mapped to {c}: {what}")
 
 # -----------------------------------------------------------------------------
-# Project:     openCologne-PCIE
-# Description: NLnet-sponsored open-source implementation
-# Version:     1.0
-# Date:        Nov 26, 2026
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

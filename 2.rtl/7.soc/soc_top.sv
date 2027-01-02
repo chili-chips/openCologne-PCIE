@@ -581,6 +581,7 @@ module soc_top
   localparam int RX_BW = RX_AW - 1;      // the ring in beats
 
   typedef logic [RX_AW-1:0] rx_addr_t;
+
   typedef logic [RX_BW-1:0] rx_beat_t;
 
   rx_beat_t        rx_wp;  // the next beat to write

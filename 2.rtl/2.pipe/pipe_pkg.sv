@@ -19,6 +19,7 @@ package pipe_pkg;
 
   // verilog_format: off  (Verible does not align typedefs)
   typedef logic [DATA_WIDTH-1:0] pipe_data_t;   // a PCLK word
+
   typedef logic [DATA_BYTES-1:0] pipe_flags_t;  // one bit per symbol: K, comma, errors
   // verilog_format: on
 

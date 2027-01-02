@@ -37,8 +37,10 @@ package dma_frame_pkg;
   localparam int          FT_US_CLKS = 125;            // PCLK 31.25 MHz: 125 clocks are 4 us
 
   typedef logic [11:0] coord_t;  // a pixel position or size, 0 .. 4095
+
   // the logo ROM (dma_frame_rom): a byte address, a byte
   typedef logic [12:0] rom_addr_t;
+
   typedef logic [7:0] rom_byte_t;
 
   typedef logic [12:0] slide_t;  // k, the step's place in the slide: 0 .. H + W / 4 - 1

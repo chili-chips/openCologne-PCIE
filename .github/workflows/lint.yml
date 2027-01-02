@@ -111,7 +111,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang bench
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang compat bench
 
       - name: run-lint (simulation view)
         if: always()
@@ -119,7 +119,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/sim
           VIEW: sim
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang compat
 
       # litepcie_gatemate, the EP for LiteX (7.litex): a change in the core that
       # breaks it fails here
@@ -129,7 +129,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/litex
           VIEW: litex
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang compat
 
       # The default build (top_pkg) has no CPU, no BAR2 and no DMA: the views
       # again on the full build, all three on. top_pkg_gen.py writes the
@@ -150,7 +150,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip-full
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang compat
 
       - name: run-lint (simulation view, the full build)
         if: always()
@@ -158,7 +158,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/sim-full
           VIEW: sim
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys slang compat
 
       - name: run-lint (LiteX view, the full build)
         if: always()
@@ -166,7 +166,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/litex-full
           VIEW: litex
-        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang
+        run: bash 4.build/hw_build/run-lint.sh tags verilator yosys ram slang compat
 
       - name: Keep the lint reports
         if: always()

@@ -74,6 +74,7 @@ module hw_pio
   // A CplD: up to Max_Payload_Size Supported, its DWs and its beats less 1
   localparam int CPL_DW_MAX = PCIE_MPS_BYTES / 4;
   typedef logic [$clog2(CPL_DW_MAX + 1)-1:0] cpl_dw_t;
+
   typedef logic [$clog2((CPL_DW_MAX + 4) / 2)-1:0] cpl_beat_t;
 
   if (ON && (SOC_IF ? (RAM_SIZE_KB % 4 != 0) || (RAM_SIZE_KB * 1024 >= (1 << BAR_SIZE_BITS))
@@ -88,6 +89,7 @@ module hw_pio
   end
 
   typedef logic [DAW-1:0] dw_addr_t;
+
   typedef logic [RAW-1:0] row_t;
 
   // First and last enabled byte of a DW's Byte Enables; none counts as 0

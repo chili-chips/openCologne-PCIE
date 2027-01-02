@@ -1,31 +1,24 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-#==========================================================================
-# openCologne-PCIE * NLnet-sponsored open-source implementation
-#--------------------------------------------------------------------------
-# Description:
-#   The init phase of run-lint.sh. Our rule: a signal gets its start value from
-#   its reset, never from an initial value. Flagged: an initializer on an output
-#   port (output logic q = 0) or on a variable (logic [3:0] cnt = '0), and an
-#   initial block that sets a signal. Gowin drops an initial value on an output
-#   port (EX2478), so simulation and the chip disagree.
 #
-#   usage:  python3 run-lint-init.py <netlist.json>
-#     the netlist: Yosys write_json after read_slang; hierarchy; proc
+# The init phase of run-lint.sh. Our rule: a signal gets its start value from
+# its reset, never from an initial value. Flagged: an initializer on an output
+# port (output logic q = 0) or on a variable (logic [3:0] cnt = '0), and an
+# initial block that sets a signal. Gowin drops an initial value on an output
+# port (EX2478), so simulation and the chip disagree.
 #
-#   Yosys keeps such a value as an init attribute on the wire. Allowed, as they
-#   are not wires: memory and ROM contents ($readmemh, an array initializer; a
-#   $meminit cell), parameters, constants, automatic variables of functions and
-#   processes. Simulation-only code is not in the chip view (SYNTHESIS).
-#   read_slang inlines the submodules, so an output port is told by its
-#   declaration: "output" before the name on its source line.
+# usage:  python3 run-lint-init.py <netlist.json>
+#   the netlist: Yosys write_json after read_slang; hierarchy; proc
 #
-#   Output: one line per signal, "<file>:<line>: '<signal>' ...".
-#   The same file in eduBOS5, openPCIE, wireguard-fpga, openCologne-PCIE,
-#   openCologne (7.SerDes/3.iclink-sv) and Elreg-Phase2; only the footer differs.
-#==========================================================================
+# Yosys keeps such a value as an init attribute on the wire. Allowed, as they
+# are not wires: memory and ROM contents ($readmemh, an array initializer; a
+# $meminit cell), parameters, constants, automatic variables of functions and
+# processes. Simulation-only code is not in the chip view (SYNTHESIS).
+# read_slang inlines the submodules, so an output port is told by its
+# declaration: "output" before the name on its source line.
+#
+# Output: one line per signal, "<file>:<line>: '<signal>' ...".
 
 import json, re, sys
 
@@ -65,6 +58,7 @@ for k in sorted(out):
     print(out[k])
 
 # -----------------------------------------------------------------------------
-# Project:     openCologne-PCIE
-# Description: NLnet-sponsored open-source implementation
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

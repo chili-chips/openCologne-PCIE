@@ -2,49 +2,44 @@
 # SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-#==========================================================================
-# openCologne-PCIE * NLnet-sponsored open-source implementation
-#--------------------------------------------------------------------------
-# Description:
-#   The strobe phase of run-lint.sh. Our rule: a tick, strobe or clock enable
-#   must be flopped, never logic. A compare in its place (tick = cnt == N-1)
-#   puts the compare and its fan-out in one path; Elreg's UART tick did that
-#   and became the worst path. A flop is also glitch-free and safe to cross.
 #
-#   usage:  python3 run-lint-strobe.py <netlist.json>
-#     the netlist: Yosys write_json after proc; flatten; opt_expr; opt_clean;
-#     opt_dff (the reset phase's)
+# The strobe phase of run-lint.sh. Our rule: a tick, strobe or clock enable
+# must be flopped, never logic; tick_1us is the model. A compare in its
+# place (tick = cnt == N-1) puts the compare and its fan-out in one path;
+# one of our UART ticks did that and became the worst path. A flop is also
+# glitch-free and safe to cross.
 #
-#   Which signals: by name, the last part of the hierarchical name, split at
-#   '_'. One part is tick, strobe(s), stb, pulse(s), ce, cen, clken, or two
-#   are clk en: tick, dma_tags' tick, we_stb, reset_stb, clear_pulse, mul_ce,
-#   clk_en. Counters and counts of ticks are not ticks: a name with cnt,
-#   count, counter or ticks in it is skipped (tick_cnt, last_ticks). Not en:
-#   our *_en are levels (msi_en, cfg_en) or FIFO handshakes (wr_en, rd_en).
-#   In PCIe, ce is also Correctable Error (AER): those are waived by name.
-#   Pass: each bit of the net is the Q of a flop, a constant, a top input, or
-#   a vendor primitive's output (a black box: its pins are its own). Wires,
-#   ports and hierarchy are no logic: flatten merges them. Fail: any logic
-#   cell drives a bit. The finding is at the source line of that cell.
-#   At the point of use, logic is fine: "if (tick & run)" makes an unnamed
-#   enable. A named product (assign tick_run = tick & run) is a tick, and
-#   must be a flop. No structural match: a shared enable from logic is also
-#   a pipeline stall or a handshake (valid & ready), which are logic by
-#   design; the name says what is meant as a tick.
+# usage:  python3 run-lint-strobe.py <netlist.json>
+#   the netlist: Yosys write_json after proc; flatten; opt_expr; opt_clean;
+#   opt_dff (the reset phase's)
 #
-#   Output: one line per signal and driver, the signal by its declared name
-#   (no instance path: the same block in several tops is one finding),
-#     "<file>:<line>: '<signal>' <what>: driven by <cell type>, not a flop"
-#   From eduBOS5 (6.build/hw_build.lint), as in Elreg-Phase2; pulse(s) added
-#   here.
-#==========================================================================
+# Which signals: by name, the last part of the hierarchical name, split at
+# '_'. One part is tick, strobe(s), stb, pulse(s), ce, cen, clken, or two are
+# clk en: tick, tick_1us, btn_tick, strobe_54, dmem_strobe, clear_pulse,
+# mul_ce, clk_en. Counters and counts of ticks are not ticks: a name with
+# cnt, count, counter or ticks in it is skipped (tick_cnt, last_ticks).
+# Pass: each bit of the net is the Q of a flop, a constant, a top input, or
+# a vendor primitive's output (a black box: its pins are its own). Wires,
+# ports and hierarchy are no logic: flatten merges them. Fail: any logic cell
+# drives a bit. The finding is at the source line of that cell.
+# At the point of use, logic is fine: "if (tick & run)" makes an unnamed
+# enable. A named product (assign tick_run = tick & run) is a tick, and
+# must be a flop. No structural match: a shared enable from logic is also
+# a pipeline stall or a handshake (valid & ready), which are logic by
+# design; the name says what is meant as a tick.
+#
+# Output: one line per signal and driver, the signal by its declared name
+# (no instance path: the same block in several tops is one finding),
+#   "<file>:<line>: '<signal>' <what>: driven by <cell type>, not a flop"
 
 import json
+import os
 import re
 import sys
 
-TOKENS = {'tick', 'strobe', 'strobes', 'stb', 'pulse', 'pulses', 'ce', 'cen', 'clken'}
+# the union of every repo's set; STROBE_TOKENS (space-separated) replaces it
+TOKENS = set(os.environ.get('STROBE_TOKENS', '').split()) or \
+    {'tick', 'strobe', 'strobes', 'stb', 'pulse', 'pulses', 'ce', 'cen', 'clken'}
 COUNTS = {'cnt', 'count', 'counter', 'ticks'}
 WIRE = {'$pos', '$buf'}                    # no logic: looked through
 
@@ -118,6 +113,7 @@ if __name__ == '__main__':
   sys.exit(main(sys.argv[1]))
 
 # -----------------------------------------------------------------------------
-# Project:     openCologne-PCIE
-# Description: NLnet-sponsored open-source implementation
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

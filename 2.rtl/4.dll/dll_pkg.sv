@@ -69,6 +69,7 @@ package dll_pkg;
 
   // Flow-control credits: header and data, as in InitFC and UpdateFC
   typedef logic [7:0] fc_hdr_t;
+
   typedef logic [11:0] fc_data_t;
 
   // ---- TLP beats, TL <-> DLL: axis_if, a 64-bit word a beat ----------------------

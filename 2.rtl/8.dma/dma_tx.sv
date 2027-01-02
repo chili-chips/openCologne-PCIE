@@ -104,6 +104,7 @@ module dma_tx
   logic [1:0] hold_cnt;
   logic [1:0] gap;  // idle clocks in the DMA's turn
   typedef logic [$clog2(WINDOW + 1)-1:0] win_t;
+
   typedef logic [$clog2(BURST + 1)-1:0] ntlp_t;
   localparam win_t  WIN_SET  = win_t'(WINDOW);
   localparam ntlp_t TLP_LAST = ntlp_t'(BURST - 1);  // the turn's last TLP
