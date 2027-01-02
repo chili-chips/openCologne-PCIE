@@ -159,7 +159,7 @@ module pipe_top
   // BEWARE FIXME (#35): the TX inputs come from falling-edge flops, half a clock
   // before the SerDes samples them (Goran Mahovlic's find)
   //
-  // TxElecIdle in P0 follows the data (required: PIPE 7.1 8.16, 8.19; Base 2.1 4.2.4.2):
+  // TxElecIdle in P0 follows the data (required: PIPE 7.1 Table 6-5, 8.19; Base 2.1 4.2.4.2):
   // the words given before it, the EIOS last, all go out first. The SerDes idles its
   // pins at once (TX_ELEC_IDLE_I), but a word takes 4.5 clocks to reach them. So it
   // waits 5 clocks to idle and 4 back, and the last and first words go out whole.
