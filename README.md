@@ -91,7 +91,7 @@ PCIE is complex, and most users need little of it. So we build a barebones EP th
 ### Quick Start
 
 Linux or WSL. You need:
-- **to simulate:** Verilator 5.055 devel (with `liblz4-dev`), Icarus Verilog 14.0 devel, a C/C++ compiler, and the OSS CAD Suite 2026-12-17 (its `yosys-config` supplies the GateMate cell models)
+- **to simulate:** Verilator 5.055 devel (with `liblz4-dev`), Icarus Verilog 14.0 devel and sv2v (Icarus reads eduBOS5 through it), a C/C++ compiler, and the OSS CAD Suite 2026-12-17 (its `yosys-config` supplies the GateMate cell models)
 - **to lint:** Verible too
 - **for a bitstream:** the OSS CAD Suite (Yosys + slang, nextpnr-himbaechel, gmpack)
 

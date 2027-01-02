@@ -58,7 +58,8 @@ The versions this repo has run with; the other READMEs point here. "Runs" means 
 | Yosys | 0.72+25 (main `6655329b`, OSS CAD Suite 2026-12-17; the only Yosys, here and in CI), with `read_slang` | 8b/10b proofs, standalone SerDes test synthesis, `run-synth.sh`, `run-lint.sh`, `run-leq.sh` | runs |
 | Verible | v0.0-4302-gc6b29d62 | `run-lint.sh`, `run-format.sh` | runs |
 | checkrtl | chipsalliance/uhdm2rtlil `80c03eb8`, built for the OSS CAD Suite 2026-12-17 Yosys | `run-lint.sh checkrtl` (CDC, RDC, resets, clocks) | runs |
-| Icarus Verilog | 14.0 (devel, master `c8785cc6f`, 2026-12-18) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
+| Icarus Verilog | 14.0 (devel, master `02654c759`, 2026-12-26) | DLL-over-PHY simulation, co-sim (`make SIM=icarus run`, also `EP=rtl`). A devel build, because 13 rejects the interface ports of the PIPE, MAC and DLL | runs |
+| sv2v | v0.0.13 | Icarus co-sim with `EP=rtl`: turns eduBOS5 into Verilog for Icarus (`run-sanity.sh` rtl-icarus) | runs |
 | Verilator | 5.055 (devel, master `v5.054-659-g929d7281`; CI builds the same) | co-sim (`make run`, default), SOC lint; its FST writer needs `liblz4-dev` | runs, checks |
 | JanusHDL | 0.40.0 | co-sim (`make SIM=janushdl run`): `EP=model` and `EP=rtl` ([#59](https://github.com/chili-chips/openCologne-PCIE/issues/59)); free, closed source | both pass |
 | nextpnr-himbaechel (GateMate) | OSS CAD Suite 2026-12-17 (`nextpnr-0.11.1-186-g276a2f50`) | `run-pnr.sh`. **Needs `55126b2` (2026-11-30) or later** ([why](#nextpnr-built-from-master)) | full build: 36.2 MHz, mean of seeds 1-5 (target 31.25). With the DMA test as well, some seeds stall in "Strict legalising" ([nextpnr#2015](https://github.com/YosysHQ/nextpnr/issues/2015)): take another seed |
