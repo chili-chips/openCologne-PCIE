@@ -22,7 +22,7 @@
 #define TX_EVERY 7   // TLPs per tx.send
 
 int main(void) {
-    uint32_t buf[REST_DW];
+    static uint32_t buf[REST_DW];  // in .bss: zeroed, and no stack
     uint32_t k = 0;  // TLPs in the batch (a counter: rv32i has no divide)
 
     for (uint32_t t = 0; t < RX_TLPS; t++) {

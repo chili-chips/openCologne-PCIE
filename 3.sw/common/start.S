@@ -7,8 +7,9 @@
 //--------------------------------------------------------------------------
 // Description:
 //   start.S: the firmware's entry: clears .bss, sets the stack pointer,
-//   calls main. A CPU reset without a new bitstream keeps the RAM, so the
-//   globals would start at their last values (pcie.c's tx_pos, tx_tlps).
+//   calls main. A CPU reset without a new bitstream keeps the RAM. So .bss
+//   is cleared here (pcie.c's tx_pos, tx_tlps), and .data, loaded only with
+//   the bitstream, keeps its last values: keep no state in initialised globals.
 //==========================================================================
 
 .section .vectors, "ax"

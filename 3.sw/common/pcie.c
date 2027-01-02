@@ -30,6 +30,8 @@ void wait_tx_ready(void) {
 
 // The header's first 3 DWORDs and n DWORDs from data into tx_payload from
 // entry pos. For a 4-DW header, data[0] is DW3 and the payload follows.
+// No bound check: pos + 3 + n must fit TX_PAYLOAD_DW. tx_add flushes a
+// batch first; send_tlp's callers send a few DWORDs.
 // Always inlined: a call costs about as much as the stores themselves
 static inline __attribute__((always_inline)) void
 tx_put(uint32_t pos, uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t n) {
