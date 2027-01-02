@@ -8,8 +8,8 @@
 // Description:
 //   dll_rx: the receive side of the DLL. Packets come aligned (rx_framer).
 //
-//   DLLPs: CRC checked (PCIe 2.1, 3.5.2.2); the fields go to the TL
-//   (credits) and the retry buffer (Ack, Nak).
+//   DLLPs: CRC and END checked (PCIe 2.1, 3.5.2.2, 4.2.2); the fields go
+//   to the TL (credits) and the retry buffer (Ack, Nak).
 //
 //   TLPs (3.5.3.1): three steps, a word a PCLK (see below). At END comes the
 //   one decision: accept, Ack a duplicate, Nak, or drop it quietly
@@ -69,7 +69,8 @@ module dll_rx
   assign dllp_pm   = (dllp.dtype.packet_type       == DLLP_OTHER)
                    & (dllp.dtype.update_type.other == DLLP_PM);
   assign dllp_ours = ~dllp.dtype.rsvd0 & ((dllp.dtype.vc == 3'd0) | dllp_pm);
-  assign dllp_good = (dllp_crc({dllp.body, dllp.dtype}) == dllp.crc) & ~w1.err;
+  // Its END, not EDB, in byte 7 (framing, 4.2.2): a DLLP without it is dropped
+  assign dllp_good = (dllp_crc({dllp.body, dllp.dtype}) == dllp.crc) & ~w1.err & w1.end_7 & ~w1.edb;
 
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin

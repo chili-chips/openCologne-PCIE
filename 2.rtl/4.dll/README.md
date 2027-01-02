@@ -148,7 +148,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 ## DLLP Handler
 
 ### RX
-- `rx_framer` hands over a DLLP as one word, and `dll_rx` checks its CRC. A bad one is dropped; a good flow-control DLLP goes to the TL with `tl.rx_dllp.valid` set.
+- `rx_framer` hands over a DLLP as one word, and `dll_rx` checks its CRC and its END. A bad one, or one with EDB or no END, is dropped; a good flow-control DLLP goes to the TL with `tl.rx_dllp.valid` set.
 - **ACK** releases every TLP in the retry buffer up to its sequence number and sets `ACKD_SEQ` to `Ack_Seq_Num`.
 - **NAK** releases the TLPs up to its sequence number, as an ACK does, then retransmits the rest. A NAK of `ACKD_SEQ` retransmits all.
 - An ACK or NAK naming a TLP never sent (past `NEXT_TRANSMIT_SEQ` − 1) is a Data Link Protocol Error: reported and ignored (3.5.2.1). One older than `ACKD_SEQ` is ignored without an error (Figure 3-16).
@@ -168,7 +168,7 @@ A TLP is judged once, at its END, when its LCRC is known (3.5.3.1). By then the 
 
 ## Errors to the TL
 `tl.dl_err` (`dl_err_t`) gives the TL a one-PCLK pulse per error. The TL logs and signals them (6.2.5, [5.tlp](../5.tlp/README.md#error-handling)):
-- **Correctable**: Receiver Error (an 8b/10b error, or a word with RxValid low, in a TLP or DLLP); Bad TLP (any TLP Naked: bad LCRC, sequence number out of order, STP before END; not a nullified TLP); Bad DLLP (bad CRC); `REPLAY_NUM` Rollover; Replay Timer Timeout.
+- **Correctable**: Receiver Error (an 8b/10b error, or a word with RxValid low, in a TLP or DLLP); Bad TLP (any TLP Naked: bad LCRC, sequence number out of order, STP before END; not a nullified TLP); Bad DLLP (bad CRC, or no END); `REPLAY_NUM` Rollover; Replay Timer Timeout.
 - **Fatal**: Data Link Protocol Error.
 
 ## Where it departs from PCIe 2.1

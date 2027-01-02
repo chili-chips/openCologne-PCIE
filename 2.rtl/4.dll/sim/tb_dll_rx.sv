@@ -16,7 +16,7 @@
 //       the end of packets (pkt_en, Recovery)
 //     - a symbol that does not decode: the PHY makes it EDB, at any place of a TLP
 //     - duplicates, good and bad, and TLPs out of sequence, as in a replay
-//     - DLLPs with a bad CRC
+//     - DLLPs with a bad CRC, or EDB in place of END
 //   Between the packets: Idle data, SKP Ordered Sets, TSs, any data, and Receiver
 //   Errors, which are nobody's.
 //   A model of PCIe 2.1, 3.5.3.1 says what must come out: each TLP, word by
@@ -289,7 +289,7 @@ module tb_dll_rx;
     if (err) err_next = 3;
   endtask
 
-  task automatic send_dllp(input bit bad, input bit rcv);
+  task automatic send_dllp(input bit bad, input bit rcv, input bit no_end = 0);
     bytes_t      b;
     logic [15:0] c;
     int          from = line_b.size();
@@ -301,13 +301,13 @@ module tb_dll_rx;
     put(8'h5C, 1, pid);
     foreach (b[i]) put(b[i], 0, pid);
     for (int k = 0; k < 2; k++) put(c[8*k+:8], 0, pid);
-    put(8'hFD, 1, pid);
+    put(no_end ? 8'hFE : 8'hFD, 1, pid);  // no END: EDB in its place
     err = mark_err(from, rcv);
     if (err) begin
       want_rcv++;
       if (err_next != 0) maybe_rcv++;  // the pulse may meet the one of a TLP just before
     end
-    else if (bad) want_bad_dllp++;
+    else if (bad || no_end) want_bad_dllp++;
     // only a Type byte of VC0 or a PM DLLP's (0010_0xxx) comes out: a reserved
     // one, or one of another VC, is discarded, no error (3.5.2.2, nit 6)
     else if (!b[0][3] && (b[0][2:0] == 3'd0 || b[0][7:4] == 4'b0010))
@@ -454,6 +454,14 @@ module tb_dll_rx;
     send_tlp(GOOD, 3);
     settle("cut by the end of packets");
     if (no_pkt_words != 0) fail($sformatf("%0d words to the TL while no packets may come", no_pkt_words));
+
+    // DLLPs with EDB in place of END: dropped, each a Bad DLLP
+    repeat (8) begin
+      send_dllp(0, 0, 1);
+      between(gap());
+    end
+    send_tlp(GOOD, 3);
+    settle("DLLPs without END");
 
     for (int i = 0; i < n_pkts; i++) begin
       one();
