@@ -70,13 +70,23 @@ module dll_top
   logic      [2:0] fc_got;  // the InitFCs of this state received: P, NP, Cpl
   logic            fc_set;  // a set of three is sent
   logic fc_init1, fc_init2, fc_upd;  // received
-  logic tlp_seen;
+  logic [2:0] fc_bit;  // the class of the InitFC received: P, NP, Cpl
+  logic       tlp_seen;
 
   assign link_active   = (dl_state == DL_INITFC2) | (dl_state == DL_ACTIVE);
   assign link_inactive = (dl_state == DL_INACTIVE);
   assign fc_init1      = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_INITFC1);
   assign fc_init2      = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_INITFC2);
   assign fc_upd        = tl.rx_dllp.valid & (tl.rx_dllp.packet_type == DLLP_UPDATEFC);
+
+  always_comb begin
+    unique case (tl.rx_dllp.update_type)
+      FC_P:    fc_bit = 3'b001;
+      FC_NP:   fc_bit = 3'b010;
+      FC_CPL:  fc_bit = 3'b100;
+      default: fc_bit = 3'b000;
+    endcase
+  end
 
   // A state is left when all three came and a whole set of ours is out (3.3.1).
   // FC_INIT1 takes InitFC2 too. FC_INIT2 also ends on an UpdateFC or a TLP.
@@ -93,12 +103,7 @@ module dll_top
     end
     else begin
       if (((dl_state == DL_INITFC1) && fc_init1) || fc_init2) begin
-        unique case (tl.rx_dllp.update_type)
-          FC_P:    fc_got[0] <= 1'b1;
-          FC_NP:   fc_got[1] <= 1'b1;
-          FC_CPL:  fc_got[2] <= 1'b1;
-          default: ;
-        endcase
+        fc_got <= fc_got | fc_bit;
       end
       if ((dl_state == DL_INITFC2) && (fc_upd || tlp_seen)) begin
         fc_got <= '1;
@@ -111,7 +116,7 @@ module dll_top
         DL_INITFC1: begin
           if (fc_set && (&fc_got)) begin
             dl_state <= DL_INITFC2;
-            fc_got   <= '0;
+            fc_got   <= fc_init2 ? fc_bit : 3'b000;  // an InitFC2 of this clock counts
           end
         end
         DL_INITFC2: begin
