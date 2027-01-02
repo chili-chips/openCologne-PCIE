@@ -524,9 +524,9 @@ The EP has a single x1 PIPE port, 64 bits wide (`pipe_top`). `pcieVHostPipex1`, 
 One HAL, [`csr_regs.h`](../4.build/csr_build/csr_regs.h), serves the firmware both on eduBOS5 and compiled for the host in co-simulation. Only its back end changes: the lines under `#ifdef VPROC` turn each access into a _VProc_ bus cycle. The design is openPCIE's ([HAL](https://github.com/chili-chips/openPCIE/blob/main/5.sim/README.md#hal)).
 
 - `make -f MakefileCSR` in `4.build` generates the CSR RTL and the C header `csr.h` from the single register map, `csr_build/csr.rdl`.
-- The accessors take register offsets and the CSR base address from `csr.h`: `CSR_REG32()` for a whole register; `CSR_GET()`, `CSR_SET()` and `CSR_RMW()` for one field.
+- The accessors take register offsets and the CSR base address from `csr.h`: `CSR_REG32()` and `CSR_WR32()` for a whole register; `CSR_GET()`, `CSR_SET()` and `CSR_RMW()` for one field.
 - On eduBOS5 they become loads and stores (`lw`, and `sb`, `sh` or `sw` as wide as the field's bytes).
-- On the host (C++ with `VPROC` defined) they become _VProc_ bus cycles: `VRead`, `VWrite`, or `VWriteBE` with the byte enables of the core's store, each followed by `CSR_VP_GAP` (8) idle SOC cycles.
+- On the host (C with `VPROC` defined) they become _VProc_ bus cycles: `VRead`, `VWrite`, or `VWriteBE` with the byte enables of the core's store, each followed by `CSR_VP_GAP` (8) idle SOC cycles.
 
 Two more host differences:
 

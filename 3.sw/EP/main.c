@@ -151,7 +151,7 @@ static void mem_read(const tlp_t *req) {
 int main() {
     int passed = 0;  // RESULT_PASS written: once is enough
 
-    PCIE_RESULT = RESULT_RUNNING;
+    PCIE_RESULT_WR(RESULT_RUNNING);
 
     // 8 DWORDs a turn: clearing the 4 KB PIO memory word by word kept the
     // host's first read waiting about 1 ms
@@ -175,7 +175,7 @@ int main() {
         } else if (type == TYPE_MEM && (fmt == FMT_3DW_NODATA || fmt == FMT_4DW_NODATA)) {
             mem_read(&req);
             if (!passed) {
-                PCIE_RESULT = RESULT_PASS;
+                PCIE_RESULT_WR(RESULT_PASS);
                 passed      = 1;
             }
 

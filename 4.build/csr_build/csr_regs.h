@@ -7,7 +7,7 @@
 //   Firmware access to the CSR block: the accessors on top of the
 //   PeakRDL-generated register layout. The same file in every Chili.CHIPS
 //   SOC (openPCIE, openCologne-PCIE, WireGuard-FPGA); all that is project
-//   specific comes from generated-files/ (make -f MakefileCSR).
+//   specific comes from generated-files/ (make -f MakefileCSR). Plain C.
 //==========================================================================
 
 #ifndef _CSR_REGS_H_
@@ -28,23 +28,16 @@
 
 // Byte address of a register: CSR_ADDR(tx.send), CSR_ADDR(table.entry[i].ip).
 // The member's offset in the generated struct keeps csr.h the single source
-// of truth for the layout. C: offsetof(), which GCC and Clang also take with
-// a run-time array index. C++ (the co-simulation) wants a constant index
-// there, so it measures the member in csr_layout, an object never read.
-// Either way no null pointer is dereferenced.
-#ifndef __cplusplus
-# define CSR_ADDR(member)  (CSR_BASE + (uint32_t)offsetof(csr_t, member))
-#else
-inline const csr_t csr_layout{};
-# define CSR_ADDR(member) \
-    (CSR_BASE + (uint32_t)((uintptr_t)&csr_layout.member - (uintptr_t)&csr_layout))
-#endif
+// of truth for the layout. GCC and Clang take a run-time array index in
+// offsetof().
+#define CSR_ADDR(member)  (CSR_BASE + (uint32_t)offsetof(csr_t, member))
 
 // Accessors
 //
-//   CSR_REG32(member)          the whole register, one 32-bit access:
-//                                  CSR_REG32(tx_payload.mem[0]) = h0;
+//   CSR_REG32(member)          the whole register, one 32-bit read:
 //                                  uint32_t s = CSR_REG32(status.phy);
+//   CSR_WR32(member, v)        the whole register, one 32-bit write:
+//                                  CSR_WR32(tx_payload.mem[0], h0);
 //   CSR_GET(member, FLD)       one field, out of a 32-bit read
 //   CSR_SET(member, FLD, v)    one field, written alone: a byte, half-word
 //                              or word store of the bytes it occupies, the
@@ -67,12 +60,12 @@ inline const csr_t csr_layout{};
 // whose write starts an action (a TLP, a FIFO push) starts it after the first
 // byte, with the other three not yet written. Each macro here does exactly one
 // bus write (and, for CSR_RMW, one read before it), as wide as the bytes it
-// touches. Write such a register with CSR_REG32 only.
+// touches. Write such a register with CSR_WR32 only.
 #define CSR_FLD_LO(FLD)      ((FLD##_bp) / 8)
 #define CSR_FLD_N(FLD)       (((FLD##_bp) + (FLD##_bw) + 7) / 8 - (FLD##_bp) / 8)
 #define CSR_FLD_VAL(FLD, v)  (((uint32_t)(v) << (FLD##_bp)) & (FLD##_bm))
 
-#define CSR_GET(member, FLD)     RDL_FIELD((uint32_t)CSR_REG32(member), FLD)
+#define CSR_GET(member, FLD)     RDL_FIELD(CSR_REG32(member), FLD)
 // A field that one aligned store cannot cover -- 3 bytes, or 2 bytes at an
 // odd byte -- fails to compile: on rv32i it would be a misaligned or too wide
 // store, which the co-simulation's byte enables would not show
@@ -83,7 +76,7 @@ inline const csr_t csr_layout{};
 #define CSR_SET(member, FLD, v)  (CSR_FLD_OK(FLD), csr_wr_lanes(CSR_ADDR(member), CSR_FLD_LO(FLD), CSR_FLD_N(FLD), \
                                               CSR_FLD_VAL(FLD, v)))
 #define CSR_RMW(member, FLD, v)  (CSR_FLD_OK(FLD), csr_wr_lanes(CSR_ADDR(member), CSR_FLD_LO(FLD), CSR_FLD_N(FLD), \
-                                              ((uint32_t)CSR_REG32(member) & ~(uint32_t)(FLD##_bm)) | \
+                                              (CSR_REG32(member) & ~(uint32_t)(FLD##_bm)) | \
                                               CSR_FLD_VAL(FLD, v)))
 
 // Extract a field out of a register value that has already been read, using
@@ -97,8 +90,10 @@ inline const csr_t csr_layout{};
 #define RDL_FIELD(val, FLD)  (((val) & FLD##_bm) >> FLD##_bp)
 
 #ifndef VPROC
-// RISC-V: plain loads and stores
-# define CSR_REG32(member)  (*(volatile uint32_t *)(uintptr_t)CSR_ADDR(member))
+// RISC-V: plain loads and stores. The cast makes CSR_REG32 a value, not
+// something to assign to: a write is CSR_WR32, in the co-simulation too
+# define CSR_REG32(member)    ((uint32_t)*(volatile uint32_t *)(uintptr_t)CSR_ADDR(member))
+# define CSR_WR32(member, v)  ((void)(*(volatile uint32_t *)(uintptr_t)CSR_ADDR(member) = (uint32_t)(v)))
 
 // Write n bytes (1, 2 or 4) of a register, from byte lo up. data holds the
 // register value with the field in place; only bytes lo..lo+n-1 are stored.
@@ -113,21 +108,14 @@ static inline void csr_wr_lanes(uint32_t addr, uint32_t lo, uint32_t n, uint32_t
 }
 #endif
 
-// Co-simulation: the firmware is compiled for the host as C++ with VPROC
-// defined, and every access becomes one VProc bus cycle at the same address
-// and with the same byte enables as on the RISC-V core: VRead where a value
-// is used, VWrite / VWriteBE where one is stored. Each access is followed by
-// CSR_VP_GAP idle cycles, about what a core spends on the instructions
-// between two accesses; without them a polling loop costs one VProc round
-// trip per cycle.
+// Co-simulation: the firmware is compiled for the host with VPROC defined,
+// and every access becomes one VProc bus cycle at the same address and with
+// the same byte enables as on the RISC-V core: VRead for CSR_REG32, VWrite /
+// VWriteBE for the writes. Each access is followed by CSR_VP_GAP idle cycles,
+// about what a core spends on the instructions between two accesses; without
+// them a polling loop costs one VProc round trip per cycle.
 #ifdef VPROC
-# ifndef __cplusplus
-#  error "the co-simulation compiles the firmware as C++"
-# endif
-
-extern "C" {
 # include "VUser.h"
-}
 
 # define NO_DELTA_UPDATE  0
 # ifndef SOC_CPU_VPNODE
@@ -137,26 +125,23 @@ extern "C" {
 #  define CSR_VP_GAP  8       // SOC clock cycles after each register access
 # endif
 
-class csr_vp_reg32 {
-public:
-    explicit csr_vp_reg32(uint32_t addr) : addr(addr) {}
+static inline uint32_t csr_vp_rd32(uint32_t addr)
+{
+    unsigned data;
 
-    operator uint32_t() const {
-        uint32_t data;
-        VRead(addr, &data, NO_DELTA_UPDATE, SOC_CPU_VPNODE);
-        VTick(CSR_VP_GAP, SOC_CPU_VPNODE);
-        return data;
-    }
-    csr_vp_reg32& operator=(uint32_t data) {
-        VWrite(addr, data, NO_DELTA_UPDATE, SOC_CPU_VPNODE);
-        VTick(CSR_VP_GAP, SOC_CPU_VPNODE);
-        return *this;
-    }
-private:
-    uint32_t addr;
-};
+    VRead(addr, &data, NO_DELTA_UPDATE, SOC_CPU_VPNODE);
+    VTick(CSR_VP_GAP, SOC_CPU_VPNODE);
+    return (uint32_t)data;
+}
 
-# define CSR_REG32(member)  csr_vp_reg32(CSR_ADDR(member))
+static inline void csr_vp_wr32(uint32_t addr, uint32_t data)
+{
+    VWrite(addr, data, NO_DELTA_UPDATE, SOC_CPU_VPNODE);
+    VTick(CSR_VP_GAP, SOC_CPU_VPNODE);
+}
+
+# define CSR_REG32(member)    csr_vp_rd32(CSR_ADDR(member))
+# define CSR_WR32(member, v)  csr_vp_wr32(CSR_ADDR(member), (uint32_t)(v))
 
 static inline void csr_wr_lanes(uint32_t addr, uint32_t lo, uint32_t n, uint32_t data)
 {

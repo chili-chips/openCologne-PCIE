@@ -29,17 +29,20 @@
 // -------------------------------------------------------------------------
 #include "csr_regs.h"
 
-#define PCIE_TX_SEND         CSR_REG32(tx.send)
+// A register alias reads it; its _WR form writes it (CSR_WR32)
+#define PCIE_TX_SEND_WR(n)   CSR_WR32(tx.send, n)
 
 #define PCIE_RX_VALID        CSR_REG32(rx.valid)
+#define PCIE_RX_VALID_WR(v)  CSR_WR32(rx.valid, v)
 #define PCIE_PHY_STATUS      CSR_REG32(status.phy)
-#define PCIE_RESULT          CSR_REG32(status.result)
+#define PCIE_RESULT_WR(v)    CSR_WR32(status.result, v)
 #define PCIE_CFG_ID          CSR_REG32(status.cfg_id)
 #define PCIE_IRQ             CSR_REG32(status.irq)
+#define PCIE_IRQ_WR(v)       CSR_WR32(status.irq, v)
 
 // Entry i is DW i of the TLP, header first, on Rx and on Tx
 #define PCIE_RX_PAYLOAD(i)   CSR_REG32(rx_payload.mem[i])
-#define PCIE_TX_PAYLOAD(i)   CSR_REG32(tx_payload.mem[i])
+#define PCIE_TX_PAYLOAD_WR(i, v)  CSR_WR32(tx_payload.mem[i], v)
 #define PAYLOAD_DW           (sizeof(((csr_t *)0)->rx_payload.mem) / sizeof(uint32_t))
 #define TX_PAYLOAD_DW        (sizeof(((csr_t *)0)->tx_payload.mem) / sizeof(uint32_t))
 
@@ -101,7 +104,7 @@
 #define MSI_DOORBELL       0x0F80      // BAR0 offset of the doorbell, 32 DWORDs
 #define MSI_MARKER         0x00200000  // the host's memory the doorbell's DWORD goes to
 
-// Result markers written to PCIE_RESULT
+// Result markers written with PCIE_RESULT_WR
 #define RESULT_RUNNING     0x00000001  // the EP: waiting for the host
 #define RESULT_PASS        0x0000FACE  // PASS: the fw_pass LED (the EP: the host has read from us)
 

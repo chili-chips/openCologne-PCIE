@@ -725,18 +725,18 @@ $(RV32LIB): $(RV32OBJS)
 	@$(HOST_AR) cr $@ $(RV32OBJS)
 endif
 
-# CPU=vproc: the 3.sw firmware itself, compiled for the host as C++ with
+# CPU=vproc: the 3.sw firmware itself, compiled for the host as C with
 # main() renamed fw_main() for usercode/VUserMain0.cpp to call. Under VPROC,
-# CSR_REG32 (csr_regs.h) is a VProc bus cycle.
-FW_HOST_FLAGS  = -x c++ -Dmain=fw_main -Wno-volatile -I$(FW_DIR)/common \
+# each register access (csr_regs.h) is a VProc bus cycle.
+FW_HOST_FLAGS  = -std=gnu11 -Dmain=fw_main -I$(FW_DIR)/common \
                  -I$(CURDIR)/../4.build/csr_build -I$(CURDIR)/../4.build/csr_build/generated-files
 FW_HOST_DEPS   = $(FW_DIR)/common/pcie.h $(CURDIR)/../4.build/csr_build/csr_regs.h
 
 $(OBJDIR)/fw_pcie.o: $(FW_DIR)/common/pcie.c $(FW_HOST_DEPS) | $(OBJDIR)
-	@$(HOST_CXX) -c -fPIC -MMD -MP $(OPTFLAG) $(CPPSTD) $(FW_HOST_FLAGS) $(DEFS) $(INCLPATHS) $< -o $@
+	@$(HOST_CC) -c -fPIC -MMD -MP $(OPTFLAG) $(FW_HOST_FLAGS) $(DEFS) $(INCLPATHS) $< -o $@
 
 $(OBJDIR)/fw_main.o: $(FW_DIR)/EP/main.c $(FW_HOST_DEPS) | $(OBJDIR)
-	@$(HOST_CXX) -c -fPIC -MMD -MP $(OPTFLAG) $(CPPSTD) $(FW_HOST_FLAGS) $(DEFS) $(INCLPATHS) $< -o $@
+	@$(HOST_CC) -c -fPIC -MMD -MP $(OPTFLAG) $(FW_HOST_FLAGS) $(DEFS) $(INCLPATHS) $< -o $@
 
 $(OBJDIR)/%.o: $(USRCODEDIR)/%.c | $(OBJDIR)
 	@$(HOST_CC) -c -fPIC -MMD -MP $(OPTFLAG) $(DEFS) $(INCLPATHS) $< -o $@

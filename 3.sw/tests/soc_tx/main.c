@@ -35,20 +35,20 @@ int main(void) {
     // 3-DW MRd (6 to 8), then a 4-DW MRd from an odd entry (9 to 12). The Tx
     // side reads tx_payload while it sends: wait for it first
     wait_tx_ready();
-    PCIE_TX_PAYLOAD(0)  = MWR4(2);
-    PCIE_TX_PAYLOAD(1)  = 0x000003FFu;
-    PCIE_TX_PAYLOAD(2)  = 0x00000002u;
-    PCIE_TX_PAYLOAD(3)  = 0x00003000u;
-    PCIE_TX_PAYLOAD(4)  = 0x55667788u;
-    PCIE_TX_PAYLOAD(5)  = 0x99AABBCCu;
-    PCIE_TX_PAYLOAD(6)  = MRD3(1);
-    PCIE_TX_PAYLOAD(7)  = 0x0000050Fu;
-    PCIE_TX_PAYLOAD(8)  = 0x00005000u;
-    PCIE_TX_PAYLOAD(9)  = MRD4(1);
-    PCIE_TX_PAYLOAD(10) = 0x0000040Fu;
-    PCIE_TX_PAYLOAD(11) = 0x00000003u;
-    PCIE_TX_PAYLOAD(12) = 0x00004000u;
-    PCIE_TX_SEND        = 3;
+    PCIE_TX_PAYLOAD_WR(0,  MWR4(2));
+    PCIE_TX_PAYLOAD_WR(1,  0x000003FFu);
+    PCIE_TX_PAYLOAD_WR(2,  0x00000002u);
+    PCIE_TX_PAYLOAD_WR(3,  0x00003000u);
+    PCIE_TX_PAYLOAD_WR(4,  0x55667788u);
+    PCIE_TX_PAYLOAD_WR(5,  0x99AABBCCu);
+    PCIE_TX_PAYLOAD_WR(6,  MRD3(1));
+    PCIE_TX_PAYLOAD_WR(7,  0x0000050Fu);
+    PCIE_TX_PAYLOAD_WR(8,  0x00005000u);
+    PCIE_TX_PAYLOAD_WR(9,  MRD4(1));
+    PCIE_TX_PAYLOAD_WR(10, 0x0000040Fu);
+    PCIE_TX_PAYLOAD_WR(11, 0x00000003u);
+    PCIE_TX_PAYLOAD_WR(12, 0x00004000u);
+    PCIE_TX_SEND_WR(3);
     wait_tx_ready();
 
     halt(RESULT_PASS);

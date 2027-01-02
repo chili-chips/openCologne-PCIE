@@ -64,7 +64,7 @@ ARCH    = -march=rv32i -mabi=ilp32
 OPT    ?= -Os -flto
 # -Wall -Wextra: the firmware builds without a warning; keep it so
 WARN    = -Wall -Wextra
-CFLAGS  = $(ARCH) $(OPT) $(WARN) -ffreestanding -nostdlib -I$(COMMON_DIR) $(CSR_CFLAGS)
+CFLAGS  = $(ARCH) -std=gnu11 $(OPT) $(WARN) -ffreestanding -nostdlib -I$(COMMON_DIR) $(CSR_CFLAGS)
 LDFLAGS = -Wl,-Bstatic,-T,$(COMMON_DIR)/sections.lds,--strip-debug
 
 # start.S must come first -- it holds the reset vector.

@@ -9,8 +9,8 @@
 //   VProc node 0 for the "CPU=vproc" build: runs the real firmware natively.
 //
 //   The Makefile compiles 3.sw/common/pcie.c and 3.sw/EP/main.c for the
-//   host, as C++, with main() renamed fw_main(). Their register accesses
-//   (CSR_REG32 in csr_regs.h) become VProc bus cycles on the
+//   host, as C, with main() renamed fw_main(). Their register accesses
+//   (csr_regs.h) become VProc bus cycles on the
 //   SOC's CPU memory interface, at the same CSR addresses eduBOS5 uses. So
 //   CPU=rtl, iss and vproc all run one firmware source; only the way it
 //   executes differs.
@@ -20,7 +20,7 @@ extern "C" {
 #include "VUser.h"
 }
 
-int fw_main();
+extern "C" int fw_main(void);  // the firmware's main(), compiled as C
 
 extern "C" void VUserMain0(int node)
 {

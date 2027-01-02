@@ -12,7 +12,7 @@
 #include "pcie.h"
 
 __attribute__((noreturn)) void halt(uint32_t marker) {
-    PCIE_RESULT = marker;
+    PCIE_RESULT_WR(marker);
 #ifdef VPROC
     // Co-simulation (CPU=vproc): park the VProc node without stopping
     // the simulation
@@ -35,18 +35,18 @@ void wait_tx_ready(void) {
 // Always inlined: a call costs about as much as the stores themselves
 static inline __attribute__((always_inline)) void
 tx_put(uint32_t pos, uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t n) {
-    PCIE_TX_PAYLOAD(pos)     = h0;
-    PCIE_TX_PAYLOAD(pos + 1) = h1;
-    PCIE_TX_PAYLOAD(pos + 2) = h2;
+    PCIE_TX_PAYLOAD_WR(pos,     h0);
+    PCIE_TX_PAYLOAD_WR(pos + 1, h1);
+    PCIE_TX_PAYLOAD_WR(pos + 2, h2);
     uint32_t i = 0;
     for (; i + 4 <= n; i += 4) {
-        PCIE_TX_PAYLOAD(pos + 3 + i)     = data[i];
-        PCIE_TX_PAYLOAD(pos + 4 + i)     = data[i + 1];
-        PCIE_TX_PAYLOAD(pos + 5 + i)     = data[i + 2];
-        PCIE_TX_PAYLOAD(pos + 6 + i)     = data[i + 3];
+        PCIE_TX_PAYLOAD_WR(pos + 3 + i,     data[i]);
+        PCIE_TX_PAYLOAD_WR(pos + 4 + i,     data[i + 1]);
+        PCIE_TX_PAYLOAD_WR(pos + 5 + i,     data[i + 2]);
+        PCIE_TX_PAYLOAD_WR(pos + 6 + i,     data[i + 3]);
     }
     for (; i < n; i++) {
-        PCIE_TX_PAYLOAD(pos + 3 + i) = data[i];
+        PCIE_TX_PAYLOAD_WR(pos + 3 + i, data[i]);
     }
 }
 
@@ -55,7 +55,7 @@ tx_put(uint32_t pos, uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data
 void send_tlp(uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t n) {
     wait_tx_ready();
     tx_put(0, h0, h1, h2, data, n);
-    PCIE_TX_SEND = 1;
+    PCIE_TX_SEND_WR(1);
 }
 
 // A batch: TLPs back to back in tx_payload from entry 0, then their number
@@ -74,7 +74,7 @@ void tx_begin(void) {
 // Sends the batch, and leaves the next one empty
 void tx_go(void) {
     if (tx_tlps != 0) {
-        PCIE_TX_SEND = tx_tlps;
+        PCIE_TX_SEND_WR(tx_tlps);
         tx_pos  = 0;
         tx_tlps = 0;
     }
@@ -106,7 +106,7 @@ void wait_for_request(tlp_t *req) {
 
 // Writing 1 to rx.valid frees the head: the next TLP in the ring takes its place
 void release_request(void) {
-    PCIE_RX_VALID = RX_VALID_MASK;
+    PCIE_RX_VALID_WR(RX_VALID_MASK);
 }
 
 // Our own Bus/Device/Function, as the TL captured it from the host's last
@@ -203,7 +203,7 @@ int msi_send(void) {
     if ((PCIE_IRQ & MSI_ON_MASK) != MSI_ON_MASK) {
         return 0;
     }
-    PCIE_IRQ = IRQ_REQ_MASK;
+    PCIE_IRQ_WR(IRQ_REQ_MASK);
     for (uint32_t n = 0; n < MSI_WAIT_MAX; n++) {
         uint32_t irq = PCIE_IRQ;  // one read: req, msi_en and bme together
 
@@ -214,7 +214,7 @@ int msi_send(void) {
             break;
         }
     }
-    PCIE_IRQ = 0;
+    PCIE_IRQ_WR(0);
     return 0;
 }
 
