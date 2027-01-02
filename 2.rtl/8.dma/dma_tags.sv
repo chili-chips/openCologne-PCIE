@@ -12,7 +12,10 @@
 //   Slots: the buffer, BUF_DW DWs, is cut into slots of one read each, as
 //   large as the host's MRRS (mrrs_bytes, as dma_top clamps it): 4 slots at
 //   512 bytes, 8 at 256 and 128 (TAGS at most). So smaller reads keep as
-//   many bytes in flight. The cut follows MRRS while no read is out.
+//   many bytes in flight. The cut follows MRRS while no read is out, if
+//   the request waiting fits it. A request cut at a larger MRRS, before
+//   the host lowered it, waits until no read is out, then gets slots of
+//   MAX_DW.
 //
 //   Requests: each MRd takes the next slot's tag, in turn, and waits while
 //   all are busy. Tags free up in request order, so the next one is always
@@ -111,6 +114,9 @@ module dma_tags
   endfunction
 
   cut_t cut;
+  cut_t cut_new;  // the cut at the host's MRRS now
+  assign cut_new = cut_of(mrrs_bytes);
+  localparam cut_t CUT_MAX = cut_of(13'(MAX_DW * 4));  // a slot holds any request
 
   // a slot's row in the buffer
   function automatic brow_t row_at(input slot_t t, input logic [RW-1:0] r, input sh_t sh);
@@ -153,8 +159,12 @@ module dma_tags
   logic any_free;
   logic issue;
 
-  assign m_axis_mrd.tvalid = s_axis_req.tvalid & any_free;
-  assign s_axis_req.tready = m_axis_mrd.tready & any_free;
+  // fits: the request fits a slot of the cut; fits_new, of the cut at MRRS now
+  logic  fits, fits_new;
+  assign fits              = (req.dw <= (dma_dw_t'(2) << cut.sh));
+  assign fits_new          = (req.dw <= (dma_dw_t'(2) << cut_new.sh));
+  assign m_axis_mrd.tvalid = s_axis_req.tvalid & any_free & fits;
+  assign s_axis_req.tready = m_axis_mrd.tready & any_free & fits;
   assign mrd.addr          = req.addr;
   assign mrd.dw            = req.dw;
   assign mrd.tag           = tlp_tag_t'({gen[free_tag], free_tag});
@@ -413,7 +423,7 @@ module dma_tags
       q_wr    <= '0;
       q_rd    <= '0;
       q_cnt   <= '0;
-      cut     <= cut_of(13'(MAX_DW * 4));
+      cut     <= CUT_MAX;
       c_st    <= C_H01;
       c_sc    <= 1'b0;
       c_ep    <= 1'b0;
@@ -443,9 +453,10 @@ module dma_tags
     else begin
       cpl_err <= '0;
 
-      // MRRS, while no read is out: a slot holds one read
+      // MRRS, while no read is out: a slot holds one read. A request cut
+      // at a larger MRRS before it changed gets slots of MAX_DW
       if (q_cnt == '0 && !issue) begin
-        cut <= cut_of(mrrs_bytes);
+        cut <= (~s_axis_req.tvalid | fits_new) ? cut_new : CUT_MAX;
       end
 
       // the Completion Timeout

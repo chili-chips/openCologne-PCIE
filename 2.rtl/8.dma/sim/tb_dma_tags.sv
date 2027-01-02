@@ -29,7 +29,8 @@
 //   to Completion or timeout: not for a read held or dropped, nor for data
 //   the Reader has not taken. Random back-pressure on
 //   the MRd and on the data out. Every beat out is checked against host
-//   memory, in request order.
+//   memory, in request order. Last, MRRS changes while reads are queued: a
+//   request cut at the old MRRS still fits its slot.
 //==========================================================================
 
 module tb_dma_tags
@@ -614,6 +615,22 @@ module tb_dma_tags
     end
     out_hold = 0;
     while (checked != n_reqs) @(posedge clk);
+    // (e) the host changes MRRS while reads are queued: a request cut at the
+    // old MRRS still fits its slot, and every read completes
+    begin : e_mrrs
+      int          q_was;
+      logic [12:0] mrrs_was;
+      q_was    = max_q;
+      mrrs_was = mrrs;
+      n_reqs   = n_reqs + 400;
+      for (int k = 0; k < 60; k++) begin
+        repeat (10 + urnd() % 80) @(posedge clk);
+        mrrs = 13'(128 << (urnd() % 3));
+      end
+      while (checked != n_reqs) @(posedge clk);
+      mrrs  = mrrs_was;
+      max_q = q_was;
+    end
     host_stop = 1;
     repeat (200) @(posedge clk);  // its last TLP
     if (n_unexp_seen < n_unexp_sent || n_unexp_seen > n_unexp_sent + n_unexp_may) begin
