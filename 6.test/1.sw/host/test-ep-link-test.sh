@@ -142,6 +142,11 @@ mock
 run "retrain" 1 -i 3 -t 0
 
 mock
+poke "$D/config" 0x34 0x00000000   # the root port: no capability list, so no Link Status
+run "root port without a PCIe capability: no drop counted" 0 -i 3 -t 0
+must "  ...a note" grep -q "no Link Status: assumed" "$T/out"
+
+mock
 aer_files 0
 poke "$D/config" 0x104 0x00000020   # the driver's to read and clear, not ours
 t0=$(mtime "$D/config")

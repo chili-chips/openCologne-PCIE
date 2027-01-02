@@ -66,6 +66,7 @@
 //==========================================================================
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <libgen.h>
 #include <limits.h>
@@ -376,7 +377,7 @@ static void tick(struct phase *p, uint16_t *ls_last)
         cnt_valid  = 1;
     }
     if ((ls & 0x0800) || (ls & 0x0F) != (*ls_last & 0x0F) || (ls & 0x03F0) != (*ls_last & 0x03F0)) p->retrains++;
-    if (!(ls & 0x03F0)) p->drops++;   // width 0: no link
+    if (rp_pcie_cap && !(ls & 0x03F0)) p->drops++;   // width 0: no link (no Link Status: not known)
     *ls_last = ls;
 }
 
@@ -501,7 +502,10 @@ int main(int argc, char **argv)
         return 2;
     }
     if (find_rp()) {
-        perror("root port config (run as root)");
+        if (errno == ENOENT)
+            fprintf(stderr, "%s: no root port above it in sysfs (right under a host bridge?)\n", ep_bdf);
+        else
+            perror("root port config (run as root)");
         return 2;
     }
     aer_sysfs    = aer_driver(rp_bdf);
