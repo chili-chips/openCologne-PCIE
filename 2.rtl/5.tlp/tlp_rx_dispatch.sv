@@ -294,12 +294,14 @@ module tlp_rx_dispatch
   assign cfg_acc.be     = dw01.dw1.req.first_be;
   assign cfg_acc.wdata  = dw_byte_swap(dw23.dw3.data);
   // Every CfgWr to function 0 gives us our number (2.2.6.2), taken with its
-  // word, as its own Completion carries it
+  // word, as its own Completion carries it. Not a poisoned one: it is not
+  // written (2.7.2.2), and its UR goes with the number we had
   hdr_dw23_t cur_hdr_dw23;  // the word as a TLP's second
   assign cur_hdr_dw23 = word;
   assign id.capture     = take
                         & (n == 2'd1)
                         & (kind == K_CFGWR0)
+                        & ~poisoned
                         & (cur_hdr_dw23.dw2.cfg.id.func == 3'd0);
   assign id.target = cur_hdr_dw23.dw2.cfg.id;
 

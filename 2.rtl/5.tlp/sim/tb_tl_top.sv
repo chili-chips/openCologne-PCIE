@@ -1481,11 +1481,12 @@ module tb_tl_top
         check("Interrupt Line before", rd_val[7:0], 8'h00);
         tlp_dw[0] = dw0(3'b010, 5'b00100, 3'd0, 1'b0, 1'b1, 2'b00, 10'd1);
         tlp_dw[1] = dw_req(RC_ID, 8'h10, 4'b0000, 4'b0001);
-        tlp_dw[2] = dw_cfg(8'd3, 5'd0, 3'd0, 10'h00F);
+        tlp_dw[2] = dw_cfg(8'd5, 5'd0, 3'd0, 10'h00F);  // another bus: not taken
         tlp_dw[3] = 32'h0000_00AA;
         tlp_ndw   = 4;
         rx_send;
         expect_cpl(8'h10, 3'b001, 1'b0, 32'h0, 12'd4, 7'd0, 16'h0300);
+        check("poisoned CfgWr: bus kept", cfg_bus_number, 32'd3);
         cfg_read(10'h00F, rd_val);
         check("Interrupt Line not written", rd_val[7:0], 8'h00);
         cfg_read(10'h001, rd_val);

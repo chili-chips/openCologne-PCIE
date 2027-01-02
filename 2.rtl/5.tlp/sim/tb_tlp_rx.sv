@@ -198,8 +198,8 @@ module tb_tlp_rx
       if (ev_ur !== (curd.what == W_UR)) fail($sformatf("%s %0d: Unsupported Request %b", curd.name, curd.no, ev_ur));
       if (ev_ur_np !== (curd.what == W_UR_CPL)) fail($sformatf("%s %0d: non-posted Unsupported Request %b", curd.name, curd.no, ev_ur_np));
       if (ev_poisoned !== curd.poisoned || ev_poison_mwr !== curd.poison_mwr) fail($sformatf("%s %0d: poisoned %b %b", curd.name, curd.no, ev_poisoned, ev_poison_mwr));
-      // our number, with its word: from a CfgWr0 to function 0 (2.2.6.2)
-      if (id_got[13] !== (curd.name == "CfgWr" && curd.dw[0][28:24] == 5'd4 && curd.dw[2][18:16] == 0)) fail($sformatf("%s %0d: our ID taken %b", curd.name, curd.no, id_got[13]));
+      // our number, with its word: from a CfgWr0 to function 0 (2.2.6.2), not poisoned
+      if (id_got[13] !== (curd.name == "CfgWr" && curd.dw[0][28:24] == 5'd4 && curd.dw[2][18:16] == 0 && !curd.poisoned)) fail($sformatf("%s %0d: our ID taken %b", curd.name, curd.no, id_got[13]));
       if (id_got[13] && id_got[12:0] !== curd.dw[2][31:19]) fail("our ID");
       id_got = '0;
       if (sspl.capture !== (curd.what == W_SSPL)) fail($sformatf("%s %0d: slot power %b", curd.name, curd.no, sspl.capture));
