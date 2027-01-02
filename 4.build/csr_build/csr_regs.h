@@ -24,13 +24,19 @@
 
 // Base address of the CSR block inside the SOC address map: where the
 // address map in csr.rdl places its "csr" instance
-#define CSR_BASE  ((uint32_t)(uintptr_t)&(((CSR_TOP_T *)0)->csr))
+#define CSR_BASE  ((uint32_t)offsetof(CSR_TOP_T, csr))
 
 // Byte address of a register: CSR_ADDR(tx.send), CSR_ADDR(table.entry[i].ip).
 // The member's offset in the generated struct keeps csr.h the single source
-// of truth for the layout. Not offsetof(): C++ wants a constant array index
-// there, and register arrays may be indexed at run time.
-#define CSR_ADDR(member)  (CSR_BASE + (uint32_t)(uintptr_t)&(((csr_t *)0)->member))
+// of truth for the layout. C: offsetof(), which GCC and Clang take with a
+// run-time array index too. C++ (the co-simulation) wants a constant index
+// there, so it takes the member's address in a struct at 0.
+#ifdef __cplusplus
+# define CSR_OFF(member)  ((uint32_t)(uintptr_t)&(((csr_t *)0)->member))
+#else
+# define CSR_OFF(member)  ((uint32_t)offsetof(csr_t, member))
+#endif
+#define CSR_ADDR(member)  (CSR_BASE + CSR_OFF(member))
 
 // Accessors
 //
