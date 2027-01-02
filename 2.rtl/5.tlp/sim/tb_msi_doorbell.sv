@@ -136,6 +136,10 @@ module tb_msi_doorbell
       one("below the doorbell, BE 1111", four[0], 32'h0F7C, 4'hF, 1, 1);
     end
     repeat (20) @(posedge clk);
+    if (pass !== 1'b0) begin  // MemWrs only: no MemRd, no PASS
+      $display("ERROR: pass %b with no MemRd", pass);
+      errors++;
+    end
     $display("tb_msi_doorbell: %0d writes rang the doorbell", n_mwr);
     $display("=== SUMMARY: %0d errors ===", errors);
     if (errors == 0) $display("TEST PASSED");

@@ -186,6 +186,8 @@ tb_clk_rst_gen:
 tb_tlp_rx:
 tb_tlp_tx:
 tb_tl_top:
+tb_cpl_gen:
+tb_msi_doorbell:
 tb_hw_pio:
 tb_link_counters:
 tb_soc:
@@ -195,6 +197,7 @@ tb_dma_tx:
 tb_dma_table:
 tb_dma_loop:
 tb_dma_csr:
+tb_dma_spi_tap:
 tb_dma_frame:"
 run_bench() {
   have "$VERILATOR" || { skip bench "$VERILATOR not found"; return; }

@@ -121,6 +121,10 @@ module tb_cpl_gen
           later <= later + 1;
         end
       end
+      if (cpl_ready && !cpl_soon) begin  // cpl_soon includes cpl_ready
+        model_errors <= model_errors + 1;
+        $display("ERROR %0t: cpl_ready without cpl_soon", $time);
+      end
       if (m.tvalid && tl_src_user_t'(m.tuser).first) begin
         n_msi <= n_msi + 1;
       end
