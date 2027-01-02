@@ -65,11 +65,22 @@
 #define DFT_CSR          (CSR_CTRL_BASE + DFT_BANK)  // BAR0 0xC800
 #endif
 
-static volatile int keep_running = 1;
+static volatile sig_atomic_t keep_running = 1;
 static void on_sigint(int s)
 {
     (void)s;
     keep_running = 0;
+}
+
+// zeroed memory, or the tool ends: it cannot run without it
+static void *alloc0(size_t n)
+{
+    void *p = calloc(1, n);
+    if (!p) {
+        perror("calloc");
+        exit(2);
+    }
+    return p;
 }
 
 #ifndef DFT_NO_BOARD
@@ -81,12 +92,20 @@ static double now_s(void)
 }
 #endif
 
+// a scene by its name or a start of it that fits one only, or its number;
+// -1 when it fits more ("b": bars, ball, bird)
 static int parse_scene(const char *s)
 {
-    for (unsigned i = 0; i < 5; i++) {
-        if (!strncasecmp(s, dft_scene_name[i], strlen(s))) {
-            return (int)i;
+    int    hit = -1, hits = 0;
+    size_t n   = strlen(s);
+    for (unsigned i = 0; n && i < 5; i++) {
+        if (!strncasecmp(s, dft_scene_name[i], n)) {
+            hit = (int)i;
+            hits++;
         }
+    }
+    if (hits) {
+        return hits == 1 ? hit : -1;
     }
     return atoi(s);
 }
@@ -199,14 +218,14 @@ static unsigned self_feed(dft_chk_t *chk, const uint64_t *s, unsigned n, unsigne
 static int self_test(const dft_geom_t *g0, unsigned frames)
 {
     unsigned  fw   = dft_words(g0) + 1;
-    uint64_t *buf  = malloc(8 * fw * (frames + 1));
+    uint64_t *buf  = alloc0(8 * fw * (frames + 1));
     int       fail = 0;
     for (unsigned scene = 0; scene < 5; scene++) {
         for (unsigned kind = 0; kind <= SELF_STALE; kind++) {
             unsigned   fault = kind == SELF_STALE ? DFT_F_OFF : kind;
             dft_geom_t g     = *g0;
             dft_gen_t  gen;
-            dft_chk_t *chk = malloc(sizeof *chk);
+            dft_chk_t *chk = alloc0(sizeof *chk);
             unsigned   n   = 0;
             g.scene        = scene;
             dft_gen_start(&gen, &g, fault, fault ? 3 : 0);
@@ -247,7 +266,7 @@ static int self_test(const dft_geom_t *g0, unsigned frames)
 
 static void render(const dft_geom_t *g0, const char *prefix, uint32_t seq)
 {
-    uint64_t *buf = malloc(8 * (dft_words(g0) + 1));
+    uint64_t *buf = alloc0(8 * (dft_words(g0) + 1));
     uint8_t   host_text[16];
     memcpy(host_text, "OPENCOLOGNE-PCIE", 16);
     for (unsigned scene = 0; scene < 5; scene++) {
@@ -333,7 +352,7 @@ static int print_rec(void)
 // FIFO and past the end of the run, words we never read
 static unsigned planted_in(const dft_geom_t *g, unsigned fault, unsigned every, uint64_t words)
 {
-    uint64_t *f  = malloc(8 * (dft_words(g) + 1));
+    uint64_t *f  = alloc0(8 * (dft_words(g) + 1));
     uint64_t  at = 0;
     unsigned  n  = 0;
     dft_gen_t x;
@@ -353,16 +372,6 @@ static unsigned planted_in(const dft_geom_t *g, unsigned fault, unsigned every, 
 static int board(const char *dev, dft_geom_t *g, const run_t *r)
 {
     static struct litepcie_dma_ctrl dma;
-    dft_chk_t *chk  = calloc(1, sizeof *chk);
-    unsigned   nw   = dft_words(g) + 1;
-    uint64_t  *rx   = malloc(8 * (nw + DMA_BUFFER_SIZE / 8));  // a frame being put together
-    uint64_t  *tx   = malloc(8 * nw);  // the frame being sent
-    unsigned   rx_n = 0, tx_n = 0, tx_at = 0;
-    uint64_t   c2h_bytes = 0, h2c_bytes = 0, lost = 0;
-    uint32_t   c2h_bufs = 0, h2c_bufs = 0;  // buffers read, filled: their numbers
-    dft_gen_t  gen;
-    int        fail = 0, stopped = 0;
-
     dma.use_writer = r->c2h;
     dma.use_reader = r->h2c;
     dma.loopback   = 0;
@@ -374,13 +383,24 @@ static int board(const char *dev, dft_geom_t *g, const run_t *r)
     if ((id & ~DFT_ID_LOGOS) != DFT_ID_VALUE) {
         fprintf(stderr, "0xC800 reads 0x%08x: this tool needs DMA test v%u (PLUS_DMA_TEST = 1, this repo's RTL)\n", id,
                 DFT_VERSION);
+        litepcie_dma_cleanup(&dma);
         return 2;
     }
+
+    dft_chk_t *chk  = alloc0(sizeof *chk);
+    unsigned   nw   = dft_words(g) + 1;
+    uint64_t  *rx   = alloc0(8 * (nw + DMA_BUFFER_SIZE / 8));  // a frame being put together
+    uint64_t  *tx   = alloc0(8 * nw);  // the frame being sent
+    unsigned   rx_n = 0, tx_n = 0, tx_at = 0;
+    uint64_t   c2h_bytes = 0, h2c_bytes = 0, lost = 0;
+    uint32_t   c2h_bufs = 0, h2c_bufs = 0;  // buffers read, filled: their numbers
+    dft_gen_t  gen;
+    int        fail = 0, stopped = 0;
     g->logos = !!(id & DFT_ID_LOGOS);
     printf("EP: DMA test v%u%s; MPS %u, MRRS %u bytes; %ux%u, scene %s, frames of %u bytes, buffers of %u\n",
            id & 0xffu, g->logos ? " with logos" : "", litepcie_readl(fd, CSR_PCIE_PHY_MAX_PAYLOAD_SIZE_ADDR),
            litepcie_readl(fd, CSR_PCIE_PHY_MAX_REQUEST_SIZE_ADDR), g->w, g->h,
-           g->demo ? "demo" : dft_scene_name[g->scene], 8 * dft_words(g), DMA_BUFFER_SIZE);
+           g->demo ? "demo" : dft_scene_name[g->scene], 8 * dft_words(g), (unsigned)DMA_BUFFER_SIZE);
 
     // start: settings, then the engines, then generator and checker
     uint32_t ctrl = dft_ctrl(g) | DFT_CTRL_BUFW | (r->stop ? DFT_CTRL_STOP : 0);
@@ -516,6 +536,9 @@ static int board(const char *dev, dft_geom_t *g, const run_t *r)
     dma.writer_enable = dma.reader_enable = 0;
     litepcie_dma_process(&dma);
     litepcie_dma_cleanup(&dma);
+    free(chk);
+    free(rx);
+    free(tx);
     return fail;
 }
 #endif
