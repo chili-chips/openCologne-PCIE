@@ -222,7 +222,7 @@ The DMA rows leave out the host's software, which adds microseconds or more. Bol
   | the TLP itself: STP, header, data, LCRC, END | 35 |
   | idle: `dma_tx` gives the Tx side back every 6 TLPs, about 10 clocks a turn | 1.12 |
   | CplDs for the host's polls | 0.47 |
-  | DLLPs: Acks and UpdateFC-NPs for the polls' MRds, an UpdateFC every 30 µs | 0.39 |
+  | DLLPs: Acks and UpdateFC-NPs for the polls' MRds, an UpdateFC about every 30 µs | 0.39 |
   | SKP, one word every 149 | 0.25 |
 
   The TL leaves one PCLK between two TLPs, but it never reaches the line: the DLL needs 35 words for a 34-beat TLP anyway ([4.dll](../4.dll/README.md#retry-buffer)).

@@ -54,7 +54,8 @@ module dll_tx
     output logic              nak_sent      // a pulse, for the link counters
 );
 
-  // PCLK period in ns at 2.5 GT/s; an UpdateFC every 30 us (2.6.1.2, -0%/+50%)
+  // PCLK period in ns at 2.5 GT/s; an UpdateFC every 937 PCLKs, 29.98 us: the
+  // 30 us of 2.6.1.2 (-0%/+50%) rounded down, as an UpdateFC may come sooner
   localparam int CYCLE_TIME = 4 * DATA_BYTES;
   localparam int FC_PERIOD  = 30000 / CYCLE_TIME;
   localparam int FC_CNT_W   = $clog2(FC_PERIOD);

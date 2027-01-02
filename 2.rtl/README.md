@@ -185,7 +185,7 @@ More in the [DLL README](4.dll/README.md): [packet structures](4.dll/README.md#p
 | DLLP | RX | TX | Notes |
 |---|---|---|---|
 | InitFC1, InitFC2 | ✅ | ✅ | P, NP, Cpl; credits from the TL's `INIT_*`; repeated back to back ([#5](https://github.com/chili-chips/openCologne-PCIE/issues/5)) |
-| UpdateFC | ✅ | ✅ | on the TL's request, and every 30 µs |
+| UpdateFC | ✅ | ✅ | on the TL's request, and about every 30 µs (29.98) |
 | Ack, Nak | ✅ | ✅ | an Ack goes out as soon as it is scheduled: no AckNak latency timer yet; one Nak until a good TLP (`NAK_SCHEDULED`, [#44](https://github.com/chili-chips/openCologne-PCIE/issues/44)) |
 | PM_Enter_L1, PM_Enter_L23, PM_Active_State_Request_L1, PM_Request_Ack | ❌ | ❌ | no power management |
 | Vendor specific | ❌ | ❌ | |

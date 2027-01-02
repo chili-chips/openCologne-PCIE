@@ -284,6 +284,10 @@ package tl_pkg;
     return kind;
   endfunction
 
+  // A TLP's credit class. K_UNKNOWN is FC_P by choice, and never counts:
+  // tlp_rx drops it as Malformed with no credit taken (known), so its class
+  // only picks the queue it passes through. tlp_tx sends one of the user's
+  // under posted credits.
   function automatic fc_class_e tlp_class(input tlp_kind_e kind);
     fc_class_e fc_class;
     fc_class = FC_NP;

@@ -231,7 +231,7 @@ The host also sees the order (5.sim `rtl-order-pc`, `rtl-order-pc-lb`: openPCIE_
 
 ## Flow control
 - **Transmit**: the credit limits come from the first InitFC1 or InitFC2 of each credit type, then from UpdateFC. They are kept during DL_Init and cleared while the DLL is in DL_Inactive.
-- **Receive**: `CREDITS_ALLOCATED` starts at `INIT_*` and grows as TLPs leave the queue, consumed by the TL or taken by `trn_bridge` on `m_axis_rx`. Every release of posted or non-posted credits sends an UpdateFC with the new value. The DLL also sends the last value every 30 µs.
+- **Receive**: `CREDITS_ALLOCATED` starts at `INIT_*` and grows as TLPs leave the queue, consumed by the TL or taken by `trn_bridge` on `m_axis_rx`. Every release of posted or non-posted credits sends an UpdateFC with the new value. The DLL also sends the last value about every 30 µs (937 PCLKs, 29.98 µs; an UpdateFC may come sooner).
 
 ## hw_pio: PIO in hardware
 
