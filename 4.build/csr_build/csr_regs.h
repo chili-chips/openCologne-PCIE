@@ -28,15 +28,17 @@
 
 // Byte address of a register: CSR_ADDR(tx.send), CSR_ADDR(table.entry[i].ip).
 // The member's offset in the generated struct keeps csr.h the single source
-// of truth for the layout. C: offsetof(), which GCC and Clang take with a
-// run-time array index too. C++ (the co-simulation) wants a constant index
-// there, so it takes the member's address in a struct at 0.
-#ifdef __cplusplus
-# define CSR_OFF(member)  ((uint32_t)(uintptr_t)&(((csr_t *)0)->member))
+// of truth for the layout. C: offsetof(), which GCC and Clang also take with
+// a run-time array index. C++ (the co-simulation) wants a constant index
+// there, so it measures the member in csr_layout, an object never read.
+// Either way no null pointer is dereferenced.
+#ifndef __cplusplus
+# define CSR_ADDR(member)  (CSR_BASE + (uint32_t)offsetof(csr_t, member))
 #else
-# define CSR_OFF(member)  ((uint32_t)offsetof(csr_t, member))
+inline const csr_t csr_layout{};
+# define CSR_ADDR(member) \
+    (CSR_BASE + (uint32_t)((uintptr_t)&csr_layout.member - (uintptr_t)&csr_layout))
 #endif
-#define CSR_ADDR(member)  (CSR_BASE + CSR_OFF(member))
 
 // Accessors
 //
