@@ -13,6 +13,7 @@
 [![Verible](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/verible?label=Verible)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/verible.yml)
 [![Firmware](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/firmware.yml)
 [![QEMU](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/qemu?label=QEMU)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/qemu.yml)
+[![Co-sim](https://badgen.net/github/checks/chili-chips/openCologne-PCIE/main/cosim?label=Co-sim)](https://github.com/chili-chips/openCologne-PCIE/actions/workflows/sim.yml)
 [![8b10b-Formal:Pass](https://badgen.net/badge/8b10b%20Formal/Pass/green)](https://github.com/chili-chips/openSERDES_BFM/tree/main/1.gatemate/2.formal)
 [![DLL+PHY-Sim:Pass](https://badgen.net/badge/DLL%2BPHY%20Sim/Pass/green)](2.rtl/4.dll/sim)
 [![TopSim:Pass](https://badgen.net/badge/TopSim/Pass/green)](5.sim)

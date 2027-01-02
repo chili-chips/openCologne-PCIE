@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Quick checks that no other workflow runs, each a few minutes:
+#   - cosim: the Quick Start's two co-simulations in 5.sim, the EP model and
+#     our EP RTL behind openPCIE_BFM's RC (make run, make EP=rtl A7RC=1 run).
+#     Verilator built from master at VERILATOR_REV, as in lint.yml (same cache)
+#   - host: the host tools' self-tests, no board: test-ep-link-test.sh (a mock
+#     sysfs, ASan and UBSan) and dma-frame-test -S
+#   - litex: 7.litex's Example 1 as Verilog for the three boards. LiteX,
+#     Migen and LiteDRAM at pinned master commits (LITEX_SHA and the rest)
+
+name: sim
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']   # no check here reads them
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: sim-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
+  VERILATOR_SHA: 929d7281
+  OSS_CAD_SUITE_VERSION: '2026-12-17'
+  LITEX_SHA: 06029811c770cd3e2ff35d9c7870333b64a22f66      # enjoy-digital/litex master, 2026-12-22
+  LITEDRAM_SHA: 04a7bba07a22175eeeaec59ce6735cf8d4518d87   # enjoy-digital/litedram master, 2026-12-18
+  MIGEN_SHA: 4c2ae8dfeea37f235b52acb8166f12acaaae4f7c      # m-labs/migen master, 2024-12-25
+
+jobs:
+  cosim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive   # openSERDES_BFM, openPCIE_BFM
+
+      - name: Install OSS CAD Suite (Yosys's GateMate cell models)
+        uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ env.OSS_CAD_SUITE_VERSION }}
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/verilator
+          key: verilator-${{ runner.os }}-${{ env.VERILATOR_REV }}
+
+      - name: Build Verilator ${{ env.VERILATOR_REV }}
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf flex bison help2man libfl-dev zlib1g-dev
+          git clone -q --filter=blob:none https://github.com/verilator/verilator.git "$RUNNER_TEMP/verilator-src"
+          cd "$RUNNER_TEMP/verilator-src"
+          git checkout -q "$VERILATOR_SHA"
+          autoconf
+          ./configure --prefix="$HOME/verilator"
+          make -j"$(nproc)"
+          make install
+
+      - name: Libraries for the Verilator model (-llz4 -lz)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q liblz4-dev zlib1g-dev
+
+      - name: Verilator first on PATH
+        run: |
+          echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          verilator --version
+          verilator --version | grep -q -- "$VERILATOR_REV"
+          yosys-config --datdir
+
+      - name: make run (the EP model)
+        working-directory: 5.sim
+        run: |
+          make run 2>&1 | tee "$RUNNER_TEMP/model.log"
+          grep -q 'RC MODEL RESULT: PASS' "$RUNNER_TEMP/model.log"
+
+      - name: make EP=rtl A7RC=1 run (our EP RTL)
+        working-directory: 5.sim
+        run: |
+          make EP=rtl A7RC=1 run 2>&1 | tee "$RUNNER_TEMP/rtl.log"
+          grep -q 'RC MODEL RESULT: PASS' "$RUNNER_TEMP/rtl.log"
+
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: ep-link-test self-test (mock sysfs)
+        run: bash 6.test/1.sw/host/test-ep-link-test.sh
+
+      - name: dma-frame-test -S (no board)
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -DDFT_NO_BOARD -o "$RUNNER_TEMP/dma-frame-test" 6.test/1.sw/host/dma-frame-test.c
+          "$RUNNER_TEMP/dma-frame-test" -S | tee "$RUNNER_TEMP/dft.log"
+          grep -q '^SELF-TEST PASSED' "$RUNNER_TEMP/dft.log"
+
+  litex:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: LiteX, Migen, LiteDRAM
+        run: |
+          python -m pip install -q \
+            "migen @ git+https://github.com/m-labs/migen.git@$MIGEN_SHA" \
+            "litex @ git+https://github.com/enjoy-digital/litex.git@$LITEX_SHA" \
+            "litedram @ git+https://github.com/enjoy-digital/litedram.git@$LITEDRAM_SHA"
+
+      - name: Example 1 as Verilog (m2, gs, pcie)
+        run: |
+          for b in m2 gs pcie; do
+            python 7.litex/pcie_dma_sdram.py "$RUNNER_TEMP/litex-$b" --board "$b"
+          done
+          ls "$RUNNER_TEMP"/litex-*/gateware/*.v
