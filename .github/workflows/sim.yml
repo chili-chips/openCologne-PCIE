@@ -118,6 +118,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true      # openSERDES_BFM: litepcie_gatemate.py reads its model filelist
 
       - uses: actions/setup-python@v6
         with:
