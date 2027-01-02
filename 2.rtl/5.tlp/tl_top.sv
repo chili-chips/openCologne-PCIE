@@ -204,7 +204,10 @@ module tl_top
   end
 
   // room for a whole TLP at its first beat: free after this clock's write,
-  // without the beats the queue reads out (an underestimate, never over)
+  // without the beats the queue reads out (an underestimate, never over).
+  // The largest a user may send: no digest (no ECRC: TD 0), a payload up to
+  // Max_Payload_Size. Inside a TLP tready stays high (trn_tx holds no beat), so
+  // a longer one would overwrite the queue (GUARD_FULL 0): a_tx_len, below
   assign app_commit = app_we & app_q_last;
   assign app_p_in = app_we & app_q_first & (app_word.user.fc_class == FC_P);
   assign app_np_in = app_we & app_q_first & app_word.user.req & (app_word.user.fc_class == FC_NP);
@@ -352,6 +355,27 @@ module tl_top
   assign np_kept = q_commit[1] & ~q_drop[1];
 
 `ifndef SYNTHESIS
+  // A user TLP over the largest (tx_room): the user's error
+  int   tx_cnt;  // the beats of the TLP before this one
+  dw0_t tx_dw0;  // a first beat's DW0
+  assign tx_dw0 = s_axis_tx.tdata[31:0];
+  always @(posedge clk or negedge dl_up) begin : a_tx_len
+    if (!dl_up) begin
+      tx_cnt <= 0;
+    end
+    else if (app_in) begin
+      assert (app_q_mid || !tx_dw0.td)
+      else begin
+        $error("tl_top: a user TLP with a digest (TD 1): no ECRC here");
+      end
+      assert (tx_cnt < TRN_TLP_MAX_BEATS)
+      else begin
+        $error("tl_top: a user TLP of over %0d beats: over MPS", TRN_TLP_MAX_BEATS);
+      end
+      tx_cnt <= s_axis_tx.tlast ? 0 : tx_cnt + 1;
+    end
+  end
+
   // (a check, should anyone set the depths by hand)
   localparam int RD_BUDGET_WORDS = (1 << TL_P_ADDR_W) - 1 - TL_P_CREDIT_WORDS - TL_DMA_CPL_WORDS;
 
